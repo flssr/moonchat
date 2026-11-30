@@ -234,6 +234,8 @@ class MockHandler(BaseHTTPRequestHandler):
                 return self.room_list(me)
             if method == "POST":
                 return self.create_room(me, body)
+        if parts == ["api", "rooms", "search"] and method == "GET":
+            return self.search_room(me, query)
         if len(parts) >= 3 and parts[:2] == ["api", "rooms"] and parts[2].isdigit():
             room_id = int(parts[2])
             if len(parts) == 3 and method == "GET":
@@ -243,6 +245,8 @@ class MockHandler(BaseHTTPRequestHandler):
                     return self.member_list(me, room_id, query)
                 if method == "POST":
                     return self.add_member(me, room_id, body)
+            if len(parts) == 5 and parts[3] == "members" and method == "POST" and parts[4] == "me":
+                return self.join_room(me, room_id)
             if len(parts) == 5 and parts[3] == "members" and method == "DELETE":
                 if parts[4] == "me":
                     return self.leave_room(me, room_id)
@@ -410,6 +414,32 @@ class MockHandler(BaseHTTPRequestHandler):
         if me not in room["members"]:
             return error(self, 403, "not_room_member", "你不在这个群里")
         return send_json(self, 200, {"room_id": room_id, "name": room["name"], "owner_account_id": room["owner_account_id"], "member_count": len(room["members"]), "created_at": room["created_at"]})
+
+    def search_room(self, me: int, query: dict) -> None:
+        try:
+            group_no = int(query.get("group_no", [""])[0])
+        except ValueError:
+            return error(self, 400, "validation_failed", "群号不合法")
+        room = rooms.get(group_no)
+        if not room:
+            return error(self, 404, "not_found", "群不存在")
+        return send_json(self, 200, {
+            "room_id": room["room_id"],
+            "name": room["name"],
+            "description": None,
+            "owner_account_id": room["owner_account_id"],
+            "member_count": len(room["members"]),
+            "is_member": me in room["members"],
+        })
+
+    def join_room(self, me: int, room_id: int) -> None:
+        room = rooms.get(room_id)
+        if not room:
+            return error(self, 404, "not_found", "群不存在")
+        if me in room["members"]:
+            return error(self, 409, "conflict", "你已经在群里")
+        room["members"].add(me)
+        return send_json(self, 201, {"room_id": room_id, "account_id": me, "joined_at": iso_now()})
 
     def member_list(self, me: int, room_id: int, query: dict) -> None:
         room = rooms.get(room_id)

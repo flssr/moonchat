@@ -337,6 +337,19 @@ class ApiClient {
     return RoomDetail.fromJson(json);
   }
 
+  /// #14.1 按群号搜群：群号就是 `room_id`，不要求是成员。
+  Future<RoomSearchResult> searchRoom({required String token, required int groupNo}) async {
+    final json = await _send('GET', '/api/rooms/search', token: token, query: {
+      'group_no': '$groupNo',
+    });
+    return RoomSearchResult.fromJson(json);
+  }
+
+  /// #14.2 自助加群：与拉人一样立即入群。
+  Future<void> joinRoom({required String token, required int roomId}) async {
+    await _send('POST', '/api/rooms/$roomId/members/me', token: token);
+  }
+
   /// #15 群成员（唯一分页接口）。
   Future<Paged<RoomMember>> members({
     required String token,

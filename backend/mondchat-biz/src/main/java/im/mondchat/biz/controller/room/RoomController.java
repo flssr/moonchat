@@ -37,6 +37,13 @@ public class RoomController {
         return roomService.mine(me);
     }
 
+    /** 群号就是 `room_id`：identity 从 1 起，界面用 `G` 前缀与账号短号区分。 */
+    @GetMapping("/search")
+    public RoomResponses.SearchResponse search(CurrentAccount me,
+            @RequestParam(name = "group_no") long groupNo) {
+        return roomService.search(me, groupNo);
+    }
+
     @GetMapping("/{roomId}")
     public RoomResponses.InfoResponse info(CurrentAccount me, @PathVariable("roomId") long roomId) {
         return roomService.info(me, roomId);
@@ -54,6 +61,13 @@ public class RoomController {
     public RoomResponses.MemberResponse addMember(CurrentAccount me, @PathVariable("roomId") long roomId,
             @Valid @RequestBody RoomRequests.AddMemberRequest request) {
         return roomService.addMember(me, roomId, request);
+    }
+
+    /** 按群号自己加群：邀请即入群的另一条入口，同样不设审批。 */
+    @PostMapping("/{roomId}/members/me")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RoomResponses.MemberResponse join(CurrentAccount me, @PathVariable("roomId") long roomId) {
+        return roomService.join(me, roomId);
     }
 
     /** 「我自己」不是账号 id，写成路径尾段比 `?me=true` 直白（§1.1 的第二处例外）。 */

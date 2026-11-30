@@ -288,6 +288,34 @@ class RoomDetail {
   final String? description;
 }
 
+/// 按群号搜到的预览：加入前也能看到群名与人数，`isMember` 决定按钮。
+class RoomSearchResult {
+  const RoomSearchResult({
+    required this.roomId,
+    required this.name,
+    required this.ownerAccountId,
+    required this.memberCount,
+    required this.isMember,
+    this.description,
+  });
+
+  factory RoomSearchResult.fromJson(Map<String, dynamic> j) => RoomSearchResult(
+        roomId: _int(j['room_id']),
+        name: _str(j['name']),
+        ownerAccountId: _int(j['owner_account_id']),
+        memberCount: _intOrNull(j['member_count']) ?? 0,
+        isMember: _bool(j['is_member']),
+        description: _strOrNull(j['description']),
+      );
+
+  final int roomId;
+  final String name;
+  final int ownerAccountId;
+  final int memberCount;
+  final bool isMember;
+  final String? description;
+}
+
 class RoomMember {
   const RoomMember({
     required this.accountId,

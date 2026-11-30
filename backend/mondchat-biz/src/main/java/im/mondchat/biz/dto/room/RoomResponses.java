@@ -20,6 +20,12 @@ public final class RoomResponses {
             Instant createdAt) {
     }
 
+    /** 按群号搜到的预览：不要求是成员，`is_member` 决定给「加群」还是「进入群聊」。 */
+    @Schema(name = "RoomSearchResponse")
+    public record SearchResponse(long roomId, String name, String description, long ownerAccountId,
+            long memberCount, boolean isMember) {
+    }
+
     @Schema(name = "RoomItem")
     public record Item(long roomId, String name, long ownerAccountId, Instant joinedAt, String turmsGroupId) {
     }

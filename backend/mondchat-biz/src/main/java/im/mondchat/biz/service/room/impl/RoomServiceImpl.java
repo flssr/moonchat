@@ -73,7 +73,7 @@ public class RoomServiceImpl implements RoomService {
                 .updatedAt(now)
                 .build();
         roomInfoMapper.insert(room);
-        join(room.getId(), owner.getId(), now);
+        addMembership(room.getId(), owner.getId(), now);
         // 建群时还没有 Turms group 句柄：事件带 null，派发器按 room_id 读回填后的最新句柄
         projectionEvents.roomMemberChanged(room.getId(), owner.getId(), null, true);
         projectAfterCommit(room.getId());
@@ -108,6 +108,35 @@ public class RoomServiceImpl implements RoomService {
                 })
                 .toList();
         return new RoomResponses.ListResponse(items);
+    }
+
+    /**
+     * 群号就是 `room_id`（identity 从 1 起）。预览只回群名、简介、群主与人数；
+     * 是否已经是成员决定客户端给「加群」还是「进入群聊」。
+     */
+    @Override
+    public RoomResponses.SearchResponse search(CurrentAccount me, long groupNo) {
+        RoomInfo room = requireRoom(groupNo);
+        return new RoomResponses.SearchResponse(room.getId(), room.getName(), room.getDescription(),
+                room.getOwnerAccountId(), memberCount(room.getId()), isMember(room.getId(), me.accountId()));
+    }
+
+    @Override
+    @Transactional
+    public RoomResponses.MemberResponse join(CurrentAccount me, long roomId) {
+        Account account = lockHuman(me);
+        ensureNotFrozen(account.getId());
+        RoomInfo room = requireRoom(roomId);
+        if (isMember(roomId, account.getId())) {
+            throw ApiException.conflict("这个账号已经在群里");
+        }
+
+        OffsetDateTime now = OffsetDateTime.now();
+        addMembership(roomId, account.getId(), now);
+        projectionEvents.roomMemberChanged(roomId, account.getId(), room.getTurmsGroupId(), true);
+        markPending(roomId, now);
+        projectAfterCommit(roomId);
+        return new RoomResponses.MemberResponse(roomId, account.getId(), now.toInstant());
     }
 
     @Override
@@ -172,7 +201,7 @@ public class RoomServiceImpl implements RoomService {
         }
 
         OffsetDateTime now = OffsetDateTime.now();
-        join(roomId, accountId, now);
+        addMembership(roomId, accountId, now);
         projectionEvents.roomMemberChanged(roomId, accountId, room.getTurmsGroupId(), true);
         markPending(roomId, now);
         projectAfterCommit(roomId);
@@ -243,7 +272,7 @@ public class RoomServiceImpl implements RoomService {
      * 两个并发请求可能都读到「无行」：主键兜底，落败方回 409（与 #16 的预查同义）。
      * PG 已经中止了本事务，这里只是把唯一键冲突翻成契约里那个码。
      */
-    private void join(long roomId, long accountId, OffsetDateTime now) {
+    private void addMembership(long roomId, long accountId, OffsetDateTime now) {
         if (findMember(roomId, accountId) == null) {
             try {
                 roomMemberMapper.insert(RoomMember.builder()

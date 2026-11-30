@@ -17,18 +17,18 @@
 
 ## 接口面
 
-当前共 27 条 `/api/*` 路由：
+当前共 29 条 `/api/*` 路由：
 
 | 功能 | 路由 |
 | --- | --- |
 | 身份与账号 | `POST /api/auth/register`、`/login`、`/refresh`、`/api/sessions`、`GET/PUT/DELETE /api/accounts/me`、`PUT /api/accounts/me/avatar`、`GET /api/accounts/mine`、`GET /api/accounts/{accountId}`、`POST /api/agent-accounts` |
 | 好友 | `GET/POST /api/friendships`、`POST/DELETE /api/friendships/{peerAccountId}` |
-| 群 | `POST/GET /api/rooms`、`GET /api/rooms/{roomId}`、`GET/POST /api/rooms/{roomId}/members`、`DELETE /api/rooms/{roomId}/members/me`、`DELETE /api/rooms/{roomId}/members/{accountId}` |
+| 群 | `POST/GET /api/rooms`、`GET /api/rooms/search?group_no=`、`GET /api/rooms/{roomId}`、`GET/POST /api/rooms/{roomId}/members`、`POST/DELETE /api/rooms/{roomId}/members/me`、`DELETE /api/rooms/{roomId}/members/{accountId}` |
 | 黑名单 | `GET/POST /api/blocklist`、`DELETE /api/blocklist/{accountId}` |
 | 发言 | `POST /api/conversations/{type}/{id}/messages`（切换后删除） |
 | 已读 | `POST /api/conversations/{type}/{id}/read`（切换后删除） |
 
-消息历史、会话列表、未读数与在线状态不由 Biz 提供，客户端直接查 Turms。**当前** Biz 代写消息与已读两条会话写路径；**切换后**（issue #63）两条路由删除、路由数 27 → 25，消息与已读由客户端经 Turms `/im` 直写，Biz 不再写会话。完整路径、字段与响应以控制器、DTO 和 `/v3/api-docs` 为准，不做提交到仓库的手写副本。
+消息历史、会话列表、未读数与在线状态不由 Biz 提供，客户端直接查 Turms。**当前** Biz 代写消息与已读两条会话写路径；**切换后**（issue #63）两条路由删除、路由数 29 → 27，消息与已读由客户端经 Turms `/im` 直写，Biz 不再写会话。完整路径、字段与响应以控制器、DTO 和 `/v3/api-docs` 为准，不做提交到仓库的手写副本。
 
 ## 通用行为
 
