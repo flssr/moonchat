@@ -1,8 +1,8 @@
 // MondChat ⇄ OneBot 12 桥：在 agent 账号外面套一层标准协议。
 //
 // 位置由 docs/truth/backend/messaging.md 定死：OneBot 只在 agent 侧桥接，平台不提供 /onebot。
-// 桥不做平台的事：收 Turms 推送（该账号能看到的全部会话），发言走同账号 Turms /im。
-// 业务动作仍走 Biz；桥也不发明私有动作，未读/游标留给应用侧自己记。
+// 桥不做平台的事：收 Dispatch `/im` 的实时事件，发言走 Biz REST；业务动作仍走 Biz。
+// 未读/游标留给应用侧自己记。
 //
 // 跑法：
 //   cd integrations/onebot && npm install
@@ -17,9 +17,10 @@
 //   ONEBOT_ACCESS_TOKEN   可选；设了就必须带 ?access_token= 或 Bearer
 //   ONEBOT_HEARTBEAT_MS   默认 15000
 
+import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { WebSocketServer } from 'ws'
-import TurmsClient from 'turms-client-js'
+import { createDispatchConnection } from './dispatch.mjs'
 import {
     PLATFORM,
     buildEvent,
@@ -31,12 +32,10 @@ import {
     removeRoom,
     segmentsToText,
     sendText,
-    toWsUrl,
 } from './protocol.mjs'
 
 const IMPL = 'mondchat-onebot'
-const IMPL_VERSION = '0.1.0'
-const TURMS_DEVICE_TYPE = 'OTHERS'
+const IMPL_VERSION = '0.2.0'
 const ROOMS_TTL_MS = 60_000
 const ROOMS_RETRY_MS = 5_000
 
@@ -58,16 +57,21 @@ export function createBridge() {
     process.on('unhandledRejection', (error) => log('未处理的拒绝：', error?.message ?? error))
 
     let session = null
-    let turms = null
+    let connection = null
     let refreshTimer = null
-    let heartbeatTimer = null
+    let reconnectTimer = null
+    let reconnectAttempt = 0
+    let online = false
     let stopping = false
 
-    /** OneBot group_id 是业务 room_id；群推送只有 Turms group id，保留双向映射。 */
     let roomMaps = buildRoomMaps([])
     let roomsAt = 0
 
     const clients = new Set()
+
+    function token() {
+        return session?.dispatch?.credential ?? ACCOUNT_KEY
+    }
 
     async function request(path, init = {}) {
         const res = await fetch(`${API_BASE}${path}`, {
@@ -75,13 +79,22 @@ export function createBridge() {
             signal: init.signal ?? AbortSignal.timeout(20_000),
             headers: {
                 'content-type': 'application/json',
-                authorization: `Bearer ${ACCOUNT_KEY}`,
+                authorization: `Bearer ${token()}`,
                 ...(init.headers ?? {}),
             },
         })
         const text = await res.text()
         if (!res.ok) {
-            throw fail(1500, `${init.method ?? 'GET'} ${path} → ${res.status} ${text.slice(0, 300)}`)
+            let code = null
+            let message = text
+            try {
+                const body = JSON.parse(text)
+                code = body?.code ?? null
+                message = body?.message ?? text
+            } catch {
+                // 非 JSON 错误页：保留原文片段。
+            }
+            throw fail(1500, `${init.method ?? 'GET'} ${path} → ${res.status} ${code ?? ''} ${String(message).slice(0, 300)}`)
         }
         return text ? JSON.parse(text) : null
     }
@@ -95,11 +108,14 @@ export function createBridge() {
         })
         const text = await res.text()
         if (!res.ok) throw new Error(`换凭据失败 ${res.status}: ${text.slice(0, 300)}`)
-        return JSON.parse(text)
+        const body = JSON.parse(text)
+        if (!body?.dispatch?.gateway_url || !body?.dispatch?.credential) {
+            throw new Error('会话没有下发 dispatch.gateway_url / dispatch.credential')
+        }
+        return body
     }
 
     async function refreshRooms(force = false) {
-        // 未映射的群消息可能连续到达：强制刷新也要有节流，别把 Biz 打穿。
         const age = Date.now() - roomsAt
         if (age < ROOMS_RETRY_MS) return
         if (!force && age < ROOMS_TTL_MS) return
@@ -108,16 +124,8 @@ export function createBridge() {
             const body = await request('/api/rooms')
             roomMaps = buildRoomMaps(body?.items ?? [])
         } catch (error) {
-            // 群列表拿不到不影响私聊，下次推送再试。
             log('读群列表失败：', error.message)
         }
-    }
-
-    async function roomIdFor(turmsGroupId) {
-        const cached = roomMaps.roomIdByTurmsGroupId.get(turmsGroupId)
-        if (cached !== undefined) return cached
-        await refreshRooms(true)
-        return roomMaps.roomIdByTurmsGroupId.get(turmsGroupId) ?? null
     }
 
     function broadcast(event) {
@@ -127,102 +135,105 @@ export function createBridge() {
             try {
                 client.send(payload)
             } catch {
-                // 连接在检查与发送之间断掉：这次丢掉，别让异常从心跳定时器里冒出去。
                 clients.delete(client)
             }
         }
     }
 
-    async function onPush(message) {
+    function onMessage(message) {
         try {
-            if (!session) return
-            const senderId = String(message.senderId ?? '')
-            const text = String(message.text ?? '')
-            if (!text || message.isSystemMessage) return
-            // 自己的发言也会推回来：应用是通过 action 发的，这里不产生回声事件。
-            if (senderId === String(session.turms.user_id)) return
-
-            let roomId = null
-            if (message.groupId !== undefined && message.groupId !== null) {
-                roomId = await roomIdFor(String(message.groupId))
-                if (roomId == null) {
-                    log(`收到未映射的群消息：turmsGroupId=${message.groupId}`)
-                    return
-                }
-            }
+            if (!session || !message.text) return
+            // 自己的发言也会作为 MessageCreated 推回来：应用是通过 action 发的，不产生回声事件。
+            if (String(message.senderId) === String(session.account_id)) return
+            const roomId = message.conversationType === 'room' ? message.conversationRef : null
             broadcast(buildEvent({ selfId: session.account_id, message, roomId }))
         } catch (error) {
-            // 这个回调 reject 会以未处理拒绝杀掉长驻进程，整段包住。
             log('处理推送失败：', error.message)
         }
     }
 
-    async function loginTurms(target) {
-        const client = new TurmsClient({ wsUrl: toWsUrl(target.turms.gateway_url) })
-        await client.userService.login({
-            userId: String(target.turms.user_id),
-            password: target.turms.credential,
-            deviceType: TURMS_DEVICE_TYPE,
+    /** 每次连接独立的回调；只有当前连接断开才触发重连。 */
+    function dispatchConnection(next, onClosed = null) {
+        const conn = createDispatchConnection({
+            gatewayUrl: next.dispatch.gateway_url,
+            credential: next.dispatch.credential,
+            onMessage,
+            onReady: ({ heartbeatIntervalMs }) => {
+                online = true
+                log(`Dispatch READY：账号 ${next.account_id}（心跳 ${heartbeatIntervalMs}ms）`)
+            },
+            onClose: (error) => {
+                online = false
+                log('Dispatch 断开：', error?.message ?? error)
+                if (onClosed) onClosed(conn)
+            },
         })
-        client.messageService.addMessageListener(onPush)
-        log(`已连上 /im：账号 ${target.account_id}（${target.display_name}）`)
-        return client
+        return conn
     }
 
-    /** 凭据 12 小时过期：到期前重换一次并用新凭据重登（只换局部变量不生效）。 */
-    function scheduleRefresh() {
-        clearTimeout(refreshTimer)
-        const expiresAt = Date.parse(String(session.expires_at ?? ''))
-        const delay = Number.isFinite(expiresAt)
-            ? Math.max(60_000, expiresAt - Date.now() - 10 * 60_000)
-            : 10 * 60_000
-        refreshTimer = setTimeout(() => {
-            refreshCredential().catch((error) => {
-                log('续凭据失败，60 秒后重试：', error.message)
-                refreshTimer = setTimeout(() => refreshCredential(), 60_000)
+    async function connectInitial() {
+        session = await openSession()
+        const conn = dispatchConnection(session, (self) => {
+            if (connection === self) scheduleReconnect()
+        })
+        await conn.start()
+        connection = conn
+    }
+
+    function scheduleReconnect() {
+        if (stopping) return
+        clearTimeout(reconnectTimer)
+        const delay = Math.min(30_000, 1000 * 2 ** Math.min(reconnectAttempt, 5)) + Math.floor(Math.random() * 500)
+        reconnectAttempt += 1
+        reconnectTimer = setTimeout(() => {
+            replaceConnection().catch((error) => {
+                log('重连失败：', error.message)
+                scheduleReconnect()
             })
         }, delay)
+        reconnectTimer.unref?.()
     }
 
-    async function refreshCredential() {
+    async function replaceConnection() {
         const next = await openSession()
-        // 先拿新凭据登录成功再换全局状态：登录失败时旧连接还能继续用。
-        const client = await loginTurms(next)
-        const previous = turms
+        const conn = dispatchConnection(next, (self) => {
+            if (connection === self) scheduleReconnect()
+        })
+        await conn.start()
+        const previous = connection
+        const previousSession = session
         session = next
-        turms = client
+        connection = conn
+        reconnectAttempt = 0
         scheduleRefresh()
-        await previous?.close?.()
-        log('凭据已续期并重连')
+        try {
+            previous?.stop()
+        } catch {
+            // 旧连接已断开。
+        }
+        if (previousSession) log('Dispatch 凭据已续期并重连')
     }
 
-    let watchdogTimer = null
-    let disconnectedChecks = 0
-
-    /**
-     * turms-client-js 自己会重连，但会话丢了就回不来。连续两次探测失联才重新登录，
-     * 免得一次网络抖动就换连接、把在途请求全打掉。
-     */
-    function startWatchdog() {
-        clearInterval(watchdogTimer)
-        watchdogTimer = setInterval(() => {
-            if (stopping || !turms) return
-            let connected = true
-            try {
-                connected = turms.driver.stateStore().isConnected !== false
-            } catch {
-                connected = true
-            }
-            if (connected) {
-                disconnectedChecks = 0
-                return
-            }
-            if (++disconnectedChecks < 2) return
-            disconnectedChecks = 0
-            log('Turms 连接断了，重新登录')
-            refreshCredential().catch((error) => log('重新登录失败，60 秒后重试：', error.message))
-        }, 30_000)
-        watchdogTimer.unref?.()
+    function scheduleRefresh() {
+        clearTimeout(refreshTimer)
+        const expiresAt = Date.parse(String(session?.expires_at ?? ''))
+        const lead = 10 * 60_000
+        const remaining = Number.isFinite(expiresAt) ? expiresAt - Date.now() : lead
+        // Node 的 setTimeout 只接受 32 位毫秒；凭据有效期可能是一年。
+        // 先睡 6 小时再重新算，避免溢出成 1ms 的重连风暴。
+        if (remaining > 6 * 60 * 60_000) {
+            refreshTimer = setTimeout(scheduleRefresh, 6 * 60 * 60_000)
+            refreshTimer.unref?.()
+            return
+        }
+        const delay = Math.max(60_000, remaining - lead)
+        refreshTimer = setTimeout(() => {
+            replaceConnection().catch((error) => {
+                log('续凭据失败，60 秒后重试：', error.message)
+                refreshTimer = setTimeout(() => replaceConnection().catch(() => {}), 60_000)
+            })
+        }, delay)
+        refreshTimer.unref?.()
     }
 
     async function groupMembers(roomId) {
@@ -244,25 +255,26 @@ export function createBridge() {
         if (!text.trim()) throw fail(1400, '消息内容为空')
 
         const detailType = params.detail_type
-        const isGroupMessage = detailType === 'group'
-        let targetId
+        let type
+        let ref
         if (detailType === 'private') {
-            targetId = String(params.user_id ?? '')
-        } else if (isGroupMessage) {
-            const roomId = String(params.group_id ?? '')
-            targetId = roomMaps.turmsGroupIdByRoomId.get(roomId)
-            if (targetId === undefined) {
-                await refreshRooms(true)
-                targetId = roomMaps.turmsGroupIdByRoomId.get(roomId)
-            }
-            if (targetId === undefined) throw fail(1404, `群 ${roomId} 未映射或已退出`)
+            type = 'dm'
+            ref = String(params.user_id ?? '')
+        } else if (detailType === 'group') {
+            type = 'room'
+            ref = String(params.group_id ?? '')
         } else {
             throw fail(1400, `不支持的 detail_type：${detailType}`)
         }
-        if (!targetId) throw fail(1400, '缺少会话 id')
+        if (!ref) throw fail(1400, '缺少会话 id')
 
-        // 500 是 Turms max-text-limit 默认值；切段连发不重试，避免中途失败后重复发送。
-        return sendText(turms.messageService, { isGroupMessage, targetId, text })
+        return sendText(async (chunk) => {
+            const body = await request(`/api/conversations/${type}/${ref}/messages`, {
+                method: 'POST',
+                body: JSON.stringify({ text: chunk, client_message_id: randomUUID() }),
+            })
+            return { messageId: body?.message_id, sentAt: body?.sent_at }
+        }, { text })
     }
 
     async function runAction(action, params) {
@@ -343,10 +355,10 @@ export function createBridge() {
 
             case 'get_status':
                 return {
-                    good: true,
+                    good: online,
                     bots: [{
                         self: { platform: PLATFORM, user_id: String(session.account_id) },
-                        online: true,
+                        online,
                     }],
                 }
 
@@ -407,12 +419,13 @@ export function createBridge() {
             })
         })
 
-        heartbeatTimer = setInterval(() => {
+        const heartbeatTimer = setInterval(() => {
             broadcast(metaHeartbeatEvent({ selfId: session?.account_id, intervalMs: HEARTBEAT_MS }))
         }, HEARTBEAT_MS)
+        heartbeatTimer.unref?.()
 
         log(`OneBot WS 监听 ws://${WS_HOST}:${WS_PORT}${ACCESS_TOKEN ? '（需要 access_token）' : ''}`)
-        return server
+        return { server, heartbeatTimer }
     }
 
     async function start() {
@@ -420,23 +433,20 @@ export function createBridge() {
             console.error('[onebot] 缺少 MONDCHAT_ACCOUNT_KEY：归属者建 agent 时那串一次性密钥')
             process.exit(2)
         }
-        session = await openSession()
-        log(`已换到凭据：账号 ${session.account_id}（${session.display_name}）`)
-        turms = await loginTurms(session)
+        await connectInitial()
         scheduleRefresh()
-        startWatchdog()
         await refreshRooms(true)
 
-        const server = startServer()
+        const { server, heartbeatTimer } = startServer()
         const stop = async () => {
             if (stopping) return
             stopping = true
             clearTimeout(refreshTimer)
+            clearTimeout(reconnectTimer)
             clearInterval(heartbeatTimer)
-            clearInterval(watchdogTimer)
             for (const client of clients) client.close(1001, 'bridge stopping')
             server.close()
-            await turms?.close?.()
+            connection?.stop()
             process.exit(0)
         }
         for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, stop)

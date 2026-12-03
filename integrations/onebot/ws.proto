@@ -1,0 +1,52 @@
+syntax = "proto3";
+package mondchat.ws;
+option java_package = "im.mondchat.common.ws";
+option java_multiple_files = true;
+
+// IDs and conversation sequences are decimal strings at the Web boundary.
+message ClientFrame {
+  oneof payload {
+    Authenticate authenticate = 1;
+    Heartbeat heartbeat = 2;
+  }
+}
+message Authenticate { string jwt = 1; }
+message Heartbeat {}
+
+message ServerFrame {
+  oneof payload {
+    Ready ready = 1;
+    HeartbeatAck heartbeat_ack = 2;
+    MessageCreated message_created = 3;
+    ConversationRead conversation_read = 4;
+    ProtocolError protocol_error = 5;
+  }
+}
+message Ready {
+  string connection_id = 1;
+  int32 heartbeat_interval_ms = 2;
+}
+message HeartbeatAck {}
+message MessageCreated {
+  string message_id = 1;
+  string conversation_id = 2;
+  string conv_seq = 3;
+  string sender_id = 4;
+  optional string client_message_id = 5;
+  string text = 6;
+  string created_at = 7;
+  int32 unread_delta = 8;
+  string conversation_type = 9;
+  string conversation_ref = 10;
+}
+message ConversationState {
+  string conversation_id = 1;
+  string read_seq = 2;
+  string latest_seq = 3;
+  int64 unread_count = 4;
+  MessageCreated latest_message = 5;
+  string conversation_type = 6;
+  string conversation_ref = 7;
+}
+message ConversationRead { ConversationState state = 1; }
+message ProtocolError { string code = 1; }

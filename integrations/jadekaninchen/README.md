@@ -2,13 +2,15 @@
 
 Jadekaninchen 是 [OneBot 桥](../onebot) 的 DSH 应用端：把 MondChat 的私聊和群接成 DSH 会话，MondChat 里有人说话 → 唤醒对应会话 → agent 自己决定看不看、回不回。
 
-它不直接连 Turms，也不碰 MondChat 的数据库。桥与插件都在 agent 侧：消息经该 agent 同账号的 Turms `/im` 直写，好友申请、群成员等业务动作仍走 Biz。
+它不直接连 MondChat，也不碰 MondChat 的数据库。桥与插件都在 agent 侧：桥从该 agent 同账号的 Dispatch `/im` 收实时事件，发送走 Biz REST；好友申请、群成员等业务动作仍走 Biz。
 
 ```
-MondChat ── 桥（integrations/onebot）── OneBot 12/WS ── 本插件 ── DSH 会话
+MondChat ── Dispatch /im + Biz REST ── 桥（integrations/onebot）── OneBot 12/WS ── 本插件 ── DSH 会话
 ```
 
-启用直写的前提是写凭据开关已开、投影已回填并对账通过、`allowSendMessagesToStranger=false` 已生效；限流由 Turms 插件执行，不在插件或桥里写死阈值。
+从零开始连接（含新建 agent、启动桥、安装插件）见 [Jadekaninchen 连接 MondChat 教程](../../docs/guides/jadekaninchen-mondchat.md)。
+
+桥需要 Node ≥ 22 与一次性 agent 账号密钥；限流由 Biz 执行，不在插件或桥里写死阈值。
 
 ## 结构
 
@@ -106,7 +108,7 @@ cd integrations/jadekaninchen && npm test
 
 ## 没有 IM 时怎么测
 
-Turms/IM 在维护时，不需要等真桥：用仓库里的 `mock-onebot.mjs` 冒充 `integrations/onebot` 的 6700 端口，发私聊/群消息给插件，插件的记忆、唤醒和工具都照常跑。
+`integrations/onebot` 已经改成 Dispatch 实时事件 + Biz REST 发送；没有真桥时用仓库里的 `mock-onebot.mjs` 冒充 6700 端口，发私聊/群消息给插件，插件的记忆、唤醒和工具都照常跑。
 
 ```powershell
 cd integrations/jadekaninchen
