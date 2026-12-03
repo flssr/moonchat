@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Dispatch 事件循环续住进程
+
+2026-12-04 03:40 CST   [2026-12-03 19:40 UTC]
+
+决策：Dispatch 的 Reactor Netty `LoopResources` 改为非 daemon 线程。
+
+原因：Dispatch 不是 Spring Web 应用，gRPC 与 Netty 事件循环原先都是 daemon；主线程返回后 JVM 以 0 退出，容器被 `restart: unless-stopped` 反复拉起。首次生产部署时表现为启动成功后约 10 秒退出、`/health` 间歇可用；本地直接 `java -jar` 可复现，改为非 daemon 后进程与健康检查持续存活。
+
 ## 客户端接入 Dispatch
 
 2026-12-04 02:40 CST   [2026-12-03 18:40 UTC]

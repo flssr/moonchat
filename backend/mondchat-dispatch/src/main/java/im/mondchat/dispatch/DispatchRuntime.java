@@ -61,7 +61,9 @@ public final class DispatchRuntime {
                     .addService(new DispatchGrpcService(this, properties))
                     .build()
                     .start();
-            loopResources = LoopResources.create("mondchat-dispatch", 1, 4, true);
+            // 非 daemon：Dispatch 不是 Spring Web 应用，主线程返回后没有别的非 daemon 线程时
+            // JVM 会以 0 退出（容器就被 restart 策略反复拉起）。事件循环必须自己续住进程。
+            loopResources = LoopResources.create("mondchat-dispatch", 1, 4, false);
             WebsocketServerSpec websocketSpec = WebsocketServerSpec.builder()
                     .maxFramePayloadLength(properties.maxFrameBytes())
                     .build();
