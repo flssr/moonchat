@@ -28,6 +28,7 @@ import {
     gateFor,
     inQuietHours,
     normalizeGlobal,
+    normalizeGroupWhitelist,
     normalizeOverrides,
     zoneOf,
 } from './model/settings.js'
@@ -273,6 +274,9 @@ export class MondChatService {
             next.language = LANGUAGES.includes(patch.language) ? patch.language : this.global.language
         }
         if (patch.groups !== undefined) next.groups = Boolean(patch.groups)
+        if (patch.groupWhitelist !== undefined) {
+            next.groupWhitelist = normalizeGroupWhitelist(patch.groupWhitelist)
+        }
         if (patch.persona !== undefined) {
             const id = safePersonaId(patch.persona)
             if (!id || !this.personas.read(id)) throw new Error('人格不存在')
@@ -340,7 +344,10 @@ export class MondChatService {
     // ---- 入站与唤醒 ----
 
     ingest(event) {
-        const parsed = parseInbound(event, { groupsEnabled: this.global.groups })
+        const parsed = parseInbound(event, {
+            groupsEnabled: this.global.groups,
+            groupWhitelist: this.global.groupWhitelist,
+        })
         if (!parsed) return
         this.memory.append({
             conversation: parsed.conversation,
@@ -770,6 +777,7 @@ export class MondChatService {
             config: {
                 persona: this.global.persona,
                 groups: this.global.groups,
+                groupWhitelist: this.global.groupWhitelist,
                 workspace: this.workspace,
                 language: this.global.language,
                 timezone: this.global.timezone,

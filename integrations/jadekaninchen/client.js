@@ -316,6 +316,9 @@ window.__ModuleLoader__.load({
               timezone: next.config?.timezone ?? '',
               language: next.config?.language ?? 'zh',
               groups: next.config?.groups !== false,
+              groupWhitelist: (Array.isArray(next.config?.groupWhitelist)
+                ? next.config.groupWhitelist
+                : []).join(', '),
             })
           } catch (failure) {
             if (alive) setError(String((failure && failure.message) || failure))
@@ -537,6 +540,14 @@ window.__ModuleLoader__.load({
             checked: draft?.groups !== false,
             onChange: (event) => setDraft({ ...draft, groups: event.target.checked }),
           })),
+        h('div', { style: S.row }, h('div', { style: S.label }, t('groupWhitelist')),
+          h('input', {
+            style: { ...S.input, width: 220 },
+            value: draft?.groupWhitelist ?? '',
+            placeholder: '1, 2, 3',
+            onChange: (event) => setDraft({ ...draft, groupWhitelist: event.target.value }),
+          })),
+        h('div', { style: S.caption }, t('groupWhitelistHint')),
         h('div', { style: S.actions },
           h('button', {
             type: 'button',

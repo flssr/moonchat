@@ -9,6 +9,8 @@
   "disconnected": "未连接",
   "url": "地址",
   "groups": "群聊",
+  "groupWhitelist": "群聊白名单",
+  "groupWhitelistHint": "只接这些群号（G1 或 1），逗号分隔；留空 = 不限",
   "on": "开",
   "off": "关",
   "workspace": "工作目录",

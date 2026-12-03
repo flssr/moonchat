@@ -6,16 +6,19 @@ const TEXT_LIMIT = 2_000
 
 /**
  * 一条 OneBot 12 消息事件 → { conversation, message } | null。
- * 群聊被关掉时直接返回 null（连唤醒都不该发生），空文本也丢。
+ * 群聊被关掉或不在白名单里时直接返回 null（连唤醒都不该发生）；空文本也丢。
+ * 白名单为空数组表示不限制。
  */
-export function parseInbound(event, { groupsEnabled = true } = {}) {
+export function parseInbound(event, { groupsEnabled = true, groupWhitelist = [] } = {}) {
     if (!event || event.type !== 'message') return null
     const group = event.detail_type === 'group'
-    if (group && !groupsEnabled) return null
     const kind = group ? 'group' : 'private'
     const id = String((group ? event.group_id : event.user_id) ?? '')
     const userId = String(event.user_id ?? '')
     if (!id || !userId) return null
+    if (group && (!groupsEnabled || (groupWhitelist.length > 0 && !groupWhitelist.includes(Number(id))))) {
+        return null
+    }
     const text = (event.message ?? [])
         .filter((segment) => segment?.type === 'text')
         .map((segment) => String(segment.data?.text ?? ''))
