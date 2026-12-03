@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Biz 与 Dispatch 共用 Redis DB0
+
+2026-12-04 05:45 CST   [2026-12-03 21:45 UTC]
+
+决策：生产 Compose 把 Biz 的 `SPRING_DATA_REDIS_DATABASE` 从 `1` 改为 `0`，与 Dispatch 的路由同库；路由、限流、去重各自使用独立 key 前缀。
+
+原因：Biz 的 `DispatchRouteStore` 用默认 `StringRedisTemplate` 查 `mondchat:route:*`，而 Dispatch 在 DB0 注册；Biz 配成 DB1 后永远查不到路由，提交后通知静默丢失。表现为所有客户端与 agent 收不到实时消息（未读快照仍正确），测试环境的两个进程默认同一逻辑库，所以没暴露。拆分独立路由连接模板可以保留 DB1 限流，但当前最小修复是同库 + 前缀隔离。
+
 ## Dispatch 事件循环续住进程
 
 2026-12-04 03:40 CST   [2026-12-03 19:40 UTC]
