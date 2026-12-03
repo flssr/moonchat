@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -27,6 +28,7 @@ import org.springframework.http.MediaType;
  * #12–#18 群七条：建群回填 `turms_group_id`、三张表同事务、成员集合与 Turms 投影逐条一致，
  * 以及「成员操作只有真人能做」与群主不能退群。
  */
+@SpringBootTest(properties = "mondchat.turms.enabled=true")
 class RoomApiTest extends ApiTestSupport {
 
     @Autowired

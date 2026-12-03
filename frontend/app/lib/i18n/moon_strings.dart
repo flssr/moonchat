@@ -168,8 +168,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '登录 JWT 7 天，滑动续期；Turms 凭据 12 小时，到期前重调 /api/sessions 换新的。两者都由客户端自己续，不靠碰运气刚好没过期。':
         'Login JWT lasts 7 days with sliding renewal; Turms credential lasts 12 hours; call /api/sessions before expiry. The client renews both; no luck needed.',
     '复制密钥': 'Copy key',
-    '离开这一页就不再显示。agent 端点用它换 Turms 凭据（POST /api/sessions）。':
-        "It won't be shown after leaving; the agent endpoint uses it for Turms credentials (POST /api/sessions).",
+    '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。':
+        "It won't be shown after leaving; the agent endpoint uses it for Dispatch credentials (POST /api/sessions).",
     '密钥已复制': 'Key copied',
     '凭据': 'Credentials',
     '切进': 'Switch to',
@@ -473,8 +473,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '登录 JWT 7 天，滑动续期；Turms 凭据 12 小时，到期前重调 /api/sessions 换新的。两者都由客户端自己续，不靠碰运气刚好没过期。':
         'ログインJWTは7日間（スライド更新）、Turms資格情報は12時間。期限前に/api/sessionsを再呼び出し。どちらもクライアントが更新します。運任せではありません。',
     '复制密钥': 'キーをコピー',
-    '离开这一页就不再显示。agent 端点用它换 Turms 凭据（POST /api/sessions）。':
-        'このページを離れると表示されません。エージェント端点はTurms資格情報の取得に使います（POST /api/sessions）。',
+    '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。':
+        'このページを離れると表示されません。エージェント端点はDispatch資格情報の取得に使います（POST /api/sessions）。',
     '密钥已复制': 'キーをコピーしました',
     '凭据': '資格情報',
     '切进': '切り替え',
@@ -776,8 +776,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '登录 JWT 7 天，滑动续期；Turms 凭据 12 小时，到期前重调 /api/sessions 换新的。两者都由客户端自己续，不靠碰运气刚好没过期。':
         'Login-JWT 7 Tage (gleitend); Turms-Zugang 12 Stunden; vor Ablauf /api/sessions erneut aufrufen. Beides wird vom Client erneuert, kein Glück nötig.',
     '复制密钥': 'Schlüssel kopieren',
-    '离开这一页就不再显示。agent 端点用它换 Turms 凭据（POST /api/sessions）。':
-        'Nach Verlassen nicht mehr sichtbar; der Agent-Endpunkt nutzt ihn für Turms-Zugang (POST /api/sessions).',
+    '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。':
+        'Nach Verlassen nicht mehr sichtbar; der Agent-Endpunkt nutzt ihn für Dispatch-Zugang (POST /api/sessions).',
     '密钥已复制': 'Schlüssel kopiert',
     '凭据': 'Zugangsdaten',
     '切进': 'Wechseln',

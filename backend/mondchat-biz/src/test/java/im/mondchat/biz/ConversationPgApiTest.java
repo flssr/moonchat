@@ -1,0 +1,380 @@
+package im.mondchat.biz;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import im.mondchat.biz.config.DispatchProperties;
+import im.mondchat.biz.dto.message.MessageResponses;
+import im.mondchat.biz.service.dispatch.DispatchFrames;
+import im.mondchat.biz.service.dispatch.DispatchPublisher;
+import im.mondchat.common.ws.ConversationRead;
+import im.mondchat.common.ws.ServerFrame;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.ResultActions;
+
+/** PG 消息主链路：序号、完整状态、可见范围、历史、已读与提交后背压。 */
+class ConversationPgApiTest extends ApiTestSupport {
+
+    @Autowired
+    DispatchFrames frames;
+
+    @Autowired
+    DispatchPublisher publisher;
+
+    @Autowired
+    DispatchProperties dispatchProperties;
+
+    @Test
+    void 并发序号唯一且插入失败回滚不留下空洞() throws Exception {
+        Caller me = newCaller();
+        Caller peer = newCaller();
+        befriend(me, peer);
+        installFailTrigger();
+        try {
+            send(me, peer.accountId(), "fail", "fail-1").andExpect(status().isInternalServerError());
+        } finally {
+            jdbc.execute("drop trigger if exists fail_message on message");
+        }
+
+        List<Integer> codes = racePost("/api/conversations/dm/" + peer.accountId() + "/messages", me.token(),
+                "{\"text\":\"ok\",\"client_message_id\":\"race-1\"}");
+        assertThat(codes).allMatch(code -> code == 201 || code == 409);
+        if (codes.contains(409)) {
+            send(me, peer.accountId(), "ok", "race-2").andExpect(status().isCreated());
+        }
+        String dmKey = Math.min(me.accountId(), peer.accountId()) + ":" + Math.max(me.accountId(), peer.accountId());
+        List<Long> seqs = jdbc.queryForList("""
+                select m.conv_seq from message m join conversation c on c.id=m.conversation_id
+                 where c.dm_key = ? order by m.conv_seq
+                """, Long.class, dmKey);
+        assertThat(seqs).containsExactly(1L, 2L);
+    }
+
+    @Test
+    void 同一群复用唯一room会话且序号连续() throws Exception {
+        Caller owner = newCaller();
+        long roomId = createRoom(owner);
+        sendRoom(owner, roomId, "one", "room-1").andExpect(status().isCreated());
+        sendRoom(owner, roomId, "two", "room-2").andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("select count(*) from conversation where type='room' and room_id=?",
+                Long.class, roomId)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("select last_seq from conversation where type='room' and room_id=?",
+                Long.class, roomId)).isEqualTo(2L);
+    }
+
+    @Test
+    void 完整状态同快照且已读只前进() throws Exception {
+        Caller me = newCaller();
+        Caller peer = newCaller();
+        befriend(me, peer);
+        String first = send(me, peer.accountId(), "one", "one").andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String second = send(peer, me.accountId(), "two", "two").andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String conversationId = JsonPath.read(first, "$.conversation_id");
+        String conversationRef = JsonPath.read(first, "$.conversation_ref");
+        assertThat(conversationRef).isEqualTo(Long.toString(peer.accountId()));
+        assertThat(JsonPath.<String>read(first, "$.conversation.id")).isEqualTo(conversationRef);
+        assertThat(JsonPath.<String>read(first, "$.conversation_type")).isEqualTo("dm");
+        assertThat(conversationId).isNotEqualTo(conversationRef);
+
+        String snapshot = snapshot(me.token());
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].conversation_id"))
+                .isEqualTo(conversationId);
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].conversation_type")).isEqualTo("dm");
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].conversation_ref"))
+                .isEqualTo(conversationRef);
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].latest_seq")).isEqualTo("2");
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].read_seq")).isEqualTo("0");
+        assertThat(((Number) JsonPath.read(snapshot, "$.conversations[0].unread_count")).intValue()).isEqualTo(1);
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].latest_message.message_id"))
+                .isEqualTo(JsonPath.read(second, "$.message_id"));
+
+        String read2 = read(me.token(), "dm", Long.parseLong(conversationRef), "2",
+                JsonPath.read(second, "$.message_id"));
+        assertThat(JsonPath.<String>read(read2, "$.read_seq")).isEqualTo("2");
+        assertThat(((Number) JsonPath.read(read2, "$.unread_count")).intValue()).isZero();
+        String read1 = read(me.token(), "dm", Long.parseLong(conversationRef), "1",
+                JsonPath.read(first, "$.message_id"));
+        assertThat(JsonPath.<String>read(read1, "$.read_seq")).isEqualTo("2");
+    }
+
+    @Test
+    void 新成员visibilityStart大于一且最新消息可为空() throws Exception {
+        Caller owner = newCaller();
+        long roomId = createRoom(owner);
+        Long conversationId = jdbc.queryForObject("""
+                insert into conversation (type, room_id, last_seq) values ('room', ?, 5) returning id
+                """, Long.class, roomId);
+        jdbc.update("""
+                insert into account_conversation_state
+                    (account_id, conversation_id, read_seq, visibility_start_seq)
+                values (?, ?, 0, 6)
+                """, owner.accountId(), conversationId);
+
+        String body = snapshot(owner.token());
+        assertThat(JsonPath.<String>read(body, "$.conversations[0].latest_seq")).isEqualTo("5");
+        assertThat(JsonPath.<String>read(body, "$.conversations[0].read_seq")).isEqualTo("0");
+        assertThat(((Number) JsonPath.read(body, "$.conversations[0].unread_count")).intValue()).isZero();
+        assertThat(JsonPath.<Object>read(body, "$.conversations[0].latest_message")).isNull();
+    }
+
+    @Test
+    void 批量快照返回全部有效会话且历史不推进已读() throws Exception {
+        Caller me = newCaller();
+        Caller one = newCaller();
+        Caller two = newCaller();
+        befriend(me, one);
+        befriend(me, two);
+        String first = send(me, one.accountId(), "1", "1").andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        long conversationRef = Long.parseLong(JsonPath.read(first, "$.conversation_ref"));
+        send(me, one.accountId(), "2", "2").andExpect(status().isCreated());
+        send(me, one.accountId(), "3", "3").andExpect(status().isCreated());
+        send(me, two.accountId(), "other", "other").andExpect(status().isCreated());
+
+        String snapshot = snapshot(me.token());
+        assertThat(JsonPath.<List<?>>read(snapshot, "$.conversations")).hasSize(2);
+        history(me.token(), "dm", conversationRef, null, null)
+                .andExpect(jsonPath("$.messages.length()").value(3))
+                .andExpect(jsonPath("$.messages[0].conversation_type").value("dm"))
+                .andExpect(jsonPath("$.messages[0].conversation_ref").value(Long.toString(conversationRef)));
+        history(me.token(), "dm", conversationRef, "3", null)
+                .andExpect(jsonPath("$.messages.length()").value(2));
+        history(me.token(), "dm", conversationRef, null, "1")
+                .andExpect(jsonPath("$.messages.length()").value(2));
+        String afterHistory = snapshot(me.token());
+        assertThat(JsonPath.<List<String>>read(afterHistory, "$.conversations[*].read_seq"))
+                .containsOnly("0");
+    }
+
+    @Test
+    void DM历史只按规范dmKey查找不把外部ref当内部id() throws Exception {
+        Caller me = newCaller();
+        Caller ref = newCaller();
+        Caller other = newCaller();
+        String collidedDmKey = Math.min(me.accountId(), other.accountId()) + ":"
+                + Math.max(me.accountId(), other.accountId());
+        Long collidedId = jdbc.queryForObject("""
+                insert into conversation (id, type, dm_key, last_seq)
+                values (?, 'dm', ?, 1) returning id
+                """, Long.class, ref.accountId(), collidedDmKey);
+        jdbc.update("""
+                insert into account_conversation_state (account_id, conversation_id)
+                values (?, ?)
+                """, me.accountId(), collidedId);
+        jdbc.update("""
+                insert into message (conversation_id, conv_seq, sender_id, sent_at, content)
+                values (?, 1, ?, now(), 'must-not-leak')
+                """, collidedId, other.accountId());
+
+        history(me.token(), "dm", ref.accountId(), null, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages.length()").value(0));
+    }
+
+    @Test
+    void 对端账号删除后仍可按外部ref读既有DM历史() throws Exception {
+        Caller me = newCaller();
+        Caller peer = newCaller();
+        befriend(me, peer);
+        send(me, peer.accountId(), "kept", "kept").andExpect(status().isCreated());
+        jdbc.update("delete from account_info where account_id=?", peer.accountId());
+        jdbc.update("delete from account where id=?", peer.accountId());
+
+        history(me.token(), "dm", peer.accountId(), null, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages.length()").value(1))
+                .andExpect(jsonPath("$.messages[0].conversation_ref").value(Long.toString(peer.accountId())));
+    }
+
+    @Test
+    void 队列满时已提交发送仍返回201() throws Exception {
+        Caller me = newCaller();
+        Caller peer = newCaller();
+        befriend(me, peer);
+        ExecutorService executor = (ExecutorService) ReflectionTestUtils.getField(publisher, "executor");
+        CountDownLatch release = new CountDownLatch(1);
+        int tasks = dispatchProperties.poolSize() + dispatchProperties.queueCapacity();
+        try {
+            for (int i = 0; i < tasks; i++) {
+                executor.execute(() -> {
+                    try {
+                        release.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+            }
+            send(me, peer.accountId(), "queued", "queued").andExpect(status().isCreated());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void 固定种子乱序完整状态仍自洽且最终快照与SQL一致() throws Exception {
+        Caller me = newCaller();
+        Caller peer = newCaller();
+        befriend(me, peer);
+        List<MessageResponses.ConversationState> states = new ArrayList<>();
+        String messageId = null;
+        for (int i = 1; i <= 4; i++) {
+            String sent = send(me, peer.accountId(), "m" + i, "m" + i).andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            if (i == 2) {
+                messageId = JsonPath.read(sent, "$.message_id");
+            }
+            states.add(stateFromJson(snapshot(me.token())));
+        }
+        states.add(stateFromJson(read(me.token(), "dm", peer.accountId(), "2", messageId), true));
+        states.add(stateFromJson(snapshot(me.token())));
+        Collections.shuffle(states, new Random(20261203L));
+        for (MessageResponses.ConversationState state : states) {
+            ConversationRead event = ServerFrame.parseFrom(frames.read(state)).getConversationRead();
+            assertThat(Long.parseLong(event.getState().getReadSeq()))
+                    .isLessThanOrEqualTo(Long.parseLong(event.getState().getLatestSeq()));
+            assertThat(event.getState().getUnreadCount()).isGreaterThanOrEqualTo(0);
+            if (event.getState().hasLatestMessage()) {
+                assertThat(Long.parseLong(event.getState().getLatestMessage().getConvSeq()))
+                        .isLessThanOrEqualTo(Long.parseLong(event.getState().getLatestSeq()));
+            }
+        }
+
+        MessageResponses.ConversationState latest = stateFromJson(snapshot(me.token()));
+        String dmKey = Math.min(me.accountId(), peer.accountId()) + ":" + Math.max(me.accountId(), peer.accountId());
+        Long conversationDbId = jdbc.queryForObject("select id from conversation where dm_key = ?",
+                Long.class, dmKey);
+        var sql = jdbc.queryForMap("""
+                select c.last_seq, s.read_seq,
+                       (select count(*) from message m
+                         where m.conversation_id=c.id and m.conv_seq>s.read_seq
+                           and m.conv_seq>=s.visibility_start_seq and m.sender_id<>?) as unread_count,
+                       (select max(m.conv_seq) from message m
+                         where m.conversation_id=c.id and m.conv_seq>=s.visibility_start_seq) as latest_visible
+                  from conversation c join account_conversation_state s
+                    on s.conversation_id=c.id and s.account_id=?
+                 where c.id=?
+                """, me.accountId(), me.accountId(), conversationDbId);
+        assertThat(latest.latestSeq()).isEqualTo(sql.get("last_seq").toString());
+        assertThat(latest.readSeq()).isEqualTo(sql.get("read_seq").toString());
+        assertThat(latest.unreadCount()).isEqualTo(((Number) sql.get("unread_count")).longValue());
+        if (sql.get("latest_visible") != null) {
+            assertThat(latest.latestMessage().convSeq()).isEqualTo(sql.get("latest_visible").toString());
+        }
+    }
+
+    private MessageResponses.ConversationState stateFromJson(String json) {
+        return stateFromJson(json, false);
+    }
+
+    private MessageResponses.ConversationState stateFromJson(String json, boolean readEvent) {
+        String prefix = readEvent ? "$" : "$.conversations[0]";
+        Object latest = JsonPath.read(json, prefix + ".latest_message");
+        MessageResponses.Message latestMessage = null;
+        if (latest instanceof java.util.Map<?, ?> map) {
+            latestMessage = new MessageResponses.Message(
+                    map.get("message_id").toString(), map.get("conversation_id").toString(),
+                    map.get("conv_seq").toString(), map.get("sender_id").toString(),
+                    (String) map.get("client_message_id"), (String) map.get("text"),
+                    java.time.Instant.parse(map.get("sent_at").toString()),
+                    (String) map.get("conversation_type"), (String) map.get("conversation_ref"));
+        }
+        return new MessageResponses.ConversationState(
+                JsonPath.read(json, prefix + ".conversation_id"),
+                JsonPath.read(json, prefix + ".read_seq"),
+                JsonPath.read(json, prefix + ".latest_seq"),
+                ((Number) JsonPath.read(json, prefix + ".unread_count")).longValue(),
+                latestMessage,
+                JsonPath.read(json, prefix + ".conversation_type"),
+                JsonPath.read(json, prefix + ".conversation_ref"));
+    }
+
+    private ResultActions send(Caller me, long peerId, String text, String clientMessageId) throws Exception {
+        return mockMvc.perform(post("/api/conversations/dm/" + peerId + "/messages")
+                .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"}".formatted(text, clientMessageId)));
+    }
+
+    private ResultActions sendRoom(Caller me, long roomId, String text, String clientMessageId) throws Exception {
+        return mockMvc.perform(post("/api/conversations/room/" + roomId + "/messages")
+                .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"}".formatted(text, clientMessageId)));
+    }
+
+    private String snapshot(String token) throws Exception {
+        return mockMvc.perform(get("/api/conversations/unread-snapshot")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    private String read(String token, String type, long id, String seq, String messageId) throws Exception {
+        return mockMvc.perform(post("/api/conversations/" + type + "/" + id + "/read")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"read_seq\":\"%s\",\"read_message_id\":\"%s\"}".formatted(seq, messageId)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    private ResultActions history(String token, String type, long id, String before, String after)
+            throws Exception {
+        String query = (before == null ? "" : "before_seq=" + before)
+                + (after == null ? "" : (before == null ? "" : "&") + "after_seq=" + after);
+        return mockMvc.perform(get("/api/conversations/" + type + "/" + id + "/messages" + "?" + query)
+                .header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
+    private void installFailTrigger() {
+        jdbc.execute("""
+                create or replace function fail_message() returns trigger as $$
+                begin
+                    if new.content = 'fail' then raise exception 'forced failure'; end if;
+                    return new;
+                end;
+                $$ language plpgsql
+                """);
+        jdbc.execute("create trigger fail_message before insert on message for each row execute function fail_message()");
+    }
+
+    private long createRoom(Caller owner) throws Exception {
+        String body = mockMvc.perform(post("/api/rooms")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"room\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return ((Number) JsonPath.read(body, "$.room_id")).longValue();
+    }
+
+    private void befriend(Caller one, Caller another) throws Exception {
+        mockMvc.perform(post("/api/friendships")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(one.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"peer_account_id\":%d}".formatted(another.accountId())))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/friendships/" + one.accountId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(another.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"accept\"}"))
+                .andExpect(status().isOk());
+    }
+}

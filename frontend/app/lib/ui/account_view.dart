@@ -286,7 +286,7 @@ class _AccountViewState extends State<AccountView> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              context.tr('离开这一页就不再显示。agent 端点用它换 Turms 凭据（POST /api/sessions）。'),
+                              context.tr('离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。'),
                               style: TextStyle(fontSize: 11, height: 1.5, color: p.ink3),
                             ),
                           ],

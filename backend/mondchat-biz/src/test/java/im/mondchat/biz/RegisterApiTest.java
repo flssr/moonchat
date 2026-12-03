@@ -9,9 +9,11 @@ import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 
 /** #1 注册：两行同事务、Turms 用户按这个 id 建、失败回滚、入口校验。 */
+@SpringBootTest(properties = "mondchat.turms.enabled=true")
 class RegisterApiTest extends ApiTestSupport {
 
     @Test

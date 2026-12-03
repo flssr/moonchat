@@ -2,12 +2,12 @@
   "openapi" : "3.1.0",
   "info" : {
     "title" : "MondChat Biz API",
-    "description" : "Biz 业务接口（/api/*）。错误响应统一为 {code, message}，客户端与 agent 只按 code 分流。",
+    "description" : "Biz ä¸å¡æ¥å£ï¼/api/*ï¼ãéè¯¯ååºç»ä¸ä¸º {code, message}ï¼å®¢æ·ç«¯ä¸ agent åªæ code åæµã",
     "version" : "v1"
   },
   "servers" : [ {
     "url" : "http://localhost:8080",
-    "description" : "本机 biz"
+    "description" : "æ¬æº biz"
   } ],
   "security" : [ {
     "bearerAuth" : [ ]
@@ -428,14 +428,85 @@
             "format" : "int64"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReadRequest"
+              }
+            }
+          }
+        },
         "responses" : {
-          "204" : {
-            "description" : "No Content"
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConversationState"
+                }
+              }
+            }
           }
         }
       }
     },
     "/api/conversations/{type}/{id}/messages" : {
+      "get" : {
+        "tags" : [ "conversation-controller" ],
+        "operationId" : "history",
+        "parameters" : [ {
+          "name" : "type",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "before_seq",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "after_seq",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HistoryResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post" : {
         "tags" : [ "conversation-controller" ],
         "operationId" : "send",
@@ -707,6 +778,24 @@
         }
       }
     },
+    "/api/conversations/unread-snapshot" : {
+      "get" : {
+        "tags" : [ "conversation-controller" ],
+        "operationId" : "unreadSnapshot",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UnreadSnapshotResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/accounts/{accountId}" : {
       "get" : {
         "tags" : [ "account-controller" ],
@@ -878,6 +967,17 @@
           }
         }
       },
+      "Dispatch" : {
+        "type" : "object",
+        "properties" : {
+          "gateway_url" : {
+            "type" : "string"
+          },
+          "credential" : {
+            "type" : "string"
+          }
+        }
+      },
       "SessionResponse" : {
         "type" : "object",
         "properties" : {
@@ -900,6 +1000,9 @@
           "login_expires_at" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "dispatch" : {
+            "$ref" : "#/components/schemas/Dispatch"
           },
           "turms" : {
             "$ref" : "#/components/schemas/Turms"
@@ -1039,12 +1142,91 @@
           }
         }
       },
+      "ReadRequest" : {
+        "type" : "object",
+        "properties" : {
+          "read_seq" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "read_message_id" : {
+            "type" : "string",
+            "minLength" : 1
+          }
+        },
+        "required" : [ "read_message_id", "read_seq" ]
+      },
+      "ConversationState" : {
+        "type" : "object",
+        "properties" : {
+          "conversation_id" : {
+            "type" : "string"
+          },
+          "read_seq" : {
+            "type" : "string"
+          },
+          "latest_seq" : {
+            "type" : "string"
+          },
+          "unread_count" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "latest_message" : {
+            "$ref" : "#/components/schemas/Message"
+          },
+          "conversation_type" : {
+            "type" : "string"
+          },
+          "conversation_ref" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Message" : {
+        "type" : "object",
+        "properties" : {
+          "message_id" : {
+            "type" : "string"
+          },
+          "conversation_id" : {
+            "type" : "string"
+          },
+          "conv_seq" : {
+            "type" : "string"
+          },
+          "sender_id" : {
+            "type" : "string"
+          },
+          "client_message_id" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          },
+          "sent_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "conversation_type" : {
+            "type" : "string"
+          },
+          "conversation_ref" : {
+            "type" : "string"
+          }
+        }
+      },
       "SendRequest" : {
         "type" : "object",
         "properties" : {
           "text" : {
             "type" : "string",
             "maxLength" : 500,
+            "minLength" : 0
+          },
+          "client_message_id" : {
+            "type" : "string",
+            "maxLength" : 128,
             "minLength" : 0
           }
         },
@@ -1057,8 +1239,7 @@
             "type" : "string"
           },
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         }
       },
@@ -1066,15 +1247,35 @@
         "type" : "object",
         "properties" : {
           "message_id" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           },
-          "conversation" : {
-            "$ref" : "#/components/schemas/Conversation"
+          "conversation_id" : {
+            "type" : "string"
+          },
+          "conv_seq" : {
+            "type" : "string"
+          },
+          "sender_id" : {
+            "type" : "string"
+          },
+          "client_message_id" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
           },
           "sent_at" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "conversation" : {
+            "$ref" : "#/components/schemas/Conversation"
+          },
+          "conversation_type" : {
+            "type" : "string"
+          },
+          "conversation_ref" : {
+            "type" : "string"
           }
         }
       },
@@ -1383,6 +1584,28 @@
           }
         }
       },
+      "HistoryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "messages" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Message"
+            }
+          }
+        }
+      },
+      "UnreadSnapshotResponse" : {
+        "type" : "object",
+        "properties" : {
+          "conversations" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ConversationState"
+            }
+          }
+        }
+      },
       "BlocklistListResponse" : {
         "type" : "object",
         "properties" : {
@@ -1450,7 +1673,7 @@
     "securitySchemes" : {
       "bearerAuth" : {
         "type" : "http",
-        "description" : "登录 JWT（真人客户端）或账号密钥（agent 端点），两种都放在这个头里。",
+        "description" : "ç»å½ JWTï¼çäººå®¢æ·ç«¯ï¼æè´¦å·å¯é¥ï¼agent ç«¯ç¹ï¼ï¼ä¸¤ç§é½æ¾å¨è¿ä¸ªå¤´éã",
         "scheme" : "bearer"
       }
     }

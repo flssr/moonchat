@@ -16,6 +16,7 @@ import im.mondchat.biz.mapper.account.AccountInfoMapper;
 import im.mondchat.biz.mapper.room.AccountRoomMapper;
 import im.mondchat.biz.mapper.room.RoomInfoMapper;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
+import im.mondchat.biz.mapper.message.ConversationMapper;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.room.RoomService;
@@ -29,6 +30,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -53,7 +55,8 @@ public class RoomServiceImpl implements RoomService {
     private final AccountInfoMapper accountInfoMapper;
     private final AccountLockService accountLocks;
     private final FriendshipService friendshipService;
-    private final RoomProjectionService projectionService;
+    private final ObjectProvider<RoomProjectionService> projectionService;
+    private final ConversationMapper conversationMapper;
     private final ProjectionEvents projectionEvents;
 
     /** 「群主一定是成员」是事务产物：群、群主的成员行、镜像行一次写完，再投影。 */
@@ -262,7 +265,10 @@ public class RoomServiceImpl implements RoomService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                projectionService.reconcile(roomId);
+                RoomProjectionService projection = projectionService.getIfAvailable();
+                if (projection != null) {
+                    projection.reconcile(roomId);
+                }
             }
         });
     }
@@ -288,6 +294,7 @@ public class RoomServiceImpl implements RoomService {
             } catch (DuplicateKeyException e) {
                 throw ApiException.conflict("这个账号已经在群里");
             }
+            conversationMapper.resetRoomVisibility(accountId, roomId);
             return;
         }
         roomMemberMapper.update(null, new LambdaUpdateWrapper<RoomMember>()
@@ -300,6 +307,7 @@ public class RoomServiceImpl implements RoomService {
                 .eq(AccountRoom::getRoomId, roomId)
                 .set(AccountRoom::getJoinedAt, now)
                 .set(AccountRoom::getDeletedAt, null));
+        conversationMapper.resetRoomVisibility(accountId, roomId);
     }
 
     /** 退群与被移除是同一件事：两张成员表同事务写同一个 tombstone 时间。 */

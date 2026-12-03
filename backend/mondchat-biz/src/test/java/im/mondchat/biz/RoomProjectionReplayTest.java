@@ -9,6 +9,7 @@ import im.mondchat.biz.service.turms.RoomProjectionService;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
@@ -16,6 +17,7 @@ import org.springframework.http.MediaType;
  * 投影失败不回滚业务写，`pending` 被重放收敛（docs/truth/backend/room.md）。
  * 重放器在测试里手动调一次，不靠 30 秒的定时器。
  */
+@SpringBootTest(properties = "mondchat.turms.enabled=true")
 class RoomProjectionReplayTest extends ApiTestSupport {
 
     @Autowired

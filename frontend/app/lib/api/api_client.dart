@@ -77,7 +77,7 @@ class ApiException implements Exception {
   String toString() => 'ApiException($code/$statusCode): $message';
 }
 
-/// `/api/*` 路由的唯一调用点；消息发送与已读改走 Turms，其余 REST 动作都经这里。
+/// `/api/*` 路由的唯一调用点；消息、历史与已读也走这里，实时下行走 Dispatch。
 /// 路径与字段名以 controller、DTO 与运行时 OpenAPI 为准。
 class ApiClient {
   ApiClient({String? baseUrl, http.Client? client})
@@ -219,6 +219,78 @@ class ApiClient {
   Future<LoginResult> refresh(String token) async {
     final json = await _send('POST', '/api/auth/refresh', token: token);
     return LoginResult.fromJson(json);
+  }
+
+  // —— 消息、历史与已读（`docs/truth/frontend/dispatch-client.md`）——
+
+  /// READY 后先进入 SYNCING，再拉这份完整状态；只给快照，不负责补历史。
+  Future<List<ConversationState>> unreadSnapshot(String token) async {
+    final json = await _send('GET', '/api/conversations/unread-snapshot', token: token);
+    return ((json['conversations'] as List<dynamic>?) ?? const <dynamic>[])
+        .cast<Map<String, dynamic>>()
+        .map(ConversationState.fromJson)
+        .toList(growable: false);
+  }
+
+  /// 发消息仍走 REST；返回体是已提交的消息（不是对端已收到）。
+  Future<MessageRecord> sendMessage({
+    required String token,
+    required String conversationType,
+    required String conversationRef,
+    required String text,
+    required String clientMessageId,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/conversations/$conversationType/$conversationRef/messages',
+      token: token,
+      body: <String, Object?>{'text': text, 'client_message_id': clientMessageId},
+    );
+    return MessageRecord.fromJson(json);
+  }
+
+  /// `before_seq` 向更早翻页（不含游标本身）；`after_seq` 修缺口、向新同步。
+  Future<List<MessageRecord>> history({
+    required String token,
+    required String conversationType,
+    required String conversationRef,
+    int? beforeSeq,
+    int? afterSeq,
+    int limit = 50,
+  }) async {
+    final Map<String, String> query = <String, String>{'limit': '$limit'};
+    if (beforeSeq != null) {
+      query['before_seq'] = '$beforeSeq';
+    } else if (afterSeq != null) {
+      query['after_seq'] = '$afterSeq';
+    }
+    final json = await _send(
+      'GET',
+      '/api/conversations/$conversationType/$conversationRef/messages',
+      token: token,
+      query: query,
+    );
+    return ((json['messages'] as List<dynamic>?) ?? const <dynamic>[])
+        .cast<Map<String, dynamic>>()
+        .map(MessageRecord.fromJson)
+        .toList(growable: false);
+  }
+
+  /// 已读只前进；返回完整状态，客户端按它整体替换本地会话状态。
+  Future<ConversationState> markRead({
+    required String token,
+    required String conversationType,
+    required String conversationRef,
+    required int readSeq,
+    required String readMessageId,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/conversations/$conversationType/$conversationRef/read',
+      token: token,
+      body: <String, Object?>{'read_seq': '$readSeq', 'read_message_id': readMessageId},
+    );
+    return ConversationState.fromJson(json);
   }
 
   // —— 账号与归属 ——

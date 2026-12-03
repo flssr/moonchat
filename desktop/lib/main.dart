@@ -8,7 +8,6 @@ import 'package:mondchat/state/app_state.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'notifier.dart';
-import 'realtime.dart';
 import 'shell.dart';
 import 'storage.dart';
 
@@ -48,7 +47,6 @@ Future<void> main() async {
   // AppState 的生命周期就是进程本身，桌面入口自己持有，不交给 MondChatApp 释放。
   final AppState state = AppState(
     api: ApiClient(baseUrl: _apiBase),
-    realtime: DesktopRealtime(),
     store: settings,
     session: DesktopSessionStore(),
     cache: DesktopMessageCacheStore(),

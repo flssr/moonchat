@@ -4,40 +4,50 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import im.mondchat.biz.auth.CurrentAccount;
 import im.mondchat.biz.client.turms.TurmsAdminClient;
 import im.mondchat.biz.common.ApiException;
+import im.mondchat.biz.config.MessageProperties;
 import im.mondchat.biz.dto.message.MessageRequests;
 import im.mondchat.biz.dto.message.MessageResponses;
+import im.mondchat.biz.entity.AccountInfo;
+import im.mondchat.biz.entity.ChatMessage;
+import im.mondchat.biz.entity.Conversation;
 import im.mondchat.biz.entity.RoomInfo;
 import im.mondchat.biz.entity.RoomMember;
 import im.mondchat.biz.mapper.account.AccountInfoMapper;
+import im.mondchat.biz.mapper.message.AccountConversationStateMapper;
+import im.mondchat.biz.mapper.message.ConversationMapper;
+import im.mondchat.biz.mapper.message.MessageMapper;
+import im.mondchat.biz.mapper.message.row.ConversationStateRow;
 import im.mondchat.biz.mapper.room.RoomInfoMapper;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
 import im.mondchat.biz.service.blocklist.BlocklistService;
+import im.mondchat.biz.service.dispatch.DispatchPublisher;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountRateLimiter;
 import im.mondchat.biz.service.limiter.ConversationRateLimiter;
 import im.mondchat.biz.service.message.MessageService;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/**
- * 写入网关。这里的每一行都在 `docs/truth/backend/messaging.md` 的校验顺序上：认证凭据（解析器已给出）
- * → 归属（发送者只取自凭据）→ 会话解析 → 授权事实（现查 PG）→ 限流（只有 `agent` 来源进桶）
- * → 来源标记写日志 → 交出去。**PG 零写入**：消息只在 Turms，没有副本、没有发送记录表。
- */
+/** PG 消息、历史、已读与完整状态；Redis/gRPC 只出现在提交之后。 */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class MessageServiceImpl implements MessageService {
 
     private static final String ROOM = "room";
     private static final String DM = "dm";
     private static final String FROZEN = "frozen";
-
-    /** 一次运行内的自增，和毫秒时间戳拼成消息 id：不缓存历史 id、不排队，所以不积压内存。 */
-    private static final AtomicLong SEQUENCE = new AtomicLong();
+    private static final String DEDUPE_PREFIX = "mondchat:message:dedupe:";
+    private static final AtomicLong LEGACY_SEQUENCE = new AtomicLong();
 
     private final RoomInfoMapper roomInfoMapper;
     private final RoomMemberMapper roomMemberMapper;
@@ -46,102 +56,377 @@ public class MessageServiceImpl implements MessageService {
     private final BlocklistService blocklistService;
     private final AccountRateLimiter accountRateLimiter;
     private final ConversationRateLimiter conversationRateLimiter;
-    private final TurmsAdminClient turmsAdmin;
+    private final ObjectProvider<TurmsAdminClient> turmsAdmin;
+    private final TransactionTemplate transactions;
+    private final ConversationMapper conversationMapper;
+    private final MessageMapper messageMapper;
+    private final AccountConversationStateMapper stateMapper;
+    private final StringRedisTemplate redis;
+    private final MessageProperties properties;
+    private final DispatchPublisher dispatch;
+
+    public MessageServiceImpl(RoomInfoMapper roomInfoMapper, RoomMemberMapper roomMemberMapper,
+            AccountInfoMapper accountInfoMapper, FriendshipService friendshipService,
+            BlocklistService blocklistService, AccountRateLimiter accountRateLimiter,
+            ConversationRateLimiter conversationRateLimiter, ObjectProvider<TurmsAdminClient> turmsAdmin,
+            PlatformTransactionManager transactionManager, ConversationMapper conversationMapper,
+            MessageMapper messageMapper, AccountConversationStateMapper stateMapper,
+            StringRedisTemplate redis, MessageProperties properties, DispatchPublisher dispatch) {
+        this.roomInfoMapper = roomInfoMapper;
+        this.roomMemberMapper = roomMemberMapper;
+        this.accountInfoMapper = accountInfoMapper;
+        this.friendshipService = friendshipService;
+        this.blocklistService = blocklistService;
+        this.accountRateLimiter = accountRateLimiter;
+        this.conversationRateLimiter = conversationRateLimiter;
+        this.turmsAdmin = turmsAdmin;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.conversationMapper = conversationMapper;
+        this.messageMapper = messageMapper;
+        this.stateMapper = stateMapper;
+        this.redis = redis;
+        this.properties = properties;
+        this.dispatch = dispatch;
+    }
 
     @Override
     public MessageResponses.SendResponse send(CurrentAccount me, String conversationType, long conversationId,
             MessageRequests.SendRequest request, String senderDeviceType, String senderIp) {
-        // 归属：发送者就是凭据认证出的账号，请求体里没有、也不接受自报的 sender
-        long senderId = me.accountId();
-        if (FROZEN.equals(accountInfoMapper.selectById(senderId).getStatus())) {
+        boolean group = type(conversationType).equals(ROOM);
+        authorize(me, group, conversationId);
+        if (me.source() == CurrentAccount.Source.AGENT) {
+            accountRateLimiter.check(me.accountId());
+            conversationRateLimiter.check(me.accountId(), conversationType, conversationId);
+        }
+        if (!properties.pgEnabled()) {
+            return legacySend(me, group, conversationId, request, senderDeviceType, senderIp);
+        }
+
+        String dedupeKey = request.clientMessageId() == null ? null
+                : DEDUPE_PREFIX + me.accountId() + ":" + conversationType + ":" + conversationId + ":"
+                        + request.clientMessageId();
+        boolean reserved = reserve(dedupeKey);
+        if (!reserved) {
+            throw ApiException.conflict("client_message_id 已使用");
+        }
+        try {
+            return transactions.execute(status -> {
+                Conversation conversation = ensureConversation(me.accountId(), group, conversationId);
+                List<Long> recipients = recipients(conversation, me.accountId(), group);
+                long visibilityStart = group ? conversation.getLastSeq() + 1 : 1;
+                recipients.forEach(accountId -> conversationMapper.ensureState(accountId, conversation.getId(),
+                        visibilityStart));
+
+                Long seq = conversationMapper.nextSeq(conversation.getId());
+                if (seq == null) {
+                    throw ApiException.notFound("会话不存在");
+                }
+                ChatMessage row = ChatMessage.builder()
+                        .conversationId(conversation.getId())
+                        .convSeq(seq)
+                        .senderId(me.accountId())
+                        .clientMessageId(request.clientMessageId())
+                        .sentAt(OffsetDateTime.now())
+                        .content(request.text())
+                        .build();
+                messageMapper.insert(row);
+                String type = conversation.getType();
+                long ref = group ? conversation.getRoomId() : conversationId;
+                MessageResponses.Message message = dto(row, type, Long.toString(ref));
+                dispatch.message(message, type, ref, recipients);
+                return MessageResponses.SendResponse.from(message,
+                        new MessageResponses.Conversation(type, Long.toString(ref)));
+            });
+        } catch (RuntimeException e) {
+            release(dedupeKey);
+            throw e;
+        }
+    }
+
+    @Override
+    public MessageResponses.ConversationState markRead(CurrentAccount me, String conversationType,
+            long conversationId, MessageRequests.ReadRequest request) {
+        String type = type(conversationType);
+        if (!properties.pgEnabled()) {
+            legacyMarkRead(me, type.equals(ROOM), conversationId);
+            return null;
+        }
+        return transactions.execute(status -> {
+            Conversation conversation = accessibleConversation(me.accountId(), type, conversationId);
+            Long visibility = stateMapper.visibilityStart(me.accountId(), conversation.getId());
+            if (visibility == null) {
+                throw ApiException.notFound("会话不可见");
+            }
+            long latest = conversation.getLastSeq() == null ? 0 : conversation.getLastSeq();
+            long candidate;
+            long messageId;
+            if (request == null) {
+                candidate = latest;
+                ChatMessage latestMessage = latestVisible(conversation.getId(), visibility);
+                messageId = latestMessage == null ? 0 : latestMessage.getMessageId();
+            } else {
+                candidate = parsePositive(request.readSeq(), "read_seq", true);
+                messageId = parsePositive(request.readMessageId(), "read_message_id", false);
+                ChatMessage message = messageMapper.selectById(messageId);
+                if (message == null || !message.getConversationId().equals(conversation.getId())
+                        || !message.getConvSeq().equals(candidate) || candidate < visibility
+                        || candidate > latest) {
+                    throw ApiException.validationFailed("read_message_id", "已读消息不属于会话或不在可见范围");
+                }
+            }
+            if (candidate > 0 && messageId > 0) {
+                stateMapper.advanceRead(me.accountId(), conversation.getId(), candidate, messageId);
+            }
+            MessageResponses.ConversationState state = state(me.accountId(), type, conversation.getId());
+            dispatch.read(state, me.accountId());
+            return state;
+        });
+    }
+
+    @Override
+    public MessageResponses.HistoryResponse history(CurrentAccount me, String conversationType,
+            long conversationId, Long beforeSeq, Long afterSeq, int limit) {
+        if (beforeSeq != null && afterSeq != null) {
+            throw ApiException.validationFailed("before_seq", "before_seq 与 after_seq 只能给一个");
+        }
+        if (beforeSeq != null && beforeSeq < 1 || afterSeq != null && afterSeq < 0) {
+            throw ApiException.validationFailed("before_seq", "序号范围不合法");
+        }
+        if (limit < 1 || limit > 100) {
+            throw ApiException.validationFailed("limit", "limit 取 1..100");
+        }
+        String type = type(conversationType);
+        return transactions.execute(status -> {
+            Conversation conversation = accessibleConversation(me.accountId(), type, conversationId);
+            Long visibility = stateMapper.visibilityStart(me.accountId(), conversation.getId());
+            if (visibility == null) {
+                throw ApiException.notFound("会话不可见");
+            }
+            List<ChatMessage> rows = afterSeq == null
+                    ? messageMapper.historyBefore(conversation.getId(), visibility, beforeSeq, limit)
+                    : messageMapper.historyAfter(conversation.getId(), visibility, afterSeq, limit);
+            String ref = type.equals(ROOM) ? Long.toString(conversation.getRoomId())
+                    : dmRef(conversation.getDmKey(), me.accountId());
+            return new MessageResponses.HistoryResponse(rows.stream()
+                    .map(row -> dto(row, type, ref)).toList());
+        });
+    }
+
+    @Override
+    public List<MessageResponses.ConversationState> unreadSnapshot(CurrentAccount me) {
+        return conversationMapper.states(me.accountId()).stream().map(row -> state(me.accountId(), row)).toList();
+    }
+
+    private void authorize(CurrentAccount me, boolean group, long id) {
+        AccountInfo sender = accountInfoMapper.selectById(me.accountId());
+        if (sender == null) {
+            throw ApiException.unauthenticated();
+        }
+        if (FROZEN.equals(sender.getStatus())) {
             throw ApiException.accountFrozen();
         }
-
-        // 会话解析：目标必须存在，`dm` 的对端不能是自己
-        boolean groupMessage = switch (conversationType) {
-            case ROOM -> true;
-            case DM -> false;
-            default -> throw ApiException.validationFailed("type", "type 只能是 room 或 dm");
-        };
-        // 群消息的投递句柄是 Turms 生成的 group id；对外标识始终是 `room_info.id`。
-        Long turmsGroupId = groupMessage ? resolveRoom(conversationId).getTurmsGroupId() : null;
-        if (!groupMessage) {
-            resolvePeer(me, conversationId);
-        }
-
-        // 授权事实：群看 `room_member` 的有效行，私聊看 `friendship`（现查 PG，没有缓存）
-        // 投递目标在群分支里落到 Turms 的 group id，私聊就是会话 id；sendMessage 只拿基本类型。
-        long targetId = conversationId;
-        if (groupMessage) {
-            requireRoomMember(conversationId, senderId);
-            // 群还在 pending 时投影没回填投递句柄：跳过 Turms，别拿 room_id 当 group id 去撞。
-            if (turmsGroupId == null) {
-                throw ApiException.upstreamUnavailable();
-            }
-            targetId = turmsGroupId;
+        if (group) {
+            resolveRoom(id);
+            requireRoomMember(id, me.accountId());
         } else {
-            // 拉黑只断「被拉黑方 → 拉黑方」：对端拉黑了我才拒，我拉黑了对方照样能发
-            if (blocklistService.hasBlocked(conversationId, senderId)) {
+            resolvePeer(me, id);
+            if (blocklistService.hasBlocked(id, me.accountId())) {
                 throw ApiException.blocked();
             }
-            if (!friendshipService.areFriends(senderId, conversationId)) {
+            if (!friendshipService.areFriends(me.accountId(), id)) {
                 throw ApiException.notFriend();
             }
         }
-
-        // 限流：只有 agent 来源进桶，两级逐级更小；本人的发言不进任何 agent 桶
-        if (me.source() == CurrentAccount.Source.AGENT) {
-            accountRateLimiter.check(senderId);
-            conversationRateLimiter.check(senderId, conversationType, conversationId);
-        }
-
-        // 来源标记只进结构化日志，不作权限判定（V1 不建审计表）
-        log.info("发言：accountId={} source={} conversation={}:{}", senderId, me.source(), conversationType,
-                conversationId);
-
-        long messageId = nextMessageId();
-        OffsetDateTime sentAt = OffsetDateTime.now();
-        turmsAdmin.sendMessage(messageId, senderId, senderDeviceType, groupMessage, targetId, request.text(),
-                senderIp);
-        return new MessageResponses.SendResponse(messageId,
-                new MessageResponses.Conversation(conversationType, conversationId), sentAt.toInstant());
     }
 
-    /**
-     * #37 已读上报：`dm` 只校验对端存在且不是自己（删好友后角标仍要能清，所以不查 friendship、
-     * 不查黑名单）；`room` 校验有效成员，键用 `turms_group_id`，取不到与发言同口径 503。
-     * 冻结**不拦**：它只改自己的读游标、不产生对他人的可见状态，拦了只会让角标永久挂着。
-     */
-    @Override
-    public void markRead(CurrentAccount me, String conversationType, long conversationId) {
-        long accountId = me.accountId();
-        boolean groupMessage = switch (conversationType) {
-            case ROOM -> true;
-            case DM -> false;
-            default -> throw ApiException.validationFailed("type", "type 只能是 room 或 dm");
-        };
-        long targetId = conversationId;
-        if (groupMessage) {
-            Long turmsGroupId = resolveRoom(conversationId).getTurmsGroupId();
-            requireRoomMember(conversationId, accountId);
+    private Conversation ensureConversation(long accountId, boolean group, long externalId) {
+        Conversation conversation;
+        if (group) {
+            conversationMapper.ensureRoom(externalId);
+            conversation = conversationMapper.selectOne(new LambdaQueryWrapper<Conversation>()
+                    .eq(Conversation::getType, ROOM).eq(Conversation::getRoomId, externalId));
+        } else {
+            String dmKey = dmKey(accountId, externalId);
+            conversationMapper.ensureDm(dmKey);
+            conversation = conversationMapper.selectOne(new LambdaQueryWrapper<Conversation>()
+                    .eq(Conversation::getType, DM).eq(Conversation::getDmKey, dmKey));
+        }
+        if (conversation == null) {
+            throw ApiException.notFound("会话不存在");
+        }
+        return conversation;
+    }
+
+    private Conversation accessibleConversation(long accountId, String type, long externalId) {
+        if (type.equals(ROOM)) {
+            resolveRoom(externalId);
+            requireRoomMember(externalId, accountId);
+            Conversation conversation = ensureConversation(accountId, true, externalId);
+            long visibility = conversation.getLastSeq() + 1;
+            conversationMapper.ensureState(accountId, conversation.getId(), visibility);
+            return conversation;
+        }
+        if (externalId == accountId) {
+            throw ApiException.validationFailed("id", "不能给自己发私聊");
+        }
+        String dmKey = dmKey(accountId, externalId);
+        Conversation conversation = conversationMapper.selectOne(new LambdaQueryWrapper<Conversation>()
+                .eq(Conversation::getType, DM).eq(Conversation::getDmKey, dmKey));
+        if (conversation == null) {
+            if (accountInfoMapper.selectById(externalId) == null) {
+                throw ApiException.notFound("会话不存在");
+            }
+            resolvePeer(accountId, externalId);
+            conversation = ensureConversation(accountId, false, externalId);
+        }
+        conversationMapper.ensureState(accountId, conversation.getId(), 1);
+        if (stateMapper.visibilityStart(accountId, conversation.getId()) == null) {
+            throw ApiException.notFound("会话不存在");
+        }
+        return conversation;
+    }
+
+    private List<Long> recipients(Conversation conversation, long senderId, boolean group) {
+        Set<Long> ids = new LinkedHashSet<>();
+        ids.add(senderId);
+        if (group) {
+            roomMemberMapper.selectList(new LambdaQueryWrapper<RoomMember>()
+                            .eq(RoomMember::getRoomId, conversation.getRoomId())
+                            .isNull(RoomMember::getDeletedAt))
+                    .forEach(member -> ids.add(member.getAccountId()));
+        } else {
+            String[] peers = conversation.getDmKey().split(":");
+            ids.add(Long.parseLong(peers[0]));
+            ids.add(Long.parseLong(peers[1]));
+        }
+        return List.copyOf(ids);
+    }
+
+    private ChatMessage latestVisible(long conversationId, long visibility) {
+        List<ChatMessage> rows = messageMapper.historyBefore(conversationId, visibility, null, 1);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private MessageResponses.ConversationState state(long accountId, String type, long conversationId) {
+        ConversationStateRow row = conversationMapper.state(accountId, type, conversationId);
+        if (row == null) {
+            throw ApiException.notFound("会话不存在");
+        }
+        return state(accountId, row);
+    }
+
+    private MessageResponses.ConversationState state(long accountId, ConversationStateRow row) {
+        String ref = row.getType().equals(ROOM) ? Long.toString(row.getRoomId())
+                : dmRef(row.getDmKey(), accountId);
+        MessageResponses.Message latest = row.getLatestMessageId() == null ? null
+                : new MessageResponses.Message(Long.toString(row.getLatestMessageId()),
+                        Long.toString(row.getLatestConversationId()), Long.toString(row.getLatestConvSeq()),
+                        Long.toString(row.getLatestSenderId()), row.getLatestClientMessageId(),
+                        row.getLatestText(), row.getLatestSentAt().toInstant(), row.getType(), ref);
+        long read = row.getReadSeq() == null ? 0 : row.getReadSeq();
+        long latestSeq = row.getLatestSeq() == null ? 0 : row.getLatestSeq();
+        return new MessageResponses.ConversationState(Long.toString(row.getConversationId()),
+                Long.toString(Math.min(read, latestSeq)), Long.toString(latestSeq),
+                row.getUnreadCount() == null ? 0 : row.getUnreadCount(), latest, row.getType(), ref);
+    }
+
+    private MessageResponses.Message dto(ChatMessage row, String type, String ref) {
+        return new MessageResponses.Message(Long.toString(row.getMessageId()),
+                Long.toString(row.getConversationId()), Long.toString(row.getConvSeq()),
+                Long.toString(row.getSenderId()), row.getClientMessageId(), row.getContent(),
+                row.getSentAt().toInstant(), type, ref);
+    }
+
+    private static String dmRef(String dmKey, long accountId) {
+        String[] peers = dmKey.split(":");
+        long one = Long.parseLong(peers[0]);
+        long two = Long.parseLong(peers[1]);
+        return Long.toString(accountId == one ? two : one);
+    }
+
+    private boolean reserve(String key) {
+        if (key == null) {
+            return true;
+        }
+        try {
+            return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key, "1", properties.dedupeTtl()));
+        } catch (RuntimeException e) {
+            log.warn("消息防重 Redis 不可用，继续 PG 写入", e);
+            return true;
+        }
+    }
+
+    private void release(String key) {
+        if (key == null) {
+            return;
+        }
+        try {
+            redis.delete(key);
+        } catch (RuntimeException e) {
+            log.warn("释放消息防重键失败", e);
+        }
+    }
+
+    private MessageResponses.SendResponse legacySend(CurrentAccount me, boolean group, long id,
+            MessageRequests.SendRequest request, String deviceType, String senderIp) {
+        long targetId = id;
+        if (group) {
+            Long turmsGroupId = resolveRoom(id).getTurmsGroupId();
+            if (turmsGroupId == null) {
+                throw ApiException.upstreamUnavailable();
+            }
+            targetId = turmsGroupId;
+        }
+        long messageId = (System.currentTimeMillis() << 20) | (LEGACY_SEQUENCE.incrementAndGet() & 0xFFFFF);
+        OffsetDateTime sentAt = OffsetDateTime.now();
+        turmsAdmin.getObject().sendMessage(messageId, me.accountId(), deviceType, group, targetId,
+                request.text(), senderIp);
+        MessageResponses.Message message = new MessageResponses.Message(Long.toString(messageId),
+                Long.toString(id), null, Long.toString(me.accountId()), request.clientMessageId(),
+                request.text(), sentAt.toInstant(), group ? ROOM : DM, Long.toString(id));
+        return MessageResponses.SendResponse.from(message, new MessageResponses.Conversation(group ? ROOM : DM,
+                Long.toString(id)));
+    }
+
+    private void legacyMarkRead(CurrentAccount me, boolean group, long id) {
+        long targetId = id;
+        if (group) {
+            Long turmsGroupId = resolveRoom(id).getTurmsGroupId();
+            requireRoomMember(id, me.accountId());
             if (turmsGroupId == null) {
                 throw ApiException.upstreamUnavailable();
             }
             targetId = turmsGroupId;
         } else {
-            resolvePeer(me, conversationId);
+            resolvePeer(me, id);
         }
-
-        // 不进任何限流桶：打开会话是高频动作，进桶会让角标清不掉；频率靠客户端 debounce。
-        turmsAdmin.updateReadDate(accountId, groupMessage, targetId);
+        turmsAdmin.getObject().updateReadDate(me.accountId(), group, targetId);
     }
 
-    /**
-     * 消息 id 由网关生成后随代发提交：Admin `POST /messages` 返回空 body，不回传 Turms 生成的 id。
-     * 毫秒时间戳放进高位，进程内自增放进低 20 位：单调递增，也不保存任何历史 id。
-     */
-    private static long nextMessageId() {
-        return (System.currentTimeMillis() << 20) | (SEQUENCE.incrementAndGet() & 0xFFFFF);
+    private static String type(String value) {
+        if (ROOM.equals(value)) {
+            return ROOM;
+        }
+        if (DM.equals(value)) {
+            return DM;
+        }
+        throw ApiException.validationFailed("type", "type 只能是 room 或 dm");
+    }
+
+    private static String dmKey(long one, long another) {
+        return Math.min(one, another) + ":" + Math.max(one, another);
+    }
+
+    private static long parsePositive(String value, String field, boolean allowZero) {
+        try {
+            long parsed = Long.parseLong(value);
+            if (parsed < (allowZero ? 0 : 1)) {
+                throw new NumberFormatException();
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            throw ApiException.validationFailed(field, field + " 必须是合法序号");
+        }
     }
 
     private RoomInfo resolveRoom(long roomId) {
@@ -152,21 +437,25 @@ public class MessageServiceImpl implements MessageService {
         return room;
     }
 
-    private void resolvePeer(CurrentAccount me, long peerAccountId) {
-        if (peerAccountId == me.accountId()) {
+    private void resolvePeer(CurrentAccount me, long peerId) {
+        resolvePeer(me.accountId(), peerId);
+    }
+
+    private void resolvePeer(long accountId, long peerId) {
+        if (peerId == accountId) {
             throw ApiException.validationFailed("id", "不能给自己发私聊");
         }
-        if (accountInfoMapper.selectById(peerAccountId) == null) {
+        if (accountInfoMapper.selectById(peerId) == null) {
             throw ApiException.notFound("账号不存在");
         }
     }
 
     private void requireRoomMember(long roomId, long accountId) {
-        Long valid = roomMemberMapper.selectCount(new LambdaQueryWrapper<RoomMember>()
+        Long count = roomMemberMapper.selectCount(new LambdaQueryWrapper<RoomMember>()
                 .eq(RoomMember::getRoomId, roomId)
                 .eq(RoomMember::getAccountId, accountId)
                 .isNull(RoomMember::getDeletedAt));
-        if (valid == null || valid == 0) {
+        if (count == null || count == 0) {
             throw ApiException.notRoomMember();
         }
     }

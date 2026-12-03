@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -28,6 +29,7 @@ import org.springframework.http.MediaType;
  * <p>派发器一次只取 100 条按 id 升序的事件，而整套测试共用一个库、前面压着别的测试的事件，
  * 所以这里不看「派发一次之后怎样」，而是派发到**这一条**事件有结论为止。
  */
+@SpringBootTest(properties = {"mondchat.turms.enabled=true", "mondchat.projection.enabled=true"})
 class ProjectionApiTest extends ApiTestSupport {
 
     private static final String EPOCH_ZERO = "1970-01-01T00:00:00Z";

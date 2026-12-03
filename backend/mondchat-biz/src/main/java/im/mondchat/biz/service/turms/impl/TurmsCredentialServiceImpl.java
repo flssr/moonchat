@@ -19,10 +19,12 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 @Slf4j
 @Service
+@ConditionalOnProperty(name = "mondchat.turms.enabled", havingValue = "true")
 public class TurmsCredentialServiceImpl implements TurmsCredentialService {
 
     /** 切换前唯一的一套：只授查询（能登录、收推送、查历史，但发不出消息、也建不了 group）。 */
