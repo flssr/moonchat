@@ -1,6 +1,6 @@
 # 客户端总览
 
-客户端是 Flutter：`frontend/app` 是共享的界面、状态与 API 调用，也是 Web 入口；`desktop/` 是同一份界面的 Windows 壳，替换了本机存储与 Turms 通道实现。两者都与 agent 端点同构：读、消息发送与已读都走同一条 Turms 会话（受 JWT statements 约束），账号、好友、群动作仍走 Biz REST。
+现有 Flutter Web 与 Windows 壳仍实现历史 Turms 通道，本轮不修改。它们不能直接连接新的 Dispatch 后端；接入步骤见 [Dispatch 客户端接入](./dispatch-client.md)，状态归并规则见 [Dispatch 同步契约](./dispatch-sync.md)。账号、好友、群等业务动作仍走 Biz REST。
 
 ## 模块
 

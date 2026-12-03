@@ -1,0 +1,30 @@
+syntax = "proto3";
+package mondchat.dispatch;
+option java_package = "im.mondchat.common.dispatch";
+option java_multiple_files = true;
+
+service Dispatch {
+  rpc Push(PushRequest) returns (PushResponse);
+  rpc GetConnectionState(ConnectionStateRequest) returns (ConnectionStateResponse);
+}
+message Target {
+  string connection_id = 1;
+  string expected_account_id = 2;
+}
+message PushRequest {
+  // Opaque serialized mondchat.ws.ServerFrame; this schema does not import ws.proto.
+  bytes server_frame = 1;
+  repeated Target targets = 2;
+}
+message PushResponse {
+  enum Result { ACCEPTED = 0; MISSING = 1; }
+  message TargetResult { string connection_id = 1; Result result = 2; }
+  repeated TargetResult results = 1;
+}
+message ConnectionStateRequest { string connection_id = 1; string expected_account_id = 2; }
+message ConnectionStateResponse {
+  string connection_id = 1;
+  string account_id = 2;
+  string node_id = 3;
+  string lifecycle = 4;
+}

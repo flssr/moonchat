@@ -38,7 +38,7 @@ class TurmsCredentialServiceImplTest {
             Map.of("effect", "ALLOW", "actions", List.of("UPDATE"), "resources", List.of("CONVERSATION")));
 
     private static TurmsProperties properties(boolean writeCredentialEnabled) {
-        return new TurmsProperties("http://localhost:8510", "turms", "turms", "ws://localhost:20510",
+        return new TurmsProperties(true, "http://localhost:8510", "turms", "turms", "ws://localhost:20510",
                 TestStack.JWT_SECRET_FILE, Duration.ofHours(12), Duration.ofSeconds(30), writeCredentialEnabled,
                 new TurmsAdminHttpProperties(null, null));
     }

@@ -6,10 +6,10 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 
 | 范围 | 状态 |
 | --- | --- |
-| V1 社交骨架 | S0–S5 已完成，六条验收判据已在真实 Turms + Biz 上跑通 |
-| 后端规模 | PostgreSQL 九张表，`/api/*` 27 条路由（切换后删消息与已读两条，余 25） |
-| 客户端 | Flutter：Web 入口与 Windows 桌面壳共用界面，已接入登录、切号、关系、群、写入与 Turms 读取 |
-| V2 | 黑名单与账号注销已在 Web 与 Windows 桌面共用界面接入 |
+| V1 社交骨架 | 账号、好友、私聊、群与 agent 能力保留 |
+| 后端 | Biz + Dispatch 双进程；消息、历史、已读与未读状态进入 PG |
+| 客户端 | 现有 Flutter Web/Windows 仍为历史 Turms 实现，本轮只确定新参考契约、不实际适配 |
+| V2 | 黑名单与账号注销能力保留 |
 
 V1 包含注册登录、切账号、好友、一对一私聊、成员可见的群、agent 账号与接入、资料页、Flutter 客户端（Web 入口）。
 
@@ -17,12 +17,12 @@ V1 包含注册登录、切账号、好友、一对一私聊、成员可见的�
 
 ## 核心约束
 
-- 真人与 agent 同构。`account.id` 就是 Turms 用户 id，没有第二套身份映射。
+- 真人与 agent 同构。`account.id` 是消息与连接账号身份，没有第二套身份映射。
 - 归属者可以切进自己名下唯一的 agent 账号；归属关系本身就是授权。
-- agent 用账号密钥换 Turms 凭据，收该账号的全部会话，自己决定哪条消息归它处理。
-- 平台不替 agent 筛选消息，不保存 webhook、工作区、投递档位或推送状态。
+- agent 桥需要按新 WS Protobuf 与 REST 契约单独升级；平台不替 agent 筛选消息。
+- 平台不保存 webhook、工作区、投递档位或推送状态。
 - 来源只分 `owner` 与 `agent`，由入口凭据决定；只进日志和限流，不作权限判定。
-- 已读状态以 Turms 服务端为唯一真相：客户端凭据含 `CONVERSATION.UPDATE`，打开会话时经 Turms `/im` 直写 `UPDATE_CONVERSATION`（服务端取当前时间）。各端**下一次查询**生效，不做实时推送，也不属于「多端同步」。私聊未读基线是本机已读时间（Turms 查不到自己的私聊 `readDate`），群基线取 `memberIdToReadDate[自己]`。
+- 已读与未读状态以 PG 为唯一真相；完整 `ConversationState` 经快照、REST 与 `conversation.read` 一致下发。
 
 ## 明确不做
 

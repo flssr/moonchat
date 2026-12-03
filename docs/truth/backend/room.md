@@ -1,4 +1,6 @@
-# 群与成员投影
+# 群与成员
+
+> 默认 Dispatch 模式只写 PG，不依赖 Turms 投影。本文涉及 Turms 的投影与对账仅在显式 legacy 模式生效。投影
 
 群的业务真相在 PG：`room_info` 保存群名、群简介、群主和 Turms 群句柄，`room_member` 保存有效成员，`account_room` 提供账号侧群列表镜像。三张表按同一事务写入。
 

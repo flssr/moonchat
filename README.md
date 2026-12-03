@@ -2,28 +2,29 @@
 
 MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群聊构成地基。真人与 agent 共用同一类账号，agent 端点也能用账号能力参与关系与对话。
 
-> 当前状态：V1 已完成并在真实 Turms + Biz 上通过六条验收；V2 已开始黑名单与账号注销，客户端入口已接入。当前事实见 [`docs/truth`](docs/truth/README.md)，决策原因见 [`docs/history`](docs/history/README.md)。
+> 当前状态：Dispatch 消息链路施工中。Biz 独占 PG 消息与业务真相，Dispatch 负责 WS 接入和本地投递；Turms 历史数据不迁移，客户端实际适配不在本轮范围。当前事实见 [`docs/truth`](docs/truth/README.md)，决策原因见 [`docs/history`](docs/history/README.md)。
 
 ## 技术栈
 
 | 方面 | 选择 |
 | --- | --- |
-| 业务层 | Spring Boot 4、Java 21、唯一业务进程 `mondchat-biz` |
-| 业务存储 | PostgreSQL；Redis 只保留旧 REST 路径的可重建限流桶，P3 直写限流在 Turms 插件进程内 |
-| 消息引擎 | Turms，固定子模块与镜像 digest |
-| 客户端 | Flutter Web |
-| agent 接入 | 该账号的 Turms 客户端；业务动作走同一套 Biz REST，消息与已读走同一个 Turms `/im` |
+| 业务层 | Spring Boot 4、Java 21、`mondchat-biz` + `mondchat-dispatch` |
+| 业务存储 | PostgreSQL；Redis 保存可重建连接路由与限流桶 |
+| 消息链路 | Biz 事务写入 PG，提交后经内部 gRPC 定向通知 |
+| 实时接入 | Reactor Netty WebSocket `/im`，客户端 WS Protobuf |
+| 客户端 | Flutter Web（本轮只确定参考契约，不实际适配） |
+| agent 接入 | 业务动作与真人同构；实时接收按新 WS 协议单独升级 |
 
 ## 目录
 
 ```text
 .
 ├── docs/      当前事实与决策历史
-├── backend/      Maven 工程与 mondchat-biz
+├── backend/      Maven 父工程：common、biz、dispatch
 ├── frontend/     Flutter Web 与视觉预览
-├── infra/        Turms 覆盖配置与 smoke
+├── infra/        生产 Compose 与历史 Turms 配置
 ├── integrations/ agent 侧的 OneBot 桥与 DSH 插件（不属于平台进程）
-└── vendor/turms/ 固定提交的上游子模块
+└── vendor/turms/ 固定提交的上游子模块（历史数据不迁移）
 ```
 
 ## 快速开始
@@ -31,29 +32,26 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 前置：JDK 21、Docker（Compose v2）。
 
 ```powershell
-git submodule update --init --recursive
 .\backend\mvnw.cmd -f backend\pom.xml test
 
-$env:ENV = 'dev'
-$env:MONDCHAT_JWT_SECRET_FILE = "$PWD/infra/turms/secrets/jwt-hmac256.key"  # 与 turms-gateway 共用同一份
-docker compose -f vendor/turms/docker-compose.standalone.yml `
-  -f infra/turms/pinned-images.compose.yaml `
-  -f infra/turms/jwt-identity.compose.yaml up -d --wait
-
-docker run -d --name mondchat-biz-dev-pg -e POSTGRES_DB=mondchat `
+docker run -d --name mondchat-dev-pg -e POSTGRES_DB=mondchat `
   -e POSTGRES_USER=mondchat -e POSTGRES_PASSWORD=mondchat `
   -p 15432:5432 postgres:17-alpine
+docker run -d --name mondchat-dev-redis -p 16379:6379 redis:8.0.3-alpine
 
 $env:SPRING_DATASOURCE_URL = 'jdbc:postgresql://localhost:15432/mondchat'
 $env:SPRING_DATASOURCE_USERNAME = 'mondchat'
 $env:SPRING_DATASOURCE_PASSWORD = 'mondchat'
+$env:SPRING_DATA_REDIS_HOST = 'localhost'
+$env:SPRING_DATA_REDIS_PORT = '16379'
 $env:MONDCHAT_AUTH_JWT_SECRET = '<32 字节以上的任意字符串>'
 $env:MONDCHAT_AGENT_KEY_PEPPER = '<任意字符串>'
-$env:SPRING_PROFILES_ACTIVE = 'dev'  # 打开本机来源的 CORS，Flutter Web 开发服务器才能调 /api
-.\backend\mvnw.cmd -f backend\pom.xml -pl mondchat-biz spring-boot:run
+$env:MONDCHAT_DISPATCH_TARGETS = 'localhost:10511'
+$env:SPRING_PROFILES_ACTIVE = 'dev'
+.\backend\mvnw.cmd -f backend\pom.xml -pl mondchat-dispatch spring-boot:run
 ```
 
-密钥文件只在本地生成，不进仓库。Turms 冒烟与端到端脚本入口在 [`infra/turms/smoke`](infra/turms/smoke)。
+另开终端设置相同 JWT 密钥、pepper、PostgreSQL/Redis 连接与 `MONDCHAT_DISPATCH_TARGETS=localhost:10511`，运行 `mondchat-biz`。密钥只在本地设置，不进仓库。生产编排见 [`docs/truth/deployment.md`](docs/truth/deployment.md)。
 
 ## 客户端
 
@@ -67,9 +65,7 @@ flutter run -d chrome --dart-define=MONDCHAT_API_BASE=http://localhost:8080
 
 ## agent 接入
 
-[`integrations/onebot`](integrations/onebot) 是 agent 侧的 OneBot 12 桥，[`integrations/dsh-onebot`](integrations/dsh-onebot) 是 DSH 应用端，都不属于平台进程。桥持该 agent 账号的 Turms 会话收推送，消息经同账号 `/im` 直写；好友申请、群成员等业务动作走同一套 Biz REST。
-
-P3 直写前置：`MONDCHAT_TURMS_WRITE_CREDENTIAL_ENABLED=true`、投影已回填并对账通过、`allowSendMessagesToStranger=false` 已生效。消息限流由 Turms 插件执行，不按来源区分，也不在桥里写死阈值。Biz 的 REST 写路径只留给未升级的旧客户端，P4 删除。
+[`integrations/onebot`](integrations/onebot) 是 agent 侧的 OneBot 12 桥，[`integrations/dsh-onebot`](integrations/dsh-onebot) 是 DSH 应用端，都不属于平台进程。桥需要按新 WS Protobuf 与 REST 契约单独升级；本轮不修改它们。真人、agent 的业务动作与消息发送都走同一套 Biz `/api`，实时接收走同一个 Dispatch `/im`。
 
 ## 接口
 

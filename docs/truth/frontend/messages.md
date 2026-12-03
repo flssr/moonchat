@@ -1,5 +1,7 @@
 # 消息与会话
 
+> 本文描述现有 Flutter/Windows 客户端的历史 Turms 行为。新 Dispatch 后端不兼容该通道；参考契约见 [Dispatch 客户端同步契约](./dispatch-sync.md)，本轮不修改客户端。
+
 消息读写都走客户端的 Turms 会话。Web 端通过 `dart:js_interop` 调用仓库内置的 `turms-client-js`；Windows 桌面端在 `desktop/lib/realtime.dart` 里按同一线上格式直连 `/im` WebSocket（一帧一个 protobuf，按 `requestId` 配对）。Turms 官方的 Dart 客户端只支持 TCP 11510，部署只暴露 10510 的 WebSocket，所以桌面端不复用它。
 
 ## 会话与历史

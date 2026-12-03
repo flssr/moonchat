@@ -1,5 +1,7 @@
 # 关系与群的 Turms 投影
 
+> 历史兼容模块，默认 `mondchat.turms.enabled=false`。四容器 Dispatch 生产不启动派发器、不依赖 Turms；新消息链路不写 `domain_event`。
+
 PG 是业务真相；Turms 的 `user`、`userRelationship`、`group`、`groupMember` 是派生读模型，可以整份丢弃后从 PG 重建。投影失败不回滚业务写，由派发器与对账收敛。
 
 **授权的真相在 PG，执行点在 Turms**：Turms 用投影后的 `userRelationship` / `groupMember` 判定私聊与群发言（生产 `allowSendMessagesToStranger=false` 已生效）；旧客户端的 Biz REST 路径仍按 PG 判定，P4 后退场。

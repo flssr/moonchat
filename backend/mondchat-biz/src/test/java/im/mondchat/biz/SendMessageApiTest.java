@@ -10,6 +10,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
@@ -18,6 +19,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * #19 写入网关：两条授权拒绝、被移出群后立即被拒、两级桶只对 agent 生效、503 映射与 PG 零写入。
  * 校验顺序也是被测对象：`403` / `404` / `400` 不会被 `429` 盖住。
  */
+@SpringBootTest(properties = {"mondchat.turms.enabled=true", "mondchat.message.pg-enabled=false"})
 class SendMessageApiTest extends ApiTestSupport {
 
     @Test
@@ -29,11 +31,11 @@ class SendMessageApiTest extends ApiTestSupport {
         String body = sendDm(me, peer.accountId(), "在吗")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.conversation.type").value("dm"))
-                .andExpect(jsonPath("$.conversation.id").value(peer.accountId()))
+                .andExpect(jsonPath("$.conversation.id").value(Long.toString(peer.accountId())))
                 .andExpect(jsonPath("$.sent_at").exists())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
-        long messageId = ((Number) JsonPath.read(body, "$.message_id")).longValue();
+        long messageId = Long.parseLong(JsonPath.read(body, "$.message_id"));
         assertThat(messageId).isPositive();
         assertThat(TestStack.TURMS_ADMIN.lastPath()).isEqualTo("/messages");
         Map<String, Object> sent = JsonPath.read(TestStack.TURMS_ADMIN.lastBody(), "$");
@@ -91,7 +93,7 @@ class SendMessageApiTest extends ApiTestSupport {
         sendRoom(member, roomId, "进群了")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.conversation.type").value("room"))
-                .andExpect(jsonPath("$.conversation.id").value(roomId));
+                .andExpect(jsonPath("$.conversation.id").value(Long.toString(roomId)));
         // 投递句柄是 Turms 的 group id，不是对外的 room_id
         long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
                 Long.class, roomId);

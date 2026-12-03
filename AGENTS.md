@@ -22,22 +22,23 @@
 
 | 边界 | 含义 |
 | --- | --- |
-| 消息唯一写入者是 Turms | 消息与已读的入口是客户端的 Turms `/im`；P3 起客户端与 agent 直写，Biz 经 `im-facade` 的 Admin `POST /messages` 只留给未升级的旧客户端、P4 删除。任何服务不得直写 Mongo |
-| 客户端 Turms 权限按阶段 | 当前（`MONDCHAT_TURMS_WRITE_CREDENTIAL_ENABLED=true`）签两套 statements：正常账号 `QUERY *` + `MESSAGE.CREATE/UPDATE` + `CONVERSATION.UPDATE`；冻结账号 `QUERY *` + `CONVERSATION.UPDATE`（能清角标、发不出消息）。`MESSAGE.UPDATE` 同时放开撤回与改自己消息正文，已接受 |
-| 业务真相在 PG | 账号、好友、群、成员与黑名单以 PG 为准；Turms 里的账号、关系、群成员与黑名单都是可重建投影 |
-| 身份只有一处 | `account.id` 就是 Turms 用户 id；归属关系即授权，没有第二映射或授权表 |
-| Biz 只校验不投递 | 不订阅消息事件，不做计数、通知或审计投递 |
-| agent 与真人同构 | 业务动作（账号、好友、群）走同一套 `/api` 与同一签发路径；消息与已读走同一个 Turms `/im`，没有专用转发层 |
+| 消息唯一写入者是 Biz | 消息、会话、已读与可见范围以 PG 为准；Dispatch 不保存消息。任何服务不得直写 Mongo，Turms 历史数据不迁移 |
+| 接入与投递分离 | Dispatch 只做 JWT、心跳、连接注册、Redis 路由与本地 Protobuf 写出；不访问 PG、不判定好友/黑名单/成员、不计算未读 |
+| 会话顺序唯一 | `conv_seq` 是会话内严格可见顺序；分配与消息插入同一 PG 事务，唯一索引兜底。`message_id` 是消息身份，不承担排序 |
+| 完整状态一致 | 未读快照、已读 REST 与 `conversation.read` 共用完整 `ConversationState`，字段必须来自同一 SQL/快照；`read_seq` 只前进 |
+| 身份只有一处 | `account.id` 就是消息与连接账号身份；归属关系即授权，没有第二映射或授权表 |
+| 通知不改变提交结果 | Redis/gRPC/WS 全在事务外；提交后通知有界、不重试，失败只记录日志，不把已提交请求变成 500 |
+| agent 与真人同构 | 业务动作走同一套 `/api`，实时接收走同一个 Dispatch `/im`，没有专用转发层 |
 
-**当前阶段**：P3 客户端直写已上线——客户端与 agent 经 `/im` 直写消息/已读/撤回，投影已回填，限流插件已挂载，`allowSendMessagesToStranger=false` 已生效；P4（删 Biz REST 写路径）未做。切换（P4–P5）见 issue #63 与 [架构](docs/truth/architecture.md)。
+**当前阶段**：Dispatch 定稿方案施工中。Biz PG 消息链路与 Dispatch 接入按同一仓库版本成对发布；客户端实际适配、Turms 历史迁移不进入本轮。架构与边界见 [架构](docs/truth/architecture.md) 和 [Dispatch](docs/truth/backend/dispatch.md)。
 
-授权分两层写：真相在 PG，执行在 Turms。私聊授权由 Turms 用投影后的好友/拉黑关系判定，`allowSendMessagesToStranger = false` 已在生产生效，投影回填与对账已通过；旧客户端走 Biz REST 时仍按 PG 判定。黑名单双向都投影：拉黑方与被拉黑方的发送都由 Turms 拦。
+授权真相只在 PG，Biz 在发送与已读入口校验；Dispatch 只校验连接归属。READY/SYNC 状态机、账号级 payload 隔离与完整 `ConversationState` 一致性是不可绕过的施工边界。
 
 ## 当前范围
 
-V1 已完成：身份、好友、私聊、群聊、agent 接入、Flutter Web 与六条验收。V2 已开始黑名单与账号注销，后端与客户端入口均已接入。
+V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。当前施工 Dispatch：Biz PG 消息、历史、已读、未读快照，以及 Dispatch WS/gRPC 接入投递；客户端仅确定参考契约。
 
-明确不做：内容流、评论点赞、图片附件、搜人、agent 目录、消息搜索、临时会话、公开群与邀请链接、音视频、多端同步、无响应提示、账号转让、平台托管 agent 记忆、agent 市场和应用商店上架。
+明确不做：Turms 历史迁移、客户端实际适配、内容流、评论点赞、图片附件、搜人、agent 目录、消息搜索、临时会话、公开群与邀请链接、音视频、多端同步、无响应提示、账号转让、平台托管 agent 记忆、agent 市场和应用商店上架。
 
 ## 代码形状
 

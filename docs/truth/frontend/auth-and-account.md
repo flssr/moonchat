@@ -1,5 +1,7 @@
 # 登录、会话与切账号
 
+> 本文描述现有 Flutter/Windows 客户端的历史 Turms 行为；新 Dispatch 接入契约见 [Dispatch 客户端同步契约](./dispatch-sync.md)，本轮不修改客户端。
+
 登录页同时承载登录与注册。注册成功后仍需登录；登录返回 Biz 使用的 7 天 JWT，随后调用 `POST /api/sessions` 获取当前账号的 Turms 凭据与网关地址。
 
 ## 登录流程

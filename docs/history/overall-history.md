@@ -18,8 +18,26 @@
 
 新条目在上，旧条目保留。
 
+## Dispatch 租约、探测与部署版本收紧
+
+2026-12-04 00:02 CST   [2026-12-03 16:02 UTC]
+
+决策：EventLoop 拒绝回调时进入完整关闭与 Redis 清理流程，不再直接置 CLOSED；READY 后安排独立 `lease_deadline` 强制关闭定时器，并在心跳与续期继续检查 JWT `exp`；Dispatch 在已发布的 `10510` 上增加只读 `/health`，容器与 CD 不再依赖 Alpine `nc` 或探测内网 `10511`；CD 部署显式导出本次提交 sha 作为 `MONDCHAT_BIZ_TAG`，两个镜像按同一 sha pull。
+
+原因：review 发现关闭路径可能跳过清理、租约只依赖续期回调、READY 后身份过期无人检查、宿主探测未发布端口，以及依赖 `nc` 和 `latest` 的部署不确定性。这些都会造成静默的路由残留、越期连接或部署假成功/假失败，均属可验证的硬边界问题。
+
+## 定稿 Dispatch 消息架构
+
+2026-12-03 22:15 CST   [2026-12-03 14:15 UTC]
+
+决策：消息、会话、已读与可见范围由 Biz 独占写入 PG；新增 `mondchat-dispatch` 提供 WS 接入、Redis 路由租约与本地 Protobuf 投递。会话只用 `conv_seq` 排序，未读、已读响应与已读事件共用完整 `ConversationState`。提交后通知有界、不重试，READY/SYNC 状态机与账号级 payload 隔离作为硬边界。生产改为 PostgreSQL、Redis、Biz、Dispatch 四容器，同仓库版本成对发布。
+
+原因：去掉 Turms 数据面与全局事件排序器，避免消息身份、会话顺序和跨账号投递语义分散；完整状态与客户端 SYNC 规则解决快照/事件竞态、缺口和最后事件丢失。Web 状态在内部 `conversation_id` 外增加 `conversation_type`/`conversation_ref`，使客户端能直接调用对应已读/历史 REST 路径。Turms 历史不迁移，客户端实际适配与 agent 桥升级不在本轮范围。
+
 ## 目录
 
+- [Dispatch 租约、探测与部署版本收紧](#dispatch-租约探测与部署版本收紧)
+- [定稿 Dispatch 消息架构](#定稿-dispatch-消息架构)
 - [部署判活与密钥属主口径](#部署判活与密钥属主口径)
 - [P3 验收通过，#72 关闭](#p3-验收通过72-关闭)
 - [发布 MondChat v0.0.2 安装包](#发布-mondchat-v002-安装包)

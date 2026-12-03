@@ -24,6 +24,8 @@ public class LoginTokenServiceImpl implements LoginTokenService {
     private final MACSigner signer;
     private final MACVerifier verifier;
     private final Duration ttl;
+    private final String issuer;
+    private final String audience;
 
     public LoginTokenServiceImpl(AuthProperties properties) {
         byte[] secret = properties.jwtSecret().getBytes(StandardCharsets.UTF_8);
@@ -34,13 +36,27 @@ public class LoginTokenServiceImpl implements LoginTokenService {
             throw new IllegalStateException("登录 JWT 密钥不足 256 位", e);
         }
         this.ttl = properties.loginTokenTtl();
+        this.issuer = properties.issuer();
+        this.audience = properties.audience();
     }
 
     @Override
     public Issued issue(long accountId) {
+        return issue(accountId, false);
+    }
+
+    @Override
+    public Issued issueAgent(long accountId) {
+        return issue(accountId, true);
+    }
+
+    private Issued issue(long accountId, boolean agent) {
         Instant expiresAt = Instant.now().plus(ttl).truncatedTo(ChronoUnit.SECONDS);
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .subject(Long.toString(accountId))
+                .issuer(issuer)
+                .audience(audience)
+                .claim("source", agent ? "agent" : "owner")
                 .expirationTime(Date.from(expiresAt))
                 .build();
         SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
@@ -53,16 +69,20 @@ public class LoginTokenServiceImpl implements LoginTokenService {
     }
 
     @Override
-    public long verify(String token) {
+    public Verified verify(String token) {
         try {
             SignedJWT jwt = SignedJWT.parse(token);
-            Date expiration = jwt.getJWTClaimsSet().getExpirationTime();
+            JWTClaimsSet claims = jwt.getJWTClaimsSet();
+            Date expiration = claims.getExpirationTime();
             boolean fresh = expiration != null && expiration.toInstant().isAfter(Instant.now());
             boolean expectedAlgorithm = JWSAlgorithm.HS256.equals(jwt.getHeader().getAlgorithm());
-            if (!expectedAlgorithm || !fresh || !jwt.verify(verifier)) {
+            if (!expectedAlgorithm || !fresh || !jwt.verify(verifier)
+                    || !issuer.equals(claims.getIssuer())
+                    || claims.getAudience() == null || !claims.getAudience().contains(audience)) {
                 throw ApiException.unauthenticated();
             }
-            return Long.parseLong(jwt.getJWTClaimsSet().getSubject());
+            String source = claims.getStringClaim("source");
+            return new Verified(Long.parseLong(claims.getSubject()), "agent".equals(source));
         } catch (ParseException | JOSEException | NumberFormatException e) {
             throw ApiException.unauthenticated();
         }
