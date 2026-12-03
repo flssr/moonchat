@@ -2,12 +2,12 @@
   "openapi" : "3.1.0",
   "info" : {
     "title" : "MondChat Biz API",
-    "description" : "Biz ä¸å¡æ¥å£ï¼/api/*ï¼ãéè¯¯ååºç»ä¸ä¸º {code, message}ï¼å®¢æ·ç«¯ä¸ agent åªæ code åæµã",
+    "description" : "Biz 业务接口（/api/*）。错误响应统一为 {code, message}，客户端与 agent 只按 code 分流。",
     "version" : "v1"
   },
   "servers" : [ {
     "url" : "http://localhost:8080",
-    "description" : "æ¬æº biz"
+    "description" : "本机 biz"
   } ],
   "security" : [ {
     "bearerAuth" : [ ]
@@ -1673,7 +1673,7 @@
     "securitySchemes" : {
       "bearerAuth" : {
         "type" : "http",
-        "description" : "ç»å½ JWTï¼çäººå®¢æ·ç«¯ï¼æè´¦å·å¯é¥ï¼agent ç«¯ç¹ï¼ï¼ä¸¤ç§é½æ¾å¨è¿ä¸ªå¤´éã",
+        "description" : "登录 JWT（真人客户端）或账号密钥（agent 端点），两种都放在这个头里。",
         "scheme" : "bearer"
       }
     }
