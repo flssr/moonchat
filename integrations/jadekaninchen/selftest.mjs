@@ -152,6 +152,7 @@ function fakeHost(options = {}) {
         wakeDebounceMs: 0,
         retryDelayMs: 0,
         groups: options.groups !== false,
+        groupWhitelist: options.groupWhitelist,
         memory: options.memory,
         proactive: { enabled: true, idleMinutes: 1, maxPerHour: 2, quietHours: options.quietHours ?? '' },
     }, { callBridge: host.callBridge })
@@ -177,7 +178,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
 {
     const { buildWakePrompt } = await import('./src/model/prompt.js')
-    const { gateFor, normalizeGlobal, normalizeOverrides } = await import('./src/model/settings.js')
+    const { gateFor, normalizeGlobal, normalizeGroupWhitelist, normalizeOverrides } = await import('./src/model/settings.js')
     const { proactiveReason, inboundReason } = await import('./src/model/wake.js')
     const { bridgeState, withConnection, withProcess } = await import('./src/model/bridge.js')
     const {
@@ -226,6 +227,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
     assert.equal(normalizeGlobal({}).persona, 'jadekaninchen')
     assert.equal(normalizeGlobal({ persona: '../bad id' }).persona, 'badid')
+    assert.deepEqual(normalizeGlobal({}).groupWhitelist, [], '空 = 不限')
+    assert.deepEqual(normalizeGroupWhitelist(['G1', 2, '2', 'x', 0, -3]), [1, 2], 'G 前缀、去重、坏值')
+    assert.deepEqual(normalizeGlobal({ groupWhitelist: 'G3, 4' }).groupWhitelist, [3, 4])
 
     const settings = normalizeGlobal({ proactive: { idleMinutes: 30 } })
     const overrides = normalizeOverrides({ 'group:2': { idleMinutes: 5, quietHours: '' }, 'group:bad': 'x' })
@@ -506,6 +510,17 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     assert.equal(rt.conversations.size, 0)
 }
 
+{
+    const { rt, state } = fakeHost({ groupWhitelist: [7] })
+    rt.ingest(message({ detail_type: 'group', group_id: '7' }))
+    rt.ingest(message({ detail_type: 'group', group_id: '8' }))
+    await settle()
+    assert.equal(rt.conversations.size, 1, '白名单外的群不建会话')
+    assert.equal(rt.conversations.has('group:7'), true)
+    assert.equal(rt.conversations.has('group:8'), false)
+    assert.equal(state.prompts.length, 1)
+}
+
 // ---- 主动话题：安静够久才起，安静时段不起，每小时有上限 ----
 
 {
@@ -553,6 +568,7 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     assert.notEqual(snapshot.bridge.connection, 'connected', '自检里的桥是假的，没连上')
     assert.equal(snapshot.bridge.process, 'external', '桥不在插件管辖内就是 external')
     assert.equal(snapshot.config.groups, true)
+    assert.deepEqual(snapshot.config.groupWhitelist, [])
     assert.equal(snapshot.conversations.length, 1)
     assert.equal(snapshot.conversations[0].conversation, 'group:7')
     assert.match(snapshot.conversations[0].title, /测试群/)
@@ -690,6 +706,12 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     assert.equal(host.state.edits.at(-1).config.language, 'en')
     assert.equal(host.state.edits.at(-1).config.bridge, 'ws://127.0.0.1:6700', '没改的字段保持原样')
     await assert.rejects(() => rt.service.setGlobal({ persona: 'nope' }), /人格不存在/)
+
+    const whitelistSettings = await settingsRoute.fetch({
+        json: async () => ({ global: { groupWhitelist: ['G7', 8, 8, 'x'] } }),
+    })
+    assert.equal(whitelistSettings.status, 200)
+    assert.deepEqual(host.state.edits.at(-1).config.groupWhitelist, [7, 8])
 
     const personasRoute = host.state.routes.get('/api/mondchat/personas')
     const readPersona = await (await personasRoute.fetch({

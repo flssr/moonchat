@@ -9,6 +9,8 @@
   "disconnected": "Disconnected",
   "url": "Address",
   "groups": "Groups",
+  "groupWhitelist": "Group whitelist",
+  "groupWhitelistHint": "Only these group numbers (G1 or 1), comma separated; empty = no limit",
   "on": "On",
   "off": "Off",
   "workspace": "Working folder",

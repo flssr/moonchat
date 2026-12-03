@@ -11,6 +11,8 @@ export const DEFAULTS = {
     /** 回复语言，写进提示词的 <language>。 */
     language: 'zh',
     groups: true,
+    /** 群号白名单；空数组 = 不限制（保留关开关前的行为）。 */
+    groupWhitelist: [],
     model: null,
     workspace: '',
     proactive: {
@@ -28,6 +30,22 @@ const positive = (value, fallback) => {
 
 const text = (value, fallback) => (typeof value === 'string' && value.trim() ? value.trim() : fallback)
 
+/**
+ * 群号列表：数组或逗号/空白分隔的字符串都收，`G1` 与 `1` 等价；
+ * 丢掉非正整数并去重。空列表表示不限制，不表示「谁都不放」。
+ */
+export function normalizeGroupWhitelist(raw) {
+    const list = Array.isArray(raw)
+        ? raw
+        : typeof raw === 'string'
+            ? raw.split(/[,，\s]+/)
+            : []
+    const numbers = list
+        .map((item) => Number(String(item).trim().replace(/^[Gg]/, '')))
+        .filter((value) => Number.isInteger(value) && value > 0)
+    return [...new Set(numbers)]
+}
+
 /** 插件 config → 全局设置。认不出的值一律退回默认，不让坏配置把插件带偏。 */
 export function normalizeGlobal(config = {}) {
     const proactive = config.proactive ?? {}
@@ -37,6 +55,7 @@ export function normalizeGlobal(config = {}) {
         timezone: text(config.timezone, DEFAULTS.timezone),
         language: LANGUAGES.includes(config.language) ? config.language : DEFAULTS.language,
         groups: config.groups !== false,
+        groupWhitelist: normalizeGroupWhitelist(config.groupWhitelist),
         model: config.model?.provider && config.model?.model
             ? { provider: String(config.model.provider), model: String(config.model.model) }
             : null,
