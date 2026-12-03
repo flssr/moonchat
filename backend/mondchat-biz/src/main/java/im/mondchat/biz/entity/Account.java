@@ -17,7 +17,7 @@ import lombok.NoArgsConstructor;
 @TableName("account")
 public class Account {
 
-    /** 由库里的 identity 生成；它就是 Turms 用户 id。 */
+    /** 由库里的 identity 生成；消息与 Dispatch 连接使用同一账号身份。 */
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 

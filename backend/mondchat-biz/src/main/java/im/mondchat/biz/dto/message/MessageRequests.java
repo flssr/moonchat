@@ -3,7 +3,7 @@ package im.mondchat.biz.dto.message;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
-/** #19 的请求体：正文 500 是 Turms 的 `max-text-limit` 默认值，Biz 先拦一道。 */
+/** 正文 500 与现有入口一致；client_message_id 只用于发送关联与短期防重。 */
 public final class MessageRequests {
 
     private MessageRequests() {
@@ -12,10 +12,19 @@ public final class MessageRequests {
     public record SendRequest(
             @NotBlank(message = "正文不能为空")
             @Size(max = 500, message = "正文最长 500 字符")
-            String text) {
+            String text,
+            @Size(max = 128, message = "client_message_id 最长 128 字符")
+            String clientMessageId) {
 
         public SendRequest {
             text = text == null ? null : text.trim();
+            clientMessageId = clientMessageId == null || clientMessageId.isBlank()
+                    ? null : clientMessageId.trim();
         }
+    }
+
+    public record ReadRequest(
+            @NotBlank(message = "read_seq 不能为空") String readSeq,
+            @NotBlank(message = "read_message_id 不能为空") String readMessageId) {
     }
 }

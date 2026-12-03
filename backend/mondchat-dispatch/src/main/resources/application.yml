@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: mondchat-dispatch
+  data:
+    redis:
+      timeout: ${MONDCHAT_DISPATCH_REDIS_TIMEOUT:2s}
+
+mondchat:
+  node-id: ${MONDCHAT_NODE_ID:local}
+  host: ${MONDCHAT_DISPATCH_HOST:0.0.0.0}
+  ws-port: ${MONDCHAT_DISPATCH_WS_PORT:10510}
+  grpc-port: ${MONDCHAT_DISPATCH_GRPC_PORT:10511}
+  grpc-target: ${MONDCHAT_DISPATCH_GRPC_TARGET:localhost:${MONDCHAT_DISPATCH_GRPC_PORT:10511}}
+  heartbeat-interval: ${MONDCHAT_DISPATCH_HEARTBEAT_INTERVAL:10s}
+  lease-ttl: ${MONDCHAT_DISPATCH_LEASE_TTL:60s}
+  registration-timeout: ${MONDCHAT_DISPATCH_REGISTRATION_TIMEOUT:5s}
+  cleanup-timeout: ${MONDCHAT_DISPATCH_CLEANUP_TIMEOUT:5s}
+  unwritable-timeout: ${MONDCHAT_DISPATCH_UNWRITABLE_TIMEOUT:5s}
+  shutdown-timeout: ${MONDCHAT_DISPATCH_SHUTDOWN_TIMEOUT:10s}
+  max-frame-bytes: ${MONDCHAT_DISPATCH_MAX_FRAME_BYTES:262144}
+  max-push-bytes: ${MONDCHAT_DISPATCH_MAX_PUSH_BYTES:262144}
+  max-pending-bytes: ${MONDCHAT_DISPATCH_MAX_PENDING_BYTES:1048576}
+  max-targets: ${MONDCHAT_DISPATCH_MAX_TARGETS:256}
+  write-buffer-low-bytes: ${MONDCHAT_DISPATCH_WRITE_BUFFER_LOW_BYTES:65536}
+  write-buffer-high-bytes: ${MONDCHAT_DISPATCH_WRITE_BUFFER_HIGH_BYTES:262144}
+  auth:
+    jwt-secret: ${MONDCHAT_AUTH_JWT_SECRET}
+    issuer: ${MONDCHAT_AUTH_ISSUER:mondchat}
+    audience: ${MONDCHAT_AUTH_AUDIENCE:mondchat-client}

@@ -27,15 +27,14 @@ public final class AccountResponses {
     public record TokenResponse(String token, Instant expiresAt, AccountSummary account) {
     }
 
-    /**
-     * #3：`turms` 是客户端连 `/im` 的凭据；`loginToken` 只在归属者切账号形态出现——拿到它才能以这个账号
-     * 调 `/api`（来源是 `owner`，不是 `agent`）。密钥形态不发登录 JWT：agent 端点不应该有能力以 owner 来源写入。
-     */
+    /** `dispatch.credential` 是 `/im` 首帧 Authenticate 使用的 JWT；旧 Turms 字段只在 legacy 模式出现。 */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record SessionResponse(long accountId, String displayName, String type, String avatar,
-            String loginToken, Instant loginExpiresAt, Turms turms, Instant expiresAt) {
+            String loginToken, Instant loginExpiresAt, Dispatch dispatch, Turms turms, Instant expiresAt) {
 
-        /** `userId` 就是 `account_id`；`credential` 是 Turms 能验的 JWT，客户端当 password 传给 SDK。 */
+        public record Dispatch(String gatewayUrl, String credential) {
+        }
+
         public record Turms(long userId, String credential, String gatewayUrl) {
         }
     }

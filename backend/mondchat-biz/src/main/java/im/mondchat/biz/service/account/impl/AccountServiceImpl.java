@@ -5,12 +5,13 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import im.mondchat.biz.auth.CurrentAccount;
 import im.mondchat.biz.client.turms.TurmsAdminClient;
 import im.mondchat.biz.common.ApiException;
-import im.mondchat.biz.config.ProjectionProperties;
+import im.mondchat.biz.config.DispatchProperties;
 import im.mondchat.biz.config.TurmsProperties;
 import im.mondchat.biz.dto.account.AccountRequests;
 import im.mondchat.biz.dto.account.AccountResponses;
 import im.mondchat.biz.entity.Account;
 import im.mondchat.biz.entity.AccountInfo;
+import im.mondchat.biz.entity.AccountConversationState;
 import im.mondchat.biz.entity.AccountRoom;
 import im.mondchat.biz.entity.Blocklist;
 import im.mondchat.biz.entity.Friendship;
@@ -26,6 +27,7 @@ import im.mondchat.biz.mapper.friendship.FriendshipReverseMapper;
 import im.mondchat.biz.mapper.room.AccountRoomMapper;
 import im.mondchat.biz.mapper.room.RoomInfoMapper;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
+import im.mondchat.biz.mapper.message.AccountConversationStateMapper;
 import im.mondchat.biz.service.account.AccountKeyService;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.account.AccountService;
@@ -49,6 +51,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,12 +74,12 @@ public class AccountServiceImpl implements AccountService {
     private final CredentialHasher hasher;
     private final AccountKeyService accountKeys;
     private final FriendshipService friendships;
-    private final TurmsAdminClient turmsAdmin;
-    private final TurmsCredentialService turmsCredentials;
+    private final ObjectProvider<TurmsAdminClient> turmsAdmin;
+    private final ObjectProvider<TurmsCredentialService> turmsCredentials;
     private final LoginTokenService loginTokens;
     private final TurmsProperties turmsProperties;
+    private final DispatchProperties dispatchProperties;
     private final ProjectionEvents projectionEvents;
-    private final ProjectionProperties projectionProperties;
     private final AccountLockService accountLocks;
     private final AccountDeletionRateLimiter deletionRateLimiter;
     private final FriendshipMapper friendshipMapper;
@@ -85,6 +88,7 @@ public class AccountServiceImpl implements AccountService {
     private final RoomInfoMapper roomInfoMapper;
     private final RoomMemberMapper roomMemberMapper;
     private final AccountRoomMapper accountRoomMapper;
+    private final AccountConversationStateMapper conversationStateMapper;
 
     /**
      * 同一事务写 `account` 与 `account_info`，并在事务内用这个 id 建 Turms 用户；
@@ -137,9 +141,6 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional
     public void deleteMe(CurrentAccount me, AccountRequests.DeleteAccountRequest request) {
-        if (!projectionProperties.enabled()) {
-            throw ApiException.projectionDisabled();
-        }
         deletionRateLimiter.check(me.accountId());
         Account account = accountLocks.lock(me.accountId());
         if (account == null) {
@@ -205,6 +206,8 @@ public class AccountServiceImpl implements AccountService {
                 .in(RoomMember::getAccountId, accountIds));
         accountRoomMapper.delete(new LambdaQueryWrapper<AccountRoom>()
                 .in(AccountRoom::getAccountId, accountIds));
+        conversationStateMapper.delete(new LambdaQueryWrapper<AccountConversationState>()
+                .in(AccountConversationState::getAccountId, accountIds));
         accountInfoMapper.delete(new LambdaQueryWrapper<AccountInfo>()
                 .in(AccountInfo::getAccountId, accountIds));
         accountMapper.delete(new LambdaQueryWrapper<Account>().in(Account::getId, accountIds));
@@ -252,21 +255,29 @@ public class AccountServiceImpl implements AccountService {
             throw ApiException.unauthenticated();
         }
         boolean frozen = FROZEN.equals(info.getStatus());
-        // 直写打开后冻结账号仍能拿凭据（只读 + 清角标）；关闭时保持切换前的 403
-        if (frozen && !turmsProperties.writeCredentialEnabled()) {
+        if (frozen && turmsProperties.enabled() && !turmsProperties.writeCredentialEnabled()) {
             throw ApiException.accountFrozen();
         }
 
-        TurmsCredentialService.Credential credential = turmsCredentials.sign(account.getId(), frozen);
-        // 归属者切账号时顺带签一份该账号的登录 JWT：没有它，切进去之后连 /api 都调不了
-        LoginTokenService.Issued loginToken = keyShape ? null : loginTokens.issue(account.getId());
+        // Dispatch 的 /im 只认登录 JWT；agent 密钥形态也签发带 source=agent 的 JWT，避免被当成 owner。
+        LoginTokenService.Issued dispatchToken = keyShape
+                ? loginTokens.issueAgent(account.getId()) : loginTokens.issue(account.getId());
+        LoginTokenService.Issued loginToken = keyShape ? null : dispatchToken;
+        AccountResponses.SessionResponse.Turms turms = null;
+        if (turmsProperties.enabled()) {
+            TurmsCredentialService.Credential credential = turmsCredentials.getObject()
+                    .sign(account.getId(), frozen);
+            turms = new AccountResponses.SessionResponse.Turms(account.getId(), credential.token(),
+                    turmsProperties.gatewayUrl());
+        }
         return new AccountResponses.SessionResponse(account.getId(), info.getDisplayName(), account.getType(),
                 info.getAvatar(),
                 loginToken == null ? null : loginToken.token(),
                 loginToken == null ? null : loginToken.expiresAt(),
-                new AccountResponses.SessionResponse.Turms(account.getId(), credential.token(),
-                        turmsProperties.gatewayUrl()),
-                credential.expiresAt());
+                new AccountResponses.SessionResponse.Dispatch(dispatchProperties.gatewayUrl(),
+                        dispatchToken.token()),
+                turms,
+                dispatchToken.expiresAt());
     }
 
     /**
@@ -297,8 +308,8 @@ public class AccountServiceImpl implements AccountService {
                 .set(AccountInfo::getBirthday, birthday)
                 .set(AccountInfo::getUpdatedAt, now));
 
-        if (nameChanged) {
-            turmsAdmin.updateUserName(me.accountId(), request.displayName());
+        if (nameChanged && turmsProperties.enabled()) {
+            turmsAdmin.getObject().updateUserName(me.accountId(), request.displayName());
             accountMapper.updateById(Account.builder()
                     .id(me.accountId())
                     .turmsSyncState(TurmsSyncState.SYNCED)
@@ -423,7 +434,8 @@ public class AccountServiceImpl implements AccountService {
         if (FROZEN.equals(info.getStatus())) {
             throw ApiException.accountFrozen();
         }
-        return tokenResponse(account.getId(), account.getType(), info.getDisplayName(), info.getAvatar());
+        return tokenResponse(account.getId(), account.getType(), info.getDisplayName(), info.getAvatar(),
+                me.source() == CurrentAccount.Source.AGENT);
     }
 
     @Override
@@ -453,15 +465,15 @@ public class AccountServiceImpl implements AccountService {
                 .credentialHash(credentialHash)
                 .build());
 
-        turmsAdmin.createUser(account.getId(), displayName);
-
-        accountMapper.updateById(Account.builder()
-                .id(account.getId())
-                .turmsSyncState(TurmsSyncState.SYNCED)
-                .updatedAt(OffsetDateTime.now())
-                .build());
-        // 建号仍在事务内同步建 Turms 用户；这条事件供读模型被 drop 后重建（派发器先查存在再建）
-        projectionEvents.accountCreated(account.getId(), displayName);
+        if (turmsProperties.enabled()) {
+            turmsAdmin.getObject().createUser(account.getId(), displayName);
+            accountMapper.updateById(Account.builder()
+                    .id(account.getId())
+                    .turmsSyncState(TurmsSyncState.SYNCED)
+                    .updatedAt(OffsetDateTime.now())
+                    .build());
+            projectionEvents.accountCreated(account.getId(), displayName);
+        }
         return account;
     }
 
@@ -479,7 +491,12 @@ public class AccountServiceImpl implements AccountService {
 
     private AccountResponses.TokenResponse tokenResponse(long accountId, String type, String displayName,
             String avatar) {
-        LoginTokenService.Issued token = loginTokens.issue(accountId);
+        return tokenResponse(accountId, type, displayName, avatar, false);
+    }
+
+    private AccountResponses.TokenResponse tokenResponse(long accountId, String type, String displayName,
+            String avatar, boolean agent) {
+        LoginTokenService.Issued token = agent ? loginTokens.issueAgent(accountId) : loginTokens.issue(accountId);
         return new AccountResponses.TokenResponse(token.token(), token.expiresAt(),
                 new AccountResponses.AccountSummary(accountId, type, displayName, avatar));
     }

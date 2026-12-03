@@ -181,15 +181,12 @@ class _MessagesViewState extends State<MessagesView> {
     return KeyEventResult.handled;
   }
 
-  /// 输入框变化：更新草稿、群聊里的 @ 候选，并在有内容时上报输入状态。
+  /// 输入框变化：更新草稿、群聊里的 @ 候选。
   void _onComposerChanged(Conversation conv, String value) {
     widget.state.setDraft(conv.key, value);
     setState(() {
       _mentionQuery = conv.isRoom ? _mentionPrefix(_draftFor(conv.key)) : null;
     });
-    if (value.trim().isNotEmpty) {
-      unawaited(widget.state.sendTyping(conv));
-    }
   }
 
   /// 光标前最后一段 `@名字前缀`；不在 @ 语境里返回 null。
@@ -448,26 +445,16 @@ class _MessagesViewState extends State<MessagesView> {
                                                 overflow: TextOverflow.ellipsis,
                                               );
                                             }
-                                            if (widget.state.isTyping(c.key)) {
-                                              return Text(
-                                                context.tr(c.isRoom ? '有人正在输入…' : '对方正在输入…'),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(fontSize: 11.5, color: p.accent),
-                                              );
-                                            }
                                             final ChatMessage? last = widget.state.lastMessage(c.key);
                                             return Text(
-                                              (last?.recalled ?? false)
-                                                  ? context.tr('已撤回')
-                                                  : (last?.text ??
-                                                      (c.isRoom
-                                                          ? (c.memberCount == null
-                                                              ? context.tr('群聊')
-                                                              : trArgs(context, '群聊 · {m} 人', <String, String>{
-                                                                  'm': '${c.memberCount}',
-                                                                }))
-                                                          : context.tr('私聊'))),
+                                              last?.text ??
+                                                  (c.isRoom
+                                                      ? (c.memberCount == null
+                                                          ? context.tr('群聊')
+                                                          : trArgs(context, '群聊 · {m} 人', <String, String>{
+                                                              'm': '${c.memberCount}',
+                                                            }))
+                                                      : context.tr('私聊')),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(fontSize: 11.5, color: p.ink3),
@@ -588,19 +575,14 @@ class _MessagesViewState extends State<MessagesView> {
                                 style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.ink),
                               ),
                               Text(
-                                widget.state.isTyping(active.key)
-                                    ? context.tr(active.isRoom ? '有人正在输入…' : '对方正在输入…')
-                                    : (active.isRoom
-                                        ? (active.memberCount == null
-                                            ? context.tr('群聊')
-                                            : trArgs(context, '群聊 · {m} 人', <String, String>{
-                                                'm': '${active.memberCount}',
-                                              }))
-                                        : context.tr('私聊')),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: widget.state.isTyping(active.key) ? p.accent : p.ink3,
-                                ),
+                                active.isRoom
+                                    ? (active.memberCount == null
+                                        ? context.tr('群聊')
+                                        : trArgs(context, '群聊 · {m} 人', <String, String>{
+                                            'm': '${active.memberCount}',
+                                          }))
+                                    : context.tr('私聊'),
+                                style: TextStyle(fontSize: 11, color: p.ink3),
                               ),
                             ],
                           ),
@@ -623,13 +605,6 @@ class _MessagesViewState extends State<MessagesView> {
                             widget.state.retryMessage(active, m).catchError((Object e) {
                               if (mounted) {
                                 setState(() => _sendErrors[active.key] = e is ApiException ? e.displayText : '重试失败');
-                              }
-                            });
-                          },
-                          onRecall: (ChatMessage m) {
-                            widget.state.recallMessage(m).catchError((Object e) {
-                              if (mounted) {
-                                setState(() => _sendErrors[active.key] = e is ApiException ? e.displayText : '操作失败，请重试');
                               }
                             });
                           },
@@ -737,13 +712,11 @@ class _MessageList extends StatefulWidget {
     required this.state,
     required this.conversation,
     required this.onRetry,
-    required this.onRecall,
   });
 
   final AppState state;
   final Conversation conversation;
   final ValueChanged<ChatMessage> onRetry;
-  final ValueChanged<ChatMessage> onRecall;
 
   @override
   State<_MessageList> createState() => _MessageListState();
@@ -814,7 +787,6 @@ class _MessageListState extends State<_MessageList> {
           conversation: widget.conversation,
           members: members,
           onRetry: widget.onRetry,
-          onRecall: widget.onRecall,
         );
       },
     );
@@ -891,7 +863,6 @@ class _MessageGroup extends StatelessWidget {
     required this.conversation,
     required this.members,
     required this.onRetry,
-    required this.onRecall,
   });
 
   final List<ChatMessage> group;
@@ -899,15 +870,6 @@ class _MessageGroup extends StatelessWidget {
   final Conversation conversation;
   final Map<int, RoomMember> members;
   final ValueChanged<ChatMessage> onRetry;
-  final ValueChanged<ChatMessage> onRecall;
-
-  /// 只给本人、已落定、未撤回且仍在 5 分钟窗口内的消息入口；服务端还会再判一次。
-  bool _canRecall(ChatMessage m) =>
-      m.mine &&
-      m.state == MessageState.sent &&
-      !m.recalled &&
-      m.serverIdText != null &&
-      DateTime.now().toUtc().difference(m.sentAt) < const Duration(minutes: 5);
 
   String _name() {
     final ChatMessage first = group.first;
@@ -995,27 +957,9 @@ class _MessageGroup extends StatelessWidget {
         ),
         border: Border.all(color: failed ? p.accent : p.line),
       ),
-      child: m.recalled
-          ? Text(
-              context.tr('已撤回'),
-              style: TextStyle(
-                fontSize: 13.5,
-                height: 1.6,
-                color: p.ink3,
-                fontStyle: FontStyle.italic,
-              ),
-            )
-          : Text(m.text, style: TextStyle(fontSize: 13.5, height: 1.6, color: p.ink)),
+      child: Text(m.text, style: TextStyle(fontSize: 13.5, height: 1.6, color: p.ink)),
     );
-    if (!_canRecall(m)) {
-      return bubble;
-    }
-    // 右键或长按自己刚发的气泡也能撤回；组尾的「撤回」是更明显的入口。
-    return GestureDetector(
-      onSecondaryTap: () => onRecall(m),
-      onLongPress: () => onRecall(m),
-      child: bubble,
-    );
+    return bubble;
   }
 
   Widget _meta(BuildContext context, ChatMessage last) {
@@ -1034,13 +978,6 @@ class _MessageGroup extends StatelessWidget {
           GestureDetector(
             onTap: () => onRetry(last),
             child: Text(context.tr('重试'), style: TextStyle(fontSize: 10.5, color: p.accent)),
-          ),
-        ],
-        if (_canRecall(last)) ...<Widget>[
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: () => onRecall(last),
-            child: Text(context.tr('撤回'), style: TextStyle(fontSize: 10.5, color: p.ink3)),
           ),
         ],
       ],

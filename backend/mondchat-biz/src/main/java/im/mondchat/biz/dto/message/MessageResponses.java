@@ -1,20 +1,66 @@
 package im.mondchat.biz.dto.message;
 
 import java.time.Instant;
+import java.util.List;
 
-/**
- * #19 的响应体。`message_id` 由写入网关生成后随代发提交给 Turms（Admin `CreateMessageDTO.id`）——
- * Admin `POST /messages` 返回空 body，不回传 id（docs/truth/backend/messaging.md）。
- * `sent_at` 是网关交出这一刻的时间，Turms 的 `deliveryDate` 与之差毫秒级；翻历史仍用 `deliveryDate` 做游标。
- */
+/** Web 边界上的消息与完整会话状态；所有身份与序号都是十进制字符串。 */
 public final class MessageResponses {
 
     private MessageResponses() {
     }
 
-    public record Conversation(String type, long id) {
+    public record Conversation(String type, String id) {
     }
 
-    public record SendResponse(long messageId, Conversation conversation, Instant sentAt) {
+    public record Message(
+            String messageId,
+            String conversationId,
+            String convSeq,
+            String senderId,
+            String clientMessageId,
+            String text,
+            Instant sentAt,
+            String conversationType,
+            String conversationRef) {
+
+        public Message withConversation(String type, String ref) {
+            return new Message(messageId, conversationId, convSeq, senderId, clientMessageId, text, sentAt,
+                    type, ref);
+        }
+    }
+
+    public record SendResponse(
+            String messageId,
+            String conversationId,
+            String convSeq,
+            String senderId,
+            String clientMessageId,
+            String text,
+            Instant sentAt,
+            Conversation conversation,
+            String conversationType,
+            String conversationRef) {
+
+        public static SendResponse from(Message message, Conversation conversation) {
+            return new SendResponse(message.messageId(), message.conversationId(), message.convSeq(),
+                    message.senderId(), message.clientMessageId(), message.text(), message.sentAt(), conversation,
+                    message.conversationType(), message.conversationRef());
+        }
+    }
+
+    public record HistoryResponse(List<Message> messages) {
+    }
+
+    public record ConversationState(
+            String conversationId,
+            String readSeq,
+            String latestSeq,
+            long unreadCount,
+            Message latestMessage,
+            String conversationType,
+            String conversationRef) {
+    }
+
+    public record UnreadSnapshotResponse(List<ConversationState> conversations) {
     }
 }
