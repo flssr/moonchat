@@ -62,3 +62,13 @@ flutter pub get; flutter analyze; flutter test
 Rename-Item windows.__hidden windows
 ```
 
+## 本机更新
+
+安装包会带 `updater/update-mondchat.ps1`、`updater/更新-MondChat.cmd` 和 `version.txt`，并创建桌面/开始菜单的「更新 MondChat」快捷方式。双击后：
+
+1. 读 `version.txt` 里当前版本；
+2. 查 GitHub Release `preview` 的最新 `MondChat-Setup-*.exe`；
+3. 有新版本就下载并静默覆盖安装，再启动 `MondChat.exe`。
+
+脚本在 `desktop/updater/`，安装包构建时把它放进 payload 的 `updater/` 目录。
+

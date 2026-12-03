@@ -80,13 +80,15 @@ npm test
 3. OneBot 错误码映射：目前 Biz 字符串 code 统一回 `1500`，是否要维护一张 code → 数字表？
 4. 桥对 `MessageCreated` 只按 sender 过滤自己的回声；需要后端确认 agent 账号是否也会收到自己通过 REST 发送的回声（预期会，和客户端一致）。
 
-## 4. 发布与官网（进行中）
+## 4. 发布与官网
 
 - 新版 Windows 客户端：CI artifact `mondchat-windows`（f20669a）。
-- 安装包：`desktop/installer`（Inno Setup）重新打包；版本 `1.1.0`。
-- 更新器：安装包内附带「更新 MondChat」，从 GitHub Release `preview` 拉最新安装包覆盖安装。
-- 打包 `MondChat-Setup-1.1.0.exe` + `integrations/onebot` + `integrations/jadekaninchen` + 教程为 zip，上传到 Release。
-- 官网显示页更新下载链接与教程；需要合并后由站点流水线部署。
+- 安装包：`desktop/installer` + `desktop/updater`，版本 `1.1.0`。
+- 更新器：安装包内附带「更新 MondChat」，从 GitHub Release `preview` 拉最新 `MondChat-Setup-*.exe` 覆盖安装。
+- 已上传 Release `preview`：
+  - `MondChat-Setup-1.1.0.exe`
+  - `jadekaninchen-mondchat-kit-1.1.0.zip`（安装包 + OneBot 桥 + Jadekaninchen 插件 + 教程）
+- 官网 `site/` 已把下载链接切到 1.1.0，并在下载弹窗加入套件入口；站点流水线是 `site.yml`，合并后自动部署，也可 `workflow_dispatch` 指定本分支先发一次。
 
 ## 5. 相关文件
 
