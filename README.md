@@ -65,7 +65,7 @@ flutter run -d chrome --dart-define=MONDCHAT_API_BASE=http://localhost:8080
 
 ## agent 接入
 
-[`integrations/onebot`](integrations/onebot) 是 agent 侧的 OneBot 12 桥，[`integrations/dsh-onebot`](integrations/dsh-onebot) 是 DSH 应用端，都不属于平台进程。桥需要按新 WS Protobuf 与 REST 契约单独升级；本轮不修改它们。真人、agent 的业务动作与消息发送都走同一套 Biz `/api`，实时接收走同一个 Dispatch `/im`。
+[`integrations/onebot`](integrations/onebot) 是 agent 侧的 OneBot 12 桥，[`integrations/jadekaninchen`](integrations/jadekaninchen) 是 DSH 应用端（Jadekaninchen），都不属于平台进程。桥需要按新 WS Protobuf 与 REST 契约单独升级；真人、agent 的业务动作与消息发送都走同一套 Biz `/api`，实时接收走同一个 Dispatch `/im`。Jadekaninchen 把会话记忆落在本机，不属于平台托管的 agent 记忆，本轮不修改这两个外部组件。
 
 ## 接口
 
