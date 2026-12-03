@@ -143,6 +143,7 @@ export function createBridge() {
     function onMessage(message) {
         try {
             if (!session || !message.text) return
+            log(`收到 ${message.conversationType} 消息 seq=${message.convSeq} from=${message.senderId}`)
             // 自己的发言也会作为 MessageCreated 推回来：应用是通过 action 发的，不产生回声事件。
             if (String(message.senderId) === String(session.account_id)) return
             const roomId = message.conversationType === 'room' ? message.conversationRef : null
