@@ -1808,6 +1808,16 @@ class AppState extends ChangeNotifier {
     return room;
   }
 
+  /// 按群号搜群：只读，不写本地缓存；加入前预览用。
+  Future<RoomSearchResult> searchRoom(int groupNo) =>
+      api.searchRoom(token: loginToken!, groupNo: groupNo);
+
+  /// 按群号加群：成功后重拉群列表，会话列表随之多出这一条。
+  Future<void> joinRoom(int roomId) async {
+    await api.joinRoom(token: loginToken!, roomId: roomId);
+    await refreshAll();
+  }
+
   Future<void> addMember(int roomId, int accountId) async {
     await api.addMember(token: loginToken!, roomId: roomId, accountId: accountId);
     await loadMembers(roomId, force: true);

@@ -18,13 +18,13 @@
 
 ## 接口面
 
-当前共 27 条 `/api/*` 路由：
+当前共 29 条 `/api/*` 路由：
 
 | 功能 | 路由 |
 | --- | --- |
 | 身份与账号 | `POST /api/auth/register`、`/login`、`/refresh`、`/api/sessions`、`GET/PUT/DELETE /api/accounts/me`、`PUT /api/accounts/me/avatar`、`GET /api/accounts/mine`、`GET /api/accounts/{accountId}`、`POST /api/agent-accounts` |
 | 好友 | `GET/POST /api/friendships`、`POST/DELETE /api/friendships/{peerAccountId}` |
-| 群 | `POST/GET /api/rooms`、`GET /api/rooms/{roomId}`、`GET/POST /api/rooms/{roomId}/members`、`DELETE /api/rooms/{roomId}/members/me`、`DELETE /api/rooms/{roomId}/members/{accountId}` |
+| 群 | `POST/GET /api/rooms`、`GET /api/rooms/search?group_no=`、`GET /api/rooms/{roomId}`、`GET/POST /api/rooms/{roomId}/members`、`POST/DELETE /api/rooms/{roomId}/members/me`、`DELETE /api/rooms/{roomId}/members/{accountId}` |
 | 黑名单 | `GET/POST /api/blocklist`、`DELETE /api/blocklist/{accountId}` |
 | 发言 | `POST /api/conversations/{type}/{id}/messages` |
 | 历史 | `GET /api/conversations/{type}/{id}/messages?before_seq=&after_seq=` |

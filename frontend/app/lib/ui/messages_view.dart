@@ -1085,8 +1085,8 @@ class _RoomInfoState extends State<_RoomInfo> {
           style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.ink),
         ),
         const SizedBox(height: 4),
-        MonoText(trArgs(context, '群 {id} · {m} 人', <String, String>{
-          'id': '${widget.roomId}',
+        MonoText(trArgs(context, '群号 {id} · {m} 人', <String, String>{
+          'id': groupNumberLabel(widget.roomId),
           // 邀请/移除后 `loadMembers` 已刷新总数，群详情里的旧值会滞后。
           'm': '${members?.total ?? detail?.memberCount ?? 0}',
         })),

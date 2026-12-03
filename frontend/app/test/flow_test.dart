@@ -337,6 +337,34 @@ class _FakeBiz {
     if (method == 'GET' && path == '/api/rooms') {
       return _json(<String, Object?>{'items': rooms}, 200);
     }
+    if (method == 'GET' && path == '/api/rooms/search') {
+      final int no = int.parse(req.url.queryParameters['group_no']!);
+      final bool joined = rooms.any((Map<String, Object?> r) => r['room_id'] == no);
+      if (no != 9 && !joined) {
+        return _json(<String, Object?>{'code': 'not_found', 'message': '群不存在'}, 404);
+      }
+      return _json(<String, Object?>{
+        'room_id': no,
+        'name': joined ? rooms.firstWhere((Map<String, Object?> r) => r['room_id'] == no)['name'] : '新群',
+        'description': null,
+        'owner_account_id': 3,
+        'member_count': 1,
+        'is_member': joined,
+      }, 200);
+    }
+    if (method == 'POST' && path == '/api/rooms/9/members/me') {
+      rooms.add(<String, Object?>{
+        'room_id': 9,
+        'name': '新群',
+        'owner_account_id': 3,
+        'joined_at': '2026-11-10T13:00:00Z',
+      });
+      return _json(<String, Object?>{
+        'room_id': 9,
+        'account_id': 1,
+        'joined_at': '2026-11-10T13:00:00Z',
+      }, 201);
+    }
     if (method == 'POST' && path == '/api/rooms') {
       final int roomId = _nextRoom++;
       final Map<String, Object?> room = <String, Object?>{
@@ -1277,6 +1305,27 @@ void main() {
     state.dispose();
   });
 
+  testWidgets('搜索群聊：按群号找到并加入后会话出现', (WidgetTester tester) async {
+    final AppState state = await _loggedIn();
+    await tester.pumpWidget(_shell(state));
+    await tester.pumpAndSettle();
+    state.showView('contacts');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('搜索群聊'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'G9');
+    await tester.tap(find.text('搜索').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('群号 G9'), findsOneWidget);
+    await tester.tap(find.text('加群'));
+    await tester.pumpAndSettle();
+
+    expect(state.rooms.map((Room r) => r.roomId), contains(9));
+    expect(state.activeConversationKey, 'room:9');
+    state.dispose();
+  });
+
   testWidgets('Enter 发送，Shift+Enter 只换行', (WidgetTester tester) async {
     final AppState state = await _loggedIn();
     await tester.pumpWidget(_shell(state));
@@ -1341,3 +1390,4 @@ class _MemorySessionStore implements SessionStore {
   @override
   void clear() => session = null;
 }
+

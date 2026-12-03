@@ -18,3 +18,16 @@ int? accountIdFromInput(String raw) {
   }
   return value < kAccountIdBase ? kAccountIdBase + value - 1 : value;
 }
+
+/// 群号就是 `room_info.id`，identity 从 1 起；界面加 `G` 前缀，避免和账号短号混在一起。
+String groupNumberLabel(int roomId) => 'G$roomId';
+
+/// 群号输入：`G1`、`g1`、`1` 都接受；非法输入返回 null。
+int? groupNumberFromInput(String raw) {
+  final RegExpMatch? match = RegExp(r'^[Gg]?([0-9]+)$').firstMatch(raw.trim());
+  if (match == null) {
+    return null;
+  }
+  final int? value = int.tryParse(match.group(1)!);
+  return value == null || value <= 0 ? null : value;
+}

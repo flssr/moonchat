@@ -19,4 +19,15 @@ void main() {
     expect(accountIdFromInput('-1'), isNull);
     expect(accountIdFromInput('abc'), isNull);
   });
+
+  test('群号显示带 G 前缀，输入接受 G 前缀与裸数字', () {
+    expect(groupNumberLabel(1), 'G1');
+    expect(groupNumberLabel(42), 'G42');
+    expect(groupNumberFromInput('G1'), 1);
+    expect(groupNumberFromInput('g42'), 42);
+    expect(groupNumberFromInput(' 7 '), 7);
+    expect(groupNumberFromInput('G0'), isNull);
+    expect(groupNumberFromInput('群1'), isNull);
+    expect(groupNumberFromInput(''), isNull);
+  });
 }

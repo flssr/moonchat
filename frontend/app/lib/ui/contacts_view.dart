@@ -11,7 +11,7 @@ import 'friend_picker.dart';
 import 'profile_panel.dart';
 import 'widgets.dart';
 
-/// S5 联系人：好友、待处理、按账号 ID 加好友、建群。
+/// S5 联系人：好友、待处理、按账号 ID 加好友、按群号搜群、建群。
 /// 没有搜人：定位账号只有账号 ID 与主页链接两条路。
 class ContactsView extends StatefulWidget {
   const ContactsView({super.key, required this.state, required this.narrow});
@@ -246,7 +246,162 @@ class _ContactsViewState extends State<ContactsView> {
         );
       },
     );
-    input.dispose();
+    // 退出动画期间对话框还会重建；控制器留到路由移除后交给 GC，避免 use-after-dispose。
+  }
+
+  /// 搜索群聊：按群号定位，已是成员就进入群聊，否则加入（邀请即入群的另一条入口）。
+  Future<void> _openSearchRoom() async {
+    final TextEditingController input = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext context) {
+        RoomSearchResult? found;
+        String? error;
+        bool busy = false;
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setDialogState) {
+            Future<void> search() async {
+              final int? no = groupNumberFromInput(input.text);
+              if (no == null) {
+                setDialogState(() => error = '需要群号（如 G1）');
+                return;
+              }
+              setDialogState(() {
+                busy = true;
+                error = null;
+                found = null;
+              });
+              try {
+                final RoomSearchResult result = await widget.state.searchRoom(no);
+                setDialogState(() => found = result);
+              } on ApiException catch (e) {
+                setDialogState(() => error = e.isNotFound ? '未搜索到此群聊' : e.displayText);
+              } finally {
+                if (context.mounted) {
+                  setDialogState(() => busy = false);
+                }
+              }
+            }
+
+            Future<void> join(RoomSearchResult room) async {
+              setDialogState(() {
+                busy = true;
+                error = null;
+              });
+              try {
+                await widget.state.joinRoom(room.roomId);
+                if (context.mounted) {
+                  Navigator.of(context).pop();
+                  widget.state.selectConversation('room:${room.roomId}');
+                }
+              } on ApiException catch (e) {
+                if (context.mounted) {
+                  setDialogState(() => error = e.displayText);
+                }
+              } finally {
+                if (context.mounted) {
+                  setDialogState(() => busy = false);
+                }
+              }
+            }
+
+            final RoomSearchResult? room = found;
+            final MoonPalette p = context.moon;
+            return AlertDialog(
+              backgroundColor: p.surface,
+              title: Text(context.tr('搜索群聊'), style: TextStyle(fontSize: 16, color: p.ink)),
+              content: SizedBox(
+                width: 360,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: TextField(
+                            controller: input,
+                            style: TextStyle(fontSize: 13, color: p.ink),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              labelText: context.tr('群号（如 G1）'),
+                            ),
+                            onSubmitted: (_) => search(),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        MoonButton(label: context.tr('搜索'), small: true, busy: busy, onPressed: search),
+                      ],
+                    ),
+                    if (room != null) ...<Widget>[
+                      const SizedBox(height: 16),
+                      Row(
+                        children: <Widget>[
+                          Icon(Icons.groups_outlined, size: 32, color: p.ink3),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(room.name, style: TextStyle(fontSize: 14, color: p.ink)),
+                                MonoText(trArgs(context, '群号 {id} · {m} 人', <String, String>{
+                                  'id': groupNumberLabel(room.roomId),
+                                  'm': '${room.memberCount}',
+                                })),
+                                if (room.description != null && room.description!.trim().isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      room.description!,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 11.5, color: p.ink3),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (room.isMember)
+                        MoonButton(
+                          label: context.tr('进入群聊'),
+                          small: true,
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            widget.state.selectConversation('room:${room.roomId}');
+                          },
+                        )
+                      else
+                        MoonButton(
+                          label: context.tr('加群'),
+                          small: true,
+                          busy: busy,
+                          onPressed: () => join(room),
+                        ),
+                    ],
+                    if (error != null) ...<Widget>[
+                      const SizedBox(height: 10),
+                      Text(context.tr(error!), style: TextStyle(fontSize: 11, color: p.accent)),
+                    ],
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                MoonButton(
+                  label: context.tr('取消'),
+                  kind: MoonButtonKind.text,
+                  small: true,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    // 退出动画期间对话框还会重建；控制器留到路由移除后交给 GC，避免 use-after-dispose。
   }
 
   /// 同意/拒绝走同一处：置忙、接住异常、复位，别把失败丢成无人接的异步错误。
@@ -405,7 +560,7 @@ class _ContactsViewState extends State<ContactsView> {
         );
       },
     );
-    name.dispose();
+    // 同上：建群弹窗的控制器也不在 await 之后手动释放。
   }
 
   @override
@@ -480,7 +635,9 @@ class _ContactsViewState extends State<ContactsView> {
                 ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Row(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: <Widget>[
                     MoonButton(
                       label: context.tr('建群'),
@@ -488,12 +645,17 @@ class _ContactsViewState extends State<ContactsView> {
                       small: true,
                       onPressed: _openCreateRoom,
                     ),
-                    const SizedBox(width: 8),
                     MoonButton(
                       label: context.tr('添加好友'),
                       kind: MoonButtonKind.secondary,
                       small: true,
                       onPressed: _openAddFriend,
+                    ),
+                    MoonButton(
+                      label: context.tr('搜索群聊'),
+                      kind: MoonButtonKind.secondary,
+                      small: true,
+                      onPressed: _openSearchRoom,
                     ),
                   ],
                 ),

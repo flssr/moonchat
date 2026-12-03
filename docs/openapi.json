@@ -256,6 +256,51 @@
         }
       }
     },
+    "/api/rooms/{roomId}/members/me" : {
+      "post" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "join",
+        "parameters" : [ {
+          "name" : "roomId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "leave",
+        "parameters" : [ {
+          "name" : "roomId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        }
+      }
+    },
     "/api/friendships" : {
       "get" : {
         "tags" : [ "friendship-controller" ],
@@ -706,6 +751,33 @@
         }
       }
     },
+    "/api/rooms/search" : {
+      "get" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "search",
+        "parameters" : [ {
+          "name" : "group_no",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RoomSearchResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/conversations/unread-snapshot" : {
       "get" : {
         "tags" : [ "conversation-controller" ],
@@ -783,26 +855,6 @@
           }
         }, {
           "name" : "accountId",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "204" : {
-            "description" : "No Content"
-          }
-        }
-      }
-    },
-    "/api/rooms/{roomId}/members/me" : {
-      "delete" : {
-        "tags" : [ "room-controller" ],
-        "operationId" : "leave",
-        "parameters" : [ {
-          "name" : "roomId",
           "in" : "path",
           "required" : true,
           "schema" : {
@@ -1467,6 +1519,32 @@
           "total" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }
+      },
+      "RoomSearchResponse" : {
+        "type" : "object",
+        "properties" : {
+          "room_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "owner_account_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "member_count" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "is_member" : {
+            "type" : "boolean"
           }
         }
       },

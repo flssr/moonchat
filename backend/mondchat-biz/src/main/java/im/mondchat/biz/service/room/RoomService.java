@@ -6,7 +6,7 @@ import im.mondchat.biz.dto.room.RoomResponses;
 
 /**
  * 群与成员的行为（docs/truth/architecture.md、docs/truth/backend/room.md）：群与成员的真相在 PG，
- * Turms 里的群与成员只是投影。成员操作只有真人能做，`agent` 来源在这四条写接口上一律 403。
+ * Turms 里的群与成员只是投影。成员操作只有真人能做，`agent` 来源在五条写接口上一律 403。
  */
 public interface RoomService {
 
@@ -15,6 +15,12 @@ public interface RoomService {
 
     /** #13 我加入的群：读 `account_room`，不读 Turms 的群列表。 */
     RoomResponses.ListResponse mine(CurrentAccount me);
+
+    /** #13.1 按群号搜群：只回预览，不要求是成员；群号即 `room_id`。 */
+    RoomResponses.SearchResponse search(CurrentAccount me, long groupNo);
+
+    /** #13.2 自助加群：真人、未冻结、非成员；与拉人一样立即入群。 */
+    RoomResponses.MemberResponse join(CurrentAccount me, long roomId);
 
     /** #14 群信息：须是有效成员。 */
     RoomResponses.InfoResponse info(CurrentAccount me, long roomId);

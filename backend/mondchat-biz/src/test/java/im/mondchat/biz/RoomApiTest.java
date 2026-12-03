@@ -93,6 +93,83 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 按群号搜索不需要是成员且搜不到是未找到() throws Exception {
+        Caller owner = newCaller();
+        Caller outsider = newCaller();
+        long roomId = createRoom(owner, "读书会");
+
+        // 群号就是 room_id；非成员也能拿到加入前的预览
+        mockMvc.perform(get("/api/rooms/search")
+                        .param("group_no", String.valueOf(roomId))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.room_id").value(roomId))
+                .andExpect(jsonPath("$.name").value("读书会"))
+                .andExpect(jsonPath("$.owner_account_id").value(owner.accountId()))
+                .andExpect(jsonPath("$.member_count").value(1))
+                .andExpect(jsonPath("$.is_member").value(false));
+
+        mockMvc.perform(get("/api/rooms/search")
+                        .param("group_no", String.valueOf(roomId))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.is_member").value(true));
+
+        mockMvc.perform(get("/api/rooms/search?group_no=99999999")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
+    }
+
+    @Test
+    void 按群号加群后成为成员且同步Turms() throws Exception {
+        Caller owner = newCaller();
+        Caller joiner = newCaller();
+        long roomId = createRoom(owner, "读书会");
+        Long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
+                Long.class, roomId);
+
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.room_id").value(roomId))
+                .andExpect(jsonPath("$.account_id").value(joiner.accountId()));
+
+        assertThat(TestStack.TURMS_ADMIN.membersOf(turmsGroupId))
+                .containsExactlyInAnyOrder(owner.accountId(), joiner.accountId());
+        mockMvc.perform(get("/api/rooms/" + roomId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/rooms/search?group_no=" + roomId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
+                .andExpect(jsonPath("$.is_member").value(true));
+
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("conflict"));
+    }
+
+    @Test
+    void agent与冻结账号不能按群号加群() throws Exception {
+        Caller owner = newCaller();
+        Caller frozen = newCaller();
+        Agent agent = newAgent(owner, "小助手");
+        long roomId = createRoom(owner, "读书会");
+
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+
+        jdbc.update("update account_info set status = 'frozen' where account_id = ?", frozen.accountId());
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(frozen.token())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
+    }
+
+    @Test
     void 不写简介或只写空白时是null() throws Exception {
         Caller owner = newCaller();
 
