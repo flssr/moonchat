@@ -1,6 +1,6 @@
 # Dispatch 客户端同步契约
 
-本轮只确定后端与参考客户端契约，不修改 Flutter/桌面客户端。所有 `message_id`、`conversation_id`、`sender_id` 与 `*_seq` 在 Web 边界使用十进制字符串。
+Flutter Web 与 Windows 桌面壳按本契约归并快照与实时事件。所有 `message_id`、`conversation_id`、`sender_id` 与 `*_seq` 在 Web 边界使用十进制字符串。
 
 ## READY 与 SYNC 空窗
 

@@ -6,6 +6,9 @@ library;
 /// 解析不出来就让异常冒出去，由 `ApiClient` 统一转成 `upstream_unavailable`。
 int _int(Object? v) => v is num ? v.toInt() : int.parse(v.toString());
 int? _intOrNull(Object? v) => v == null ? null : _int(v);
+
+/// 序号在 Web 边界是十进制字符串；`conv_seq` 远小于 2^53，按 int 参与比较即可。
+int _seq(Object? v) => v is num ? v.toInt() : int.parse(v.toString());
 String _str(Object? v) => v as String? ?? '';
 String? _strOrNull(Object? v) => v as String?;
 bool _bool(Object? v) => v == true;
@@ -120,49 +123,128 @@ class LoginResult {
   final Account account;
 }
 
-/// #3 换 Turms 凭据的响应。`login_token` 只在「归属者切账号」形态出现。
+/// #3 换实时通道凭据的响应。`login_token` 只在「归属者切账号」形态出现。
 class AccountSession {
   const AccountSession({
     required this.account,
     required this.loginToken,
     required this.loginExpiresAt,
-    required this.turms,
+    required this.dispatch,
   });
 
   factory AccountSession.fromJson(Map<String, dynamic> j) {
-    final Map<String, dynamic> turms = (j['turms'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
+    final Map<String, dynamic>? dispatch = j['dispatch'] as Map<String, dynamic>?;
     return AccountSession(
       account: Account.fromJson(j),
       loginToken: _strOrNull(j['login_token']),
       loginExpiresAt: _date(j['login_expires_at']),
-      turms: TurmsCredential(
-        userId: _int(turms['user_id']),
-        credential: _str(turms['credential']),
-        gatewayUrl: _str(turms['gateway_url']),
-        expiresAt: _date(j['expires_at']),
-      ),
+      dispatch: dispatch == null
+          ? null
+          : DispatchCredential(
+              gatewayUrl: _str(dispatch['gateway_url']),
+              credential: _str(dispatch['credential']),
+              expiresAt: _date(j['expires_at']),
+            ),
     );
   }
 
   final Account account;
   final String? loginToken;
   final DateTime? loginExpiresAt;
-  final TurmsCredential turms;
+  final DispatchCredential? dispatch;
 }
 
-/// Turms 客户端的登录材料：`credential` 当 password 用，只授 QUERY。
-class TurmsCredential {
-  const TurmsCredential({
-    required this.userId,
-    required this.credential,
+/// Dispatch `/im` 的首帧认证材料；`credential` 同时是业务 REST 的登录 JWT。
+class DispatchCredential {
+  const DispatchCredential({
     required this.gatewayUrl,
+    required this.credential,
     required this.expiresAt,
   });
 
-  final int userId;
-  final String credential;
   final String gatewayUrl;
+  final String credential;
   final DateTime? expiresAt;
+}
+
+/// 一条服务端消息：`conv_seq` 是会话内严格顺序，`message_id` 才是消息身份。
+class MessageRecord {
+  const MessageRecord({
+    required this.messageId,
+    required this.conversationId,
+    required this.convSeq,
+    required this.senderId,
+    required this.text,
+    required this.sentAt,
+    required this.conversationType,
+    required this.conversationRef,
+    this.clientMessageId,
+    this.unreadDelta = 0,
+  });
+
+  factory MessageRecord.fromJson(Map<String, dynamic> j) => MessageRecord(
+        messageId: _str(j['message_id']),
+        conversationId: _str(j['conversation_id']),
+        convSeq: _seq(j['conv_seq']),
+        senderId: _int(j['sender_id']),
+        text: _str(j['text']),
+        sentAt: _date(j['sent_at']),
+        conversationType: _str(j['conversation_type']),
+        conversationRef: _str(j['conversation_ref']),
+        clientMessageId: _strOrNull(j['client_message_id']),
+        unreadDelta: _intOrNull(j['unread_delta']) ?? 0,
+      );
+
+  final String messageId;
+  final String conversationId;
+  final int convSeq;
+  final int senderId;
+  final String text;
+  final DateTime? sentAt;
+  final String conversationType;
+  final String conversationRef;
+  final String? clientMessageId;
+
+  /// 只出现在 WS `MessageCreated`：发送者回声为 0，接收人通常为 1。
+  final int unreadDelta;
+
+  String get conversationKey => '$conversationType:$conversationRef';
+}
+
+/// 完整会话状态：未读快照、已读响应与 `conversation.read` 事件共用这一形状。
+class ConversationState {
+  const ConversationState({
+    required this.conversationId,
+    required this.readSeq,
+    required this.latestSeq,
+    required this.unreadCount,
+    required this.conversationType,
+    required this.conversationRef,
+    this.latestMessage,
+  });
+
+  factory ConversationState.fromJson(Map<String, dynamic> j) {
+    final Object? rawLatest = j['latest_message'];
+    return ConversationState(
+      conversationId: _str(j['conversation_id']),
+      readSeq: _seq(j['read_seq']),
+      latestSeq: _seq(j['latest_seq']),
+      unreadCount: _intOrNull(j['unread_count']) ?? 0,
+      conversationType: _str(j['conversation_type']),
+      conversationRef: _str(j['conversation_ref']),
+      latestMessage: rawLatest is Map<String, dynamic> ? MessageRecord.fromJson(rawLatest) : null,
+    );
+  }
+
+  final String conversationId;
+  final int readSeq;
+  final int latestSeq;
+  final int unreadCount;
+  final String conversationType;
+  final String conversationRef;
+  final MessageRecord? latestMessage;
+
+  String get conversationKey => '$conversationType:$conversationRef';
 }
 
 /// #5 建 agent：明文密钥只在这个响应里出现一次。
@@ -239,7 +321,6 @@ class Room {
     required this.name,
     required this.ownerAccountId,
     required this.joinedAt,
-    this.turmsGroupId,
   });
 
   /// 列表返回带 `joined_at`；`POST /api/rooms` 的返回只有 `created_at`（自己刚建的群，
@@ -249,17 +330,12 @@ class Room {
         name: _str(j['name']),
         ownerAccountId: _int(j['owner_account_id']),
         joinedAt: _date(j['joined_at'] ?? j['created_at']),
-        // 只在 GET /api/rooms 出现；字符串是 Turms 雪花 id，不能走 int。
-        turmsGroupId: _strOrNull(j['turms_group_id']),
       );
 
   final int roomId;
   final String name;
   final int ownerAccountId;
   final DateTime? joinedAt;
-
-  /// Turms 的群句柄：查群历史、把群推送归回 `room_id` 用；不是对外标识。
-  final String? turmsGroupId;
 }
 
 class RoomDetail {

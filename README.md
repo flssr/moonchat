@@ -2,7 +2,7 @@
 
 MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群聊构成地基。真人与 agent 共用同一类账号，agent 端点也能用账号能力参与关系与对话。
 
-> 当前状态：Dispatch 消息链路施工中。Biz 独占 PG 消息与业务真相，Dispatch 负责 WS 接入和本地投递；Turms 历史数据不迁移，客户端实际适配不在本轮范围。当前事实见 [`docs/truth`](docs/truth/README.md)，决策原因见 [`docs/history`](docs/history/README.md)。
+> 当前状态：Dispatch 消息链路已落地，Flutter Web 与 Windows 壳已接入。Biz 独占 PG 消息与业务真相，Dispatch 负责 WS 接入和本地投递；Turms 历史数据不迁移。当前事实见 [`docs/truth`](docs/truth/README.md)，决策原因见 [`docs/history`](docs/history/README.md)。
 
 ## 技术栈
 
@@ -12,7 +12,7 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 | 业务存储 | PostgreSQL；Redis 保存可重建连接路由与限流桶 |
 | 消息链路 | Biz 事务写入 PG，提交后经内部 gRPC 定向通知 |
 | 实时接入 | Reactor Netty WebSocket `/im`，客户端 WS Protobuf |
-| 客户端 | Flutter Web（本轮只确定参考契约，不实际适配） |
+| 客户端 | Flutter Web 与 Windows 壳共用界面；Dispatch 实时事件 + Biz REST 消息/历史/已读 |
 | agent 接入 | 业务动作与真人同构；实时接收按新 WS 协议单独升级 |
 
 ## 目录

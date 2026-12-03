@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 客户端接入 Dispatch
+
+2026-12-04 02:40 CST   [2026-12-03 18:40 UTC]
+
+决策：Flutter Web 与 Windows 壳接入 Dispatch `/im`：共用 `lib/dispatch/` 的 Protobuf 帧与 WebSocket 传输，READY 后先 SYNC 快照再归并缓冲；发送、历史与已读改走 Biz REST，未读与预览只认完整 `ConversationState`。删除 Turms 客户端、本地读时间基线、`turms_group_id` 映射，以及新协议没有的输入状态与撤回入口。
+
+原因：Dispatch 后端已定稿并按四容器发布，旧客户端连不上新链路；客户端与后端必须同版本发布。输入状态与撤回不在新 WS 协议里，保留入口只会产生永不成功的请求。
+
 ## Dispatch 租约、探测与部署版本收紧
 
 2026-12-04 00:02 CST   [2026-12-03 16:02 UTC]

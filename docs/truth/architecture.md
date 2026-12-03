@@ -38,7 +38,7 @@ PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-di
 3. Biz 在同一 PG 事务内推进 `conversation.last_seq`、插入消息并提交，返回 `201`。
 4. 有界 after-commit 执行器读取 Redis 路由，校验账号与 `grpc_target`，按 target、账号和 payload 分组调用 gRPC。
 5. Dispatch 只查本地 Registry，校验 READY 与 `expected_account_id` 后异步 `writeAndFlush`。
-6. 客户端在 READY 回调中先进入 SYNCING 并缓冲事件，再请求 `/api/conversations/unread-snapshot`；完整快照与缓冲按版本规则归并，详见[客户端同步契约](../frontend/dispatch-sync.md)。
+6. 客户端在 READY 回调中先进入 SYNCING 并缓冲事件，再请求 `/api/conversations/unread-snapshot`；完整快照与缓冲按版本规则归并，详见[客户端同步契约](./frontend/dispatch-sync.md)。
 
 历史与已读接口见[消息](./backend/messaging.md)，连接与路由状态机见[Dispatch](./backend/dispatch.md)。
 
@@ -46,4 +46,4 @@ PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-di
 
 两个可执行 jar、两个进程、两个镜像。同机 Compose 常驻 PostgreSQL、Redis、Biz、Dispatch 四个容器。`10510` 仅绑定宿主机回环供 OpenResty 代理 `/im`；`10511` 与 Redis 不发布宿主机端口。同一仓库版本成对发布，不做新旧版本滚动兼容矩阵。精确配置见[部署](./deployment.md)。
 
-Turms 历史数据不迁移；旧 Turms 客户端不在本次适配范围。`integrations/` 里的 OneBot/DSH 桥仍属于 agent 侧外部组件，需要按新协议单独升级后才可使用。
+Turms 历史数据不迁移；Flutter Web 与 Windows 壳已接 Dispatch，旧 Turms 客户端不再兼容。`integrations/` 里的 OneBot/DSH 桥仍属于 agent 侧外部组件，需要按新协议单独升级后才可使用。

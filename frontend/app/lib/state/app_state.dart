@@ -9,14 +9,30 @@ import '../session/session_store.dart';
 import '../settings/settings.dart';
 import '../settings/settings_store.dart';
 import '../account_id.dart';
-import '../i18n/moon_strings.dart';
+import '../dispatch/client.dart';
 import '../message_cache.dart';
 import '../notify.dart';
-import '../turms/realtime.dart';
 
 enum AuthPhase { loggedOut, busy, ready }
 
 enum MessageState { sending, sent, failed }
+
+/// SYNC 缓冲里的事件：READY 后先缓冲，快照落地后再按版本规则归并。
+sealed class _SyncEvent {
+  const _SyncEvent();
+}
+
+class _SyncMessage extends _SyncEvent {
+  const _SyncMessage(this.message);
+  final MessageRecord message;
+}
+
+class _SyncRead extends _SyncEvent {
+  const _SyncRead(this.state);
+  final ConversationState state;
+}
+
+enum _Apply { applied, gap, needSync }
 
 /// 会话坐标：私聊是对端账号 id，群聊是 `room_id`（`docs/truth/frontend/README.md`）。
 class Conversation {
@@ -26,7 +42,6 @@ class Conversation {
     required this.title,
     this.ownerAccountId,
     this.memberCount,
-    this.turmsGroupId,
   });
 
   final String type; // 'dm' | 'room'
@@ -34,9 +49,6 @@ class Conversation {
   final String title;
   final int? ownerAccountId;
   final int? memberCount;
-
-  /// 群会话的 Turms 句柄：查历史与归并推送用，不参与 Biz 写接口。
-  final String? turmsGroupId;
 
   String get key => '$type:$targetId';
   bool get isRoom => type == 'room';
@@ -51,10 +63,10 @@ class ChatMessage {
     required this.state,
     required this.mine,
     required this.senderAccountId,
-    this.serverId,
     this.serverIdText,
+    this.convSeq,
+    this.clientMessageId,
     this.senderName,
-    this.recalled = false,
   });
 
   final String localId;
@@ -64,13 +76,15 @@ class ChatMessage {
   MessageState state;
   final bool mine;
 
-  /// 雪花 id 超过 JS 的 2^53，`int` 在 Web 上会丢精度；比较一律用 [serverIdText]。
-  int? serverId;
+  /// `message_id` 是消息身份，可能超过 JS 的 2^53；比较一律用字符串。
   String? serverIdText;
-  String? senderName;
 
-  /// 服务端撤回通知到了就把正文藏掉；历史重拉后该条可能直接消失。
-  bool recalled;
+  /// 会话内严格顺序；本地「发送中」还没有序号。
+  int? convSeq;
+
+  /// 网络重试时复用，服务端按它防重。
+  String? clientMessageId;
+  String? senderName;
 
   /// 群聊里用来取发送者的名字与头像；私聊对端就是会话的目标账号。
   int senderAccountId;
@@ -78,19 +92,18 @@ class ChatMessage {
 
 /// 客户端唯一的可变状态源。视图只读它、只调它的动作。
 ///
-/// 读（会话列表 / 历史）本该由 Turms 会话给出，见 `realtime.dart`；
-/// 这里只放 REST 能给的东西：身份、账号、好友、群、成员、发送结果。
+/// 实时事件与未读快照来自 Dispatch `/im`；发送、历史与已读走 Biz REST，
+/// 归并规则见 `docs/truth/frontend/dispatch-sync.md`。
 class AppState extends ChangeNotifier {
   AppState({
     ApiClient? api,
-    RealtimeClient? realtime,
+    DispatchChannel? dispatch,
     SettingsStore? store,
     SessionStore? session,
     MessageNotifier? notifier,
     MessageCacheStore? cache,
-    this.primeOnLogin = true,
   })  : api = api ?? ApiClient(),
-        realtime = realtime ?? createRealtime(),
+        dispatch = dispatch ?? createDispatchChannel(),
         _store = store ?? createSettingsStore(),
         _session = session ?? createSessionStore(),
         _notifier = notifier ?? const NoopNotifier(),
@@ -101,9 +114,9 @@ class AppState extends ChangeNotifier {
   }
 
   final ApiClient api;
+  final DispatchChannel dispatch;
   final MessageNotifier _notifier;
   final MessageCacheStore _cache;
-  final bool primeOnLogin;
   Timer? _cacheTimer;
 
   /// 收到消息时的通知开关（设置页）；未读与列表预览不受它影响。
@@ -112,7 +125,8 @@ class AppState extends ChangeNotifier {
   /// 窗口是否在前台；桌面壳监听焦点变化后写进来。
   bool windowFocused = true;
 
-  final Map<String, int> _unread = <String, int>{};
+  /// 服务端下发的完整会话状态：未读、read_seq、latest_seq 与预览都只认它。
+  final Map<String, ConversationState> _states = <String, ConversationState>{};
   final Set<int> _blocked = <int>{};
   final Map<String, String> _drafts = <String, String>{};
   final Map<String, String> _dmTitles = <String, String>{};
@@ -120,19 +134,21 @@ class AppState extends ChangeNotifier {
   /// 群聊里被 @ 的会话（“有人@我”），打开会话或切号时清掉。
   final Set<String> _mentioned = <String>{};
 
-  /// 正在输入的会话 → 过期定时器；对端每发一次输入状态就顺延 3 秒。
-  final Map<String, Timer> _typingTimers = <String, Timer>{};
-  final Set<String> _typing = <String>{};
-
-  /// 每个会话上一次发出“正在输入”的时间：别让每个按键都打一次 Turms。
-  final Map<String, DateTime> _typingSentAt = <String, DateTime>{};
-
-  /// 服务端读时间基线（只取自己的那条），本地只用于算未读。
-  final Map<String, DateTime> _readDates = <String, DateTime>{};
   final Set<String> _pendingReadReports = <String>{};
   Timer? _readTimer;
 
-  /// Web 端断线后的退避重连（桌面壳自己会重连，见 `reconnectsByItself`）。
+  /// READY 后先缓冲事件，快照落地后再归并；溢出就关连接、重连重新同步。
+  final List<_SyncEvent> _syncBuffer = <_SyncEvent>[];
+  final Map<String, ConversationState> _syncBaseline = <String, ConversationState>{};
+  bool _syncing = false;
+  int _syncRetries = 0;
+  Timer? _syncRetryTimer;
+  Timer? _snapshotTimer;
+
+  /// 会话内序号参与比较的窗口；缓冲上限按事件条数算。
+  static const int _syncBufferLimit = 512;
+
+  /// Web/桌面统一由状态层退避重连；桌面壳不再自带重连。
   Timer? _reconnectTimer;
   int _reconnectAttempt = 0;
 
@@ -176,9 +192,11 @@ class AppState extends ChangeNotifier {
   /// 所以换设备不跟随；服务端回了 `avatar` 之后再改成服务端优先。
   Map<int, String> avatars = const <int, String>{};
 
-  /// 读取通道：客户端自己的 Turms 会话。
-  final RealtimeClient realtime;
+  /// Dispatch 通道是否已 READY；历史/收发都走 REST，不再以它为前置。
   bool realtimeUp = false;
+
+  /// READY 后正在等快照/归并缓冲；测试与窄屏提示可用，不作为界面开关。
+  bool get isSyncing => _syncing;
 
   AuthPhase phase = AuthPhase.loggedOut;
 
@@ -194,7 +212,8 @@ class AppState extends ChangeNotifier {
   Account? account;
   List<Account> accounts = const <Account>[];
 
-  TurmsCredential? turms;
+  /// `/im` 首帧认证与到期换新用的凭据；业务 REST 仍用 [loginToken]。
+  DispatchCredential? credential;
 
   List<Friendship> friends = const <Friendship>[];
   List<Friendship> pending = const <Friendship>[];
@@ -203,11 +222,8 @@ class AppState extends ChangeNotifier {
   final Map<int, Paged<RoomMember>> _members = <int, Paged<RoomMember>>{};
   final Map<String, List<ChatMessage>> _messages = <String, List<ChatMessage>>{};
 
-  /// Turms group id → PG room id：群推送归并与群历史查询都靠它。
-  final Map<String, int> _roomIdByTurmsGroupId = <String, int>{};
-
   Timer? _renewTimer;
-  Timer? _turmsTimer;
+  Timer? _credentialTimer;
 
   // —— 导航状态：唯一一份，登出与切账号都会复位 ——
   /// 当前视图：`messages` / `contacts` / `account`（`docs/truth/frontend/README.md`）。
@@ -234,9 +250,9 @@ class AppState extends ChangeNotifier {
     if (key != null) {
       // 打开会话就把“有人@我”的提醒消费掉。
       _mentioned.remove(key);
-      // 重新打开会话时允许再试一次历史（上次可能只是读通道没连上）。
+      // 重新打开会话时允许再试一次历史（上次可能只是请求失败）。
       _historyFailed.remove(key);
-      if ((_unread[key] ?? 0) > 0) {
+      if (unreadFor(key) > 0) {
         _scheduleReadReport(key);
       }
     }
@@ -244,22 +260,39 @@ class AppState extends ChangeNotifier {
     _scheduleCacheSave();
   }
 
-  int unreadFor(String key) => _unread[key] ?? 0;
+  int unreadFor(String key) => _states[key]?.unreadCount ?? 0;
 
   bool isMentioned(String key) => _mentioned.contains(key);
-
-  bool isTyping(String key) => _typing.contains(key);
 
   /// 会话分类的未读合计：私聊/群聊页签右上角用它。
   int unreadForType(String type) => conversations
       .where((Conversation c) => type == 'dm' ? c.type == 'dm' : c.isRoom)
       .fold<int>(0, (int sum, Conversation c) => sum + unreadFor(c.key));
 
-  int get totalUnread => _unread.values.fold<int>(0, (int sum, int n) => sum + n);
+  int get totalUnread => conversations.fold<int>(0, (int sum, Conversation c) => sum + unreadFor(c.key));
 
+  /// 列表预览优先用已加载的最后一条；没加载过就用快照里的 `latest_message`。
   ChatMessage? lastMessage(String key) {
     final List<ChatMessage>? list = _messages[key];
-    return list == null || list.isEmpty ? null : list.last;
+    if (list != null && list.isNotEmpty) {
+      return list.last;
+    }
+    final ConversationState? state = _states[key];
+    final MessageRecord? latest = state?.latestMessage;
+    if (latest == null) {
+      return null;
+    }
+    return ChatMessage(
+      localId: 'preview:${latest.messageId}',
+      conversationKey: key,
+      text: latest.text,
+      sentAt: latest.sentAt ?? DateTime.now().toUtc(),
+      state: MessageState.sent,
+      mine: latest.senderId == account?.accountId,
+      senderAccountId: latest.senderId,
+      serverIdText: latest.messageId,
+      convSeq: latest.convSeq,
+    );
   }
 
   bool isBlocked(int accountId) => _blocked.contains(accountId);
@@ -275,7 +308,7 @@ class AppState extends ChangeNotifier {
     }
     windowFocused = value;
     final String? key = activeConversationKey;
-    if (value && key != null && (_unread[key] ?? 0) > 0) {
+    if (value && key != null && unreadFor(key) > 0) {
       _scheduleReadReport(key);
     }
     notifyListeners();
@@ -308,7 +341,7 @@ class AppState extends ChangeNotifier {
   /// 正开着的那条也要退出，否则会停在一条已经不该出现的会话上。
   void _hideBlockedConversation(int accountId) {
     final String key = 'dm:$accountId';
-    _unread.remove(key);
+    _states.remove(key);
     if (activeConversationKey == key) {
       activeConversationKey = null;
     }
@@ -362,19 +395,13 @@ class AppState extends ChangeNotifier {
     contactsTab = 'friends';
     selectedContactId = null;
     profileAccountId = null;
-    _unread.clear();
+    _states.clear();
   }
 
   /// 历史翻页的运行状态：同一个会话不并发拉；空页即到底；失败后先不重试。
   final Set<String> _historyLoading = <String>{};
   final Set<String> _historyDone = <String>{};
   final Set<String> _historyFailed = <String>{};
-
-  /// Turms 续期失败后的重试计数：连续失败 3 次才认为读通道不可用。
-  int _turmsRenewFailures = 0;
-
-  /// 1105 / 1300 触发的换凭据只跑一份，避免每次发送失败都并发换。
-  bool _recoveringRealtime = false;
 
   bool _disposed = false;
 
@@ -433,13 +460,13 @@ class AppState extends ChangeNotifier {
           title: r.name,
           ownerAccountId: r.ownerAccountId,
           memberCount: _members[r.roomId]?.total,
-          turmsGroupId: r.turmsGroupId,
         ),
     ];
     // 删好友后历史私聊仍然保留：被删的一方不会收到通知，下一次刷新好友列表后就靠
     // 本地消息把会话补回来，发送时再提示“不是好友”。
     final Set<String> known = out.map((Conversation c) => c.key).toSet();
-    for (final String key in _messages.keys) {
+    final Set<String> keys = <String>{..._messages.keys, ..._states.keys};
+    for (final String key in keys) {
       if (!key.startsWith('dm:') || known.contains(key)) {
         continue;
       }
@@ -553,7 +580,7 @@ class AppState extends ChangeNotifier {
   /// 登录页“记住我”用的本机会话；没有就还是账号密码表单。
   StoredSession? get rememberedSession => _session.load();
 
-  /// 登录后必须先换 Turms 凭据，再拉账号、好友、群（`docs/truth/frontend/README.md`）。
+  /// 登录后先换账号会话与 Dispatch 凭据，再拉账号、好友、群（`docs/truth/frontend/README.md`）。
   Future<void> _openSession(int accountId) async {
     _readTimer?.cancel();
     _readTimer = null;
@@ -563,38 +590,35 @@ class AppState extends ChangeNotifier {
     _welcomeRetryTimer?.cancel();
     _welcomeRetryTimer = null;
     _pendingReadReports.clear();
-    _readDates.clear();
+    _stopSync();
+    _states.clear();
     // 上一个账号的草稿、会话标题与黑名单不能带进新账号：缓存会按账号各自恢复。
     _drafts.clear();
     _dmTitles.clear();
     _blocked.clear();
     _mentioned.clear();
-    for (final Timer timer in _typingTimers.values) {
-      timer.cancel();
-    }
-    _typingTimers.clear();
-    _typing.clear();
-    _typingSentAt.clear();
-    _recoveringRealtime = false;
     // 用归属者 JWT 换目标账号的会话；切进 agent 后仍靠它切回来。
     final AccountSession session = await api.sessionForOwner(token: identityToken!, accountId: accountId);
+    final DispatchCredential? nextCredential = session.dispatch;
+    if (nextCredential == null ||
+        nextCredential.credential.isEmpty ||
+        nextCredential.gatewayUrl.isEmpty) {
+      throw ApiException(code: 'upstream_unavailable', message: '会话没有下发 Dispatch 凭据');
+    }
     account = session.account;
     _syncAvatars(<(int, String?)>[(session.account.accountId, session.account.avatar)]);
-    turms = session.turms;
+    credential = nextCredential;
     if (session.loginToken != null) {
       loginToken = session.loginToken;
       loginExpiresAt = session.loginExpiresAt;
     }
     await refreshAll();
     _restoreCache(accountId);
-    await _connectRealtime();
-    _scheduleTurmsRenewal();
-    if (primeOnLogin) {
-      unawaited(_primeConversations());
-    }
+    await _connectDispatch();
+    _scheduleCredentialRenewal();
   }
 
-  /// 重登先把本机缓存的最后一段消息和上次会话铺回去，再让 Turms 历史和推送覆盖。
+  /// 重登先把本机缓存的最后一段消息和上次会话铺回去，再让快照与历史覆盖。
   void _restoreCache(int accountId) {
     final Map<String, dynamic>? data = _cache.load(accountId);
     if (data == null) {
@@ -615,24 +639,6 @@ class AppState extends ChangeNotifier {
       rawDrafts.forEach((String key, Object? value) {
         if (value is String && value.trim().isNotEmpty) {
           _drafts[key] = value;
-        }
-      });
-    }
-    final Object? rawUnread = data['unread'];
-    if (rawUnread is Map<String, dynamic>) {
-      _unread.clear();
-      rawUnread.forEach((String key, Object? value) {
-        if (value is num && value > 0) {
-          _unread[key] = value.toInt();
-        }
-      });
-    }
-    final Object? rawReadDates = data['read_dates'];
-    if (rawReadDates is Map<String, dynamic>) {
-      rawReadDates.forEach((String key, Object? value) {
-        final DateTime? parsed = value is String ? DateTime.tryParse(value) : null;
-        if (parsed != null) {
-          _readDates[key] = parsed.toUtc();
         }
       });
     }
@@ -670,14 +676,14 @@ class AppState extends ChangeNotifier {
             ),
             mine: item['mine'] == true,
             senderAccountId: (item['sender'] as num?)?.toInt() ?? 0,
-            serverId: (item['server_id'] as num?)?.toInt(),
             serverIdText: item['server_id_text'] as String?,
+            convSeq: (item['conv_seq'] as num?)?.toInt(),
+            clientMessageId: item['client_message_id'] as String?,
             senderName: item['sender_name'] as String?,
-            recalled: item['recalled'] == true,
           ));
         }
         if (parsed.isNotEmpty) {
-          parsed.sort((ChatMessage a, ChatMessage b) => a.sentAt.compareTo(b.sentAt));
+          parsed.sort(_compareMessages);
           _messages[key] = parsed;
         }
       });
@@ -686,109 +692,8 @@ class AppState extends ChangeNotifier {
     if (active is String && conversations.any((Conversation c) => c.key == active)) {
       activeConversationKey = active;
       view = 'messages';
-      _unread.remove(active);
     }
     notifyListeners();
-  }
-
-  /// 登录后把每个会话的最新一页拉回来：会话列表的预览、离线期间的消息和未读都靠这一步。
-  ///
-  /// 未读基线：私聊用本机已读时间（`read_dates` 随缓存落盘）；Turms 的会话查询只能查到
-  /// 「对方对我的会话」，拿不到自己的读时间（#37），所以不拿它当私聊基线。
-  /// 群取 Turms `memberIdToReadDate[自己]`。没有任何基线说明本机第一次读这个会话：
-  /// 静默上报一次，别把历史全算成未读。
-  Future<void> _primeConversations() async {
-    if (!realtimeUp || _disposed) {
-      return;
-    }
-    final int me = account?.accountId ?? 0;
-    if (me == 0) {
-      return;
-    }
-    final DateTime primeStarted = DateTime.now().toUtc();
-    bool stillMine() => !_disposed && realtimeUp && account?.accountId == me;
-    final List<Conversation> convs = conversations;
-    final List<String> groups = <String>[
-      for (final Conversation c in convs)
-        if (c.isRoom && (c.turmsGroupId?.isNotEmpty ?? false)) c.turmsGroupId!,
-    ];
-    bool baselineLoaded = true;
-    try {
-      final Map<String, DateTime?> groupDates = await realtime.groupReadDates(
-        turmsGroupIds: groups,
-        selfAccountId: me,
-      );
-      for (final Conversation c in convs) {
-        if (!c.isRoom || c.turmsGroupId == null) {
-          continue;
-        }
-        final DateTime? date = groupDates[c.turmsGroupId];
-        if (date != null) {
-          _readDates[c.key] = date;
-        }
-      }
-    } catch (_) {
-      // 基线拿不到时宁可这轮不弹未读，也不要按「全都没读过」处理。
-      baselineLoaded = false;
-    }
-    for (final Conversation c in convs) {
-      if (!stillMine()) {
-        return;
-      }
-      await loadHistory(c);
-    }
-    if (!baselineLoaded) {
-      notifyListeners();
-      _scheduleCacheSave();
-      return;
-    }
-    for (final Conversation c in convs) {
-      if (!stillMine()) {
-        return;
-      }
-      final DateTime? readDate = _readDates[c.key];
-      if (readDate == null) {
-        // 补拉期间实时到的消息不能被这次静默上报吞掉：留着角标，只把基线钉在补拉起点。
-        final bool arrivedDuringPrime = (_messages[c.key] ?? const <ChatMessage>[])
-            .any((ChatMessage m) => !m.mine && m.sentAt.isAfter(primeStarted));
-        if (arrivedDuringPrime) {
-          _readDates[c.key] = primeStarted;
-        } else {
-          // 从未上报过：上报一次并跳过未读，否则首登的历史会话会一次性全红。
-          _unread.remove(c.key);
-          await _reportRead(c.key);
-        }
-        continue;
-      }
-      int missed = 0;
-      ChatMessage? latest;
-      for (final ChatMessage m in _messages[c.key] ?? const <ChatMessage>[]) {
-        // 已撤回的消息不参与未读与通知正文（`docs/truth/frontend/messages.md` 的「未删除」）。
-        if (!m.mine && !m.recalled && m.sentAt.isAfter(readDate)) {
-          missed++;
-          latest = m;
-        }
-      }
-      if (missed == 0 || latest == null) {
-        // 读时间之后没有对端消息：旧缓存里的未读不能留下来。
-        _unread.remove(c.key);
-        continue;
-      }
-      // 登录补拉到的离线消息用户还没看过，即使恢复的当前会话就是它也要提示；
-      // 在线实时推送才按“当前会话 + 窗口在前台”算已读。
-      _unread[c.key] = missed;
-      if (notifyOnMessage) {
-        // 和在线提示一样走桌面通知，把离线期间收到的条数和最后一条内容带上。
-        final String line =
-            moonText(languageCode, '{n} 条新消息').replaceAll('{n}', '$missed');
-        unawaited(_notifier.show(
-          title: c.title,
-          body: '$line\n${latest.text}',
-        ));
-      }
-    }
-    notifyListeners();
-    _scheduleCacheSave();
   }
 
   Map<String, dynamic> _exportCache() {
@@ -804,22 +709,17 @@ class AppState extends ChangeNotifier {
             'state': m.state.name,
             'mine': m.mine,
             'sender': m.senderAccountId,
-            'server_id': m.serverId,
             'server_id_text': m.serverIdText,
+            'conv_seq': m.convSeq,
+            'client_message_id': m.clientMessageId,
             'sender_name': m.senderName,
-            'recalled': m.recalled,
           },
       ];
     });
     return <String, dynamic>{
       'active': activeConversationKey,
-      'unread': _unread,
       'drafts': _drafts,
       'dm_titles': _dmTitles,
-      'read_dates': <String, String>{
-        for (final MapEntry<String, DateTime> entry in _readDates.entries)
-          entry.key: entry.value.toUtc().toIso8601String(),
-      },
       'mentioned': _mentioned.toList(growable: false),
       'messages': messages,
     };
@@ -840,260 +740,522 @@ class AppState extends ChangeNotifier {
     _cache.save(id, _exportCache());
   }
 
-  /// Turms 凭据 12 小时过期，到期前重调 `POST /api/sessions` 换新的并重连
-  /// （`account-and-ownership.md`「凭据有两种时长」：这一步无状态、可重复调用）。
-  void _scheduleTurmsRenewal() {
-    _turmsTimer?.cancel();
-    final DateTime? expires = turms?.expiresAt;
+  /// 登录 JWT 是 `/im` 的认证凭据；到期前换一份并重连。
+  void _scheduleCredentialRenewal() {
+    _credentialTimer?.cancel();
+    final DispatchCredential? current = credential;
     final Account? me = account;
-    if (expires == null || me == null) {
+    if (current?.expiresAt == null || me == null) {
       return;
     }
-    final Duration lead = expires.difference(DateTime.now().toUtc()) - const Duration(minutes: 30);
+    final Duration lead = current!.expiresAt!.difference(DateTime.now().toUtc()) - const Duration(minutes: 30);
     final Duration wait = lead.isNegative ? const Duration(minutes: 5) : lead;
-    _turmsTimer = Timer(wait, () async {
-      if (await _renewTurmsSession()) {
-        return;
+    _credentialTimer = Timer(wait, () async {
+      if (await _renewDispatchSession()) {
+        await _connectDispatch();
+      } else {
+        _scheduleReconnect();
       }
-      // 单次续期失败不等于读通道死了：先按 1 分钟退避重试，连续 3 次才认输。
-      _turmsRenewFailures++;
-      if (_turmsRenewFailures >= 3) {
-        realtimeUp = false;
-        notifyListeners();
-        return;
-      }
-      _turmsTimer = Timer(const Duration(minutes: 1), _scheduleTurmsRenewal);
     });
   }
 
-  /// 换一份 Turms 凭据并重连；发送遇到 1105 / 1300 时也走这里。
-  Future<bool> _renewTurmsSession() async {
+  /// 重新走 `POST /api/sessions` 换一份 Dispatch 凭据；失败返回 false。
+  Future<bool> _renewDispatchSession() async {
     final Account? me = account;
-    final String? token = loginToken;
+    final String? token = identityToken ?? loginToken;
     if (me == null || token == null) {
       return false;
     }
     try {
-      final AccountSession session =
-          await api.sessionForOwner(token: token, accountId: me.accountId);
-      // 换凭据期间可能已经登出或切号：别把旧会话又接回去。
-      if (account?.accountId != me.accountId) {
+      final AccountSession session = await api.sessionForOwner(token: token, accountId: me.accountId);
+      final DispatchCredential? next = session.dispatch;
+      if (account?.accountId != me.accountId || next == null || next.credential.isEmpty) {
         return false;
       }
-      turms = session.turms;
+      credential = next;
       if (session.loginToken != null) {
         loginToken = session.loginToken;
         loginExpiresAt = session.loginExpiresAt;
       }
-      _turmsRenewFailures = 0;
-      await _connectRealtime();
-      _scheduleTurmsRenewal();
+      _scheduleCredentialRenewal();
       return true;
     } catch (_) {
       return false;
     }
   }
 
-  /// Turms 报会话没建起来 / 凭据失效：换凭据重连一次，别只把错误甩给界面。
-  void _recoverRealtime(TurmsException error) {
-    if (!error.needsReconnect || _disposed || _recoveringRealtime) {
-      return;
-    }
-    _recoveringRealtime = true;
-    realtimeUp = false;
-    notifyListeners();
-    unawaited(() async {
-      try {
-        await _renewTurmsSession();
-      } finally {
-        _recoveringRealtime = false;
-      }
-    }());
-  }
-
-  /// 登录 / 切账号之后接上该账号的 Turms 会话：收全部会话的推送，历史由客户端自己查。
-  Future<void> _connectRealtime() async {
-    final TurmsCredential? credential = turms;
+  Future<void> _connectDispatch() async {
+    final DispatchCredential? current = credential;
     final Account? me = account;
-    if (credential == null || me == null) {
+    if (current == null || current.credential.isEmpty || current.gatewayUrl.isEmpty || me == null) {
       return;
     }
-    await realtime.connect(
-      credential: credential,
-      myAccountId: me.accountId,
-      onConnected: (bool up) {
-        final bool wasUp = realtimeUp;
-        realtimeUp = up;
-        // 断线期间 Turms 不会补推：重连成功后补拉一次当前会话最新一页。
-        if (up) {
-          _reconnectTimer?.cancel();
-          _reconnectAttempt = 0;
-          if (!wasUp) {
-            unawaited(_refreshActiveMessages());
-          }
-        } else if (!realtime.reconnectsByItself) {
-          _scheduleRealtimeReconnect();
-        }
-        notifyListeners();
-      },
-      onMessage: _ingest,
-      onMessageUpdated: _ingestUpdate,
-      onTyping: _onTyping,
-      onError: (Object error) {
-        realtimeUp = false;
-        if (!realtime.reconnectsByItself) {
-          _scheduleRealtimeReconnect();
-        }
-        notifyListeners();
-      },
-    );
+    try {
+      await dispatch.connect(
+        credential: current,
+        handlers: DispatchHandlers(
+          onReady: _onDispatchReady,
+          onMessage: _onDispatchMessage,
+          onRead: _onDispatchRead,
+          onClosed: _onDispatchClosed,
+          onProtocolError: (String code) => debugPrint('Dispatch 协议错误：$code'),
+        ),
+      );
+    } catch (error) {
+      _onDispatchClosed(error);
+    }
   }
 
-  /// Web 断线后自己按 1/2/4/8/16/30 秒退避重连（桌面壳有自己的重连，不走这里）。
-  void _scheduleRealtimeReconnect() {
-    if (_disposed || realtime.reconnectsByItself) {
+  void _onDispatchReady(int heartbeatIntervalMs) {
+    if (_disposed) {
       return;
     }
-    if (account == null || phase != AuthPhase.ready) {
+    realtimeUp = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnectAttempt = 0;
+    _syncBuffer.clear();
+    _startSync();
+    notifyListeners();
+  }
+
+  void _onDispatchClosed(Object? error) {
+    if (_disposed) {
+      return;
+    }
+    realtimeUp = false;
+    _stopSync();
+    notifyListeners();
+    _scheduleReconnect();
+  }
+
+  /// 断线/凭据失效统一退避加抖动；每次重连都换新凭据、重新 READY/SYNC。
+  void _scheduleReconnect() {
+    if (_disposed || account == null || phase == AuthPhase.loggedOut) {
       return;
     }
     _reconnectTimer?.cancel();
     final int seconds = 1 << (_reconnectAttempt < 5 ? _reconnectAttempt : 5);
+    final int capped = seconds > 30 ? 30 : seconds;
+    final int jitterMs = DateTime.now().microsecondsSinceEpoch % 500;
     _reconnectAttempt++;
-    _reconnectTimer = Timer(Duration(seconds: seconds > 30 ? 30 : seconds), () {
-      if (_disposed || account == null || phase != AuthPhase.ready) {
+    _reconnectTimer = Timer(Duration(seconds: capped, milliseconds: jitterMs), () {
+      if (_disposed || account == null || phase == AuthPhase.loggedOut) {
         return;
       }
       unawaited(() async {
-        final bool ok = await _renewTurmsSession();
-        if (!ok) {
-          _scheduleRealtimeReconnect();
+        if (!await _renewDispatchSession()) {
+          _scheduleReconnect();
+          return;
         }
+        await _connectDispatch();
       }());
     });
   }
 
-  /// 重连后补拉当前会话最新一页：断线/挂机期间丢失的推送只能靠历史补回来。
-  Future<void> _refreshActiveMessages() async {
-    final String? key = activeConversationKey;
-    if (key == null || !realtimeUp) {
+  // —— Dispatch 同步 ——
+
+  void _startSync() {
+    _syncing = true;
+    _syncRetries = 0;
+    _syncBaseline
+      ..clear()
+      ..addAll(_states);
+    _syncRetryTimer?.cancel();
+    _syncRetryTimer = null;
+    _snapshotTimer?.cancel();
+    _snapshotTimer = null;
+    unawaited(_syncSnapshot());
+  }
+
+  void _stopSync() {
+    _syncing = false;
+    _syncBuffer.clear();
+    _syncBaseline.clear();
+    _syncRetryTimer?.cancel();
+    _syncRetryTimer = null;
+    _snapshotTimer?.cancel();
+    _snapshotTimer = null;
+  }
+
+  /// READY 后先 SYNCING，再拉完整快照；快照与缓冲按版本规则整体替换。
+  Future<void> _syncSnapshot() async {
+    if (!_syncing || _disposed) {
       return;
     }
-    final Conversation? conv = conversationOf(key);
-    if (conv == null) {
+    final String? token = loginToken;
+    final int me = account?.accountId ?? 0;
+    if (token == null || me == 0) {
       return;
     }
-    final String? targetId = conv.isRoom ? conv.turmsGroupId : '${conv.targetId}';
-    if (targetId == null || targetId.isEmpty) {
-      return;
-    }
+    final List<ConversationState> snapshot;
     try {
-      final List<IncomingMessage> page = await realtime.history(
-        conversationType: conv.type,
-        targetId: targetId,
-        maxCount: 50,
-      );
-      for (final IncomingMessage m in page.reversed) {
-        _ingest(m, live: false);
-      }
+      snapshot = await api.unreadSnapshot(token);
     } catch (_) {
-      // 下一次重连再补。
+      _retrySync();
+      return;
+    }
+    if (!_syncing || _disposed || account?.accountId != me) {
+      return;
+    }
+    final Map<String, ConversationState> next = <String, ConversationState>{};
+    for (final ConversationState state in snapshot) {
+      final ConversationState? baseline = _syncBaseline[state.conversationKey];
+      if (baseline != null &&
+          (state.latestSeq < baseline.latestSeq || state.readSeq < baseline.readSeq)) {
+        // 任一次序后退：整体丢弃这份快照，保留缓冲重新同步。
+        _retrySync();
+        return;
+      }
+      next[state.conversationKey] = state;
+    }
+    _states
+      ..clear()
+      ..addAll(next);
+    if (!await _drainSyncBuffer(me)) {
+      return;
+    }
+    if (!_syncing) {
+      return;
+    }
+    _syncing = false;
+    _syncBuffer.clear();
+    final String? active = activeConversationKey;
+    if (active != null && unreadFor(active) > 0) {
+      _scheduleReadReport(active);
+    }
+    notifyListeners();
+    _scheduleCacheSave();
+    _scheduleSnapshot();
+  }
+
+  void _retrySync() {
+    if (!_syncing || _disposed) {
+      return;
+    }
+    _syncRetries++;
+    if (_syncRetries > 5) {
+      // 快照版本持续回退/补不齐：换一条连接重新 READY/SYNC，不能无限重试。
+      unawaited(_restartConnection());
+      return;
+    }
+    _syncRetryTimer?.cancel();
+    _syncRetryTimer = Timer(const Duration(seconds: 1), () {
+      if (_syncing) {
+        unawaited(_syncSnapshot());
+      }
+    });
+  }
+
+  /// 缓冲逐条归并；缺口用 `after_seq` 补齐，补不齐就重新同步。
+  Future<bool> _drainSyncBuffer(int me) async {
+    while (_syncing && _syncBuffer.isNotEmpty) {
+      final _SyncEvent event = _syncBuffer.removeAt(0);
+      if (event is _SyncRead) {
+        if (!_applyReadState(event.state)) {
+          _syncBuffer.insert(0, event);
+          _retrySync();
+          return false;
+        }
+        continue;
+      }
+      final MessageRecord message = (event as _SyncMessage).message;
+      final _Apply applied = _applyMessage(message);
+      if (applied == _Apply.needSync) {
+        _syncBuffer.insert(0, event);
+        _retrySync();
+        return false;
+      }
+      if (applied == _Apply.gap) {
+        if (!await _repairGap(message.conversationKey, me)) {
+          _syncBuffer.insert(0, event);
+          _retrySync();
+          return false;
+        }
+        _syncBuffer.insert(0, event);
+      }
+    }
+    return true;
+  }
+
+  /// 从本地 `latest_seq` 往后补缺口；补不动就交给下一次快照。
+  Future<bool> _repairGap(String key, int me) async {
+    final String? token = loginToken;
+    final ConversationState? before = _states[key];
+    if (token == null || before == null) {
+      return false;
+    }
+    final List<MessageRecord> page;
+    try {
+      page = await api.history(
+        token: token,
+        conversationType: before.conversationType,
+        conversationRef: before.conversationRef,
+        afterSeq: before.latestSeq,
+        limit: 100,
+      );
+    } catch (_) {
+      return false;
+    }
+    if (account?.accountId != me || !_syncing) {
+      return false;
+    }
+    for (final MessageRecord message in page) {
+      if (message.convSeq <= (_states[key]?.latestSeq ?? 0)) {
+        _upsertUi(message);
+        continue;
+      }
+      if (_applyMessage(message, fromHistory: true) == _Apply.gap) {
+        return false;
+      }
+    }
+    final ConversationState? after = _states[key];
+    return after != null && after.latestSeq > before.latestSeq;
+  }
+
+  void _onDispatchMessage(MessageRecord message) {
+    if (_disposed) {
+      return;
+    }
+    if (_syncing) {
+      _bufferSync(_SyncMessage(message));
+      return;
+    }
+    final _Apply applied = _applyMessage(message);
+    if (applied != _Apply.applied) {
+      _syncBuffer.add(_SyncMessage(message));
+      _startSync();
     }
   }
 
-  /// 推送进来的一条消息：按会话坐标落到本地列表，同一条只落一次。
-  void _ingest(IncomingMessage incoming, {bool live = true}) {
+  void _onDispatchRead(ConversationState state) {
+    if (_disposed) {
+      return;
+    }
+    if (_syncing) {
+      _bufferSync(_SyncRead(state));
+      return;
+    }
+    if (!_applyReadState(state)) {
+      _syncBuffer.add(_SyncRead(state));
+      _startSync();
+    }
+  }
+
+  void _bufferSync(_SyncEvent event) {
+    if (_syncBuffer.length >= _syncBufferLimit) {
+      unawaited(_restartConnection());
+      return;
+    }
+    _syncBuffer.add(event);
+  }
+
+  /// 缓冲溢出或版本反复回退：关连接，重连带新缓冲重新同步。
+  Future<void> _restartConnection() async {
+    if (_disposed) {
+      return;
+    }
+    _stopSync();
+    await dispatch.disconnect();
+    realtimeUp = false;
+    _reconnectAttempt = 0;
+    notifyListeners();
+    _scheduleReconnect();
+  }
+
+  /// 归并一条实时/补拉消息；返回 `gap` 时调用方先补 `after_seq`，不应用未读增量。
+  _Apply _applyMessage(MessageRecord message, {bool fromHistory = false}) {
+    final String key = message.conversationKey;
     final int me = account?.accountId ?? 0;
-    if (me == 0) {
-      return;
-    }
-    final String key;
-    if (incoming.groupId != null) {
-      final int? roomId = _roomIdByTurmsGroupId[incoming.groupId];
-      if (roomId == null) {
-        // 这个群还没出现在「我的群」里（刚被拉入、客户端尚未刷新）：先不落，
-        // 刷新后历史会把这段时间的消息补进来。
-        return;
+    final bool mine = message.senderId == me;
+    final ConversationState? current = _states[key];
+    if (current == null) {
+      if (!_syncing) {
+        // 先认领本地气泡/落在当前会话的 UI 上，再重新同步拿权威状态。
+        _upsertUi(message);
+        return _Apply.needSync;
       }
-      key = 'room:$roomId';
-    } else {
-      key = incoming.conversationKeyFor(me);
-      if (key.isEmpty) {
-        return;
+      _states[key] = ConversationState(
+        conversationId: message.conversationId,
+        readSeq: 0,
+        latestSeq: message.convSeq,
+        unreadCount: mine ? 0 : (fromHistory ? 1 : message.unreadDelta),
+        conversationType: message.conversationType,
+        conversationRef: message.conversationRef,
+        latestMessage: message,
+      );
+      _upsertUi(message);
+      if (!mine) {
+        _afterPeerMessage(key, message);
       }
+      return _Apply.applied;
     }
-    final List<ChatMessage> list = _messages.putIfAbsent(key, () => <ChatMessage>[]);
-    if (incoming.id.isNotEmpty &&
-        list.any((ChatMessage m) => m.serverIdText == incoming.id)) {
-      return;
+    if (message.convSeq <= current.latestSeq) {
+      // 重复/回填：只按 message_id upsert UI，不调整未读。
+      _upsertUi(message);
+      return _Apply.applied;
     }
-    // Turms 会把发送者自己的消息也推回来。若本地那条「发送中」还没拿到直写响应，
-    // 认领它而不是再插一条，否则同一个气泡会一真一假地留在列表里。
-    //
-    // 只能认领「自己发的」回声：双方同时发同一句话（比如都发 666）时，对端那条
-    // 的发送者是对方；这里若按文本认领，会把对端消息吞进自己的待发气泡，表现就是
-    // “对面发了但我这边没出现/列表两边对不上”。
-    if (incoming.id.isNotEmpty && incoming.senderId == me) {
-      for (final ChatMessage m in list) {
-        if (m.serverIdText == null && m.mine && m.text == incoming.text) {
-          m
-            ..serverIdText = incoming.id
-            ..serverId = int.tryParse(incoming.id)
-            ..sentAt = incoming.sentAt ?? m.sentAt
+    if (message.convSeq > current.latestSeq + 1) {
+      _upsertUi(message);
+      return _Apply.gap;
+    }
+    final int delta = mine ? 0 : (fromHistory ? 1 : (message.unreadDelta < 0 ? 0 : message.unreadDelta));
+    _states[key] = ConversationState(
+      conversationId: message.conversationId.isEmpty ? current.conversationId : message.conversationId,
+      readSeq: current.readSeq,
+      latestSeq: message.convSeq,
+      unreadCount: current.unreadCount + delta,
+      conversationType: message.conversationType,
+      conversationRef: message.conversationRef,
+      latestMessage: message,
+    );
+    _upsertUi(message);
+    if (!mine) {
+      _afterPeerMessage(key, message);
+    }
+    return _Apply.applied;
+  }
+
+  bool _applyReadState(ConversationState next) {
+    final String key = next.conversationKey;
+    final ConversationState? current = _states[key];
+    if (current != null &&
+        (next.readSeq < current.readSeq || next.latestSeq < current.latestSeq)) {
+      return false;
+    }
+    _states[key] = ConversationState(
+      conversationId: next.conversationId,
+      readSeq: next.readSeq,
+      latestSeq: next.latestSeq,
+      unreadCount: next.unreadCount,
+      conversationType: next.conversationType,
+      conversationRef: next.conversationRef,
+      latestMessage: next.latestMessage ??
+          (current != null && current.latestSeq == next.latestSeq ? current.latestMessage : null),
+    );
+    notifyListeners();
+    _scheduleCacheSave();
+    return true;
+  }
+
+  /// 消息落 UI：只认 [MessageRecord.messageId] 去重；自己的回声按 `client_message_id` 认领气泡。
+  void _upsertUi(MessageRecord message) {
+    final String key = message.conversationKey;
+    final bool active = key == activeConversationKey;
+    List<ChatMessage>? list = _messages[key];
+    if (list != null) {
+      for (final ChatMessage known in list) {
+        if (known.serverIdText == message.messageId) {
+          return;
+        }
+        if (known.serverIdText == null &&
+            known.mine &&
+            message.clientMessageId != null &&
+            known.clientMessageId == message.clientMessageId) {
+          known
+            ..serverIdText = message.messageId
+            ..convSeq = message.convSeq
+            ..sentAt = message.sentAt ?? known.sentAt
             ..state = MessageState.sent;
-          list.sort((ChatMessage a, ChatMessage b) => a.sentAt.compareTo(b.sentAt));
-          notifyListeners();
+          list.sort(_compareMessages);
           _scheduleCacheSave();
+          notifyListeners();
           return;
         }
       }
     }
+    list ??= _messages[key] = <ChatMessage>[];
     list.add(ChatMessage(
-      localId: 'srv:${incoming.id}',
+      localId: 'srv:${message.messageId}',
       conversationKey: key,
-      text: incoming.text,
-      sentAt: incoming.sentAt ?? DateTime.now().toUtc(),
+      text: message.text,
+      sentAt: message.sentAt ?? DateTime.now().toUtc(),
       state: MessageState.sent,
-      mine: incoming.senderId == me,
-      senderAccountId: incoming.senderId,
-      serverId: int.tryParse(incoming.id),
-      serverIdText: incoming.id.isEmpty ? null : incoming.id,
+      mine: message.senderId == account?.accountId,
+      senderAccountId: message.senderId,
+      serverIdText: message.messageId.isEmpty ? null : message.messageId,
+      convSeq: message.convSeq,
+      clientMessageId: message.clientMessageId,
     ));
-    list.sort((ChatMessage a, ChatMessage b) => a.sentAt.compareTo(b.sentAt));
-    final bool reading = key == activeConversationKey && windowFocused;
-    if (live && incoming.senderId != me) {
-      if (reading) {
-        // 正在看这条就把读游标推上去，否则另一端点开时还会看到未读。
-        _scheduleReadReport(key);
-      } else {
-        _unread[key] = (_unread[key] ?? 0) + 1;
-        if (notifyOnMessage) {
-          Conversation? conv;
-          for (final Conversation c in conversations) {
-            if (c.key == key) {
-              conv = c;
-              break;
-            }
-          }
-          if (conv != null) {
-            unawaited(_notifier.show(title: conv.title, body: incoming.text));
-          }
-        }
-      }
-    } else if (live && incoming.senderId != me && reading) {
-      // 正看着这条会话：把服务端已读也推到这条消息上，下次登录才不会又算成未读。
-      _scheduleReadReport(key);
+    list.sort(_compareMessages);
+    // 没打开的会话只留最后一屏，别让实时事件把整场会话攒进内存。
+    if (!active && list.length > 200) {
+      list.removeRange(0, list.length - 200);
     }
-    if (live && incoming.senderId != me && incoming.groupId != null && !reading &&
-        _mentionsMe(incoming.text)) {
-      // 群聊里被点名：会话行显示“有人@我”，打开会话时清掉。
-      _mentioned.add(key);
-    }
-    notifyListeners();
     _scheduleCacheSave();
+    notifyListeners();
   }
 
-  /// 群消息是否 @ 了我：按自己的显示名做文本匹配（Turms 不提供结构化 mentions）。
+  static int _compareMessages(ChatMessage a, ChatMessage b) {
+    final int? sa = a.convSeq;
+    final int? sb = b.convSeq;
+    if (sa != null && sb != null && sa != sb) {
+      return sa.compareTo(sb);
+    }
+    return a.sentAt.compareTo(b.sentAt);
+  }
+
+  /// 对端消息落地的副作用：正在看就推读游标，否则累计角标、通知、群 @ 提醒。
+  void _afterPeerMessage(String key, MessageRecord message) {
+    final bool reading = key == activeConversationKey && windowFocused;
+    if (reading) {
+      if (!_syncing) {
+        _scheduleReadReport(key);
+      }
+      return;
+    }
+    if (notifyOnMessage) {
+      final Conversation? conv = conversationOf(key);
+      if (conv != null) {
+        unawaited(_notifier.show(title: conv.title, body: message.text));
+      }
+    }
+    if (message.conversationType == 'room' && _mentionsMe(message.text)) {
+      _mentioned.add(key);
+    }
+  }
+
+  /// 周期快照校准「最后事件丢失且没有后续 seq 暴露缺口」；只接受不倒退的状态。
+  void _scheduleSnapshot() {
+    _snapshotTimer?.cancel();
+    if (_disposed || !realtimeUp) {
+      return;
+    }
+    _snapshotTimer = Timer(const Duration(minutes: 1), () {
+      if (_disposed || !realtimeUp || _syncing) {
+        return;
+      }
+      unawaited(_refreshSnapshot());
+    });
+  }
+
+  Future<void> _refreshSnapshot() async {
+    final String? token = loginToken;
+    if (token == null) {
+      return;
+    }
+    try {
+      final List<ConversationState> snapshot = await api.unreadSnapshot(token);
+      bool changed = false;
+      for (final ConversationState state in snapshot) {
+        final ConversationState? local = _states[state.conversationKey];
+        if (local == null ||
+            (state.latestSeq >= local.latestSeq && state.readSeq >= local.readSeq)) {
+          _states[state.conversationKey] = state;
+          changed = true;
+        }
+      }
+      if (changed) {
+        notifyListeners();
+        _scheduleCacheSave();
+      }
+    } catch (_) {
+      // 下一轮再校准。
+    }
+    _scheduleSnapshot();
+  }
+
+  /// 群消息是否 @ 了我：按自己的显示名做文本匹配（没有结构化 mentions）。
   bool _mentionsMe(String text) {
     final String me = account?.displayName ?? '';
     if (me.isEmpty) {
@@ -1104,103 +1266,9 @@ class AppState extends ChangeNotifier {
     return RegExp('@$escaped(?![A-Za-z0-9_\\u4e00-\\u9fff])').hasMatch(text);
   }
 
-  /// 输入状态：同一会话 2 秒最多发一次；没权限或断线都静默跳过（只是锦上添花）。
-  Future<void> sendTyping(Conversation conv) async {
-    final DateTime now = DateTime.now();
-    final DateTime? last = _typingSentAt[conv.key];
-    if (last != null && now.difference(last).inMilliseconds < 2000) {
-      return;
-    }
-    final String? targetId = conv.isRoom ? conv.turmsGroupId : '${conv.targetId}';
-    if (targetId == null || targetId.isEmpty) {
-      return;
-    }
-    _typingSentAt[conv.key] = now;
-    try {
-      await realtime.sendTyping(conversationType: conv.type, targetId: targetId);
-    } catch (_) {
-      // 输入状态不挡聊天。
-    }
-  }
-
-  /// 对端正在输入：3 秒没有新的输入状态就自动消失。
-  void _onTyping(IncomingTyping typing) {
-    final int me = account?.accountId ?? 0;
-    if (me == 0 || typing.senderId == me) {
-      return;
-    }
-    String? key;
-    if (typing.isGroup) {
-      final int? roomId = _roomIdByTurmsGroupId[typing.toId];
-      if (roomId == null) {
-        return;
-      }
-      key = 'room:$roomId';
-    } else {
-      key = 'dm:${typing.senderId}';
-    }
-    if (!conversations.any((Conversation c) => c.key == key)) {
-      return;
-    }
-    _typing.add(key);
-    _typingTimers.remove(key)?.cancel();
-    _typingTimers[key] = Timer(const Duration(seconds: 3), () {
-      if (_disposed) {
-        return;
-      }
-      _typingTimers.remove(key);
-      if (_typing.remove(key)) {
-        notifyListeners();
-      }
-    });
-    notifyListeners();
-  }
-
-  /// 服务端发来的消息更新：撤回把正文藏掉，编辑替换正文。找不到就丢弃。
-  void _ingestUpdate(MessageUpdate update) {
-    bool changed = false;
-    for (final List<ChatMessage> list in _messages.values) {
-      for (final ChatMessage m in list) {
-        if (m.serverIdText != update.id) {
-          continue;
-        }
-        if (update.isRecall) {
-          m.recalled = true;
-          changed = true;
-        } else if (update.text != null) {
-          m.text = update.text!;
-          changed = true;
-        }
-      }
-    }
-    if (!changed) {
-      return;
-    }
-    notifyListeners();
-    _scheduleCacheSave();
-  }
-
-  /// 撤回自己发的消息。成功后先改本地，失败由调用方提示；服务端仍按 5 分钟时限判定。
-  Future<void> recallMessage(ChatMessage message) async {
-    final String? id = message.serverIdText;
-    if (id == null || id.isEmpty) {
-      throw TurmsException(turmsCode: 5200, message: '消息还没有服务端 id');
-    }
-    try {
-      await realtime.recall(messageId: id);
-      message.recalled = true;
-      notifyListeners();
-      _scheduleCacheSave();
-    } on TurmsException catch (e) {
-      _recoverRealtime(e);
-      rethrow;
-    }
-  }
-
-  /// 已读上报按会话合并：打开会话或正看着它时，1 秒内的多次触发只写一次。
+  /// 已读上报按会话合并：1 秒内的多次触发只写到最大已渲染位置。
   void _scheduleReadReport(String key) {
-    final Conversation? conv = conversationOf(key);
-    if (conv == null || (conv.isRoom && (conv.turmsGroupId?.isEmpty ?? true))) {
+    if (_states[key] == null) {
       return;
     }
     _pendingReadReports.add(key);
@@ -1208,87 +1276,77 @@ class AppState extends ChangeNotifier {
     _readTimer = Timer(const Duration(seconds: 1), () {
       final List<String> keys = _pendingReadReports.toList(growable: false);
       _pendingReadReports.clear();
-      for (final String key in keys) {
-        unawaited(_reportRead(key));
+      for (final String pending in keys) {
+        unawaited(_reportRead(pending));
       }
     });
   }
 
-  /// 写自己的读游标。已读失败不影响聊天：群可能关闭已读、会话可能已被移除，都静默跳过。
-  Future<bool> _reportRead(String key) async {
-    final Conversation? conv = conversationOf(key);
-    if (conv == null) {
-      return false;
+  /// 只上报已经渲染在列表里的最高位置；失败静默，等下次打开/回到前台再试。
+  Future<void> _reportRead(String key) async {
+    final ConversationState? state = _states[key];
+    final String? token = loginToken;
+    if (state == null || token == null) {
+      return;
     }
-    final String? targetId = conv.isRoom ? conv.turmsGroupId : '${conv.targetId}';
-    if (targetId == null || targetId.isEmpty) {
-      return false;
+    ChatMessage? target;
+    for (final ChatMessage message in _messages[key] ?? const <ChatMessage>[]) {
+      final int? seq = message.convSeq;
+      if (seq == null || message.serverIdText == null || seq <= state.readSeq) {
+        continue;
+      }
+      if (target == null || seq > (target.convSeq ?? 0)) {
+        target = message;
+      }
+    }
+    if (target == null) {
+      return;
     }
     try {
-      await realtime.markRead(conversationType: conv.type, targetId: targetId);
-      _readDates[key] = DateTime.now().toUtc();
-      if (_unread.remove(key) != null) {
-        notifyListeners();
-      }
-      // 私聊基线只在本机：读时间要跟着缓存落盘，重启后未读才不会算错。
-      _scheduleCacheSave();
-      return true;
-    } on TurmsException catch (e) {
-      _recoverRealtime(e);
-      return false;
+      final ConversationState next = await api.markRead(
+        token: token,
+        conversationType: state.conversationType,
+        conversationRef: state.conversationRef,
+        readSeq: target.convSeq!,
+        readMessageId: target.serverIdText!,
+      );
+      _applyReadState(next);
     } catch (_) {
-      return false;
+      // 已读不是聊天主路径；失败保留角标，下次再报。
     }
   }
 
-  /// 打开会话时往回翻一页：游标是最早一条的 `deliveryDate`（Turms 没有消息 id 分页）。
-  /// 反复调用就是持续往前翻，翻到空页就认为到底了。
+  /// 打开会话时往回翻一页：游标取已加载消息的最小 `conv_seq`。
+  /// 反复调用就是持续往前翻，翻到空页或没有新消息就认为到底了。
   Future<void> loadHistory(Conversation conv) async {
-    final int me = account?.accountId ?? 0;
-    // 读通道没连上时 `history()` 返回空数组，那不是「到底了」——不能据此写死 `_historyDone`，
-    // 否则凭据续期/重连窗口里打开过的会话，重登后永远拉不到历史。
-    if (me == 0 ||
-        !realtimeUp ||
+    final String? token = loginToken;
+    if (token == null ||
+        _disposed ||
         _historyLoading.contains(conv.key) ||
         _historyDone.contains(conv.key) ||
         _historyFailed.contains(conv.key)) {
       return;
     }
-    // 群历史查的是 Turms 的 group id，不是 room_id；句柄还没回填就先不查。
-    final String targetId;
-    if (conv.isRoom) {
-      final String? handle = conv.turmsGroupId;
-      if (handle == null || handle.isEmpty) {
-        return;
-      }
-      targetId = handle;
-    } else {
-      targetId = '${conv.targetId}';
-    }
     _historyLoading.add(conv.key);
     final List<ChatMessage> existing = _messages[conv.key] ?? const <ChatMessage>[];
-    // 游标只认服务端确认过的消息：乐观消息的时间戳是客户端时钟，会算偏。
-    DateTime? oldest;
-    for (final ChatMessage m in existing) {
-      if (m.serverIdText != null) {
-        oldest = m.sentAt;
-        break;
+    int? before;
+    for (final ChatMessage message in existing) {
+      final int? seq = message.convSeq;
+      if (seq != null && (before == null || seq < before)) {
+        before = seq;
       }
     }
-    // 游标要排除边界那条消息本身：`deliveryDateEnd` 是闭区间，原样传会把最早一条再取回来一次，
-    // 去重后没有进展，滚动续翻就会原地打转。
-    final DateTime? cursor = oldest?.subtract(const Duration(milliseconds: 1));
-    final int beforeCount = existing.length;
     try {
-      final List<IncomingMessage> page = await realtime.history(
+      final List<MessageRecord> page = await api.history(
+        token: token,
         conversationType: conv.type,
-        targetId: targetId,
-        before: cursor,
+        conversationRef: '${conv.targetId}',
+        beforeSeq: before,
       );
-      for (final IncomingMessage m in page.reversed) {
-        _ingest(m, live: false);
+      final int beforeCount = existing.length;
+      for (final MessageRecord message in page) {
+        _upsertUi(message);
       }
-      // 空页，或整页都是重复（游标没前进）：都说明这个会话到头了。
       if (page.isEmpty || (_messages[conv.key]?.length ?? 0) == beforeCount) {
         _historyDone.add(conv.key);
       }
@@ -1297,6 +1355,9 @@ class AppState extends ChangeNotifier {
       _historyFailed.add(conv.key);
     } finally {
       _historyLoading.remove(conv.key);
+      if (conv.key == activeConversationKey && unreadFor(conv.key) > 0) {
+        _scheduleReadReport(conv.key);
+      }
       notifyListeners();
     }
   }
@@ -1308,40 +1369,31 @@ class AppState extends ChangeNotifier {
   void logout() {
     flushCache();
     _renewTimer?.cancel();
-    _turmsTimer?.cancel();
+    _credentialTimer?.cancel();
     _readTimer?.cancel();
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempt = 0;
     _welcomeRetryTimer?.cancel();
     _welcomeRetryTimer = null;
-    for (final Timer timer in _typingTimers.values) {
-      timer.cancel();
-    }
-    _typingTimers.clear();
-    _typing.clear();
-    _typingSentAt.clear();
     _mentioned.clear();
     _pendingReadReports.clear();
-    _readDates.clear();
-    _recoveringRealtime = false;
+    _stopSync();
     _stopPolling();
     _session.clear();
-    realtime.disconnect();
+    unawaited(dispatch.disconnect());
     realtimeUp = false;
     identityToken = null;
     loginToken = null;
     loginExpiresAt = null;
-    _turmsRenewFailures = 0;
     account = null;
-    turms = null;
+    credential = null;
     accounts = const <Account>[];
     friends = const <Friendship>[];
     pending = const <Friendship>[];
     rooms = const <Room>[];
     _members.clear();
     _messages.clear();
-    _roomIdByTurmsGroupId.clear();
     _profiles.clear();
     _roomDetails.clear();
     _historyDone.clear();
@@ -1422,10 +1474,6 @@ class AppState extends ChangeNotifier {
     }
     pending = (results[2] as List<Friendship>).where((Friendship f) => f.incoming).toList();
     rooms = results[3] as List<Room>;
-    _roomIdByTurmsGroupId
-      ..clear()
-      ..addEntries(rooms.where((Room r) => r.turmsGroupId != null)
-          .map((Room r) => MapEntry<String, int>(r.turmsGroupId!, r.roomId)));
     // 资料页/群详情的缓存按需失效：关系动作各自删掉受影响的那一条，
     // 不在这里整片清空，否则已经打开的资料栏会停在加载态（用户看不到重拉）。
     _dropStaleActive();
@@ -1490,10 +1538,6 @@ class AppState extends ChangeNotifier {
       pending = nextPending;
       rooms = nextRooms;
       _syncAvatars(nextFriends.map((Friendship f) => (f.peerAccountId, f.avatar)));
-      _roomIdByTurmsGroupId
-        ..clear()
-        ..addEntries(nextRooms.where((Room r) => r.turmsGroupId != null)
-            .map((Room r) => MapEntry<String, int>(r.turmsGroupId!, r.roomId)));
       _dropStaleActive();
       notifyListeners();
     } catch (_) {
@@ -1522,8 +1566,7 @@ class AppState extends ChangeNotifier {
     for (int i = 0; i < a.length; i++) {
       if (a[i].roomId != b[i].roomId ||
           a[i].name != b[i].name ||
-          a[i].ownerAccountId != b[i].ownerAccountId ||
-          a[i].turmsGroupId != b[i].turmsGroupId) {
+          a[i].ownerAccountId != b[i].ownerAccountId) {
         return false;
       }
     }
@@ -1537,12 +1580,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       _renewTimer?.cancel();
-      _turmsTimer?.cancel();
-      _turmsRenewFailures = 0;
+      _credentialTimer?.cancel();
       flushCache();
       _members.clear();
       _messages.clear();
-      _roomIdByTurmsGroupId.clear();
       _profiles.clear();
       _roomDetails.clear();
       _historyDone.clear();
@@ -1714,8 +1755,8 @@ class AppState extends ChangeNotifier {
       // 被加的一方同意后自动打招呼（限一次，失败不回滚好友关系）。
       await sendMessage(conv, '我们已经是好友啦，一起来聊天吧OWO');
     } catch (_) {
-      // 新好友在 Turms 的投影有秒级延迟，第一次发送可能撞 `5001`：
-      // 2 秒后拿同一个气泡补发一次，仍失败就留给用户手动重试。
+      // 新好友建好后第一次发送仍可能撞上并发的会话创建：2 秒后拿同一个气泡补发一次，
+      // 仍失败就留给用户手动重试。
       _welcomeRetryTimer?.cancel();
       _welcomeRetryTimer = Timer(const Duration(seconds: 2), () {
         if (_disposed) {
@@ -1781,7 +1822,7 @@ class AppState extends ChangeNotifier {
     _members.remove(roomId);
     _roomDetails.remove(roomId);
     // 会话行没了以后没有入口能把它清零，角标会一直挂在导航栏上。
-    _unread.remove('room:$roomId');
+    _states.remove('room:$roomId');
     await refreshAll();
   }
 
@@ -1805,22 +1846,23 @@ class AppState extends ChangeNotifier {
 
   // —— 发言 ——
 
-  /// 本地先插「发送中」，Turms 用服务端 `messageId` 落定（时间等自己的推送回声）；
-  /// 失败保留正文可重试。
+  /// 本地先插「发送中」，REST 返回已提交消息后落定；失败保留正文可重试。
   Future<void> sendMessage(Conversation conv, String text) async {
     final String body = text.trim();
     if (body.isEmpty) {
       return;
     }
     _drafts.remove(conv.key);
+    final int stamp = DateTime.now().microsecondsSinceEpoch;
     final ChatMessage local = ChatMessage(
-      localId: '${DateTime.now().microsecondsSinceEpoch}-${conv.key}',
+      localId: '$stamp-${conv.key}',
       conversationKey: conv.key,
       text: body,
       sentAt: DateTime.now().toUtc(),
       state: MessageState.sending,
       mine: true,
       senderAccountId: account?.accountId ?? 0,
+      clientMessageId: '$stamp-${conv.key}',
     );
     _append(local);
     await _writeMessage(conv, local);
@@ -1832,28 +1874,34 @@ class AppState extends ChangeNotifier {
     await _writeMessage(conv, message);
   }
 
-  /// Turms 直写：群用 `turms_group_id`，私聊用对端账号 id；没有 Biz 回执。
+  /// 发消息走 Biz REST；重试复用同一个 `client_message_id`，服务端按它防重。
   Future<void> _writeMessage(Conversation conv, ChatMessage message) async {
-    final String? targetId = conv.isRoom ? conv.turmsGroupId : '${conv.targetId}';
+    final String? token = loginToken;
     try {
-      if (targetId == null || targetId.isEmpty) {
-        // 群句柄还没投影回来：这不是「发送失败」，但当前确实发不出去。
-        throw TurmsException(turmsCode: 5006, message: '群尚未完成投影');
+      if (token == null) {
+        throw ApiException(code: 'unauthenticated', message: 'signed out');
       }
-      final String messageId = await realtime.send(
+      final String clientMessageId =
+          message.clientMessageId ??= '${DateTime.now().microsecondsSinceEpoch}-${conv.key}';
+      final MessageRecord sent = await api.sendMessage(
+        token: token,
         conversationType: conv.type,
-        targetId: targetId,
+        conversationRef: '${conv.targetId}',
         text: message.text,
+        clientMessageId: clientMessageId,
       );
-      // 雪花 id 在 Web 上会丢精度：精确去重键只认字符串，`serverId` 只作内部用。
-      // 推送回声可能先到，已认领的就别覆盖。
+      _upsertUi(sent);
       message
         ..state = MessageState.sent
-        ..serverIdText ??= messageId
-        ..serverId ??= int.tryParse(messageId);
-    } on TurmsException catch (e) {
+        ..serverIdText ??= sent.messageId
+        ..convSeq ??= sent.convSeq
+        ..sentAt = sent.sentAt ?? message.sentAt;
+      _bumpAfterOwnSend(conv.key, sent);
+    } on ApiException catch (error) {
+      if (error.code == 'conflict' && await _claimSentConflict(conv, message)) {
+        return;
+      }
       message.state = MessageState.failed;
-      _recoverRealtime(e);
       rethrow;
     } catch (_) {
       message.state = MessageState.failed;
@@ -1862,6 +1910,56 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       _scheduleCacheSave();
     }
+  }
+
+  /// 重试撞上「已提交」：从最新一页里按 `client_message_id` 认回那条消息。
+  Future<bool> _claimSentConflict(Conversation conv, ChatMessage message) async {
+    final String? token = loginToken;
+    if (token == null) {
+      return false;
+    }
+    try {
+      final List<MessageRecord> page = await api.history(
+        token: token,
+        conversationType: conv.type,
+        conversationRef: '${conv.targetId}',
+      );
+      for (final MessageRecord sent in page) {
+        if (sent.clientMessageId != message.clientMessageId) {
+          continue;
+        }
+        _upsertUi(sent);
+        message
+          ..state = MessageState.sent
+          ..serverIdText ??= sent.messageId
+          ..convSeq ??= sent.convSeq
+          ..sentAt = sent.sentAt ?? message.sentAt;
+        _bumpAfterOwnSend(conv.key, sent);
+        notifyListeners();
+        _scheduleCacheSave();
+        return true;
+      }
+    } catch (_) {
+      // 认不回来就留成失败，让用户手动重试。
+    }
+    return false;
+  }
+
+  /// 自己发的消息也推进本地 `latest_seq`，断线时也能判断后续事件有没有缺口。
+  void _bumpAfterOwnSend(String key, MessageRecord sent) {
+    final ConversationState? current = _states[key];
+    if (current == null || sent.convSeq <= current.latestSeq) {
+      return;
+    }
+    _states[key] = ConversationState(
+      conversationId: sent.conversationId.isEmpty ? current.conversationId : sent.conversationId,
+      readSeq: current.readSeq,
+      latestSeq: sent.convSeq,
+      unreadCount: current.unreadCount,
+      conversationType: current.conversationType,
+      conversationRef: current.conversationRef,
+      latestMessage: sent,
+    );
   }
 
   void _append(ChatMessage message) {
@@ -1878,19 +1976,16 @@ class AppState extends ChangeNotifier {
     }
     _disposed = true;
     _renewTimer?.cancel();
-    _turmsTimer?.cancel();
+    _credentialTimer?.cancel();
     _readTimer?.cancel();
     _reconnectTimer?.cancel();
     _welcomeRetryTimer?.cancel();
-    for (final Timer timer in _typingTimers.values) {
-      timer.cancel();
-    }
-    _typingTimers.clear();
+    _stopSync();
     _stopPolling();
     flushCache();
     // 先摘掉回调再关连接：晚到的 401 或推送不能对已 dispose 的 notifier 调 notifyListeners。
     api.onUnauthenticated = null;
-    realtime.disconnect();
+    unawaited(dispatch.disconnect());
     api.close();
     super.dispose();
   }

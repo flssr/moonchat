@@ -1,5 +1,5 @@
 name: mondchat
-description: "MondChat Web 客户端：读写走 Turms，关系与账号走 Biz"
+description: "MondChat 客户端：消息走 Biz REST + Dispatch WS，关系与账号走 Biz"
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -11,7 +11,9 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  fixnum: ^1.1.0
   http: ^1.2.2
+  protobuf: ^6.1.0
 
 dev_dependencies:
   flutter_test:

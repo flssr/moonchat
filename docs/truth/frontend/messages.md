@@ -1,45 +1,36 @@
 # 消息与会话
 
-> 本文描述现有 Flutter/Windows 客户端的历史 Turms 行为。新 Dispatch 后端不兼容该通道；参考契约见 [Dispatch 客户端同步契约](./dispatch-sync.md)，本轮不修改客户端。
+客户端经 Dispatch `/im` 收实时事件，发送、历史与已读走 Biz REST；归并规则见 [Dispatch 同步契约](./dispatch-sync.md)，接入步骤见 [Dispatch 客户端接入](./dispatch-client.md)。Web 与 Windows 共用 `lib/dispatch/` 的帧编解码与状态归并，平台差异只在 WebSocket 传输层。
 
-消息读写都走客户端的 Turms 会话。Web 端通过 `dart:js_interop` 调用仓库内置的 `turms-client-js`；Windows 桌面端在 `desktop/lib/realtime.dart` 里按同一线上格式直连 `/im` WebSocket（一帧一个 protobuf，按 `requestId` 配对）。Turms 官方的 Dart 客户端只支持 TCP 11510，部署只暴露 10510 的 WebSocket，所以桌面端不复用它。
+## 连接与 SYNC
 
-## 会话与历史
+- 登录/切号后 `POST /api/sessions` 取 `dispatch.gateway_url` 与 `dispatch.credential`，连二进制 WebSocket；首帧 `Authenticate { jwt }`，等 `Ready { connection_id, heartbeat_interval_ms }`。
+- READY 回调先同步进入 `SYNCING`、开始缓冲事件，再请求 `GET /api/conversations/unread-snapshot`；快照与缓冲按版本规则归并完才进入 `LIVE`。
+- READY 后按 `heartbeat_interval_ms` 发心跳；两倍间隔收不到任何下行就关连接，按 1/2/4/8/16/30 秒退避加抖动重连，每次重连重新换凭据、READY 与 SYNC。
+- 缓冲上限 512 条；溢出关闭连接，重连带新缓冲重新同步。周期快照（60 秒）校准「最后事件丢失且没有后续 seq 暴露缺口」的情况。
 
-- 私聊 key 是 `dm:<peerAccountId>`，群聊 key 是 `room:<roomId>`。
-- 客户端监听该账号全部新消息，并接受同一消息的推送去重；本地「发送中」气泡只认领 `senderId` 是当前账号的回声，对端发来的同文本消息正常插入，避免双方同发一句话时吞消息。
-- 会话行显示最后一句话（超长省略），收到非当前会话的消息累加未读角标；打开会话后经 Turms 上报已读，上报成功后本地角标清零。窗口在前台且正看着该会话时不累计未读。
-- 未读基线：私聊用**本机已读时间**（随 `cache.json` 落盘，键是会话 key）；群用 Turms 的 `memberIdToReadDate[自己]`。`deliveryDate` 晚于基线、不是自己发、未删除的消息算未读。私聊查不到自己的服务端读时间：`QUERY_CONVERSATIONS_REQUEST` 的 `userIds` 在服务端是 owner，返回的是「对方对我的会话」，`readDate` 是对方的（[#37](https://github.com/flssr/moonchat/issues/37)）；不要拿它当基线。群的整张成员已读表只用自己那条，不显示谁读过。
-- 上报走 `updateConversationRequest`（私聊目标账号、群 `groupId`；`readDate` 省略，由服务端取当前时间）：打开会话、窗口回到前台、正看着会话收到新消息各触发一次，同一会话 1 秒去抖；失败（群关闭已读 `4000/4001`、时间回拨 `4004` 等）静默跳过。上报成功后本机读时间立刻前进并落盘（私聊未读就靠它）。查历史不会自动推进已读。Web 端的 `turms-client-js` 生成模型把私聊字段叫 `targetId`（proto 的 `target_id`），会话服务封装仍写 `userId`，那个字段会被编码器忽略并回 `1102`——客户端直接按模型字段发请求，不改 vendor。
-- 本机没有任何已读基线的会话（首登/重装），首次补拉时静默上报一次已读（避免历史消息一登录全红），并把时间写进本机基线；之后按本机基线算。
-- 收到消息时，如果窗口不在前台或不是当前会话，按设置弹桌面通知（Windows `local_notifier`）；设置里可选「收到消息并且提示 / 不提示」。
-- Windows 桌面端把每个会话最后 200 条和当前会话同步缓存到本机 `MondChat\cache.json`（按账号分）；存储根目录依次取 `APPDATA`、`LOCALAPPDATA`、用户 Roaming、exe 同目录里第一个可写的，避免某些启动方式下 `%APPDATA%` 为空导致整机不落盘。重登先用缓存铺回会话列表与上次聊天，再由 Turms 历史/推送覆盖。Web 不落盘。
-- 登录/恢复会话后对每个会话补拉最新一页：填会话列表预览，并把基线之后的对端消息计为未读、按设置弹桌面通知（正文带条数和最后一条内容）；即使恢复的当前会话就是它也要提示。历史回填本身不触发未读，只有实时推送和登录补拉算“收到”。基线见上（私聊本机、群 Turms）；没有基线的会话静默上报一次，不把历史全算成未读。之后只在「打开会话且未读 > 0」「窗口回到前台且未读 > 0」或「正看着会话收到新消息」时上报，1 秒 debounce。
-- 会话列表按最后一条消息时间倒序，新消息会话排到最前；单会话未读显示在行尾（99+ 上限），导航栏“消息”图标显示总未读。列表只有「私聊」「群聊」两个页签（默认私聊），每个页签右上角挂该类未读合计；右侧未打开会话时，中间按本地时间显示「早上好/上午好/中午好/下午好/晚上好，昵称」。
-- 桌面端 Turms 通道发心跳（30 秒空闲一次），90 秒收不到任何回包就判半开连接；断开后指数退避自动重连，重连成功补拉当前会话最新一页，断线期间漏掉的推送从历史补齐。Web 端没有自己的重连：断开后状态层按 1/2/4/8/16/30 秒换凭据重连，成功后同样补拉当前会话。
-- 群推送带 Turms `groupId`，客户端先按 `GET /api/rooms` 返回的 `turms_group_id` 映射回业务群，再更新会话。
-- 历史用 `deliveryDate` 与 `descending` 往回翻，游标取当前最早消息的时间；不能用消息 id 翻页。
+## 未读与已读
 
-## 群 @ 与正在输入
+- 未读以服务端 `ConversationState` 为唯一真相：`unread_count`、`read_seq`、`latest_seq` 与 `latest_message` 来自同一份快照/事件；总未读是可见会话 `unread_count` 之和。
+- `MessageCreated` 按 `conv_seq` 归并：`<= latest_seq` 只按 `message_id` upsert；`== latest_seq + 1` 应用 `unread_delta` 并推进高水位；跳档不先应用增量，进入/保持 SYNCING 用快照与 `after_seq` 修复。
+- `ConversationRead` 只接受 `read_seq >= 本地 read_seq` 且 `latest_seq >= 本地 latest_seq`，否则丢弃并重新同步。
+- 打开会话、窗口回到前台、正看着会话收到新消息时上报 `POST /api/conversations/{type}/{ref}/read`，同一会话 1 秒去抖，只报已渲染的最高位置（`read_seq` + `read_message_id`）。上报失败保留角标，下次再试；历史翻页不改变未读、不上报已读、不弹通知。
+- 会话列表按最后一条消息时间倒序；预览优先用已加载的最后一条，没加载过就用快照 `latest_message`；单会话未读显示在行尾（99+ 上限）。
 
-- 群消息正文里出现 `@我的显示名`（后面不能紧跟字母/数字/汉字，避免 `@张三` 命中 `@张三丰`）时，会话行挂「有人@我」；只对实时推送判断，打开会话清掉，桌面端随 `cache.json` 落盘。Turms 不提供结构化 mentions，也不把 `customAttributes` 回传给客户端，所以这是文本匹配，重名或名字含空格时只能近似。
-- 输入非空文本时，每个会话最多 2 秒发一次 `updateTypingStatusRequest`（私聊 `userId`、群 `groupId`）；收到对端状态后，会话行与聊天标题显示「对方正在输入…」/「有人正在输入…」，3 秒没有新状态自动消失。Web 与桌面端都实现，发送失败静默。
-- 输入状态要求 Turms 凭据带 `TYPING_STATUS.UPDATE`；当前 Biz 未签这条 statements（issue #82），生产上客户端已能收发，但要等后端补权限后对端才会真正看到。
+## 发送
+
+- 发送走 `POST /api/conversations/{type}/{ref}/messages`，`type` 为 `dm`/`room`，`ref` 私聊是对端账号 id、群是业务群 id；`client_message_id` 由客户端生成，网络重试复用。
+- 本地先插「发送中」；REST 返回已提交消息后用 `message_id`/`conv_seq` 落定。自己的 WS 回声也按 `client_message_id` 认领同一个气泡，不按正文认领（双方同发一句话不会吞消息）。`conflict` 表示这次重试的 `client_message_id` 已提交，客户端从最新一页认回消息。
+- 错误按 Biz 的 `code` 分流：`not_friend`、`blocked`、`not_room_member`、`rate_limited`、`account_frozen` 等；没有 Turms 数值码。失败保留正文可重试。
+- 历史用 `before_seq`（不含游标）向前翻，`after_seq` 修缺口；所有 id/序号按十进制字符串接收，`conv_seq` 在客户端按整数比较。
+
+## 通知、@ 与本地缓存
+
+- 非当前会话或窗口不在前台时按设置弹桌面通知；登录后由快照恢复未读与预览，不逐会话补拉，也不把历史重算成未读。
+- 群消息正文出现 `@我的显示名`（后面不能紧跟字母/数字/汉字）时挂「有人@我」；只对实时事件判断，打开会话清掉。
+- Windows 桌面把每个会话最后 200 条、草稿、会话标题与 @ 提醒缓存到 `MondChat\cache.json`；重登先铺回缓存，再由快照与历史覆盖。Web 不落盘。
+- 协议不提供输入状态与撤回：客户端不再显示「正在输入」、不提供撤回入口；旧 Turms 的本地读时间基线与 `turms_group_id` 映射已删除。
 
 ## 渲染
 
 消息按发送者与时间分组后再进列表：同一人、五分钟内、同一天的消息算一组，头像只在组首出现，时间与发送状态挂在组尾，跨天插一条细线日期。群聊用成员资料里的名字与头像；成员还没加载时退回账号 id 与首字头像。气泡与列表的视觉规则见 [design.md](./design.md)。
-
-## 发送
-
-发送走已有的 Turms WebSocket：Web 调 `messageService.sendMessage({isGroupMessage, targetId, text})`，桌面端按同一帧格式直接发 `createMessageRequest`。`dm` 的 `targetId` 是对端账号 id、群聊是 `turms_group_id`；不传 `messageId` / `deliveryDate`，由服务端生成。气泡仍是本地占位，直写响应给的 `messageId` 先落定，收到通知里的同一个 id 只做去重与时间校正。没有 Biz 回执，也没有经 Biz 的兜底路径。
-
-直写需要服务端打开 `MONDCHAT_TURMS_WRITE_CREDENTIAL_ENABLED=true`，给客户端凭据签 `MESSAGE.CREATE` / `MESSAGE.UPDATE` / `CONVERSATION.UPDATE`；开关未开时直写回 `1106`，这是预期的中间态。
-
-输入框里 Enter 直接发送，Shift+Enter 换行；输入法还在组词时的 Enter 交给候选上屏，不发出去。
-
-本人 5 分钟内的已发送消息可以从组尾的「撤回」或右键/长按气泡撤回，请求是 `updateMessageRequest`（Web 由 `turms-client-js` 补当前时间，桌面端显式带本地当前时间）。成功后本地立即显示「已撤回」，其他端靠更新通知标记；失败按 `5200/5201/5202/5204` 分流。历史重拉后服务端默认不返回已撤回消息。
-
-错误一律按 Turms 的 `code` 分流，不看 HTTP 状态（`4000/4001/4004/5007/5201` 的状态是 510）：非好友 `5001`、被拉黑 `5002`（`stranger=false` 时压成 `5001`）、群不允许游客发言或游客被禁言 `5009`（文案不能写成「你不是群成员」）、群或成员被禁言 `5005/5008`、群不可用 `5004/5006`、给自己发消息 `5007`、敏感词 `5010`、撤回失败 `5200/5201/5202/5204`、无写权限含冻结 `1106`、限流 `1101`（保留草稿，退避重试）。`1105` / `1300` 触发换 Turms 凭据重连。
-
-没有已读回执给他人、消息搜索、附件或音视频；群 @ 只是文本提醒，没有结构化 mentions；读游标只用于自己的未读基线。

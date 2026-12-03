@@ -23,10 +23,10 @@
 - 批量未读快照、`before_seq`/`after_seq` 历史、已读校验与只前进。
 - 路由 hash 缺失的精确索引清理、账号/target 篡改阻断、按账号构造事件 payload。
 
-客户端 SYNC 的参考规则见[同步契约](../frontend/dispatch-sync.md)。随机乱序、重复、缺口、READY/快照/HTTP 边界注入与最后事件丢失属于参考客户端验收项；本轮不修改 Flutter/Windows 客户端。
+客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。Flutter `test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标与 `conv_seq` 跳档收敛；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
 
 ## OpenAPI 与前端
 
 `/v3/api-docs` 由 controller 与 DTO 生成；`docs/openapi.json` 由 `OpenApiDocTest` 生成并逐字节校验，不手改。
 
-现有 Flutter 仍走历史 Turms 通道，其 `flutter analyze`、`flutter test`、Web/Windows build 只验证旧客户端，不代表 Dispatch 客户端已适配。
+Flutter Web 与 Windows 壳已接 Dispatch；`flutter analyze`、`flutter test`、Web/Windows build 是客户端合并门槛。

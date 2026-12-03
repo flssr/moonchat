@@ -31,9 +31,6 @@
 
   <title>MondChat</title>
   <link rel="manifest" href="manifest.json">
-  <!-- Turms Web 客户端：从 vendor/turms 的固定提交构建出的 IIFE 包，全局名 TurmsClient。
-       只在读取通道用（收推送、查历史），写仍然走 Biz 的写入网关。defer 不挡 Flutter 首帧。 -->
-  <script defer src="vendor/turms-client.iife.min.js"></script>
 </head>
 <body>
   <!--
@@ -44,8 +41,6 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <!-- 与 vendor 脚本同为 defer：deferred 脚本按文档顺序执行，保证 TurmsClient 先就位，
-       避免 Dart 侧 WebRealtime 在 window.TurmsClient 还没定义时就开始连接。 -->
   <script defer src="flutter_bootstrap.js"></script>
 </body>
 </html>

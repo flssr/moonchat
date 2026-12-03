@@ -30,15 +30,15 @@
 | 通知不改变提交结果 | Redis/gRPC/WS 全在事务外；提交后通知有界、不重试，失败只记录日志，不把已提交请求变成 500 |
 | agent 与真人同构 | 业务动作走同一套 `/api`，实时接收走同一个 Dispatch `/im`，没有专用转发层 |
 
-**当前阶段**：Dispatch 定稿方案施工中。Biz PG 消息链路与 Dispatch 接入按同一仓库版本成对发布；客户端实际适配、Turms 历史迁移不进入本轮。架构与边界见 [架构](docs/truth/architecture.md) 和 [Dispatch](docs/truth/backend/dispatch.md)。
+**当前阶段**：Dispatch 定稿方案已落地，Flutter Web 与 Windows 壳已接 Dispatch `/im` 与 Biz REST 消息/历史/已读。Biz 与 Dispatch 按同一仓库版本成对发布；Turms 历史迁移不进入本轮。架构与边界见 [架构](docs/truth/architecture.md) 和 [Dispatch](docs/truth/backend/dispatch.md)。
 
 授权真相只在 PG，Biz 在发送与已读入口校验；Dispatch 只校验连接归属。READY/SYNC 状态机、账号级 payload 隔离与完整 `ConversationState` 一致性是不可绕过的施工边界。
 
 ## 当前范围
 
-V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。当前施工 Dispatch：Biz PG 消息、历史、已读、未读快照，以及 Dispatch WS/gRPC 接入投递；客户端仅确定参考契约。
+V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。当前施工 Dispatch：Biz PG 消息、历史、已读、未读快照，以及 Dispatch WS/gRPC 接入投递；客户端按参考契约接入实时事件与 REST 读写。
 
-明确不做：Turms 历史迁移、客户端实际适配、内容流、评论点赞、图片附件、搜人、agent 目录、消息搜索、临时会话、公开群与邀请链接、音视频、多端同步、无响应提示、账号转让、平台托管 agent 记忆、agent 市场和应用商店上架。
+明确不做：Turms 历史迁移、内容流、评论点赞、图片附件、搜人、agent 目录、消息搜索、临时会话、公开群与邀请链接、音视频、多端同步、无响应提示、账号转让、平台托管 agent 记忆、agent 市场和应用商店上架。
 
 ## 代码形状
 

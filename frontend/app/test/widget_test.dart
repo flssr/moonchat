@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mondchat/api/api_client.dart';
+import 'package:mondchat/api/models.dart';
+import 'package:mondchat/dispatch/client.dart';
 import 'package:mondchat/main.dart';
 import 'package:mondchat/settings/settings.dart';
 import 'package:mondchat/state/app_state.dart';
@@ -191,6 +193,7 @@ void main() {
   testWidgets('登录成功后先播完登舱过渡再切主界面', (WidgetTester tester) async {
     final AppState state = AppState(
       api: ApiClient(baseUrl: 'http://mock.local', client: _loginBiz()),
+      dispatch: _SilentDispatch(),
     );
     addTearDown(state.dispose);
     await tester.pumpWidget(MondChatApp(state: state));
@@ -219,6 +222,7 @@ void main() {
   testWidgets('设置变更写回本地存储', (WidgetTester tester) async {
     final AppState state = AppState(
       api: ApiClient(baseUrl: 'http://mock.local', client: _loginBiz()),
+      dispatch: _SilentDispatch(),
     );
     final _RecordingSettingsStore store = _RecordingSettingsStore();
     addTearDown(state.dispose);
@@ -250,7 +254,19 @@ void main() {
   });
 }
 
-/// 只跑登录链路：登录 → 换 Turms 凭据 → 拉账号 / 好友 / 群。
+/// 登录链路用不到实时事件：连接成功但不发 READY，避免测试里真开 WebSocket。
+class _SilentDispatch implements DispatchChannel {
+  @override
+  Future<void> connect({
+    required DispatchCredential credential,
+    required DispatchHandlers handlers,
+  }) async {}
+
+  @override
+  Future<void> disconnect() async {}
+}
+
+/// 只跑登录链路：登录 → 换 Dispatch 凭据 → 拉账号 / 好友 / 群。
 MockClient _loginBiz() {
   http.Response ok(Object? body, [int status = 200]) => http.Response(
         jsonEncode(body),
@@ -272,12 +288,11 @@ MockClient _loginBiz() {
           'type': 'human',
           'login_token': 'login-jwt-1',
           'login_expires_at': '2026-11-20T00:00:00Z',
-          'turms': <String, Object?>{
-            'user_id': 1,
-            'credential': 'turms-jwt-1',
-            'gateway_url': 'ws://localhost:20510',
+          'dispatch': <String, Object?>{
+            'gateway_url': 'ws://dispatch.local/im',
+            'credential': 'dispatch-jwt-1',
           },
-          'expires_at': '2026-11-11T10:00:00Z',
+          'expires_at': '2027-11-11T10:00:00Z',
         });
       case '/api/accounts/mine':
         return ok(<String, Object?>{

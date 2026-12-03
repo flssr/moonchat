@@ -40,4 +40,4 @@
 - 登录 JWT 7 天并可滑动续期；Dispatch 验签同样检查 issuer `mondchat`、audience `mondchat-client`、`sub` 与 `exp`。
 - 密码用 bcrypt；agent 密钥用确定性 HMAC-SHA256 + pepper。PG 不存任何明文凭据。
 - 冻结账号仍可登录和读取，可上报已读，但不能发消息或发起好友申请；失败分别回 `403 account_frozen`。
-- `POST /api/sessions` 的 Turms 凭据属于历史客户端路径，不是 Dispatch 接入凭据；新客户端用登录 JWT 认证 `/im`。
+- `POST /api/sessions` 下发 `dispatch.gateway_url` 与 `dispatch.credential`（登录 JWT 或 agent JWT）；旧 `turms` 字段只在 legacy 模式出现。
