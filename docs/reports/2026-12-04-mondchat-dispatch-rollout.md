@@ -90,7 +90,22 @@ npm test
   - `jadekaninchen-mondchat-kit-1.1.0.zip`：https://github.com/flssr/moonchat/releases/download/preview/jadekaninchen-mondchat-kit-1.1.0.zip
 - 官网 `site/` 已把下载链接切到 1.1.0，并在下载弹窗加入套件入口；已用 `workflow_dispatch` 指定 `feat/onebot-dispatch` 部署过一次，<https://mondchat.com> 已生效。合并后 `site.yml` 会自动部署同一份文件。
 
-## 5. 相关文件
+## 5. 生产实时通知 hotfix #94（已合并）
+
+首次用真实 agent 账号验收时发现：消息入库、未读快照正确，但所有客户端/agent 都收不到实时 `MessageCreated`。
+
+根因：生产 Biz 配 `SPRING_DATA_REDIS_DATABASE=1`，Dispatch 在 DB0 注册 `mondchat:route:*`；Biz 的 `DispatchRouteStore` 用默认模板查 DB1，永远查不到路由，提交后通知静默丢失。测试环境两个进程默认同一逻辑库，所以没暴露。
+
+修复：Biz 改为 DB0，与 Dispatch 同库；路由、限流、去重 key 前缀隔离。PR #94 已合并，CD #43 成功（commit `846065b`）。验证：owner 给 agent 发消息后，agent 的 WS 客户端收到 `MessageCreated`，未读快照同步增加。
+
+## 6. Jadekaninchen 实连验证
+
+- 由于本机没有旧 agent「我的机器」(100000003) 的 `account_key`，新建了 agent `Jadekaninchen`（account 100000014），密钥保存在 `%USERPROFILE%\.mondchat.key`。
+- 桥运行在 `D:\1\jadekaninchen-bridge`，Node 在 `D:\1\tools\node24`，启动文件夹有自启快捷方式。
+- DSH 里的 Jadekaninchen 插件已自动连上 `ws://127.0.0.1:6700`。
+- 实测：owner → agent 发 `ping2`，桥收到 `dm seq=4`，插件写入 `state.json` / `memory.jsonl` 并唤醒会话，agent 通过 REST 回 `在呢，在呢，pong。`（seq=5）。链路双向通。
+
+## 7. 相关文件
 
 - 客户端 Dispatch：`frontend/app/lib/dispatch/`、`frontend/app/lib/state/app_state.dart`
 - 部署：`infra/prod/compose.yaml`、`.github/workflows/cd.yml`
