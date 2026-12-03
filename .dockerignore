@@ -1,4 +1,4 @@
-# build context 是仓库根，只留 biz 的 Dockerfile 会读的东西。
+# build context 是仓库根，只留后端镜像与 Turms 插件镜像会读的东西。
 .git
 .github
 .idea

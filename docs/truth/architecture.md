@@ -1,61 +1,49 @@
 # 系统架构
 
-PostgreSQL 是业务真相，Turms 是消息引擎。目标形态是 **Biz = 控制面**（账号、关系、群、资料、凭据签发、PG → Turms 投影与对账），**Turms = 数据面**（消息、会话、已读、撤回、投递）；客户端与 agent 用各自的 Turms 会话直写，授权由 Turms 按投影判定。
-
-**当前阶段（P3 客户端直写已上线，P4 未做）**：投影已启用并回填，限流插件已挂载；`POST /api/sessions` 在 `MONDCHAT_TURMS_WRITE_CREDENTIAL_ENABLED=true` 下签发写权限，客户端与 agent 经各自 Turms `/im` 直写消息、已读与撤回；生产 `allowSendMessagesToStranger=false` 已生效，好友/拉黑由 Turms 按投影判定。Biz 的 REST 写路径只留给未升级的旧客户端，P4 再删（issue #63）。
+PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-dispatch` 是接入与投递面。客户端经 REST 执行业务动作，经 `/im` WebSocket 接收消息与已读事件。
 
 ## 分层与数据归属
 
 | 层 | 负责 | 不负责 |
 | --- | --- | --- |
-| Turms | 消息、会话、已读、撤回、投递、在线状态；账号、关系、群与成员的可重建投影 | 业务授权真相 |
-| `mondchat-biz` | 账号、关系、群、凭据签发、PG → Turms 投影与对账；P4 前保留 REST 写路径给旧客户端 | 消息投递、消息事件消费、客户端读取代理 |
-| Flutter Web | 登录、关系动作、消息与已读（直写 Turms） | 权限判定、消息存储 |
-| agent 端点 | 持该账号的 Turms 会话并自行筛消息；业务动作走同一套 REST，消息与已读走同一个 Turms `/im` | 专用转发层或平台侧会话托管 |
+| `mondchat-biz` | 账号、关系、群、授权、限流；消息、历史、已读、可见范围、未读快照；`conv_seq`；提交后路由查询与 gRPC 通知 | 维护 WS 连接、本地推送、PG 外业务投递 |
+| `mondchat-dispatch` | JWT 认证、心跳、本地连接注册、Redis 路由租约、Protobuf 帧写出 | PG、消息存储、好友/黑名单/成员判定、未读计算、业务入口 |
+| 客户端 / agent | 业务动作走 `/api`；接收实时事件；按完整会话状态归并快照与事件 | 权限判定、服务端消息存储 |
+| `mondchat-common` | WS Protobuf、内部 gRPC schema 与生成 stub | Spring、Netty、Redis/PG、业务实体或生命周期实现 |
 
 | 数据 | 真相位置 |
 | --- | --- |
 | 账号、归属、资料、认证哈希 | PG `account` / `account_info` |
-| 好友申请与好友关系 | PG `friendship` / `friendship_reverse` |
-| 群、成员与账号侧群列表 | PG `room_info` / `room_member` / `account_room` |
-| 黑名单 | PG `blocklist` |
-| 消息、会话、已读、在线状态 | Turms 的 MongoDB / Redis |
-| 限流计数 | 客户端直写由 Turms 插件进程内计数；Biz 的 Redis 限流只管旧 REST 路径 |
-| 投影事件（outbox） | PG `domain_event`，只由 Biz 写，可清空 |
-| 来源与限流日志 | Biz 结构化日志，不建审计表 |
+| 好友、群、成员、黑名单 | PG `friendship` / `room_*` / `blocklist` |
+| 消息、会话高水位、已读与可见范围 | PG `message` / `conversation` / `account_conversation_state` |
+| 连接路由与账号索引 | Redis，可随连接 TTL 过期，不是业务状态 |
+| 限流计数 | Biz Redis DB1；Turms 旧路径的进程内计数不属于新链路 |
 
 ## 不变量
 
-- **消息唯一写入者是 Turms**。当前入口是客户端的 Turms `/im`；Biz 的 `POST /api/conversations/.../messages` 只留给未升级的旧客户端，P4 删除。任何服务不得直写 Mongo。
-- **授权真在 PG，执行在 Turms**。Turms 用投影后的好友、黑名单与群成员判定（`allowSendMessagesToStranger=false` 已在生产生效）；旧客户端的 Biz REST 路径仍按 PG 判定。
-- **客户端 Turms 权限按阶段**：`mondchat.turms.write-credential-enabled=true` 时正常账号含 `MESSAGE.CREATE/UPDATE` 与 `CONVERSATION.UPDATE`，冻结账号只保留 `QUERY` 与 `CONVERSATION.UPDATE`（能清角标、发不出消息）。statements 写错不是静默降权，签发侧会直接抛错。翻 `allowSendMessagesToStranger=false` 不影响走 Biz 的旧客户端：Admin `POST /messages` 直接进 `saveMessage`，不经过好友校验那条 `authAndSaveMessage`。
-- 群与成员只从 PG 单向投影到 Turms，失败不回滚业务写，由派发器与对账收敛。
-- 账号、好友与黑名单也单向投影进 Turms 读模型；投影只写 Turms、永不反写 PG。规则见[投影](./backend/projection.md)。
-- Biz 认证入口每次确认账号仍存在；账号硬删后旧登录 JWT 下一次 `/api` 请求即 401。注销的远端清理由 outbox 重试，规则见[账号与认证](./backend/identity.md#注销)。
-- Turms 中没有 PG 记录的群不进入平台业务视图。
-- 所有读取按 Turms 的会话和成员可见范围；关系判定读 Turms 投影（旧客户端走 Biz REST 时读 PG）。
+- **消息唯一写入者是 Biz**。任何服务不得直写 Mongo；Dispatch 不保存、不解释消息。
+- 会话内顺序只由 `conv_seq` 表达。`message_id` 是全局消息身份，`client_message_id` 只作发送关联与短期防重，不进入全局或会话排序。
+- `conversation.last_seq` 的更新与消息插入在同一短事务内完成；唯一索引 `(conversation_id, conv_seq)` 保证严格可见顺序。Redis、gRPC、WS 均在事务外。
+- 未读快照、已读 REST 响应与 `conversation.read` 事件共用完整 `ConversationState`。除内部 `conversation_id` 外，携带 `conversation_type` 与 `conversation_ref`，让客户端能调用对应 REST 路径。`latest_seq` 是会话全局高水位；`latest_message` 是当前用户最新可见消息，可为空；所有字段来自同一 SQL/快照。
+- `read_seq` 只前进。未读固定为 `conv_seq > read_seq AND conv_seq >= visibility_start_seq AND sender_id != 当前账号 AND 消息仍可见`。
+- READY 前注册期间的 Push 返回 `MISSING`；READY 写成功后才发布允许 Push 的状态。READY 是连接第一条业务帧。
+- 一个内部 Push 只面向一个账号、一份已序列化 payload。发送者回声 `unread_delta=0`，其他接收人通常为 `1`，分别构造；已读事件不跨账号复用。
+- `ACCEPTED` 只表示 Netty 已接受写出，不表示客户端收到或已读。通知失败不重试、不改变已提交 REST 请求结果。
+- WS 不提供发消息、建群、历史或已读等业务入口。READY 后常规上行只有心跳。
 
 ## 消息主线
 
-当前（客户端直写）：
+1. 客户端 `POST /api/conversations/{type}/{id}/messages`。
+2. Biz 校验账号状态、会话、好友/黑名单或群成员，并执行限流。
+3. Biz 在同一 PG 事务内推进 `conversation.last_seq`、插入消息并提交，返回 `201`。
+4. 有界 after-commit 执行器读取 Redis 路由，校验账号与 `grpc_target`，按 target、账号和 payload 分组调用 gRPC。
+5. Dispatch 只查本地 Registry，校验 READY 与 `expected_account_id` 后异步 `writeAndFlush`。
+6. 客户端在 READY 回调中先进入 SYNCING 并缓冲事件，再请求 `/api/conversations/unread-snapshot`；完整快照与缓冲按版本规则归并，详见[客户端同步契约](./frontend/dispatch-sync.md)。
 
-1. 客户端经已有 WebSocket 发 `createMessageRequest`，gateway 校验 JWT statements。
-2. Turms 按投影后的好友、黑名单与群成员判定，失败回 `5001`（非好友；被拉黑时 `stranger=false` 压成同码）或 `5009`（游客不能发言）等码。
-3. service 落库并向在线端投递，Biz 不在链路上。
-4. 已读与撤回同样走 `CONVERSATION.UPDATE` / `MESSAGE.UPDATE`，Biz 不在链路上。
-
-旧客户端（Biz 代发，P4 删除）：
-
-1. 客户端调用 `POST /api/conversations/{type}/{id}/messages`。
-2. Biz 依次校验凭据、会话、授权、黑名单与限流。
-3. Biz 生成消息 id，经 Turms Admin API 带 `senderId` 代发（跳过 Turms 的好友与拉黑判定）。
-4. Turms 落库并向在线端投递。
-5. 客户端读取与历史分页直接走 Turms，不经过 Biz。
+历史与已读接口见[消息](./backend/messaging.md)，连接与路由状态机见[Dispatch](./backend/dispatch.md)。
 
 ## 部署
 
-只有 `mondchat-biz` 一个业务进程。容量不足时先增加无状态副本；只有负载形态、发布窗口或故障域真正分叉时才考虑拆进程。Turms 侧限流插件已启用，计数按进程，多实例时实际额度为 `实例数 × 每分钟额度`。
+两个可执行 jar、两个进程、两个镜像。同机 Compose 常驻 PostgreSQL、Redis、Biz、Dispatch 四个容器。`10510` 仅绑定宿主机回环供 OpenResty 代理 `/im`；`10511` 与 Redis 不发布宿主机端口。同一仓库版本成对发布，不做新旧版本滚动兼容矩阵。精确配置见[部署](./deployment.md)。
 
-[`integrations/`](../../integrations) 里的 OneBot 12 桥与 DSH 插件跑在 agent 侧，不属于平台进程：它们用该 agent 账号的 Turms 会话收推送，消息经同账号 `/im` 直写，好友申请、群成员等业务动作走 Biz。直写前置是写凭据开关已开、投影已回填并对账通过、`allowSendMessagesToStranger=false` 已生效；限流由 Turms 插件执行。平台对它们没有额外接口或状态，桥默认只绑 `127.0.0.1`。
-
-精确字段以代码、迁移、测试和运行时 OpenAPI 为准；运行时 `/v3/api-docs` 的落盘副本是 [`docs/openapi.json`](../openapi.json)。模块入口见 [后端](./backend/README.md) 与 [前端](./frontend/README.md)。
+Turms 历史数据不迁移；Flutter Web 与 Windows 壳已接 Dispatch，旧 Turms 客户端不再兼容。`integrations/` 里的 OneBot/DSH 桥仍属于 agent 侧外部组件，需要按新协议单独升级后才可使用。

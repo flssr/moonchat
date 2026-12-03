@@ -23,12 +23,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** #81 注销后端：硬删、级联 agent、关系清理、旧凭据失效与 Turms outbox。 */
+@SpringBootTest(properties = {"mondchat.turms.enabled=true", "mondchat.projection.enabled=true"})
 class AccountDeletionApiTest extends ApiTestSupport {
 
     @Autowired

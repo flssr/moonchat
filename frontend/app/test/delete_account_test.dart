@@ -76,7 +76,6 @@ AppState _readyState({
     session: session,
     cache: cache,
     store: store,
-    primeOnLogin: false,
   );
   state
     ..loginToken = 'login-jwt'

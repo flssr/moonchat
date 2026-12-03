@@ -7,18 +7,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -32,7 +25,7 @@ import org.springframework.http.MediaType;
 class SessionApiTest extends ApiTestSupport {
 
     @Test
-    void 归属者换到的Turms凭据只授查询且sub就是账号id() throws Exception {
+    void 归属者换到Dispatch可用JWT且issuerAudience与sub正确() throws Exception {
         Caller me = newCaller();
 
         String body = mockMvc.perform(post("/api/sessions")
@@ -40,23 +33,17 @@ class SessionApiTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"account_id\":" + me.accountId() + "}"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.turms").doesNotExist())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         assertThat(((Number) JsonPath.read(body, "$.account_id")).longValue()).isEqualTo(me.accountId());
-        assertThat(((Number) JsonPath.read(body, "$.turms.user_id")).longValue()).isEqualTo(me.accountId());
-        assertThat(JsonPath.read(body, "$.turms.gateway_url").toString()).isNotBlank();
+        assertThat(JsonPath.read(body, "$.dispatch.gateway_url").toString()).isNotBlank();
 
-        SignedJWT credential = SignedJWT.parse(JsonPath.read(body, "$.turms.credential"));
-        assertThat(credential.getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.HS256);
-        assertThat(credential.verify(new MACVerifier(Files.readAllBytes(TestStack.JWT_SECRET_FILE)))).isTrue();
-        JWTClaimsSet claims = credential.getJWTClaimsSet();
+        JWTClaimsSet claims = loginClaims(JsonPath.read(body, "$.dispatch.credential"));
         assertThat(claims.getSubject()).isEqualTo(Long.toString(me.accountId()));
-        assertThat(claims.getBooleanClaim("authenticated")).isTrue();
-        assertThat(claims.getClaim("statements")).isEqualTo(List.of(
-                Map.of("effect", "ALLOW", "actions", List.of("QUERY"), "resources", List.of("*"))));
-        assertThat(claims.getExpirationTime().toInstant()).isBetween(
-                Instant.now().plus(Duration.ofHours(11)),
-                Instant.now().plus(Duration.ofHours(12)));
+        assertThat(claims.getIssuer()).isEqualTo("mondchat");
+        assertThat(claims.getAudience()).contains("mondchat-client");
+        assertThat(claims.getStringClaim("source")).isEqualTo("owner");
     }
 
     @Test
@@ -139,7 +126,7 @@ class SessionApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.account_id").value(agentId))
                 .andExpect(jsonPath("$.type").value("agent"))
                 .andExpect(jsonPath("$.display_name").value("小助手"))
-                .andExpect(jsonPath("$.turms.user_id").value(agentId));
+                .andExpect(jsonPath("$.dispatch.credential").exists());
     }
 
     @Test
@@ -168,7 +155,7 @@ class SessionApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 冻结账号与缺account_id各有自己的码() throws Exception {
+    void 冻结账号仍可拿Dispatch只读入口且缺account_id有自己的码() throws Exception {
         Caller me = newCaller();
         jdbc.update("update account_info set status = 'frozen' where account_id = ?", me.accountId());
 
@@ -176,8 +163,8 @@ class SessionApiTest extends ApiTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"account_id\":" + me.accountId() + "}"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("account_frozen"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispatch.credential").exists());
 
         mockMvc.perform(post("/api/sessions")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
@@ -189,7 +176,7 @@ class SessionApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 账号密钥换到该账号的Turms凭据() throws Exception {
+    void 账号密钥换到该账号的Dispatch凭据且保留agent来源() throws Exception {
         Caller me = newCaller();
         Agent agent = newAgent(me, "小助手");
 
@@ -202,11 +189,36 @@ class SessionApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.account_id").value(agent.accountId()))
                 .andExpect(jsonPath("$.type").value("agent"))
                 .andExpect(jsonPath("$.display_name").value("小助手"))
-                .andExpect(jsonPath("$.turms.user_id").value(agent.accountId()))
+                .andExpect(jsonPath("$.dispatch.credential").exists())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
-        SignedJWT credential = SignedJWT.parse(JsonPath.read(body, "$.turms.credential"));
-        assertThat(credential.getJWTClaimsSet().getSubject()).isEqualTo(Long.toString(agent.accountId()));
+        JWTClaimsSet claims = loginClaims(JsonPath.read(body, "$.dispatch.credential"));
+        assertThat(claims.getSubject()).isEqualTo(Long.toString(agent.accountId()));
+        assertThat(claims.getStringClaim("source")).isEqualTo("agent");
+    }
+
+    @Test
+    void agent刷新Dispatch凭据后仍是agent且不能建agent() throws Exception {
+        Caller me = newCaller();
+        Agent agent = newAgent(me, "小助手");
+        String session = mockMvc.perform(post("/api/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"account_key\":\"%s\"}".formatted(agent.accountKey())))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String dispatchToken = JsonPath.read(session, "$.dispatch.credential");
+
+        String refreshed = mockMvc.perform(post("/api/auth/refresh")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(dispatchToken)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String token = JsonPath.read(refreshed, "$.token");
+        assertThat(loginClaims(token).getStringClaim("source")).isEqualTo("agent");
+        mockMvc.perform(post("/api/agent-accounts")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"display_name\":\"越权 agent\"}"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

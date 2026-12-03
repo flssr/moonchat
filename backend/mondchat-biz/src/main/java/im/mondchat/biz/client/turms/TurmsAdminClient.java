@@ -16,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -30,6 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Slf4j
 @Component
+@ConditionalOnProperty(name = "mondchat.turms.enabled", havingValue = "true")
 public class TurmsAdminClient {
 
     /** Turms 默认 GroupType 0：邀请制、成员可见、guest 不可发言（docs/truth/architecture.md）。 */

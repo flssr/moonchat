@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Timestamp;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
@@ -15,6 +16,7 @@ import org.springframework.http.MediaType;
  * #6 改资料（`PUT`，三字段全量提交）：同一事务写库，名字变了才在事务内同步 Turms，
  * 没拿到确认就整笔回滚。只传 `display_name` 的旧调用方式已不兼容，回 400。
  */
+@SpringBootTest(properties = "mondchat.turms.enabled=true")
 class RenameApiTest extends ApiTestSupport {
 
     @Test

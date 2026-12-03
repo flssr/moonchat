@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
@@ -18,6 +19,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * 群侧键用 `room_info.turms_group_id`（不是 `room_id`），私聊键的 owner 是调用者自己（不是路径里的对端）。
  * 都写错时 Turms 不报错、客户端角标永远不清，所以只能靠断言 Admin 收到的 query 形状来兜。
  */
+@SpringBootTest(properties = {"mondchat.turms.enabled=true", "mondchat.message.pg-enabled=false"})
 class ReadMarkerApiTest extends ApiTestSupport {
 
     @Test

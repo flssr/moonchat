@@ -7,6 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /** `mondchat.turms.*`：im-facade 打 Turms 需要的地址、凭据与共享 HMAC 密钥。 */
 @ConfigurationProperties("mondchat.turms")
 public record TurmsProperties(
+        boolean enabled,
         String adminUrl,
         String adminUsername,
         String adminPassword,
