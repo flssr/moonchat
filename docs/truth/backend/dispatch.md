@@ -1,0 +1,43 @@
+# Dispatch 接入与投递
+
+`mondchat-dispatch` 同时提供 Reactor Netty WebSocket（默认 `10510`）与 gRPC Netty Server（默认 `10511`）。协议定义在 `mondchat-common/src/main/proto`，生成类不手改。
+
+## WS 与认证
+
+`10510` 除 `/im` WebSocket 外只提供只读 `GET /health`（固定返回 `OK`），供容器与 CD 探测；它不是业务接口，也不暴露 JWT 或消息数据。每条二进制 WebSocket 消息是一帧：Protobuf `varint32` 长度前缀 + `ClientFrame`/`ServerFrame` 序列化字节。`MessageCreated` 与 `ConversationState` 携带 `conversation_type`/`conversation_ref` 路由元数据；Dispatch 不解析业务字段。首帧只能是 `Authenticate { jwt }`。HMAC256 验签检查 `sub=account_id`、issuer `mondchat`、audience `mondchat-client` 与 `exp`；密钥无默认值。READY 后常规上行只有 `Heartbeat`。重复认证、非法帧、超大帧按协议关闭。
+
+连接生命周期：`AUTHENTICATING → REGISTERING → READY → CLOSING → CLOSED`。`connectionId` 是单次连接不复用的 UUID。
+
+注册使用 Lua 原子写路由、TTL 与账号索引：
+
+- `mondchat:route:{connectionId}` hash：`account_id`、`node_id`、`grpc_target`。
+- `mondchat:account:{accountId}` set：该账号的 connectionId。
+- TTL 至少覆盖三个心跳周期。
+
+Lua 成功后回到 EventLoop，重查关闭状态、draining 与 JWT 过期；先 `writeAndFlush(READY)`，再发布 READY。写失败统一关闭。REGISTERING 期间 Push 返回 `MISSING`。READY 前丢失的通知不补偿，客户端 READY 后的完整快照覆盖已提交 PG 消息。
+
+## 租约与关闭
+
+本地用 monotonic clock 保存 `lease_deadline = 最后成功注册/续期 + TTL`，并额外安排一个到该时刻的强制关闭任务。单连接最多一个未完成续期。续期 Lua 只在 key 存在、账号匹配、账号索引成员仍存在时 `EXPIRE`，绝不重建 key 或索引；返回 0 关闭连接。Redis 异常或 offload 拒绝必须消耗租约容忍时间，最迟在 `lease_deadline` 前关闭。READY 后心跳与续期继续检查 JWT `exp`，过期即关闭。
+
+关闭 CAS 进入 CLOSING、停止接受 Push、移出 Registry、有界等待在途注册 settle、按精确 connectionId 清理路由与索引，再进入 CLOSED。EventLoop 拒绝回调时也走同一关闭与清理流程，不能直接跳到 CLOSED。清理超时或 Redis 不可用由 TTL 兜底。旧连接清理不得影响新连接。
+
+## 路由读取
+
+Biz 发现 connection hash 缺失时只精确 `SREM` 当前错误索引；hash 存在但账号不匹配时不投递，只清理当前错误索引。`MISSING` 不是删除路由的依据。不做全 Redis SCAN，不设路由 sweeper。
+
+## 内部 gRPC
+
+`PushRequest.server_frame` 是 Biz 已序列化的 WS `ServerFrame`，Dispatch 视为 opaque bytes。每个 `Target` 带 `connection_id` 与 `expected_account_id`。同一请求必须单账号、单 payload；混合账号、空帧、重复 target 或超限返回 `INVALID_ARGUMENT`。
+
+- `ACCEPTED`：READY、账号匹配且 Netty 已接受 `writeAndFlush`。
+- `MISSING`：不存在、非 READY、账号不符或明确拒绝入队。
+- 节点 draining：整个 RPC `UNAVAILABLE`。
+
+deadline、write future failure 与 `MISSING` 均不重试。`GetConnectionState` 仅用于诊断/验收，返回 lifecycle、账号与节点，不作为 Push 前置条件，不返回 JWT 或正文。
+
+## 背压与 draining
+
+Netty 配置高低水位，并限制待写字节/帧数或最长不可写时间。不可写宽限期内不继续无界入队；超限进入 CLOSING。gRPC 不调用 `sync()`，写失败异步关闭。WS EventLoop 不执行阻塞 PG/Redis；Redis 异步或使用有界 offload。
+
+draining 固定顺序：拒绝新认证与新 READY → 新 Push `UNAVAILABLE` → 关闭现有 WS → 有界等待本地关闭与路由清理 → 停止 gRPC → 停止 Reactor Netty、执行器与 Redis client。Redis 故障不能阻塞进程退出。

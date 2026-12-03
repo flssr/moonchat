@@ -1,6 +1,7 @@
 package im.mondchat.biz.service.projection;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import im.mondchat.biz.config.TurmsProperties;
 import im.mondchat.biz.entity.DomainEvent;
 import im.mondchat.biz.mapper.projection.DomainEventMapper;
 import java.time.OffsetDateTime;
@@ -28,6 +29,7 @@ public class ProjectionEvents {
     public static final String ACCOUNT_DELETED = "account.deleted";
 
     private final DomainEventMapper events;
+    private final TurmsProperties turmsProperties;
 
     /** 好友成立或不成立；`blocked` 表示 PG 里这一对当前是否仍处于拉黑，决定删行后要不要补回只带 blockDate 的行。 */
     public void friendshipChanged(long one, long another, boolean accepted, boolean blocked) {
@@ -64,7 +66,7 @@ public class ProjectionEvents {
 
     /** 硬删账号时抹掉旧 account 事件里的 display_name 等快照，再写入新的删除事件。 */
     public void deleteAccountEvents(Collection<Long> accountIds) {
-        if (accountIds.isEmpty()) {
+        if (!turmsProperties.enabled() || accountIds.isEmpty()) {
             return;
         }
         events.delete(new LambdaQueryWrapper<DomainEvent>()
@@ -73,6 +75,9 @@ public class ProjectionEvents {
     }
 
     private void append(String aggregateType, String aggregateId, String eventType, String payload) {
+        if (!turmsProperties.enabled()) {
+            return;
+        }
         OffsetDateTime now = OffsetDateTime.now();
         events.insertEvent(DomainEvent.builder()
                 .aggregateType(aggregateType)

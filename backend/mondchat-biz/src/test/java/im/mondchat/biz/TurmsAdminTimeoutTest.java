@@ -67,6 +67,7 @@ class TurmsAdminTimeoutTest {
 
     private static TurmsAdminClient client(String adminUrl, long connectMillis, long readMillis) {
         return new TurmsAdminClient(new TurmsProperties(
+                true,
                 adminUrl,
                 "turms",
                 "turms",

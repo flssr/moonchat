@@ -17,11 +17,13 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** #5 建 agent 账号：两行同事务、一次性明文密钥、agent 建不了 agent。 */
+@SpringBootTest(properties = "mondchat.turms.enabled=true")
 class AgentAccountApiTest extends ApiTestSupport {
 
     @Test
