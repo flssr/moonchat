@@ -36,9 +36,9 @@ MONDCHAT_DISPATCH_GATEWAY_URL=wss://api.mondchat.com/im
 
 `MONDCHAT_BIZ_TAG` 由 CD 按提交 sha 注入。验证：`/im` 用 `--http1.1` 握手返回 `101 Switching Protocols`。
 
-## 2. 本次 PR：OneBot 桥升级（未合并，待 review）
+## 2. 本次 PR：OneBot 桥升级（#93，未合并，待 review）
 
-分支：`feat/onebot-dispatch`
+分支：`feat/onebot-dispatch`，PR：<https://github.com/flssr/moonchat/pull/93>
 
 ### 改动
 
@@ -86,9 +86,9 @@ npm test
 - 安装包：`desktop/installer` + `desktop/updater`，版本 `1.1.0`。
 - 更新器：安装包内附带「更新 MondChat」，从 GitHub Release `preview` 拉最新 `MondChat-Setup-*.exe` 覆盖安装。
 - 已上传 Release `preview`：
-  - `MondChat-Setup-1.1.0.exe`
-  - `jadekaninchen-mondchat-kit-1.1.0.zip`（安装包 + OneBot 桥 + Jadekaninchen 插件 + 教程）
-- 官网 `site/` 已把下载链接切到 1.1.0，并在下载弹窗加入套件入口；站点流水线是 `site.yml`，合并后自动部署，也可 `workflow_dispatch` 指定本分支先发一次。
+  - `MondChat-Setup-1.1.0.exe`：https://github.com/flssr/moonchat/releases/download/preview/MondChat-Setup-1.1.0.exe
+  - `jadekaninchen-mondchat-kit-1.1.0.zip`：https://github.com/flssr/moonchat/releases/download/preview/jadekaninchen-mondchat-kit-1.1.0.zip
+- 官网 `site/` 已把下载链接切到 1.1.0，并在下载弹窗加入套件入口；已用 `workflow_dispatch` 指定 `feat/onebot-dispatch` 部署过一次，<https://mondchat.com> 已生效。合并后 `site.yml` 会自动部署同一份文件。
 
 ## 5. 相关文件
 
