@@ -54,7 +54,7 @@ services:
       - "127.0.0.1:10510:10510"
     environment:
       JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m
-      # Dispatch 的连接路由使用 DB0；Biz 的限流桶使用 DB1。
+      # 连接路由固定 DB0；Biz 提交后要读同一库的 mondchat:route:* / mondchat:account:*。
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       SPRING_DATA_REDIS_DATABASE: "0"
@@ -87,10 +87,12 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mondchat
       SPRING_DATASOURCE_USERNAME: mondchat
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD}
-      # Dispatch 用 DB0，Biz 的限流桶用 DB1，不混在一起。
+      # Biz 必须和 Dispatch 读同一个逻辑库：提交后通知要按账号从 Redis
+      # 查 Dispatch 注册的连接路由（mondchat:route:* / mondchat:account:*）。
+      # 限流与去重 key 前缀独立，可以和路由共用 DB0。
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
-      SPRING_DATA_REDIS_DATABASE: "1"
+      SPRING_DATA_REDIS_DATABASE: "0"
       MONDCHAT_DISPATCH_TARGETS: mondchat-dispatch:10511
       MONDCHAT_DISPATCH_GATEWAY_URL: ${MONDCHAT_DISPATCH_GATEWAY_URL:?请在 .env 设置 MONDCHAT_DISPATCH_GATEWAY_URL，例如 wss://api.mondchat.com/im}
       MONDCHAT_AUTH_JWT_SECRET: ${MONDCHAT_AUTH_JWT_SECRET:?请在 .env 设置 MONDCHAT_AUTH_JWT_SECRET}
