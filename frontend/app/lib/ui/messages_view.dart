@@ -57,7 +57,8 @@ class MessagesView extends StatefulWidget {
 
 class _MessagesViewState extends State<MessagesView> {
   /// 草稿按会话存：给 A 打的话切到 B 不会跟着过去。
-  final Map<String, TextEditingController> _drafts = <String, TextEditingController>{};
+  final Map<String, TextEditingController> _drafts =
+      <String, TextEditingController>{};
   final FocusNode _composerFocus = FocusNode();
 
   /// 发送错误也按会话存。
@@ -83,9 +84,9 @@ class _MessagesViewState extends State<MessagesView> {
   }
 
   TextEditingController _draftFor(String key) => _drafts.putIfAbsent(
-        key,
-        () => TextEditingController(text: widget.state.draftFor(key)),
-      );
+    key,
+    () => TextEditingController(text: widget.state.draftFor(key)),
+  );
 
   /// 上一次看到的资料浮层账号；用来识别「浮层刚关掉」。
   int? _profileSeen;
@@ -167,7 +168,8 @@ class _MessagesViewState extends State<MessagesView> {
   ///
   /// 输入法组词中（中文候选还没上屏）的 Enter 必须放过，否则会把半截候选当成消息发出去。
   KeyEventResult _handleComposerKey(Conversation conv, KeyEvent event) {
-    if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.enter) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.enter) {
       return KeyEventResult.ignored;
     }
     if (HardwareKeyboard.instance.isShiftPressed) {
@@ -194,7 +196,8 @@ class _MessagesViewState extends State<MessagesView> {
     final String text = controller.text;
     final int offset = controller.selection.baseOffset;
     final int cursor = offset >= 0 ? offset.clamp(0, text.length) : text.length;
-    final RegExpMatch? match = RegExp(r'@([^\s@]*)$').firstMatch(text.substring(0, cursor));
+    final RegExpMatch? match = RegExp(r'@([^\s@]*)$')
+        .firstMatch(text.substring(0, cursor));
     return match?.group(1);
   }
 
@@ -204,7 +207,8 @@ class _MessagesViewState extends State<MessagesView> {
     final String text = controller.text;
     final int offset = controller.selection.baseOffset;
     final int cursor = offset >= 0 ? offset.clamp(0, text.length) : text.length;
-    final RegExpMatch? match = RegExp(r'@([^\s@]*)$').firstMatch(text.substring(0, cursor));
+    final RegExpMatch? match = RegExp(r'@([^\s@]*)$')
+        .firstMatch(text.substring(0, cursor));
     final int start = match == null ? cursor : cursor - match.group(0)!.length;
     final String insert = '@${member.displayName} ';
     final String next = text.replaceRange(start, cursor, insert);
@@ -225,7 +229,9 @@ class _MessagesViewState extends State<MessagesView> {
     }
     // 删好友后历史会话还在，但私聊必须仍是好友；后端也会拒，先在客户端给出提示。
     if (!conv.isRoom &&
-        !widget.state.friends.any((Friendship f) => f.peerAccountId == conv.targetId)) {
+        !widget.state.friends.any(
+          (Friendship f) => f.peerAccountId == conv.targetId,
+        )) {
       if (mounted) {
         await showDialog<void>(
           context: context,
@@ -280,256 +286,376 @@ class _MessagesViewState extends State<MessagesView> {
       children: <Widget>[
         // 会话列表：252 宽，窄屏由外层收起。
         if (widget.showList)
-        Container(
-          width: 252,
-          decoration: BoxDecoration(
-            color: p.surface,
-            border: Border(right: BorderSide(color: p.line)),
-          ),
-          child: Column(
-            children: <Widget>[
-              Container(
-                height: 56,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                alignment: Alignment.centerLeft,
-                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line))),
-                child: Row(
-                  children: <Widget>[
-                    Text(context.tr('消息'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.ink)),
-                    const Spacer(),
-                    if (widget.onToggleList != null && widget.state.activeConversationKey != null)
-                      IconButton(
-                        tooltip: context.tr('收起会话列表'),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: widget.onToggleList,
-                        icon: Icon(Icons.chevron_left, size: 18, color: p.ink3),
-                      )
-                    else
-                      const MoonTag(text: 'V1'),
-                  ],
-                ),
-              ),
-              SizedBox(
-                height: 36,
-                child: Row(
-                  children: <Widget>[
-                    for (final (String key, String label) in <(String, String)>[
-                      ('dm', '私聊'),
-                      ('room', '群聊'),
-                    ])
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => widget.state.setFilter(key),
-                          child: Stack(
-                            children: <Widget>[
-                              Container(
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  border: Border(
-                                    bottom: BorderSide(
-                                      color: widget.state.filter == key ? p.ink : Colors.transparent,
-                                      width: 1,
-                                    ),
-                                  ),
-                                ),
-                                child: Text(
-                                  context.tr(label),
-                                  // 大字号 + 英文时页签会放不下：单行省略，别换行压到会话行上。
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: widget.state.filter == key ? p.ink : p.ink3,
-                                  ),
-                                ),
-                              ),
-                              // 未读数挂在页签右上角：切到另一类时也能看到另一类有几条。
-                              if (widget.state.unreadForType(key) > 0)
-                                Positioned(
-                                  top: 2,
-                                  right: 8,
-                                  child: Container(
-                                    constraints: const BoxConstraints(minWidth: 14),
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: p.accent,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      widget.state.unreadForType(key) > 99
-                                          ? '99+'
-                                          : '${widget.state.unreadForType(key)}',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(fontSize: 9, color: p.accentInk),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
+          Container(
+            width: 252,
+            decoration: BoxDecoration(
+              color: p.surface,
+              border: Border(right: BorderSide(color: p.line)),
+            ),
+            child: Column(
+              children: <Widget>[
+                Container(
+                  height: 56,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  alignment: Alignment.centerLeft,
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: p.line)),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Text(
+                        context.tr('消息'),
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink,
                         ),
                       ),
-                  ],
+                      const Spacer(),
+                      if (widget.onToggleList != null &&
+                          widget.state.activeConversationKey != null)
+                        IconButton(
+                          tooltip: context.tr('收起会话列表'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: widget.onToggleList,
+                          icon: Icon(
+                            Icons.chevron_left,
+                            size: 18,
+                            color: p.ink3,
+                          ),
+                        )
+                      else
+                        const MoonTag(text: 'V1'),
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: _filtered.isEmpty
-                    ? MoonEmpty(
-                        title: context.tr('这个账号还没有会话'),
-                        hint: context.tr('先加好友，或被拉进群。'),
-                      )
-                    : ListView.builder(
-                        padding: EdgeInsets.zero,
-                        itemCount: _filtered.length,
-                        itemBuilder: (BuildContext context, int i) {
-                          final Conversation c = _filtered[i];
-                          final bool selected = c.key == widget.state.activeConversationKey;
-                          return InkWell(
-                            onTap: () => widget.state.selectConversation(c.key),
-                            child: Container(
-                              height: 52,
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                              decoration: BoxDecoration(
-                                color: selected ? p.surface2 : Colors.transparent,
-                                border: Border(
-                                  left: BorderSide(
-                                    color: selected ? p.ink : Colors.transparent,
-                                    width: 2,
+                SizedBox(
+                  height: 36,
+                  child: Row(
+                    children: <Widget>[
+                      for (final (String key, String label)
+                          in <(String, String)>[('dm', '私聊'), ('room', '群聊')])
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => widget.state.setFilter(key),
+                            child: Stack(
+                              children: <Widget>[
+                                Container(
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      bottom: BorderSide(
+                                        color: widget.state.filter == key
+                                            ? p.ink
+                                            : Colors.transparent,
+                                        width: 1,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    context.tr(label),
+                                    // 大字号 + 英文时页签会放不下：单行省略，别换行压到会话行上。
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: widget.state.filter == key
+                                          ? p.ink
+                                          : p.ink3,
+                                    ),
+                                  ),
+                                ),
+                                // 未读数挂在页签右上角：切到另一类时也能看到另一类有几条。
+                                if (widget.state.unreadForType(key) > 0)
+                                  Positioned(
+                                    top: 2,
+                                    right: 8,
+                                    child: Container(
+                                      constraints: const BoxConstraints(
+                                        minWidth: 14,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: p.accent,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        widget.state.unreadForType(key) > 99
+                                            ? '99+'
+                                            : '${widget.state.unreadForType(key)}',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 9,
+                                          color: p.accentInk,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: _filtered.isEmpty
+                      ? MoonEmpty(
+                          title: context.tr('这个账号还没有会话'),
+                          hint: context.tr('先加好友，或被拉进群。'),
+                        )
+                      : ListView.builder(
+                          padding: EdgeInsets.zero,
+                          itemCount: _filtered.length,
+                          itemBuilder: (BuildContext context, int i) {
+                            final Conversation c = _filtered[i];
+                            final bool selected =
+                                c.key == widget.state.activeConversationKey;
+                            return InkWell(
+                              onTap: () =>
+                                  widget.state.selectConversation(c.key),
+                              child: _HoverBox(
+                                color: selected
+                                    ? p.surface2
+                                    : Colors.transparent,
+                                hoverColor: selected
+                                    ? p.surface2
+                                    : p.surface2.withValues(alpha: 0.6),
+                                child: Container(
+                                  height: 52,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.transparent,
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: selected
+                                            ? p.ink
+                                            : Colors.transparent,
+                                        width: 2,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: <Widget>[
+                                      GestureDetector(
+                                        onTap: c.isRoom
+                                            ? null
+                                            : () => widget.state
+                                                  .openProfileById(c.targetId),
+                                        child: MoonAvatar(
+                                          name: c.title,
+                                          seed: c.targetId,
+                                          avatar: c.isRoom
+                                              ? null
+                                              : widget.state.avatarOf(
+                                                  c.targetId,
+                                                ),
+                                          size: 34,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: <Widget>[
+                                            Text(
+                                              c.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: p.ink,
+                                              ),
+                                            ),
+                                            Builder(
+                                              builder: (BuildContext context) {
+                                                // 「有人@我」跟在消息预览左侧、红色，和 QQ 一样：
+                                                // 属于这条会话的状态，不该和「群主」这类身份标签混在一排。
+                                                final bool mentioned = widget
+                                                    .state
+                                                    .isMentioned(c.key);
+                                                final InlineSpan
+                                                mention = TextSpan(
+                                                  text:
+                                                      '${context.tr('有人@我')} ',
+                                                  style: const TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: Color(0xFFE81123),
+                                                  ),
+                                                );
+                                                final String draft = widget
+                                                    .state
+                                                    .draftFor(c.key);
+                                                if (draft.trim().isNotEmpty) {
+                                                  return Text.rich(
+                                                    TextSpan(
+                                                      children: <InlineSpan>[
+                                                        if (mentioned) mention,
+                                                        TextSpan(
+                                                          text: context.tr(
+                                                            '【草稿】',
+                                                          ),
+                                                          style:
+                                                              const TextStyle(
+                                                                fontSize: 11.5,
+                                                                color: Color(
+                                                                  0xFFE81123,
+                                                                ),
+                                                              ),
+                                                        ),
+                                                        TextSpan(
+                                                          text: draft,
+                                                          style: TextStyle(
+                                                            fontSize: 11.5,
+                                                            color: p.ink3,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  );
+                                                }
+                                                final ChatMessage? last = widget
+                                                    .state
+                                                    .lastMessage(c.key);
+                                                return Text.rich(
+                                                  TextSpan(
+                                                    children: <InlineSpan>[
+                                                      if (mentioned) mention,
+                                                      TextSpan(
+                                                        text:
+                                                            last?.text ??
+                                                            (c.isRoom
+                                                                ? (c.memberCount ==
+                                                                          null
+                                                                      ? context
+                                                                            .tr(
+                                                                              '群聊',
+                                                                            )
+                                                                      : trArgs(
+                                                                          context,
+                                                                          '群聊 · {m} 人',
+                                                                          <
+                                                                            String,
+                                                                            String
+                                                                          >{
+                                                                            'm':
+                                                                                '${c.memberCount}',
+                                                                          },
+                                                                        ))
+                                                                : context.tr(
+                                                                    '私聊',
+                                                                  )),
+                                                        style: TextStyle(
+                                                          fontSize: 11.5,
+                                                          color: p.ink3,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                );
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (c.isRoom &&
+                                          c.ownerAccountId ==
+                                              widget.state.account?.accountId)
+                                        MoonTag(text: context.tr('群主')),
+                                      if (widget.state.unreadFor(c.key) > 0)
+                                        Container(
+                                          margin: const EdgeInsets.only(
+                                            left: 6,
+                                          ),
+                                          constraints: const BoxConstraints(
+                                            minWidth: 18,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: p.accent,
+                                            borderRadius: BorderRadius.circular(
+                                              9,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            widget.state.unreadFor(c.key) > 99
+                                                ? '99+'
+                                                : '${widget.state.unreadFor(c.key)}',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: p.accentInk,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               ),
-                              child: Row(
-                                children: <Widget>[
-                                  GestureDetector(
-                                    onTap: c.isRoom
-                                        ? null
-                                        : () => widget.state.openProfileById(c.targetId),
-                                    child: MoonAvatar(
-                                      name: c.title,
-                                      seed: c.targetId,
-                                      avatar: c.isRoom ? null : widget.state.avatarOf(c.targetId),
-                                      size: 34,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: <Widget>[
-                                        Text(
-                                          c.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(fontSize: 13, color: p.ink),
-                                        ),
-                                        Builder(
-                                          builder: (BuildContext context) {
-                                            final String draft = widget.state.draftFor(c.key);
-                                            if (draft.trim().isNotEmpty) {
-                                              return Text.rich(
-                                                TextSpan(children: <InlineSpan>[
-                                                  TextSpan(
-                                                    text: context.tr('【草稿】'),
-                                                    style: const TextStyle(
-                                                      fontSize: 11.5,
-                                                      color: Color(0xFFE81123),
-                                                    ),
-                                                  ),
-                                                  TextSpan(
-                                                    text: draft,
-                                                    style: TextStyle(fontSize: 11.5, color: p.ink3),
-                                                  ),
-                                                ]),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              );
-                                            }
-                                            final ChatMessage? last = widget.state.lastMessage(c.key);
-                                            return Text(
-                                              last?.text ??
-                                                  (c.isRoom
-                                                      ? (c.memberCount == null
-                                                          ? context.tr('群聊')
-                                                          : trArgs(context, '群聊 · {m} 人', <String, String>{
-                                                              'm': '${c.memberCount}',
-                                                            }))
-                                                      : context.tr('私聊')),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(fontSize: 11.5, color: p.ink3),
-                                            );
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (widget.state.isMentioned(c.key))
-                                    MoonTag(text: context.tr('有人@我')),
-                                  if (c.isRoom && c.ownerAccountId == widget.state.account?.accountId)
-                                    MoonTag(text: context.tr('群主')),
-                                  if (widget.state.unreadFor(c.key) > 0)
-                                    Container(
-                                      margin: const EdgeInsets.only(left: 6),
-                                      constraints: const BoxConstraints(minWidth: 18),
-                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                      decoration: BoxDecoration(
-                                        color: p.accent,
-                                        borderRadius: BorderRadius.circular(9),
-                                      ),
-                                      child: Text(
-                                        widget.state.unreadFor(c.key) > 99
-                                            ? '99+'
-                                            : '${widget.state.unreadFor(c.key)}',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(fontSize: 10, color: p.accentInk),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-              Container(
-                height: 56,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(border: Border(top: BorderSide(color: p.line))),
-                child: Row(
-                  children: <Widget>[
-                    MoonAvatar(
-                      name: widget.state.account?.displayName ?? '',
-                      seed: widget.state.account?.accountId ?? 0,
-                      avatar: widget.state.account == null
-                          ? null
-                          : widget.state.avatarOf(widget.state.account!.accountId),
-                      size: 28,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            widget.state.account?.displayName ?? '',
-                            style: TextStyle(fontSize: 12.5, color: p.ink),
-                          ),
-                          MonoText(
-                            widget.state.account == null
-                                ? ''
-                                : '#${shortAccountId(widget.state.account!.accountId)}',
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                            );
+                          },
+                        ),
                 ),
-              ),
-            ],
+                Container(
+                  height: 56,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: p.line)),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      MoonAvatar(
+                        name: widget.state.account?.displayName ?? '',
+                        seed: widget.state.account?.accountId ?? 0,
+                        avatar: widget.state.account == null
+                            ? null
+                            : widget.state.avatarOf(
+                                widget.state.account!.accountId,
+                              ),
+                        size: 28,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              widget.state.account?.displayName ?? '',
+                              style: TextStyle(fontSize: 12.5, color: p.ink),
+                            ),
+                            MonoText(
+                              widget.state.account == null
+                                  ? ''
+                                  : '#${shortAccountId(widget.state.account!.accountId)}',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
         // 消息区。
         Expanded(
           child: active == null
@@ -542,7 +668,11 @@ class _MessagesViewState extends State<MessagesView> {
                         'name': widget.state.account?.displayName ?? '',
                       }),
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500, color: p.ink2),
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w500,
+                        color: p.ink2,
+                      ),
                     ),
                   ),
                 )
@@ -564,7 +694,10 @@ class _MessagesViewState extends State<MessagesView> {
                               onPressed: widget.onToggleList,
                               icon: Icon(Icons.menu, size: 18, color: p.ink3),
                             ),
-                          _ConversationMark(state: widget.state, conversation: active),
+                          _ConversationMark(
+                            state: widget.state,
+                            conversation: active,
+                          ),
                           const SizedBox(width: 10),
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -572,22 +705,31 @@ class _MessagesViewState extends State<MessagesView> {
                             children: <Widget>[
                               Text(
                                 active.title,
-                                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.ink),
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.ink,
+                                ),
                               ),
                               Text(
                                 active.isRoom
                                     ? (active.memberCount == null
-                                        ? context.tr('群聊')
-                                        : trArgs(context, '群聊 · {m} 人', <String, String>{
-                                            'm': '${active.memberCount}',
-                                          }))
+                                          ? context.tr('群聊')
+                                          : trArgs(
+                                              context,
+                                              '群聊 · {m} 人',
+                                              <String, String>{
+                                                'm': '${active.memberCount}',
+                                              },
+                                            ))
                                     : context.tr('私聊'),
                                 style: TextStyle(fontSize: 11, color: p.ink3),
                               ),
                             ],
                           ),
                           const Spacer(),
-                          if (widget.state.realtimeUp) MoonTag(text: context.tr('实时')),
+                          if (widget.state.realtimeUp)
+                            MoonTag(text: context.tr('实时')),
                         ],
                       ),
                     ),
@@ -602,9 +744,16 @@ class _MessagesViewState extends State<MessagesView> {
                             // 重试成功要收掉旧的横幅：否则「连接已断开」会一直挂着。
                             setState(() => _sendErrors.remove(active.key));
                             // retry 失败会 rethrow：这里自己接住，别让它变成无人接的异步错误。
-                            widget.state.retryMessage(active, m).catchError((Object e) {
+                            widget.state.retryMessage(active, m).catchError((
+                              Object e,
+                            ) {
                               if (mounted) {
-                                setState(() => _sendErrors[active.key] = e is ApiException ? e.displayText : '重试失败');
+                                setState(
+                                  () => _sendErrors[active.key] =
+                                      e is ApiException
+                                      ? e.displayText
+                                      : '重试失败',
+                                );
                               }
                             });
                           },
@@ -615,15 +764,22 @@ class _MessagesViewState extends State<MessagesView> {
                       Container(
                         width: double.infinity,
                         color: p.surface,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                        child: Text(context.tr(_sendErrors[active.key]!), style: TextStyle(fontSize: 11.5, color: p.accent)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          context.tr(_sendErrors[active.key]!),
+                          style: TextStyle(fontSize: 11.5, color: p.accent),
+                        ),
                       ),
                     if (_mentionQuery != null && active.isRoom)
                       _MentionPicker(
                         state: widget.state,
                         conversation: active,
                         query: _mentionQuery!,
-                        onPick: (RoomMember member) => _pickMention(active, member),
+                        onPick: (RoomMember member) =>
+                            _pickMention(active, member),
                       ),
                     Container(
                       padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
@@ -640,7 +796,10 @@ class _MessagesViewState extends State<MessagesView> {
                                 border: Border.all(color: p.line),
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
                               child: Focus(
                                 // 只借它接按键冒泡，本身不要抢焦点、不进 Tab 顺序。
                                 canRequestFocus: false,
@@ -655,13 +814,19 @@ class _MessagesViewState extends State<MessagesView> {
                                   minLines: 1,
                                   maxLines: 4,
                                   maxLength: 500,
-                                  style: TextStyle(fontSize: 13.5, color: p.ink),
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    color: p.ink,
+                                  ),
                                   decoration: InputDecoration(
                                     isDense: true,
                                     border: InputBorder.none,
                                     counterText: '',
                                     hintText: context.tr('写点什么…'),
-                                    hintStyle: TextStyle(fontSize: 13.5, color: p.ink3),
+                                    hintStyle: TextStyle(
+                                      fontSize: 13.5,
+                                      color: p.ink3,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -671,11 +836,18 @@ class _MessagesViewState extends State<MessagesView> {
                           // 只让发送按钮跟着输入内容重建，别整屏（含消息列表）跟着每个按键重建。
                           ValueListenableBuilder<TextEditingValue>(
                             valueListenable: _draftFor(active.key),
-                            builder: (BuildContext context, TextEditingValue value, Widget? _) => MoonButton(
-                              label: context.tr('发送'),
-                              busy: _sending,
-                              onPressed: value.text.trim().isEmpty ? null : () => _send(active),
-                            ),
+                            builder:
+                                (
+                                  BuildContext context,
+                                  TextEditingValue value,
+                                  Widget? _,
+                                ) => MoonButton(
+                                  label: context.tr('发送'),
+                                  busy: _sending,
+                                  onPressed: value.text.trim().isEmpty
+                                      ? null
+                                      : () => _send(active),
+                                ),
                           ),
                         ],
                       ),
@@ -692,7 +864,11 @@ class _MessagesViewState extends State<MessagesView> {
               border: Border(left: BorderSide(color: p.line)),
             ),
             child: active.isRoom
-                ? _RoomInfo(key: ValueKey<int>(active.targetId), state: widget.state, roomId: active.targetId)
+                ? _RoomInfo(
+                    key: ValueKey<int>(active.targetId),
+                    state: widget.state,
+                    roomId: active.targetId,
+                  )
                 : SingleChildScrollView(
                     child: ProfilePanel(
                       state: widget.state,
@@ -752,43 +928,55 @@ class _MessageListState extends State<_MessageList> {
 
   @override
   Widget build(BuildContext context) {
-    final List<ChatMessage> messages = widget.state.messagesOf(widget.conversation.key);
+    final List<ChatMessage> messages = widget.state.messagesOf(
+      widget.conversation.key,
+    );
     if (messages.isEmpty) {
       return const SizedBox.shrink();
     }
-    final bool loadingOlder = widget.state.isHistoryLoading(widget.conversation.key);
+    final bool loadingOlder = widget.state.isHistoryLoading(
+      widget.conversation.key,
+    );
     final Map<int, RoomMember> members = <int, RoomMember>{
       for (final RoomMember m
-          in widget.state.membersOf(widget.conversation.targetId)?.items ?? const <RoomMember>[])
+          in widget.state.membersOf(widget.conversation.targetId)?.items ??
+              const <RoomMember>[])
         m.accountId: m,
     };
     final List<Object> rows = _rows(messages);
-    return ListView.builder(
-      controller: _scroll,
-      reverse: true,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      itemCount: rows.length + (loadingOlder ? 1 : 0),
-      itemBuilder: (BuildContext context, int i) {
-        if (loadingOlder && i == rows.length) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Center(
-              child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.5)),
-            ),
+    // 消息可以被框选复制（Flutter 自带的 SelectionArea），不额外做右键菜单的选中态。
+    return SelectionArea(
+      child: ListView.builder(
+        controller: _scroll,
+        reverse: true,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        itemCount: rows.length + (loadingOlder ? 1 : 0),
+        itemBuilder: (BuildContext context, int i) {
+          if (loadingOlder && i == rows.length) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 1.5),
+                ),
+              ),
+            );
+          }
+          final Object row = rows[rows.length - 1 - i];
+          if (row is DateTime) {
+            return _DayDivider(day: row);
+          }
+          return _MessageGroup(
+            group: row as List<ChatMessage>,
+            state: widget.state,
+            conversation: widget.conversation,
+            members: members,
+            onRetry: widget.onRetry,
           );
-        }
-        final Object row = rows[rows.length - 1 - i];
-        if (row is DateTime) {
-          return _DayDivider(day: row);
-        }
-        return _MessageGroup(
-          group: row as List<ChatMessage>,
-          state: widget.state,
-          conversation: widget.conversation,
-          members: members,
-          onRetry: widget.onRetry,
-        );
-      },
+        },
+      ),
     );
   }
 
@@ -838,7 +1026,8 @@ class _DayDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final MoonPalette p = context.moon;
-    final String label = MaterialLocalizations.of(context).formatMediumDate(day);
+    final String label = MaterialLocalizations.of(context)
+        .formatMediumDate(day);
     return Padding(
       padding: const EdgeInsets.only(top: 6, bottom: 14),
       child: Row(
@@ -888,7 +1077,9 @@ class _MessageGroup extends StatelessWidget {
     if (conversation.isRoom) {
       return state.avatarOf(first.senderAccountId);
     }
-    return state.avatarOf(first.mine ? first.senderAccountId : conversation.targetId);
+    return state.avatarOf(
+      first.mine ? first.senderAccountId : conversation.targetId,
+    );
   }
 
   @override
@@ -902,7 +1093,9 @@ class _MessageGroup extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+        mainAxisAlignment: mine
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
         children: <Widget>[
           if (!mine) ...<Widget>[
             GestureDetector(
@@ -918,7 +1111,9 @@ class _MessageGroup extends StatelessWidget {
           ],
           Flexible(
             child: Column(
-              crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              crossAxisAlignment: mine
+                  ? CrossAxisAlignment.end
+                  : CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 if (!mine && name.isNotEmpty)
@@ -944,22 +1139,38 @@ class _MessageGroup extends StatelessWidget {
   Widget _bubble(BuildContext context, ChatMessage m, bool isLast) {
     final MoonPalette p = context.moon;
     final bool failed = m.state == MessageState.failed;
-    final Widget bubble = Container(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.66),
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+    final Color base = m.mine ? p.bubbleMe : p.bubbleThem;
+    final BorderRadius radius = BorderRadius.only(
+      topLeft: const Radius.circular(14),
+      topRight: const Radius.circular(14),
+      bottomLeft: Radius.circular(m.mine ? 14 : (isLast ? 4 : 14)),
+      bottomRight: Radius.circular(m.mine ? (isLast ? 4 : 14) : 14),
+    );
+    return Container(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.66,
+      ),
       decoration: BoxDecoration(
-        color: m.mine ? p.bubbleMe : p.bubbleThem,
-        borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(14),
-          topRight: const Radius.circular(14),
-          bottomLeft: Radius.circular(m.mine ? 14 : (isLast ? 4 : 14)),
-          bottomRight: Radius.circular(m.mine ? (isLast ? 4 : 14) : 14),
-        ),
+        borderRadius: radius,
         border: Border.all(color: failed ? p.accent : p.line),
       ),
-      child: Text(m.text, style: TextStyle(fontSize: 13.5, height: 1.6, color: p.ink)),
+      child: _HoverBox(
+        color: base,
+        // 悬停时加深一点：光标停在气泡上有反馈，不改变消息本身的可读性。
+        hoverColor: Color.alphaBlend(
+          Colors.black.withValues(alpha: 0.05),
+          base,
+        ),
+        borderRadius: radius,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          child: Text(
+            m.text,
+            style: TextStyle(fontSize: 13.5, height: 1.6, color: p.ink),
+          ),
+        ),
+      ),
     );
-    return bubble;
   }
 
   Widget _meta(BuildContext context, ChatMessage last) {
@@ -977,7 +1188,10 @@ class _MessageGroup extends StatelessWidget {
           const SizedBox(width: 8),
           GestureDetector(
             onTap: () => onRetry(last),
-            child: Text(context.tr('重试'), style: TextStyle(fontSize: 10.5, color: p.accent)),
+            child: Text(
+              context.tr('重试'),
+              style: TextStyle(fontSize: 10.5, color: p.accent),
+            ),
           ),
         ],
       ],
@@ -1023,9 +1237,10 @@ class _RoomInfoState extends State<_RoomInfo> {
   }
 
   Future<void> _openInvite() async {
-    final Set<int> memberIds = (widget.state.membersOf(widget.roomId)?.items ?? const <RoomMember>[])
-        .map((RoomMember m) => m.accountId)
-        .toSet();
+    final Set<int> memberIds =
+        (widget.state.membersOf(widget.roomId)?.items ?? const <RoomMember>[])
+            .map((RoomMember m) => m.accountId)
+            .toSet();
     final List<int>? picked = await showFriendPicker(
       context,
       state: widget.state,
@@ -1081,16 +1296,24 @@ class _RoomInfoState extends State<_RoomInfo> {
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
       children: <Widget>[
         Text(
-          widget.state.conversationOf('room:${widget.roomId}')?.title ?? context.tr('群'),
-          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.ink),
+          widget.state.conversationOf('room:${widget.roomId}')?.title ??
+              context.tr('群'),
+          style: TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+            color: p.ink,
+          ),
         ),
         const SizedBox(height: 4),
-        MonoText(trArgs(context, '群号 {id} · {m} 人', <String, String>{
-          'id': groupNumberLabel(widget.roomId),
-          // 邀请/移除后 `loadMembers` 已刷新总数，群详情里的旧值会滞后。
-          'm': '${members?.total ?? detail?.memberCount ?? 0}',
-        })),
-        if (detail?.description != null && detail!.description!.trim().isNotEmpty) ...<Widget>[
+        MonoText(
+          trArgs(context, '群号 {id} · {m} 人', <String, String>{
+            'id': groupNumberLabel(widget.roomId),
+            // 邀请/移除后 `loadMembers` 已刷新总数，群详情里的旧值会滞后。
+            'm': '${members?.total ?? detail?.memberCount ?? 0}',
+          }),
+        ),
+        if (detail?.description != null &&
+            detail!.description!.trim().isNotEmpty) ...<Widget>[
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(10),
@@ -1106,7 +1329,10 @@ class _RoomInfoState extends State<_RoomInfo> {
           ),
         ],
         const SizedBox(height: 16),
-        Text(context.tr('成员'), style: TextStyle(fontSize: 11, letterSpacing: 1, color: p.ink3)),
+        Text(
+          context.tr('成员'),
+          style: TextStyle(fontSize: 11, letterSpacing: 1, color: p.ink3),
+        ),
         const SizedBox(height: 6),
         for (final RoomMember m in members?.items ?? const <RoomMember>[])
           InkWell(
@@ -1130,7 +1356,8 @@ class _RoomInfoState extends State<_RoomInfo> {
                       style: TextStyle(fontSize: 12.5, color: p.ink),
                     ),
                   ),
-                  if (m.accountId == detail?.ownerAccountId) MoonTag(text: context.tr('群主'), strong: true),
+                  if (m.accountId == detail?.ownerAccountId)
+                    MoonTag(text: context.tr('群主'), strong: true),
                   if (isOwner && m.accountId != me)
                     IconButton(
                       tooltip: context.tr('移除'),
@@ -1143,7 +1370,10 @@ class _RoomInfoState extends State<_RoomInfo> {
                                 _memberError = null;
                               });
                               try {
-                                await widget.state.removeMember(widget.roomId, m.accountId);
+                                await widget.state.removeMember(
+                                  widget.roomId,
+                                  m.accountId,
+                                );
                               } on ApiException catch (e) {
                                 if (mounted) {
                                   setState(() => _memberError = e.displayText);
@@ -1154,7 +1384,11 @@ class _RoomInfoState extends State<_RoomInfo> {
                                 }
                               }
                             },
-                      icon: Icon(Icons.person_remove_outlined, size: 14, color: p.accent),
+                      icon: Icon(
+                        Icons.person_remove_outlined,
+                        size: 14,
+                        color: p.accent,
+                      ),
                     ),
                 ],
               ),
@@ -1164,10 +1398,12 @@ class _RoomInfoState extends State<_RoomInfo> {
         if ((members?.total ?? 0) > (members?.items.length ?? 0))
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: MonoText(trArgs(context, '仅显示前 {n} 位，共 {m} 位', <String, String>{
-              'n': '${members!.items.length}',
-              'm': '${members.total}',
-            })),
+            child: MonoText(
+              trArgs(context, '仅显示前 {n} 位，共 {m} 位', <String, String>{
+                'n': '${members!.items.length}',
+                'm': '${members.total}',
+              }),
+            ),
           ),
         InkWell(
           onTap: _busy ? null : _openInvite,
@@ -1197,11 +1433,17 @@ class _RoomInfoState extends State<_RoomInfo> {
         ),
         const SizedBox(height: 16),
         if (_memberError != null) ...<Widget>[
-          Text(context.tr(_memberError!), style: TextStyle(fontSize: 11, color: p.accent)),
+          Text(
+            context.tr(_memberError!),
+            style: TextStyle(fontSize: 11, color: p.accent),
+          ),
           const SizedBox(height: 8),
         ],
         if (_inviteError != null) ...<Widget>[
-          Text(context.tr(_inviteError!), style: TextStyle(fontSize: 11, color: p.accent)),
+          Text(
+            context.tr(_inviteError!),
+            style: TextStyle(fontSize: 11, color: p.accent),
+          ),
           const SizedBox(height: 8),
         ],
         const SizedBox(height: 16),
@@ -1230,14 +1472,15 @@ class _RoomInfoState extends State<_RoomInfo> {
           ),
         const SizedBox(height: 8),
         Text(
-          isOwner ? context.tr('群主不能退群（V1 没有转让）。') : context.tr('邀请即入群，不需要对方同意。'),
+          isOwner
+              ? context.tr('群主不能退群（V1 没有转让）。')
+              : context.tr('邀请即入群，不需要对方同意。'),
           style: TextStyle(fontSize: 11, height: 1.5, color: p.ink3),
         ),
       ],
     );
   }
 }
-
 
 /// 会话标题旁的头像：私聊是对方；群聊是前三位成员叠在一起，超出用 +N。
 class _ConversationMark extends StatelessWidget {
@@ -1263,7 +1506,11 @@ class _ConversationMark extends StatelessWidget {
     final Paged<RoomMember>? page = state.membersOf(conversation.targetId);
     final List<RoomMember> items = page?.items ?? const <RoomMember>[];
     if (items.isEmpty) {
-      return MoonAvatar(name: conversation.title, seed: conversation.targetId, size: 30);
+      return MoonAvatar(
+        name: conversation.title,
+        seed: conversation.targetId,
+        size: 30,
+      );
     }
     final List<RoomMember> shown = items.take(3).toList(growable: false);
     final int extra = (page?.total ?? 0) - shown.length;
@@ -1281,7 +1528,10 @@ class _ConversationMark extends StatelessWidget {
                   top: 4,
                   child: Container(
                     padding: const EdgeInsets.all(1),
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: p.surface),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: p.surface,
+                    ),
                     child: MoonAvatar(
                       name: shown[i].displayName,
                       seed: shown[i].accountId,
@@ -1321,11 +1571,16 @@ class _MentionPicker extends StatelessWidget {
     final MoonPalette p = context.moon;
     final int me = state.account?.accountId ?? 0;
     final String needle = query.toLowerCase();
-    final List<RoomMember> members = (state.membersOf(conversation.targetId)?.items ?? const <RoomMember>[])
-        .where((RoomMember m) =>
-            m.accountId != me && (needle.isEmpty || m.displayName.toLowerCase().contains(needle)))
-        .take(8)
-        .toList(growable: false);
+    final List<RoomMember> members =
+        (state.membersOf(conversation.targetId)?.items ?? const <RoomMember>[])
+            .where(
+              (RoomMember m) =>
+                  m.accountId != me &&
+                  (needle.isEmpty ||
+                      m.displayName.toLowerCase().contains(needle)),
+            )
+            .take(8)
+            .toList(growable: false);
     if (members.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -1342,7 +1597,10 @@ class _MentionPicker extends StatelessWidget {
             InkWell(
               onTap: () => onPick(m),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
                 child: Row(
                   children: <Widget>[
                     MoonAvatar(
@@ -1366,6 +1624,44 @@ class _MentionPicker extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 悬停反馈：会话项和消息气泡共用，鼠标移上去底色加深一点。
+class _HoverBox extends StatefulWidget {
+  const _HoverBox({
+    required this.child,
+    required this.color,
+    required this.hoverColor,
+    this.borderRadius,
+  });
+
+  final Widget child;
+  final Color color;
+  final Color hoverColor;
+  final BorderRadius? borderRadius;
+
+  @override
+  State<_HoverBox> createState() => _HoverBoxState();
+}
+
+class _HoverBoxState extends State<_HoverBox> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        decoration: BoxDecoration(
+          color: _hover ? widget.hoverColor : widget.color,
+          borderRadius: widget.borderRadius,
+        ),
+        child: widget.child,
       ),
     );
   }
