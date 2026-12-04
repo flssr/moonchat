@@ -1249,6 +1249,12 @@ class AppState extends ChangeNotifier {
       if (changed) {
         notifyListeners();
         _scheduleCacheSave();
+        // 切账号/启动时 WS 是后台连的，快照可能比「点开会话」更晚到：
+        // 那一刻还没有状态可报，已读就漏过去了，这里补一次。
+        final String? active = activeConversationKey;
+        if (active != null && view == 'messages' && unreadFor(active) > 0) {
+          _scheduleReadReport(active);
+        }
       }
     } catch (_) {
       // 下一轮再校准。

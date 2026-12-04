@@ -36,6 +36,8 @@ $currentVersion = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).
 $currentBuild = 0
 if (Test-Path $buildFile) { [void][int]::TryParse((Get-Content $buildFile -Raw).Trim(), [ref]$currentBuild) }
 
+Write-UpdateLog "开始：current=$currentVersion (build $currentBuild) feed=$Feed"
+
 Write-Host "MondChat 当前版本：$currentVersion (build $currentBuild)" -ForegroundColor Cyan
 Write-Host '正在检查更新 ...'
 
@@ -47,6 +49,7 @@ try {
     $body = if ($res.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($res.Content) } else { [string]$res.Content }
     $latest = $body.TrimStart([char]0xFEFF) | ConvertFrom-Json
 } catch {
+    Write-UpdateLog "检查更新失败：$($_.Exception.Message)"
     Write-Host "检查更新失败：$($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
@@ -56,7 +59,8 @@ $newBuild = [int]$latest.build
 Write-Host "线上版本：$newVersion (build $newBuild)"
 
 if ($newBuild -le $currentBuild -and -not $Force) {
-    Write-UpdateLog "已是最新：$currentBuild >= $newBuild"`n    Write-Host '已经是最新版。' -ForegroundColor Green
+    Write-UpdateLog "已是最新：$currentBuild >= $newBuild"
+    Write-Host '已经是最新版。' -ForegroundColor Green
     Start-Sleep -Seconds 2
     exit 0
 }
@@ -68,7 +72,8 @@ Invoke-WebRequest -Uri $latest.url -OutFile $zip -UseBasicParsing
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 if ($latest.sha256 -and $hash -ne $latest.sha256.ToLower()) {
     Remove-Item $zip -Force
-    Write-UpdateLog "校验失败：$hash != $($latest.sha256)"`n    Write-Host "校验失败：下载件 sha256 是 $hash，期望 $($latest.sha256)" -ForegroundColor Red
+    Write-UpdateLog "校验失败：$hash != $($latest.sha256)"
+    Write-Host "校验失败：下载件 sha256 是 $hash，期望 $($latest.sha256)" -ForegroundColor Red
     exit 1
 }
 
@@ -91,7 +96,8 @@ Expand-Archive -Path $zip -DestinationPath $stage -Force
 # /E 而不是 /MIR：产物里没有的文件一律不删，私有数据目录因此完全不受影响。
 & robocopy $stage $app /E /R:3 /W:2 /NFL /NDL /NJH /NJS /XD (Join-Path $app 'MondChat') | Out-Null
 if ($LASTEXITCODE -ge 8) {
-    Write-UpdateLog "覆盖失败：robocopy $LASTEXITCODE"`n    Write-Host "覆盖失败：robocopy 退出码 $LASTEXITCODE（新的 MondChat.exe 可能仍被占用）" -ForegroundColor Red
+    Write-UpdateLog "覆盖失败：robocopy $LASTEXITCODE"
+    Write-Host "覆盖失败：robocopy 退出码 $LASTEXITCODE（新的 MondChat.exe 可能仍被占用）" -ForegroundColor Red
     exit 1
 }
 
@@ -102,7 +108,8 @@ if (-not (Test-Path $buildFile)) { Set-Content -Path $buildFile -Value $newBuild
 Remove-Item $zip -Force
 Remove-Item $stage -Recurse -Force
 
-Write-UpdateLog "完成：$newVersion (build $newBuild)"`nWrite-Host "更新完成：$newVersion (build $newBuild)" -ForegroundColor Green
+Write-UpdateLog "完成：$newVersion (build $newBuild)"
+Write-Host "更新完成：$newVersion (build $newBuild)" -ForegroundColor Green
 if (-not $NoLaunch -and (Test-Path $exe)) {
     Start-Process -FilePath $exe -WorkingDirectory $app
 }
