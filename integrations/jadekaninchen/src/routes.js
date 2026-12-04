@@ -5,6 +5,8 @@ const STATUS_PATH = '/api/mondchat/status'
 const BRIDGE_PATH = '/api/mondchat/bridge'
 const SETTINGS_PATH = '/api/mondchat/settings'
 const PERSONAS_PATH = '/api/mondchat/personas'
+const MEMORY_PATH = '/api/mondchat/memory'
+const MOOD_PATH = '/api/mondchat/mood'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
     status,
@@ -90,6 +92,29 @@ export function registerRoutes(ctx, service, { log = () => {} } = {}) {
             return json({ error: 'action 只能是 read / save / delete / template' }, 400)
         } catch (error) {
             log('人格操作失败：', error.message)
+            return json({ error: String(error.message ?? error) }, 400)
+        }
+    })
+
+    register(MEMORY_PATH, ['POST'], async (request) => {
+        const body = await readBody(request)
+        try {
+            if (body.action !== 'import') return json({ error: 'action 只能是 import' }, 400)
+            return json(service.importMemory(body.data))
+        } catch (error) {
+            log('导入记忆失败：', error.message)
+            return json({ error: String(error.message ?? error) }, 400)
+        }
+    })
+
+    register(MOOD_PATH, ['POST'], async (request) => {
+        const body = await readBody(request)
+        try {
+            if (body.action === 'adjust') return json({ mood: service.adjustMood(body.delta) })
+            if (body.action === 'reset') return json({ mood: service.resetMood() })
+            return json({ error: 'action 只能是 adjust / reset' }, 400)
+        } catch (error) {
+            log('调整心情失败：', error.message)
             return json({ error: String(error.message ?? error) }, 400)
         }
     })

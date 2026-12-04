@@ -10,6 +10,8 @@ window.__ModuleLoader__.load({
     const BRIDGE = '/api/mondchat/bridge'
     const SETTINGS = '/api/mondchat/settings'
     const PERSONAS = '/api/mondchat/personas'
+    const MEMORY = '/api/mondchat/memory'
+    const MOOD = '/api/mondchat/mood'
     const PANEL_ID = 'jadekaninchen'
 
     const DICTS = {
@@ -20,8 +22,10 @@ window.__ModuleLoader__.load({
         bridge: 'Bridge',
         connected: 'Connected',
         disconnected: 'Disconnected',
-        url: 'Address',
+        address: 'Address',
         process: 'Process / link',
+        bridgeScript: 'Bridge script',
+        accountKeyFile: 'Account key',
         error: 'Error',
         start: 'Start bridge',
         stop: 'Stop bridge',
@@ -31,9 +35,17 @@ window.__ModuleLoader__.load({
         unmanaged: 'This host cannot start processes; run the bridge yourself.',
         external: 'A bridge is already answering on this port (started outside the plugin), so starting another is disabled.',
         settings: 'Settings',
+        settingsHint: 'Saving global settings reloads the plugin once; the bridge reconnects.',
+        save: 'Save',
+        savedReload: 'Saved. The plugin reloads and the bridge reconnects once.',
+        bridgeUrl: 'Bridge address',
+        bridgeHint: 'A spawned bridge binds this address. Effective now:',
         persona: 'Persona',
         personaHint: 'Markdown cards live in the plugin data folder under personas/.',
         personaEditor: 'Persona editor',
+        personaExpand: 'Edit',
+        personaCollapse: 'Close',
+        personaCurrent: 'In use',
         personaId: 'ID',
         personaName: 'Name',
         personaDescription: 'Description',
@@ -50,20 +62,57 @@ window.__ModuleLoader__.load({
         personaConfirmDelete: 'Delete this persona file?',
         timezone: 'Time zone',
         timezoneHint: 'IANA zone such as Asia/Shanghai; empty follows the host.',
-        bridgeUrl: 'Bridge address',
-        bridgeHint: 'A spawned bridge binds this address. Effective now:',
         language: 'Reply language',
         groups: 'Groups',
-        save: 'Save',
-        savedReload: 'Saved. The plugin reloads and the bridge reconnects once.',
+        groupWhitelist: 'Group whitelist',
+        groupWhitelistHint: 'Group numbers look like G1 in the group profile; comma separated, G1 and 1 are the same. Empty = all groups.',
+        chatTitle: 'Group intake',
+        chatDesc: 'Choose which MondChat groups enter DSH. Off drops every group message; the whitelist only lets listed groups through.',
+        chatOn: 'On',
+        chatOff: 'Off',
+        chatSwitchHint: 'Off = ignore all groups; direct chats still work.',
+        chatWhitelistAll: 'All groups are accepted. Add group numbers to restrict.',
+        chatWhitelistList: 'Only {count} group(s): {list}',
+        chatWhitelistOff: 'Group intake is off; the whitelist has no effect.',
+        chatSave: 'Save group settings',
+        chatReloadHint: 'Saving reloads the plugin once; the bridge reconnects.',
+        moodEnabled: 'Mood',
+        moodJudge: 'Judge mood with the model',
+        moodJudgeHint: 'One short model call after a reply; more accurate than keywords. Off by default.',
+        moodEnabledHint: 'Off stops chats from moving it and disables the manual buttons.',
+        moodTitle: 'Mood',
+        moodHint: 'Mood drifts back to neutral over time and quietly changes how the agent talks.',
+        moodDisabled: 'Mood is off. Turn it on in Settings to let chats move it.',
+        moodUp: 'Happier',
+        moodDown: 'Lower',
+        moodReset: 'Reset',
+        moodHistory: 'Recent changes',
+        moodReason: 'because {reason}',
+        moodValue: '{value} / 100',
+        moodBright: 'Super happy',
+        moodGood: 'In a good mood',
+        moodNormal: 'Even',
+        moodLow: 'A bit down',
+        moodSad: 'Unhappy',
+        memoryTitle: 'Memory',
+        memoryHint: 'Import long-term facts as JSON: {"facts":[{"conversation":"private:100000004","text":"…","importance":0.8}]}. A bare array of the same objects works too.',
+        memoryImport: 'Import JSON',
+        memoryImporting: 'Importing…',
+        memoryImported: 'Imported {imported}; skipped {skipped}.',
+        memoryInvalidJson: 'The file is not valid JSON.',
+        statsConversations: 'Conversations',
+        statsUnread: 'Pending',
+        statsRaw: 'Raw messages',
+        statsFacts: 'Long-term facts',
         conversations: 'Connected conversations',
         empty: 'No MondChat message has arrived yet. Send one to the bot account to start.',
         unread: '{count} pending',
         dropped: '({count} dropped while backed up)',
-        live: 'Session live',
-        cold: 'Session not live',
+        live: 'Live',
+        cold: 'Cold',
         lastActivity: 'Last message',
         gate: 'Proactive',
+        gateSummary: 'Proactive after {idle} min · {max}/h · quiet {quiet}',
         idle: 'Idle minutes',
         perHour: 'Max per hour',
         quiet: 'Quiet hours',
@@ -80,8 +129,10 @@ window.__ModuleLoader__.load({
         bridge: '桥',
         connected: '已连接',
         disconnected: '未连接',
-        url: '地址',
+        address: '地址',
         process: '进程 / 连接',
+        bridgeScript: '桥脚本',
+        accountKeyFile: '账号密钥',
         error: '错误',
         start: '启动桥',
         stop: '停止桥',
@@ -91,9 +142,17 @@ window.__ModuleLoader__.load({
         unmanaged: '这个宿主不能启动进程，桥需要你自己跑。',
         external: '这个端口上已经有桥在应答（插件之外启动的），所以不再允许重复启动。',
         settings: '设置',
+        settingsHint: '改全局项会重装一次插件，桥跟着重连。',
+        save: '保存',
+        savedReload: '已保存。插件会重装一次，桥跟着重连。',
+        bridgeUrl: '桥地址',
+        bridgeHint: '托管的桥会绑到这个地址。当前生效：',
         persona: '人格',
         personaHint: '人格卡是 personas/ 下的 Markdown 文件，改完点保存。',
         personaEditor: '人格编辑器',
+        personaExpand: '编辑',
+        personaCollapse: '收起',
+        personaCurrent: '当前使用',
         personaId: 'ID',
         personaName: '名称',
         personaDescription: '简介',
@@ -110,20 +169,57 @@ window.__ModuleLoader__.load({
         personaConfirmDelete: '确定删除这个人格文件？',
         timezone: '时区',
         timezoneHint: 'IANA 名称，如 Asia/Shanghai；留空跟随宿主。',
-        bridgeUrl: '桥地址',
-        bridgeHint: '托管的桥会绑到这个地址。当前生效：',
         language: '回复语言',
         groups: '群聊',
-        save: '保存',
-        savedReload: '已保存。插件会重装一次，桥跟着重连。',
+        groupWhitelist: '群号白名单',
+        groupWhitelistHint: '群号是群资料里的 G1；逗号分隔，G1 和 1 等价。留空 = 所有群都接。',
+        chatTitle: '群聊接入',
+        chatDesc: '决定哪些 MondChat 群会进入 DSH。关闭后所有群消息都不处理；白名单只放行列出的群。',
+        chatOn: '已开启',
+        chatOff: '已关闭',
+        chatSwitchHint: '关闭 = 所有群都不接；私聊不受影响。',
+        chatWhitelistAll: '当前不限群：所有群都会接。想限制就填群号。',
+        chatWhitelistList: '当前只接 {count} 个群：{list}',
+        chatWhitelistOff: '群聊接入已关闭，白名单不生效。',
+        chatSave: '保存群聊设置',
+        chatReloadHint: '保存会重装一次插件，桥跟着重连。',
+        moodEnabled: '心情',
+        moodJudge: '用模型判断心情',
+        moodJudgeHint: '每轮回完多一次很短的模型调用，比关键词更准；默认关闭。',
+        moodEnabledHint: '关闭后聊天不再影响心情，手动按钮也不可用。',
+        moodTitle: '心情',
+        moodHint: '心情会随时间慢慢回到平常，并悄悄改变她说话的方式。',
+        moodDisabled: '心情已关闭。在设置里打开后，聊天才会影响它。',
+        moodUp: '开心一点',
+        moodDown: '低落一点',
+        moodReset: '回到平常',
+        moodHistory: '最近变化',
+        moodReason: '因为{reason}',
+        moodValue: '{value} / 100',
+        moodBright: '超开心',
+        moodGood: '心情不错',
+        moodNormal: '平平常常',
+        moodLow: '有点低落',
+        moodSad: '不太开心',
+        memoryTitle: '记忆',
+        memoryHint: '导入长期事实：{"facts":[{"conversation":"private:100000004","text":"…","importance":0.8}]}；直接给对象数组也接受。',
+        memoryImport: '导入 JSON',
+        memoryImporting: '导入中…',
+        memoryImported: '导入 {imported} 条，跳过 {skipped} 条。',
+        memoryInvalidJson: '文件不是合法的 JSON。',
+        statsConversations: '会话',
+        statsUnread: '待处理',
+        statsRaw: '原话',
+        statsFacts: '长期事实',
         conversations: '已接入的会话',
         empty: '还没有 MondChat 消息进来。给 bot 账号发一条私聊就会出现在这里。',
         unread: '{count} 条待处理',
         dropped: '（{count} 条因积压被丢弃）',
-        live: '会话在线',
-        cold: '会话未在线',
+        live: '在线',
+        cold: '未在线',
         lastActivity: '最近消息',
         gate: '主动话题',
+        gateSummary: '安静 {idle} 分钟后可起话头 · 每小时 {max} 次 · 免打扰 {quiet}',
         idle: '安静分钟',
         perHour: '每小时上限',
         quiet: '免打扰时段',
@@ -135,100 +231,131 @@ window.__ModuleLoader__.load({
       },
     }
 
-    const S = {
-      page: {
-        height: '100%',
-        overflowY: 'auto',
-        padding: '28px 32px 40px',
-        display: 'grid',
-        gap: 16,
-        alignContent: 'start',
-        color: 'var(--dsw-alias-label-primary)',
-        fontSize: 13,
-      },
-      titleRow: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' },
-      title: { fontSize: 18, fontWeight: 600 },
-      subtitle: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 },
-      card: {
-        border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: 10,
-        background: 'var(--dsw-alias-bg-layer-1)',
-        padding: '14px 16px',
-        display: 'grid',
-        gap: 10,
-        maxWidth: 820,
-      },
-      head: { display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 },
-      actions: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
-      row: { display: 'flex', gap: 12, alignItems: 'baseline', minHeight: 20 },
-      label: { color: 'var(--dsw-alias-label-secondary)', minWidth: 104 },
-      mono: {
-        fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
-        fontSize: 12,
-        color: 'var(--dsw-alias-label-secondary)',
-      },
-      caption: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 },
-      dot: (ok) => ({
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        background: ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-idle-primary)',
-      }),
-      badge: {
-        background: 'var(--dsw-alias-bg-layer-2)',
-        borderRadius: 999,
-        padding: '1px 8px',
-        fontSize: 12,
-        color: 'var(--dsw-alias-label-secondary)',
-        whiteSpace: 'nowrap',
-      },
-      button: {
-        border: '1px solid var(--dsw-alias-border-l1)',
-        background: 'var(--dsw-alias-bg-layer-2)',
-        color: 'var(--dsw-alias-label-primary)',
-        borderRadius: 6,
-        padding: '3px 10px',
-        fontSize: 12,
-        cursor: 'pointer',
-      },
-      input: {
-        border: '1px solid var(--dsw-alias-border-l1)',
-        background: 'var(--dsw-alias-bg-base)',
-        color: 'var(--dsw-alias-label-primary)',
-        borderRadius: 6,
-        padding: '3px 8px',
-        fontSize: 12,
-        width: 140,
-      },
-      textarea: {
-        border: '1px solid var(--dsw-alias-border-l1)',
-        background: 'var(--dsw-alias-bg-base)',
-        color: 'var(--dsw-alias-label-primary)',
-        borderRadius: 6,
-        padding: '8px 10px',
-        fontSize: 12,
-        width: '100%',
-        minHeight: 240,
-        resize: 'vertical',
-        lineHeight: 1.6,
-        fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
-      },
-      list: { display: 'grid', gap: 8, maxWidth: 820 },
-      item: {
-        display: 'grid',
-        gap: 8,
-        padding: '10px 12px',
-        borderRadius: 8,
-        border: '1px solid var(--dsw-alias-border-l1)',
-        background: 'var(--dsw-alias-bg-base)',
-      },
-      itemRow: { display: 'flex', gap: 10, alignItems: 'center' },
-      itemTitle: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      error: { color: 'var(--dsw-alias-state-error-primary)' },
-      notice: { color: 'var(--dsw-alias-state-success-primary)', fontSize: 12 },
-    }
+    const CSS = `
+.jk-root{height:100%;overflow-y:auto;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#1f2328);
+  font-size:13px;line-height:1.6;padding:var(--dsh-frame-top-clearance,24px) 0 44px;box-sizing:border-box;
+  font-family:var(--dsh-font-family-ui,inherit)}
+.jk-wrap{max-width:1080px;margin:0 auto;padding:0 28px;display:grid;gap:16px}
+.jk-hero{display:flex;align-items:center;gap:16px;padding:20px 22px;border-radius:16px;position:relative;overflow:hidden;
+  border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));
+  background:linear-gradient(120deg,rgba(91,124,250,.16),rgba(167,139,250,.08) 55%,transparent 85%),var(--dsw-alias-bg-layer-1,#fff)}
+.jk-logo{width:54px;height:54px;border-radius:14px;flex:none;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(135deg,#5b7cfa,#8b5cf6);box-shadow:0 6px 16px rgba(91,124,250,.28)}
+.jk-hero-main{flex:1;min-width:0}
+.jk-hero h1{margin:0;font-size:19px;font-weight:650;letter-spacing:.2px}
+.jk-hero p{margin:2px 0 0;color:var(--dsw-alias-label-secondary,#57606a);font-size:12px}
+.jk-pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.jk-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;
+  background:var(--dsw-alias-bg-layer-2,#f6f8fa);border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));color:var(--dsw-alias-label-secondary,#57606a)}
+.jk-dot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#8b949e)}
+.jk-dot.ok{background:var(--dsw-alias-state-success-primary,#1a7f37)}
+.jk-dot.warn{background:var(--dsw-alias-state-warn-primary,#bf8700)}
+.jk-dot.err{background:var(--dsw-alias-state-error-primary,#cf222e)}
+.jk-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.jk-stat{padding:12px 14px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));
+  background:var(--dsw-alias-bg-layer-1,#fff)}
+.jk-stat b{display:block;font-size:20px;font-weight:650;line-height:1.2}
+.jk-stat span{display:block;margin-top:2px;font-size:12px;color:var(--dsw-alias-label-secondary,#57606a)}
+.jk-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.jk-span2{grid-column:1/-1}
+.jk-card{border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));border-radius:14px;
+  background:var(--dsw-alias-bg-layer-1,#fff);padding:16px 18px;display:grid;gap:10px;min-width:0}
+.jk-card-head{display:flex;align-items:center;gap:8px;font-weight:600;min-height:24px}
+.jk-card-head h2{margin:0;font-size:14px;font-weight:650}
+.jk-spacer{flex:1}
+.jk-desc{margin:0;color:var(--dsw-alias-label-secondary,#57606a);font-size:12px}
+.jk-note{color:var(--dsw-alias-label-tertiary,#8b949e);font-size:12px;margin:0}
+.jk-mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;
+  color:var(--dsw-alias-label-secondary,#57606a);word-break:break-all}
+.jk-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;
+  color:var(--dsw-alias-label-tertiary,#8b949e);overflow-wrap:anywhere;word-break:normal}
+.jk-kv{display:flex;align-items:baseline;gap:10px;min-height:20px}
+.jk-kv > span{min-width:92px;color:var(--dsw-alias-label-secondary,#57606a);font-size:12px}
+.jk-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.jk-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));
+  background:var(--dsw-alias-bg-layer-2,#f6f8fa);color:var(--dsw-alias-label-primary,#1f2328);border-radius:8px;
+  padding:5px 12px;font-size:12px;font-family:inherit;cursor:pointer;transition:background .12s,border-color .12s,opacity .12s}
+.jk-btn:hover:not(:disabled){border-color:#5b7cfa;background:rgba(91,124,250,.08)}
+.jk-btn:disabled{opacity:.45;cursor:not-allowed}
+.jk-btn.primary{background:#5b7cfa;border-color:#5b7cfa;color:#fff}
+.jk-btn.primary:hover:not(:disabled){background:#4a6cf0;border-color:#4a6cf0}
+.jk-btn.sm{padding:3px 10px}
+.jk-input,.jk-select,.jk-textarea{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:8px;
+  background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#1f2328);padding:6px 10px;
+  font-size:12px;font-family:inherit;min-width:0;max-width:100%;box-sizing:border-box}
+.jk-input:focus,.jk-select:focus,.jk-textarea:focus{outline:none;border-color:#5b7cfa;box-shadow:0 0 0 3px rgba(91,124,250,.16)}
+.jk-select{min-width:160px}
+.jk-textarea{width:100%;min-height:240px;resize:vertical;line-height:1.7;
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.jk-form{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.jk-field{display:grid;gap:4px;min-width:0}
+.jk-field.wide{grid-column:1/-1}
+.jk-field-label{font-size:12px;font-weight:560;color:var(--dsw-alias-label-secondary,#57606a)}
+.jk-field-hint{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8b949e)}
+.jk-field input[type="text"],.jk-field input[type="number"],.jk-field .jk-input,.jk-field .jk-select{width:100%}
+.jk-switch{width:38px;height:22px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));
+  background:var(--dsw-alias-bg-layer-2,#e7ebf0);position:relative;cursor:pointer;transition:background .15s,border-color .15s;padding:0}
+.jk-switch:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;
+  box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.jk-switch.on{background:#5b7cfa;border-color:#5b7cfa}
+.jk-switch.on:after{transform:translateX(16px)}
+.jk-switch:disabled{opacity:.45;cursor:not-allowed}
+.jk-switch-row{display:flex;align-items:center;gap:8px;min-height:26px}
+.jk-badge{display:inline-flex;align-items:center;gap:4px;padding:1px 9px;border-radius:999px;font-size:11.5px;
+  background:var(--dsw-alias-bg-layer-2,#f6f8fa);color:var(--dsw-alias-label-secondary,#57606a);white-space:nowrap}
+.jk-badge.ok{color:var(--dsw-alias-state-success-primary,#1a7f37);background:rgba(26,127,55,.1)}
+.jk-badge.err{color:var(--dsw-alias-state-error-primary,#cf222e);background:rgba(207,34,46,.1)}
+.jk-badge.mood{font-size:12px}
+.jk-error{color:var(--dsw-alias-state-error-primary,#cf222e);font-size:12px;margin:0}
+.jk-notice{color:var(--dsw-alias-state-success-primary,#1a7f37);font-size:12px;margin:0}
+.jk-mood-head{display:flex;align-items:baseline;gap:8px}
+.jk-mood-head b{font-size:16px;font-weight:650}
+.jk-mood-head span{color:var(--dsw-alias-label-secondary,#57606a);font-size:12px}
+.jk-mood-bar{height:9px;border-radius:999px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));
+  background:var(--dsw-alias-bg-layer-2,#f1f3f6)}
+.jk-mood-bar > i{display:block;height:100%;border-radius:999px;transition:width .4s ease;
+  background:linear-gradient(90deg,#8ab4ff,#5b7cfa 58%,#a78bfa)}
+.jk-history{display:grid;gap:6px;margin-top:2px}
+.jk-history-row{display:flex;align-items:baseline;gap:8px;font-size:12px;
+  color:var(--dsw-alias-label-secondary,#57606a);border-top:1px dashed var(--dsw-alias-border-l1,rgba(0,0,0,.08));padding-top:6px}
+.jk-history-row:first-child{border-top:0;padding-top:0}
+.jk-history-row time{color:var(--dsw-alias-label-tertiary,#8b949e);font-size:11.5px;min-width:64px}
+.jk-history-row .delta{font-weight:600;white-space:nowrap}
+.jk-history-row .delta.up{color:var(--dsw-alias-state-success-primary,#1a7f37)}
+.jk-history-row .delta.down{color:var(--dsw-alias-state-error-primary,#cf222e)}
+.jk-history-row .why{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jk-item{display:grid;gap:8px;padding:12px 14px;border-radius:12px;
+  border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));background:var(--dsw-alias-bg-base,#fff)}
+.jk-item-head{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.jk-item-title{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.jk-item-meta{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8b949e)}
+.jk-gate{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px;align-items:end;
+  padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08))}
+.jk-gate-actions{display:flex;gap:8px;align-items:center;grid-column:1/-1;flex-wrap:wrap}
+.jk-empty{padding:26px 12px;text-align:center;color:var(--dsw-alias-label-tertiary,#8b949e)}
+.jk-empty .big{font-size:26px;margin-bottom:4px}
+.jk-list{display:grid;gap:8px}
+.jk-memory-line{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.jk-memory-line .jk-note{flex:1;min-width:240px}
+.jk-chat-summary{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;
+  background:var(--dsw-alias-bg-layer-2,#f6f8fa);border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));
+  color:var(--dsw-alias-label-secondary,#57606a);font-size:12px}
+@media (max-width:840px){.jk-grid{grid-template-columns:1fr}.jk-span2{grid-column:auto}.jk-stats{grid-template-columns:repeat(2,1fr)}
+  .jk-form{grid-template-columns:1fr}.jk-gate{grid-template-columns:1fr}.jk-wrap{padding:0 16px}}
+`
 
+    const cx = (...parts) => parts.filter(Boolean).join(' ')
     const fill = (text, values) => String(text).replace(/\{(\w+)\}/g, (_, key) => (values[key] ?? ''))
+    // 只用于面板预览；真正落库的解析在 service 的 normalizeGroupWhitelist。
+    const parseGroupNumbers = (value) => [...new Set(String(value ?? '')
+      .split(/[,，\s]+/)
+      .map((item) => item.trim().replace(/^[Gg]/, ''))
+      .map(Number)
+      .filter((number) => Number.isInteger(number) && number > 0))]
+    const groupNumberList = (numbers) => {
+      const shown = numbers.slice(0, 12).map((number) => `G${number}`).join('、')
+      return numbers.length > 12 ? `${shown} …` : shown
+    }
     const BODY_TEMPLATE = [
       '## 身份',
       '你是谁、在什么场景里聊天。',
@@ -243,17 +370,28 @@ window.__ModuleLoader__.load({
       '不能做什么、不能假装拥有什么、隐私和群聊里的规矩。',
     ].join('\n')
 
+    const MOOD_ICON = {
+      bright: '😄',
+      good: '🙂',
+      normal: '😐',
+      low: '😔',
+      sad: '😞',
+    }
+
+    const moodIcon = (level) => MOOD_ICON[level] ?? MOOD_ICON.normal
+
     // 这些插槽只声明了 id/order/key；翻译走模块内绑定。
     let boundT = (key) => key
-
-    const field = (t, label, value, style) => h('div', { style: S.row },
-      h('div', { style: S.label }, label),
-      h('div', { style: style ?? { color: 'var(--dsw-alias-label-primary)' } }, value))
 
     const when = (ts) => {
       if (!ts) return '—'
       const date = new Date(ts)
       return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString()
+    }
+
+    const clock = (ts) => {
+      const date = new Date(Number(ts) || Date.now())
+      return Number.isNaN(date.getTime()) ? '—' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
 
     async function post(path, body) {
@@ -267,25 +405,83 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    function useStyle() {
+      React.useEffect(() => {
+        if (document.getElementById('jadekaninchen-style')) return
+        const el = document.createElement('style')
+        el.id = 'jadekaninchen-style'
+        el.textContent = CSS
+        document.head.appendChild(el)
+      }, [])
+    }
+
     function Icon(props) {
-      const size = (props && props.size) || 18
+      const size = (props && props.size) || 26
       return h('svg', {
         width: size,
         height: size,
         viewBox: '0 0 24 24',
         fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.6,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
         'aria-hidden': true,
-        style: { display: 'block' },
       },
-      h('rect', { x: 2.5, y: 4.5, width: 19, height: 13, rx: 3.5, stroke: 'currentColor', strokeWidth: 1.6 }),
-      h('path', { d: 'M7 20.2l3.4-2.7', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }),
-      h('circle', { cx: 8.2, cy: 11, r: 1.35, fill: 'currentColor' }),
-      h('circle', { cx: 12, cy: 11, r: 1.35, fill: 'currentColor' }),
-      h('circle', { cx: 15.8, cy: 11, r: 1.35, fill: 'currentColor' }))
+      h('path', { d: 'M8.2 9.7C6.6 7.3 6.2 4.7 7.1 3.9c.9-.9 2.6.2 3.5 2.5' }),
+      h('path', { d: 'M15.8 9.7c1.6-2.4 2-5 1.1-5.8-.9-.9-2.6.2-3.5 2.5' }),
+      h('path', { d: 'M4.5 14.2c0-3.4 3.4-5.6 7.5-5.6s7.5 2.2 7.5 5.6c0 3.1-3.3 5.1-7.5 5.1s-7.5-2-7.5-5.1z' }),
+      h('circle', { cx: 9.2, cy: 13.6, r: 0.8, fill: 'currentColor', stroke: 'none' }),
+      h('circle', { cx: 14.8, cy: 13.6, r: 0.8, fill: 'currentColor', stroke: 'none' }),
+      h('path', { d: 'M12 16.1l-.8-.8h1.6z', fill: 'currentColor', stroke: 'none' }))
+    }
+
+    function Card({ title, desc, right, children, className }) {
+      return h('section', { className: cx('jk-card', className) },
+        title ? h('div', { className: 'jk-card-head' },
+          h('h2', null, title),
+          h('div', { className: 'jk-spacer' }),
+          right || null) : null,
+        desc ? h('p', { className: 'jk-desc' }, desc) : null,
+        children)
+    }
+
+    function Field({ label, hint, wide, children }) {
+      // 原生输入直接带 aria-label；自定义控件（开关）自己声明。
+      const control = React.isValidElement(children) && typeof children.type === 'string'
+        ? React.cloneElement(children, { 'aria-label': children.props['aria-label'] ?? label })
+        : children
+      return h('div', { className: cx('jk-field', wide && 'wide') },
+        h('span', { className: 'jk-field-label' }, label),
+        control,
+        hint ? h('span', { className: 'jk-field-hint' }, hint) : null)
+    }
+
+    function Switch({ on, onChange, disabled, label }) {
+      return h('button', {
+        type: 'button',
+        className: cx('jk-switch', on && 'on'),
+        role: 'switch',
+        'aria-checked': !!on,
+        'aria-label': label,
+        disabled,
+        onClick: () => !disabled && onChange(!on),
+      })
+    }
+
+    function Btn({ kind, small, onClick, disabled, title, children }) {
+      return h('button', {
+        type: 'button',
+        title,
+        className: cx('jk-btn', kind, small && 'sm'),
+        disabled,
+        onClick,
+      }, children)
     }
 
     function PanelPage() {
       const t = boundT
+      useStyle()
       const [data, setData] = React.useState(null)
       const [error, setError] = React.useState('')
       const [busy, setBusy] = React.useState('')
@@ -293,11 +489,18 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = React.useState(null)
       const [editing, setEditing] = React.useState('')
       const [gateDraft, setGateDraft] = React.useState({})
+      const [personaOpen, setPersonaOpen] = React.useState(false)
       const [personaDraft, setPersonaDraft] = React.useState(null)
       const [personaBusy, setPersonaBusy] = React.useState('')
       const [personaNotice, setPersonaNotice] = React.useState('')
       const [personaError, setPersonaError] = React.useState('')
       const [personaCreating, setPersonaCreating] = React.useState(false)
+      const [memoryBusy, setMemoryBusy] = React.useState(false)
+      const [memoryNotice, setMemoryNotice] = React.useState('')
+      const [memoryError, setMemoryError] = React.useState('')
+      const [moodBusy, setMoodBusy] = React.useState(false)
+      const [moodError, setMoodError] = React.useState('')
+      const memoryInput = React.useRef(null)
       const loadedPersona = React.useRef('')
 
       React.useEffect(() => {
@@ -319,6 +522,8 @@ window.__ModuleLoader__.load({
               groupWhitelist: (Array.isArray(next.config?.groupWhitelist)
                 ? next.config.groupWhitelist
                 : []).join(', '),
+              moodEnabled: next.config?.mood?.enabled !== false,
+              moodJudge: next.config?.mood?.judge === true,
             })
           } catch (failure) {
             if (alive) setError(String((failure && failure.message) || failure))
@@ -365,6 +570,14 @@ window.__ModuleLoader__.load({
           setBusy('')
         }
       }
+
+      const saveChat = () => run('chat', () => post(SETTINGS, {
+        global: {
+          groups: draft?.groups !== false,
+          // 原样交给服务端 normalizeGroupWhitelist，面板不再维护第二套解析。
+          groupWhitelist: draft?.groupWhitelist ?? '',
+        },
+      }))
 
       const openPersona = async (id) => {
         if (!id) return
@@ -449,201 +662,377 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const header = h('div', { style: { display: 'grid', gap: 4 } },
-        h('div', { style: S.titleRow }, h('div', { style: S.title }, t('title'))),
-        h('div', { style: S.subtitle }, t('subtitle')))
+      const importMemory = async (event) => {
+        const file = event.target.files && event.target.files[0]
+        event.target.value = ''
+        if (!file) return
+        setMemoryBusy(true)
+        setMemoryNotice('')
+        setMemoryError('')
+        try {
+          let parsed
+          try {
+            parsed = JSON.parse(await file.text())
+          } catch {
+            throw new Error(t('memoryInvalidJson'))
+          }
+          const result = await post(MEMORY, { action: 'import', data: parsed })
+          setMemoryNotice(fill(t('memoryImported'), {
+            imported: result.imported ?? 0,
+            skipped: result.skipped ?? 0,
+          }))
+          setData((current) => (current ? { ...current, memory: result.memory || current.memory } : current))
+        } catch (failure) {
+          setMemoryError(String((failure && failure.message) || failure))
+        } finally {
+          setMemoryBusy(false)
+        }
+      }
+
+      const changeMood = async (action, delta) => {
+        setMoodBusy(true)
+        setMoodError('')
+        try {
+          const result = await post(MOOD, action === 'reset'
+            ? { action: 'reset' }
+            : { action: 'adjust', delta })
+          setData((current) => (current ? { ...current, mood: result.mood || current.mood } : current))
+        } catch (failure) {
+          setMoodError(String((failure && failure.message) || failure))
+        } finally {
+          setMoodBusy(false)
+        }
+      }
+
+      const header = h('div', { className: 'jk-hero' },
+        h('div', { className: 'jk-logo' }, h(Icon, { size: 30 })),
+        h('div', { className: 'jk-hero-main' },
+          h('h1', null, t('title')),
+          h('p', null, t('subtitle')),
+          data ? h('div', { className: 'jk-pills' },
+            h('span', { className: 'jk-pill' },
+              h('span', { className: cx('jk-dot', data.bridge?.connection === 'connected' ? 'ok' : 'warn') }),
+              data.bridge?.connection === 'connected' ? t('connected') : t('disconnected')),
+            h('span', { className: 'jk-pill' },
+              h('span', null, '🐰 '),
+              (data.personas || []).find((item) => item.id === data.config?.persona)?.name
+                || data.config?.persona || '—'),
+            data.mood?.enabled ? h('span', { className: 'jk-pill' },
+              h('span', null, moodIcon(data.mood.level)),
+              t('mood' + capitalize(data.mood.level || 'normal'))) : null) : null))
 
       if (!data) {
-        return h('div', { style: S.page }, header,
-          h('div', { style: error ? S.error : S.caption },
-            error ? fill(t('loadFailed'), { message: error }) : '…'))
+        return h('div', { className: 'jk-root' }, h('div', { className: 'jk-wrap' }, header,
+          h('div', { className: 'jk-note' }, error
+            ? fill(t('loadFailed'), { message: error })
+            : '…')))
       }
 
       const bridge = data.bridge || {}
       const controls = data.controls || {}
       const config = data.config || {}
+      const memory = data.memory || {}
+      const mood = data.mood || {}
       const conversations = Array.isArray(data.conversations) ? data.conversations : []
       const connected = bridge.connection === 'connected'
       const running = bridge.process === 'running'
       // 端口上已经有桥在应答（用户自己跑的）：别再起第二个，会撞端口。
       const external = connected && !controls.inProcess
+      const currentPersona = (data.personas || []).find((item) => item.id === config.persona)
+      const unreadTotal = conversations.reduce((sum, item) => sum + (item.unread || 0), 0)
 
-      const bridgeButtons = h('div', { style: S.actions },
-        h('button', {
-          type: 'button',
-          style: S.button,
-          disabled: !controls.bridge || busy !== '' || running || external,
-          onClick: () => run('start', () => post(BRIDGE, { action: 'start' })),
-        }, busy === 'start' ? t('busy') : t('start')),
-        h('button', {
-          type: 'button',
-          style: S.button,
-          disabled: !controls.bridge || busy !== '' || !running,
-          onClick: () => run('stop', () => post(BRIDGE, { action: 'stop' })),
-        }, busy === 'stop' ? t('busy') : t('stop')),
-        h('button', {
-          type: 'button',
-          style: S.button,
-          disabled: !controls.bridge || busy !== '' || !controls.inProcess || !running,
-          onClick: () => run('restart', () => post(BRIDGE, { action: 'restart' })),
-        }, busy === 'restart' ? t('busy') : t('restart')))
+      const stats = h('div', { className: 'jk-stats' },
+        h('div', { className: 'jk-stat' }, h('b', null, conversations.length), h('span', null, t('statsConversations'))),
+        h('div', { className: 'jk-stat' }, h('b', null, unreadTotal), h('span', null, t('statsUnread'))),
+        h('div', { className: 'jk-stat' }, h('b', null, memory.rawRecords ?? 0), h('span', null, t('statsRaw'))),
+        h('div', { className: 'jk-stat' }, h('b', null, memory.activeFacts ?? 0), h('span', null, t('statsFacts'))))
 
-      const bridgeCard = h('div', { style: S.card },
-        h('div', { style: S.head }, h('span', { style: S.dot(connected) }), t('bridge'),
-          h('span', { style: S.badge }, connected ? t('connected') : t('disconnected'))),
-        field(t, t('url'), bridge.url || '—', S.mono),
-        field(t, t('process'), `${bridge.process || '—'} / ${bridge.connection || '—'}`, S.mono),
-        bridge.lastError ? field(t, t('error'), bridge.lastError, S.error) : null,
-        bridgeButtons,
-        h('div', { style: S.caption }, controls.bridge ? t('managed') : t('unmanaged')),
-        external ? h('div', { style: S.caption }, t('external')) : null)
-
-      const settingsCard = h('div', { style: S.card },
-        h('div', { style: S.head }, t('settings')),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('bridgeUrl')),
-          h('input', {
-            style: { ...S.input, width: 220 },
-            value: draft?.bridge ?? '',
-            placeholder: 'ws://127.0.0.1:6700',
-            onChange: (event) => setDraft({ ...draft, bridge: event.target.value }),
-          })),
-        h('div', { style: S.caption }, `${t('bridgeHint')} ${controls.host}:${controls.port}`),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('persona')),
-          h('select', {
-            style: S.input,
-            value: draft?.persona ?? '',
-            onChange: (event) => setDraft({ ...draft, persona: event.target.value }),
-          },
-          ...(Array.isArray(data.personas) && data.personas.length > 0
-            ? data.personas.map((persona) => h('option', { key: persona.id, value: persona.id }, persona.name || persona.id))
-            : [h('option', { key: 'current', value: draft?.persona ?? '' }, draft?.persona ?? '')]))),
-        h('div', { style: S.caption }, t('personaHint')),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('timezone')),
-          h('input', {
-            style: S.input,
-            value: draft?.timezone ?? '',
-            placeholder: 'Asia/Shanghai',
-            onChange: (event) => setDraft({ ...draft, timezone: event.target.value }),
-          })),
-        h('div', { style: S.caption }, t('timezoneHint')),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('language')),
-          h('select', {
-            style: S.input,
-            value: draft?.language ?? 'zh',
-            onChange: (event) => setDraft({ ...draft, language: event.target.value }),
-          },
-          h('option', { value: 'zh' }, '中文'),
-          h('option', { value: 'en' }, 'English'))),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('groups')),
-          h('input', {
-            type: 'checkbox',
-            checked: draft?.groups !== false,
-            onChange: (event) => setDraft({ ...draft, groups: event.target.checked }),
-          })),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('groupWhitelist')),
-          h('input', {
-            style: { ...S.input, width: 220 },
-            value: draft?.groupWhitelist ?? '',
-            placeholder: '1, 2, 3',
-            onChange: (event) => setDraft({ ...draft, groupWhitelist: event.target.value }),
-          })),
-        h('div', { style: S.caption }, t('groupWhitelistHint')),
-        h('div', { style: S.actions },
-          h('button', {
-            type: 'button',
-            style: S.button,
+      const groupsOn = (draft?.groups ?? config.groups) !== false
+      const whitelistNumbers = parseGroupNumbers(
+        draft?.groupWhitelist ?? (Array.isArray(config.groupWhitelist) ? config.groupWhitelist.join(', ') : ''),
+      )
+      const whitelistPreview = !groupsOn
+        ? t('chatWhitelistOff')
+        : whitelistNumbers.length === 0
+          ? t('chatWhitelistAll')
+          : fill(t('chatWhitelistList'), {
+            count: whitelistNumbers.length,
+            list: groupNumberList(whitelistNumbers),
+          })
+      const chatCard = h(Card, {
+        title: t('chatTitle'),
+        desc: t('chatDesc'),
+        right: h('span', { className: cx('jk-badge', groupsOn ? 'ok' : '') }, groupsOn ? t('chatOn') : t('chatOff')),
+      },
+        h('div', { className: 'jk-form' },
+          h(Field, { label: t('groups'), hint: t('chatSwitchHint') },
+            h('div', { className: 'jk-switch-row' },
+              h(Switch, {
+                on: groupsOn,
+                label: t('groups'),
+                onChange: (value) => setDraft({ ...draft, groups: value }),
+              }),
+              h('span', { className: 'jk-note' }, groupsOn ? t('chatOn') : t('chatOff')))),
+          h(Field, { label: t('groupWhitelist'), wide: true, hint: t('groupWhitelistHint') },
+            h('input', {
+              className: 'jk-input',
+              type: 'text',
+              value: draft?.groupWhitelist ?? '',
+              placeholder: 'G1, G3',
+              onChange: (event) => setDraft({ ...draft, groupWhitelist: event.target.value }),
+            }))),
+        h('div', { className: 'jk-chat-summary' },
+          h('span', { className: cx('jk-dot', groupsOn ? 'ok' : 'warn') }),
+          h('span', null, whitelistPreview)),
+        h('div', { className: 'jk-actions' },
+          h(Btn, {
+            kind: 'primary',
             disabled: busy !== '' || !draft,
-            onClick: () => run('save', () => post(SETTINGS, { global: draft })),
+            onClick: saveChat,
+          }, busy === 'chat' ? t('busy') : t('chatSave')),
+          h('span', { className: 'jk-note' }, t('chatReloadHint'))))
+
+      const bridgeCard = h(Card, {
+        title: t('bridge'),
+        right: h('span', { className: cx('jk-badge', connected ? 'ok' : 'err') },
+          h('span', { className: cx('jk-dot', connected ? 'ok' : 'err') }),
+          connected ? t('connected') : t('disconnected')),
+      },
+        h('div', { className: 'jk-kv' }, h('span', null, t('address')), h('code', { className: 'jk-mono' }, bridge.url || '—')),
+        h('div', { className: 'jk-kv' }, h('span', null, t('process')),
+          h('code', { className: 'jk-mono' }, `${bridge.process || '—'} / ${bridge.connection || '—'}`)),
+        controls.bridgeScript ? h('div', { className: 'jk-kv' },
+          h('span', null, t('bridgeScript')),
+          h('code', { className: 'jk-mono' }, controls.bridgeScript)) : null,
+        controls.accountKeyFile ? h('div', { className: 'jk-kv' },
+          h('span', null, t('accountKeyFile')),
+          h('code', { className: 'jk-mono' }, controls.accountKeyFile)) : null,
+        bridge.lastError ? h('div', { className: 'jk-kv' },
+          h('span', null, t('error')),
+          h('span', { className: 'jk-error' }, bridge.lastError)) : null,
+        h('div', { className: 'jk-actions' },
+          h(Btn, {
+            kind: 'primary',
+            disabled: !controls.bridge || busy !== '' || running || external,
+            onClick: () => run('start', () => post(BRIDGE, { action: 'start' })),
+          }, busy === 'start' ? t('busy') : t('start')),
+          h(Btn, {
+            disabled: !controls.bridge || busy !== '' || !running,
+            onClick: () => run('stop', () => post(BRIDGE, { action: 'stop' })),
+          }, busy === 'stop' ? t('busy') : t('stop')),
+          h(Btn, {
+            disabled: !controls.bridge || busy !== '' || !controls.inProcess || !running,
+            onClick: () => run('restart', () => post(BRIDGE, { action: 'restart' })),
+          }, busy === 'restart' ? t('busy') : t('restart'))),
+        h('p', { className: 'jk-note' }, controls.bridge ? t('managed') : t('unmanaged')),
+        external ? h('p', { className: 'jk-note' }, t('external')) : null)
+
+      const moodCard = h(Card, {
+        title: t('moodTitle'),
+        desc: t('moodHint'),
+      },
+        !mood.enabled
+          ? h('p', { className: 'jk-note' }, t('moodDisabled'))
+          : h(React.Fragment, null,
+            h('div', { className: 'jk-mood-head' },
+              h('b', null, `${moodIcon(mood.level)} ${t('mood' + capitalize(mood.level || 'normal'))}`),
+              h('span', null, fill(t('moodValue'), { value: mood.value ?? 60 }))),
+            h('div', { className: 'jk-mood-bar' },
+              h('i', { style: { width: Math.max(4, Math.min(100, mood.value ?? 60)) + '%' } })),
+            mood.reason ? h('p', { className: 'jk-note' }, fill(t('moodReason'), { reason: mood.reason })) : null,
+            h('div', { className: 'jk-actions' },
+              h(Btn, { small: true, disabled: moodBusy, onClick: () => changeMood('adjust', 10) }, '+ ' + t('moodUp')),
+              h(Btn, { small: true, disabled: moodBusy, onClick: () => changeMood('adjust', -10) }, '− ' + t('moodDown')),
+              h(Btn, { small: true, disabled: moodBusy, onClick: () => changeMood('reset') }, t('moodReset'))),
+            (mood.history || []).length
+              ? h('div', { className: 'jk-history' },
+                h('div', { className: 'jk-field-label' }, t('moodHistory')),
+                mood.history.slice(0, 5).map((entry, index) => h('div', { key: index, className: 'jk-history-row' },
+                  h('time', null, clock(entry.at)),
+                  h('span', { className: cx('delta', entry.to >= entry.from ? 'up' : 'down') },
+                    `${entry.to >= entry.from ? '↑' : '↓'} ${entry.from} → ${entry.to}`),
+                  h('span', { className: 'why' }, entry.reason || ''))))
+              : null),
+        moodError ? h('p', { className: 'jk-error' }, moodError) : null)
+
+      const memoryCard = h(Card, { title: t('memoryTitle') },
+        h('div', { className: 'jk-memory-line' },
+          h(Btn, { disabled: memoryBusy, onClick: () => memoryInput.current?.click() },
+            memoryBusy ? t('memoryImporting') : t('memoryImport')),
+          h('input', {
+            ref: memoryInput,
+            type: 'file',
+            accept: 'application/json,.json',
+            style: { display: 'none' },
+            disabled: memoryBusy,
+            onChange: importMemory,
+          }),
+          h('p', { className: 'jk-note jk-code' }, t('memoryHint')),
+          memoryNotice ? h('span', { className: 'jk-notice' }, memoryNotice) : null),
+        memoryError ? h('p', { className: 'jk-error' }, memoryError) : null)
+
+      const settingsCard = h(Card, {
+        title: t('settings'),
+        desc: t('settingsHint'),
+        className: 'jk-span2',
+      },
+        h('div', { className: 'jk-form' },
+          h(Field, { label: t('bridgeUrl'), wide: true, hint: `${t('bridgeHint')} ${controls.host}:${controls.port}` },
+            h('input', {
+              className: 'jk-input',
+              type: 'text',
+              value: draft?.bridge ?? '',
+              placeholder: 'ws://127.0.0.1:6700',
+              onChange: (event) => setDraft({ ...draft, bridge: event.target.value }),
+            })),
+          h(Field, { label: t('persona'), hint: t('personaHint') },
+            h('select', {
+              className: 'jk-select',
+              value: draft?.persona ?? '',
+              onChange: (event) => setDraft({ ...draft, persona: event.target.value }),
+            },
+            ...(Array.isArray(data.personas) && data.personas.length > 0
+              ? data.personas.map((persona) => h('option', { key: persona.id, value: persona.id }, persona.name || persona.id))
+              : [h('option', { key: 'current', value: draft?.persona ?? '' }, draft?.persona ?? '')]))),
+          h(Field, { label: t('timezone'), hint: t('timezoneHint') },
+            h('input', {
+              className: 'jk-input',
+              type: 'text',
+              value: draft?.timezone ?? '',
+              placeholder: 'Asia/Shanghai',
+              onChange: (event) => setDraft({ ...draft, timezone: event.target.value }),
+            })),
+          h(Field, { label: t('language') },
+            h('select', {
+              className: 'jk-select',
+              value: draft?.language ?? 'zh',
+              onChange: (event) => setDraft({ ...draft, language: event.target.value }),
+            },
+            h('option', { value: 'zh' }, '中文'),
+            h('option', { value: 'en' }, 'English'))),
+          h(Field, { label: t('moodEnabled'), hint: t('moodEnabledHint') },
+            h('div', { className: 'jk-switch-row' },
+              h(Switch, {
+                on: draft?.moodEnabled !== false,
+                label: t('moodEnabled'),
+                onChange: (value) => setDraft({ ...draft, moodEnabled: value }),
+              }))),
+          h(Field, { label: t('moodJudge'), hint: t('moodJudgeHint') },
+            h('div', { className: 'jk-switch-row' },
+              h(Switch, {
+                on: draft?.moodJudge === true,
+                label: t('moodJudge'),
+                onChange: (value) => setDraft({ ...draft, moodJudge: value }),
+              })))),
+        h('div', { className: 'jk-actions' },
+          h(Btn, {
+            kind: 'primary',
+            disabled: busy !== '' || !draft,
+            onClick: () => run('save', () => post(SETTINGS, {
+              global: {
+                bridge: draft.bridge,
+                persona: draft.persona,
+                timezone: draft.timezone,
+                language: draft.language,
+                mood: { enabled: draft.moodEnabled, judge: draft.moodJudge },
+              },
+            })),
           }, busy === 'save' ? t('busy') : t('save')),
-          h('span', { style: S.caption }, `${t('process')}: ${config.persona || '—'} / ${config.timezone || 'system'} / ${config.language}`)))
+          h('span', { className: 'jk-note' }, `${t('process')}: ${config.persona || '—'} / ${config.timezone || 'system'} / ${config.language}`)))
 
       const personaOptions = Array.isArray(data.personas) ? data.personas : []
       const knownPersona = personaDraft?.id && personaOptions.some((item) => item.id === personaDraft.id)
-      const personaCard = h('div', { style: S.card },
-        h('div', { style: S.head }, t('personaEditor')),
-        h('div', { style: S.caption }, t('personaFormat')),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('persona')),
-          h('select', {
-            style: { ...S.input, width: 220 },
-            value: personaDraft?.id ?? '',
-            onChange: (event) => {
-              if (!event.target.value) newPersona()
-              else openPersona(event.target.value)
-            },
-          },
-          h('option', { value: '' }, t('personaNew')),
-          ...personaOptions.map((persona) => h('option', { key: persona.id, value: persona.id }, persona.name || persona.id)),
-          knownPersona || !personaDraft?.id
-            ? null
-            : h('option', { key: personaDraft.id, value: personaDraft.id }, personaDraft.name || personaDraft.id)),
-          h('button', {
-            type: 'button',
-            style: S.button,
-            disabled: personaBusy !== '',
-            onClick: newPersona,
-          }, t('personaNew'))),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('personaId')),
-          h('input', {
-            style: { ...S.input, width: 220 },
-            value: personaDraft?.id ?? '',
-            placeholder: 'jadekaninchen',
-            disabled: !personaCreating || personaBusy !== '',
-            onChange: (event) => setPersonaDraft({ ...personaDraft, id: event.target.value }),
-          })),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('personaName')),
-          h('input', {
-            style: { ...S.input, width: 320 },
-            value: personaDraft?.name ?? '',
-            disabled: !personaDraft || personaBusy !== '',
-            onChange: (event) => setPersonaDraft({ ...personaDraft, name: event.target.value }),
-          })),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('personaDescription')),
-          h('input', {
-            style: { ...S.input, width: 420 },
-            value: personaDraft?.description ?? '',
-            disabled: !personaDraft || personaBusy !== '',
-            onChange: (event) => setPersonaDraft({ ...personaDraft, description: event.target.value }),
-          })),
-        h('div', { style: S.row }, h('div', { style: S.label }, t('personaTags')),
-          h('input', {
-            style: { ...S.input, width: 420 },
-            value: personaDraft?.tags ?? '',
-            placeholder: '标签1, 标签2',
-            disabled: !personaDraft || personaBusy !== '',
-            onChange: (event) => setPersonaDraft({ ...personaDraft, tags: event.target.value }),
-          })),
-        h('div', { style: { display: 'grid', gap: 6 } },
-          h('div', { style: S.label }, t('personaBody')),
-          h('textarea', {
-            style: S.textarea,
-            value: personaDraft?.body ?? '',
-            disabled: !personaDraft || personaBusy !== '',
-            onChange: (event) => setPersonaDraft({ ...personaDraft, body: event.target.value }),
-          })),
-        h('div', { style: S.actions },
-          h('button', {
-            type: 'button',
-            style: S.button,
-            disabled: personaBusy !== '' || !personaDraft,
-            onClick: savePersona,
-          }, personaBusy === 'save' ? t('busy') : t('personaSave')),
-          h('button', {
-            type: 'button',
-            style: S.button,
-            disabled: personaBusy !== '' || !personaDraft,
-            onClick: () => setPersonaDraft({ ...personaDraft, body: BODY_TEMPLATE }),
-          }, t('personaTemplate')),
-          h('button', {
-            type: 'button',
-            style: S.button,
-            disabled: personaBusy !== '' || !personaDraft?.id || personaDraft.id === config.persona,
-            onClick: deletePersona,
-          }, personaBusy === 'delete' ? t('busy') : t('personaDelete')),
-          personaNotice ? h('span', { style: S.notice }, personaNotice) : null),
-        personaError ? h('div', { style: S.error }, personaError) : null)
+      const personaCard = h(Card, {
+        title: t('personaEditor'),
+        className: 'jk-span2',
+        right: h('div', { className: 'jk-actions' },
+          h('span', { className: 'jk-badge' }, `${t('personaCurrent')}: ${currentPersona?.name || config.persona || '—'}`),
+          h(Btn, {
+            small: true,
+            onClick: () => setPersonaOpen((open) => !open),
+          }, personaOpen ? t('personaCollapse') : t('personaExpand'))),
+      },
+        h('p', { className: 'jk-desc' },
+          currentPersona?.description || t('personaFormat')),
+        personaOpen ? h(React.Fragment, null,
+          h('div', { className: 'jk-form' },
+            h(Field, { label: t('persona') },
+              h('select', {
+                className: 'jk-select',
+                value: personaDraft?.id ?? '',
+                onChange: (event) => {
+                  if (!event.target.value) newPersona()
+                  else openPersona(event.target.value)
+                },
+              },
+              h('option', { value: '' }, t('personaNew')),
+              ...personaOptions.map((persona) => h('option', { key: persona.id, value: persona.id }, persona.name || persona.id)),
+              knownPersona || !personaDraft?.id
+                ? null
+                : h('option', { key: personaDraft.id, value: personaDraft.id }, personaDraft.name || personaDraft.id))),
+            h(Field, { label: t('personaId') },
+              h('input', {
+                className: 'jk-input',
+                type: 'text',
+                value: personaDraft?.id ?? '',
+                placeholder: 'jadekaninchen',
+                disabled: !personaCreating || personaBusy !== '',
+                onChange: (event) => setPersonaDraft({ ...personaDraft, id: event.target.value }),
+              })),
+            h(Field, { label: t('personaName') },
+              h('input', {
+                className: 'jk-input',
+                type: 'text',
+                value: personaDraft?.name ?? '',
+                disabled: !personaDraft || personaBusy !== '',
+                onChange: (event) => setPersonaDraft({ ...personaDraft, name: event.target.value }),
+              })),
+            h(Field, { label: t('personaDescription') },
+              h('input', {
+                className: 'jk-input',
+                type: 'text',
+                value: personaDraft?.description ?? '',
+                disabled: !personaDraft || personaBusy !== '',
+                onChange: (event) => setPersonaDraft({ ...personaDraft, description: event.target.value }),
+              })),
+            h(Field, { label: t('personaTags'), wide: true },
+              h('input', {
+                className: 'jk-input',
+                type: 'text',
+                value: personaDraft?.tags ?? '',
+                placeholder: '标签1, 标签2',
+                disabled: !personaDraft || personaBusy !== '',
+                onChange: (event) => setPersonaDraft({ ...personaDraft, tags: event.target.value }),
+              })),
+            h(Field, { label: t('personaBody'), wide: true, hint: t('personaFormat') },
+              h('textarea', {
+                className: 'jk-textarea',
+                value: personaDraft?.body ?? '',
+                disabled: !personaDraft || personaBusy !== '',
+                onChange: (event) => setPersonaDraft({ ...personaDraft, body: event.target.value }),
+              }))),
+          h('div', { className: 'jk-actions' },
+            h(Btn, {
+              kind: 'primary',
+              disabled: personaBusy !== '' || !personaDraft,
+              onClick: savePersona,
+            }, personaBusy === 'save' ? t('busy') : t('personaSave')),
+            h(Btn, {
+              disabled: personaBusy !== '' || !personaDraft,
+              onClick: () => setPersonaDraft({ ...personaDraft, body: BODY_TEMPLATE }),
+            }, t('personaTemplate')),
+            h(Btn, {
+              disabled: personaBusy !== '' || !personaDraft?.id || personaDraft.id === config.persona,
+              onClick: deletePersona,
+            }, personaBusy === 'delete' ? t('busy') : t('personaDelete')),
+            personaNotice ? h('span', { className: 'jk-notice' }, personaNotice) : null),
+          personaError ? h('div', { className: 'jk-error' }, personaError) : null)
+          : null)
 
       const items = conversations.length === 0
-        ? [h('div', { style: S.caption }, t('empty'))]
+        ? [h('div', { key: 'empty', className: 'jk-empty' },
+          h('div', { className: 'big' }, '💬'),
+          h('div', null, t('empty')))]
         : conversations.map((item) => {
           const gate = item.gate || {}
           const open = editing === item.conversation
@@ -653,95 +1042,120 @@ window.__ModuleLoader__.load({
             quietHours: gate.quietHours,
             enabled: gate.enabled,
           }
-          return h('div', { key: item.conversation, style: S.item },
-            h('div', { style: S.itemRow },
-              h('div', { style: S.itemTitle }, item.title || item.conversation),
-              h('span', { style: S.badge }, item.live ? t('live') : t('cold')),
-              item.unread > 0 ? h('span', { style: S.badge }, fill(t('unread'), { count: item.unread })) : null,
-              item.dropped > 0 ? h('span', { style: S.badge }, fill(t('dropped'), { count: item.dropped })) : null,
-              h('span', { style: S.caption }, `${t('lastActivity')} ${when(item.lastActivity)}`),
-              h('button', {
-                type: 'button',
-                style: S.button,
+          return h('div', { key: item.conversation, className: 'jk-item' },
+            h('div', { className: 'jk-item-head' },
+              h('div', { className: 'jk-item-title' }, item.title || item.conversation),
+              h('span', { className: cx('jk-badge', item.live ? 'ok' : '') }, item.live ? t('live') : t('cold')),
+              item.unread > 0 ? h('span', { className: 'jk-badge' }, fill(t('unread'), { count: item.unread })) : null,
+              item.dropped > 0 ? h('span', { className: 'jk-badge' }, fill(t('dropped'), { count: item.dropped })) : null,
+              h('span', { className: 'jk-item-meta' }, `${t('lastActivity')} ${when(item.lastActivity)}`),
+              h(Btn, {
+                small: true,
                 onClick: () => setEditing(open ? '' : item.conversation),
               }, open ? t('close') : t('edit'))),
-            open ? h('div', { style: S.actions },
-              h('span', { style: S.caption }, t('gate')),
-              h('label', { style: S.caption }, t('idle')),
-              h('input', {
-                style: S.input,
-                type: 'number',
-                min: 1,
-                value: current.idleMinutes,
-                onChange: (event) => setGateDraft({
-                  ...gateDraft,
-                  [item.conversation]: { ...current, idleMinutes: event.target.value },
-                }),
-              }),
-              h('label', { style: S.caption }, t('perHour')),
-              h('input', {
-                style: S.input,
-                type: 'number',
-                min: 1,
-                value: current.maxPerHour,
-                onChange: (event) => setGateDraft({
-                  ...gateDraft,
-                  [item.conversation]: { ...current, maxPerHour: event.target.value },
-                }),
-              }),
-              h('label', { style: S.caption }, t('quiet')),
-              h('input', {
-                style: S.input,
-                value: current.quietHours ?? '',
-                placeholder: '23:00-08:00',
-                onChange: (event) => setGateDraft({
-                  ...gateDraft,
-                  [item.conversation]: { ...current, quietHours: event.target.value },
-                }),
-              }),
-              h('label', { style: S.caption },
+            open ? h('div', { className: 'jk-gate' },
+              h(Field, { label: t('idle') },
                 h('input', {
-                  type: 'checkbox',
-                  checked: current.enabled !== false,
+                  className: 'jk-input',
+                  type: 'number',
+                  min: 1,
+                  value: current.idleMinutes,
                   onChange: (event) => setGateDraft({
                     ...gateDraft,
-                    [item.conversation]: { ...current, enabled: event.target.checked },
+                    [item.conversation]: { ...current, idleMinutes: event.target.value },
                   }),
-                }), ` ${t('gate')}`),
-              h('button', {
-                type: 'button',
-                style: S.button,
-                disabled: busy !== '',
-                onClick: () => run('gate', () => post(SETTINGS, {
-                  gate: { conversation: item.conversation, ...current },
-                }).then((result) => {
-                  setEditing('')
-                  return result
                 })),
-              }, busy === 'gate' ? t('busy') : t('save')),
-              h('button', {
-                type: 'button',
-                style: S.button,
-                disabled: busy !== '',
-                onClick: () => run('gate', () => post(SETTINGS, {
-                  gate: { conversation: item.conversation },
-                }).then((result) => {
-                  setEditing('')
-                  return result
+              h(Field, { label: t('perHour') },
+                h('input', {
+                  className: 'jk-input',
+                  type: 'number',
+                  min: 1,
+                  value: current.maxPerHour,
+                  onChange: (event) => setGateDraft({
+                    ...gateDraft,
+                    [item.conversation]: { ...current, maxPerHour: event.target.value },
+                  }),
                 })),
-              }, t('reset'))) : null)
+              h(Field, { label: t('quiet') },
+                h('input', {
+                  className: 'jk-input',
+                  type: 'text',
+                  value: current.quietHours ?? '',
+                  placeholder: '23:00-08:00',
+                  onChange: (event) => setGateDraft({
+                    ...gateDraft,
+                    [item.conversation]: { ...current, quietHours: event.target.value },
+                  }),
+                })),
+              h('div', { className: 'jk-gate-actions' },
+                h(Field, { label: t('gate') },
+                  h('div', { className: 'jk-switch-row' },
+                    h(Switch, {
+                      on: current.enabled !== false,
+                      label: t('gate'),
+                      onChange: (value) => setGateDraft({
+                        ...gateDraft,
+                        [item.conversation]: { ...current, enabled: value },
+                      }),
+                    }))),
+                h(Btn, {
+                  kind: 'primary',
+                  disabled: busy !== '',
+                  onClick: () => run('gate', () => post(SETTINGS, {
+                    gate: { conversation: item.conversation, ...current },
+                  }).then((result) => {
+                    setEditing('')
+                    return result
+                  })),
+                }, busy === 'gate' ? t('busy') : t('save')),
+                h(Btn, {
+                  disabled: busy !== '',
+                  onClick: () => run('gate', () => post(SETTINGS, {
+                    gate: { conversation: item.conversation },
+                  }).then((result) => {
+                    setEditing('')
+                    return result
+                  })),
+                }, t('reset')),
+                h('span', { className: 'jk-note' }, fill(t('gateSummary'), {
+                  idle: gate.idleMinutes ?? '—',
+                  max: gate.maxPerHour ?? '—',
+                  quiet: gate.quietHours || '—',
+                })))) : null,
+            !open && gate.enabled !== false
+              ? h('div', { className: 'jk-item-meta' }, fill(t('gateSummary'), {
+                idle: gate.idleMinutes ?? '—',
+                max: gate.maxPerHour ?? '—',
+                quiet: gate.quietHours || '—',
+              }))
+              : null)
         })
 
-      return h('div', { style: S.page },
-        header,
-        error ? h('div', { style: S.error }, error) : null,
-        notice ? h('div', { style: S.notice }, notice) : null,
-        bridgeCard,
-        settingsCard,
-        personaCard,
-        h('div', { style: { display: 'grid', gap: 10 } },
-          h('div', { style: S.head }, t('conversations')),
-          h('div', { style: S.list }, items)))
+      const conversationsCard = h(Card, {
+        title: t('conversations'),
+        className: 'jk-span2',
+        right: h('span', { className: 'jk-badge' }, conversations.length),
+      }, h('div', { className: 'jk-list' }, items))
+
+      return h('div', { className: 'jk-root' },
+        h('div', { className: 'jk-wrap' },
+          header,
+          error ? h('div', { className: 'jk-error' }, error) : null,
+          notice ? h('div', { className: 'jk-notice' }, notice) : null,
+          stats,
+          chatCard,
+          memoryCard,
+          h('div', { className: 'jk-grid' },
+            bridgeCard,
+            moodCard,
+            settingsCard,
+            personaCard,
+            conversationsCard)))
+    }
+
+    function capitalize(value) {
+      const text = String(value ?? '')
+      return text ? text[0].toUpperCase() + text.slice(1) : ''
     }
 
     return {
