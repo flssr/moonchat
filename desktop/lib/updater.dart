@@ -70,18 +70,35 @@ class DesktopUpdate implements AppUpdate {
       throw StateError('找不到更新器：${_script.path}');
     }
     _log('apply：script=${_script.path}');
-    // 直接起 powershell 跑脚本，不经过 cmd 批处理：
-    // 少一层解析（中文路径、chcp、pause 都不再参与），失败也只会留在 update.log 里。
+    // 普通模式拉起（不是 detached）：这样能接住更新器的输出和退出码。
+    // 更新器会先关掉本进程再覆盖文件，所以本进程不需要自己先退出——
+    // 它挂了的话我们还活着，错误也能落到 update.log 里。
     final Process updater = await Process.start(
       'powershell.exe',
       <String>['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', _script.path],
       workingDirectory: _updaterDir.parent.path,
-      mode: ProcessStartMode.detached,
     );
     _log('apply：spawned pid=${updater.pid}');
-    // 给更新器一点时间接手；它会把本进程关掉，再覆盖文件并重启。
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
-    exit(0);
+    updater.stdout.transform(utf8.decoder).listen((String chunk) {
+      final String text = chunk.trim();
+      if (text.isNotEmpty) {
+        _log('out：$text');
+      }
+    });
+    updater.stderr.transform(utf8.decoder).listen((String chunk) {
+      final String text = chunk.trim();
+      if (text.isNotEmpty) {
+        _log('err：$text');
+      }
+    });
+    final int code = await updater.exitCode.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () => -1,
+    );
+    _log('apply：updater exit=$code');
+    if (code != 0) {
+      throw StateError('更新器退出（code=$code），详见 updater\\update.log');
+    }
   }
 
   /// 更新过程写到 `{app}\updater\update.log`，和脚本共用同一个文件，出问题能回看。
