@@ -1,63 +1,96 @@
 ﻿# 一键更新本机 MondChat。
-# 从 GitHub Release 的 `preview` 标签下载最新的 MondChat-Setup-*.exe，
-# 静默覆盖安装后再启动。由安装包放进 {app}\updater\，并创建桌面/开始菜单快捷方式。
+#
+# 从 GitHub Release 的 `preview` 标签取 latest.json，下载整份绿色包
+# （MondChat-win.zip ≈ Release 目录），校验 sha256 后原地覆盖，再重启。
+# 更新由 CI 在每次 main 构建后自动发布，不再打包安装器：
+#   https://github.com/flssr/moonchat/releases/download/preview/latest.json
+#
+# 覆盖只做“新增/替换”，从不删除 {app}\MondChat\（账号缓存、会话、设置）。
+
 param(
-    [string]$Repo = 'flssr/moonchat',
-    [string]$Tag = 'preview',
+    [string]$Feed = 'https://github.com/flssr/moonchat/releases/download/preview/latest.json',
     [switch]$Force,
     [switch]$NoLaunch
 )
 
 $ErrorActionPreference = 'Stop'
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$appDir = Split-Path -Parent $here
+$here = $PSScriptRoot
+$app = Split-Path -Parent $here
+$exe = Join-Path $app 'MondChat.exe'
 $versionFile = Join-Path $here 'version.txt'
-$current = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { '0.0.0' }
+$buildFile = Join-Path $here 'build.txt'
 
-Write-Host "MondChat 当前版本：$current" -ForegroundColor Cyan
-Write-Host '正在检查 GitHub Release ...'
+$currentVersion = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { '未知' }
+$currentBuild = 0
+if (Test-Path $buildFile) { [void][int]::TryParse((Get-Content $buildFile -Raw).Trim(), [ref]$currentBuild) }
 
+Write-Host "MondChat 当前版本：$currentVersion (build $currentBuild)" -ForegroundColor Cyan
+Write-Host '正在检查更新 ...'
+
+# Release 资产按 octet-stream 下发：PS 5.1 的 Invoke-WebRequest 会给出 byte[]，
+# 必须自己按 UTF-8 解码再解析，不能指望它自动反序列化。
 try {
-    $release = Invoke-RestMethod `
-        -Uri "https://api.github.com/repos/$Repo/releases/tags/$Tag" `
-        -Headers @{ 'User-Agent' = 'MondChat-Updater' }
+    $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $res = Invoke-WebRequest -Uri "$Feed`?t=$stamp" -UseBasicParsing -Headers @{ 'User-Agent' = 'MondChat-Updater' }
+    $body = if ($res.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($res.Content) } else { [string]$res.Content }
+    $latest = $body.TrimStart([char]0xFEFF) | ConvertFrom-Json
 } catch {
     Write-Host "检查更新失败：$($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 
-$asset = $release.assets |
-    Where-Object { $_.name -like 'MondChat-Setup-*.exe' } |
-    Sort-Object updated_at -Descending |
-    Select-Object -First 1
-if (-not $asset) {
-    Write-Host "Release '$Tag' 里没有 MondChat-Setup-*.exe" -ForegroundColor Red
-    exit 1
-}
+$newVersion = [string]$latest.version
+$newBuild = [int]$latest.build
+Write-Host "线上版本：$newVersion (build $newBuild)"
 
-$newVersion = $asset.name -replace '^MondChat-Setup-', '' -replace '\.exe$', ''
-Write-Host "最新版本：$newVersion"
-if ($newVersion -eq $current -and -not $Force) {
+if ($newBuild -le $currentBuild -and -not $Force) {
     Write-Host '已经是最新版。' -ForegroundColor Green
     Start-Sleep -Seconds 2
     exit 0
 }
 
-$target = Join-Path $env:TEMP $asset.name
-Write-Host "下载 $($asset.name) ..."
-Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $target -UseBasicParsing
-Write-Host '下载完成，开始安装（窗口会自动关闭）...'
+$zip = Join-Path $env:TEMP "MondChat-win-$newBuild.zip"
+Write-Host "下载 $($latest.url) ..."
+Invoke-WebRequest -Uri $latest.url -OutFile $zip -UseBasicParsing
 
-$process = Start-Process -FilePath $target `
-    -ArgumentList '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES' `
-    -Wait -PassThru
-if ($process.ExitCode -ne 0) {
-    Write-Host "安装失败，退出码 $($process.ExitCode)。安装包：$target" -ForegroundColor Red
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+if ($latest.sha256 -and $hash -ne $latest.sha256.ToLower()) {
+    Remove-Item $zip -Force
+    Write-Host "校验失败：下载件 sha256 是 $hash，期望 $($latest.sha256)" -ForegroundColor Red
     exit 1
 }
 
-$exe = Join-Path $appDir 'MondChat.exe'
-if (-not $NoLaunch -and (Test-Path $exe)) {
-    Start-Process -FilePath $exe
+# 只关同目录的那个实例；别误杀用户从别处启动的副本。
+# 从设置里点「更新」时是 app 自己拉起本脚本再退出，所以要等它真的退出再覆盖文件。
+$running = Get-Process MondChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
+if ($running) {
+    Write-Host '关闭正在运行的 MondChat ...'
+    $running | Stop-Process -Force
 }
-Write-Host '更新完成。' -ForegroundColor Green
+for ($i = 0; $i -lt 40; $i++) {
+    if (-not (Get-Process MondChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" })) { break }
+    Start-Sleep -Milliseconds 250
+}
+
+$stage = Join-Path $env:TEMP "MondChat-update-$newBuild"
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+Expand-Archive -Path $zip -DestinationPath $stage -Force
+
+# /E 而不是 /MIR：产物里没有的文件一律不删，私有数据目录因此完全不受影响。
+& robocopy $stage $app /E /R:3 /W:2 /NFL /NDL /NJH /NJS /XD (Join-Path $app 'MondChat') | Out-Null
+if ($LASTEXITCODE -ge 8) {
+    Write-Host "覆盖失败：robocopy 退出码 $LASTEXITCODE（新的 MondChat.exe 可能仍被占用）" -ForegroundColor Red
+    exit 1
+}
+
+# 绿色包里带的是构建时写好的版本戳；万一缺失，按线上值补齐。
+if (-not (Test-Path $versionFile)) { Set-Content -Path $versionFile -Value $newVersion -Encoding utf8 }
+if (-not (Test-Path $buildFile)) { Set-Content -Path $buildFile -Value $newBuild -Encoding utf8 }
+
+Remove-Item $zip -Force
+Remove-Item $stage -Recurse -Force
+
+Write-Host "更新完成：$newVersion (build $newBuild)" -ForegroundColor Green
+if (-not $NoLaunch -and (Test-Path $exe)) {
+    Start-Process -FilePath $exe -WorkingDirectory $app
+}

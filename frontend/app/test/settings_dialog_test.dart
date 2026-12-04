@@ -7,6 +7,31 @@ import 'package:mondchat/api/models.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/home_shell.dart';
+import 'package:mondchat/update_channel.dart';
+
+/// 假更新器：只记录调用，不真的起 PowerShell。
+class _FakeUpdate implements AppUpdate {
+  _FakeUpdate(this._latest);
+
+  /// null 表示已是最新。
+  final String? _latest;
+  int checks = 0;
+  bool applied = false;
+
+  @override
+  String? get currentVersion => '1.1.1 (build 3)';
+
+  @override
+  Future<(UpdateKind, String?)> check() async {
+    checks++;
+    return _latest == null
+        ? (UpdateKind.upToDate, null)
+        : (UpdateKind.available, _latest);
+  }
+
+  @override
+  Future<void> apply() async => applied = true;
+}
 
 AppState _state() {
   final Account account = const Account(
@@ -36,6 +61,7 @@ Future<void> _pumpShell(
   required ValueChanged<String> onLanguage,
   ValueChanged<ThemeMode>? onThemeMode,
   Locale locale = const Locale('zh', 'CN'),
+  AppUpdate? update,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -57,6 +83,7 @@ Future<void> _pumpShell(
         onThemeModeChanged: onThemeMode ?? (_) {},
         onTextScaleChanged: onTextScale,
         onLanguageChanged: onLanguage,
+        update: update,
       ),
     ),
   );
@@ -132,5 +159,60 @@ void main() {
     expect(find.byTooltip('Settings'), findsOneWidget);
     expect(find.byTooltip('Messages'), findsOneWidget);
     expect(find.byTooltip('Sign out'), findsOneWidget);
+  });
+
+  testWidgets('设置里显示当前版本，检查到新版本后可以更新', (WidgetTester tester) async {
+    final AppState state = _state();
+    addTearDown(state.dispose);
+    final _FakeUpdate update = _FakeUpdate('1.1.2');
+
+    await _pumpShell(
+      tester,
+      state,
+      onTextScale: (_) {},
+      onLanguage: (_) {},
+      update: update,
+    );
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前版本 1.1.1 (build 3)'), findsOneWidget);
+    expect(find.text('立即更新'), findsNothing);
+
+    await tester.ensureVisible(find.text('检查更新'));
+    await tester.tap(find.text('检查更新'));
+    await tester.pumpAndSettle();
+
+    expect(update.checks, 1);
+    expect(find.text('发现新版本 1.1.2'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('立即更新'));
+    await tester.tap(find.text('立即更新'));
+    await tester.pumpAndSettle();
+
+    expect(update.applied, isTrue);
+    expect(find.text('正在更新，客户端会重启'), findsOneWidget);
+  });
+
+  testWidgets('已是最新时只提示，不出现更新按钮', (WidgetTester tester) async {
+    final AppState state = _state();
+    addTearDown(state.dispose);
+
+    await _pumpShell(
+      tester,
+      state,
+      onTextScale: (_) {},
+      onLanguage: (_) {},
+      update: _FakeUpdate(null),
+    );
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('检查更新'));
+    await tester.tap(find.text('检查更新'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已是最新版本'), findsOneWidget);
+    expect(find.text('立即更新'), findsNothing);
   });
 }

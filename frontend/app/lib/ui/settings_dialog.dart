@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../i18n/moon_strings.dart';
 import '../settings/settings.dart';
 import '../theme.dart';
+import '../update_channel.dart';
 import 'widgets.dart';
 
 /// 设置：字体、界面语言、隐私入口。字体与语言立即生效。
@@ -17,6 +18,7 @@ Future<void> showSettingsDialog(
   ValueChanged<bool>? onNotifyChanged,
   Future<void> Function()? onOpenBlocklist,
   Future<void> Function()? onDeleteAccount,
+  AppUpdate? update,
 }) async {
   await showDialog<void>(
     context: context,
@@ -30,6 +32,7 @@ Future<void> showSettingsDialog(
       onNotifyChanged: onNotifyChanged,
       onOpenBlocklist: onOpenBlocklist,
       onDeleteAccount: onDeleteAccount,
+      update: update,
     ),
   );
 }
@@ -45,6 +48,7 @@ class _SettingsDialog extends StatefulWidget {
     required this.onNotifyChanged,
     this.onOpenBlocklist,
     this.onDeleteAccount,
+    this.update,
   });
 
   final double textScale;
@@ -57,6 +61,9 @@ class _SettingsDialog extends StatefulWidget {
   final Future<void> Function()? onOpenBlocklist;
   final Future<void> Function()? onDeleteAccount;
 
+  /// 桌面端才有；Web 传 null，设置里不出现版本这一块。
+  final AppUpdate? update;
+
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
 }
@@ -66,6 +73,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   late bool _notify = widget.notifyOnMessage;
   late ThemeMode _themeMode = widget.themeMode;
   String? _language;
+
+  bool _checking = false;
+  bool _applying = false;
+  String? _updateText;
+  bool _updateReady = false;
 
   @override
   void didChangeDependencies() {
@@ -98,6 +110,50 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   void _setNotify(bool value) {
     setState(() => _notify = value);
     widget.onNotifyChanged?.call(value);
+  }
+
+  /// 检查结果由桌面壳给出，文案在这里拼，保证四种语言都有译文。
+  Future<void> _checkUpdate() async {
+    final AppUpdate update = widget.update!;
+    setState(() {
+      _checking = true;
+      _updateText = null;
+      _updateReady = false;
+    });
+    final (UpdateKind kind, String? latest) = await update.check();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _checking = false;
+      _updateReady = kind == UpdateKind.available;
+      _updateText = switch (kind) {
+        UpdateKind.upToDate => _t('已是最新版本'),
+        UpdateKind.available => _t('发现新版本 {version}').replaceAll('{version}', latest ?? ''),
+        UpdateKind.unavailable => _t('暂时无法检查更新'),
+      };
+    });
+  }
+
+  /// 点「立即更新」后由更新脚本接手：它会等本进程退出再覆盖文件并重启，
+  /// 所以这里只负责拉起脚本，不弹二次确认。
+  Future<void> _applyUpdate() async {
+    setState(() {
+      _applying = true;
+      _updateText = _t('正在更新，客户端会重启');
+    });
+    try {
+      await widget.update!.apply();
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _applying = false;
+        _updateReady = false;
+        _updateText = _t('更新没有启动，请重试');
+      });
+    }
   }
 
   @override
@@ -229,6 +285,40 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   onTap: widget.onDeleteAccount,
                   trailing: Icon(Icons.chevron_right, size: 16, color: p.ink3),
                 ),
+              ],
+              if (widget.update != null) ...<Widget>[
+                const SizedBox(height: 22),
+                Text(_t('版本'), style: _labelStyle(p)),
+                const SizedBox(height: 4),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        '${_t('当前版本')} ${widget.update!.currentVersion ?? _t('未知')}',
+                        style: TextStyle(fontSize: 13, color: p.ink),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _checking || _applying ? null : _checkUpdate,
+                      style: TextButton.styleFrom(
+                        foregroundColor: p.accent,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      child: Text(_t('检查更新')),
+                    ),
+                  ],
+                ),
+                if (_updateText != null)
+                  Text(_updateText!, style: TextStyle(fontSize: 12, color: p.ink3)),
+                if (_updateReady)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _applying ? null : _applyUpdate,
+                      style: TextButton.styleFrom(foregroundColor: p.accent),
+                      child: Text(_t('立即更新')),
+                    ),
+                  ),
               ],
             ],
           ),

@@ -8,6 +8,7 @@ import 'state/app_state.dart';
 import 'theme.dart';
 import 'ui/home_shell.dart';
 import 'ui/login_screen.dart';
+import 'update_channel.dart';
 
 void main() {
   final SettingsStore store = createSettingsStore();
@@ -23,11 +24,15 @@ class MondChatApp extends StatefulWidget {
     this.store,
     this.chrome,
     this.edgeToEdge = false,
+    this.update,
   });
 
   final AppState? state;
   final MoonSettings? settings;
   final SettingsStore? store;
+
+  /// 桌面壳传自己的更新入口；Web 不传，设置里就没有版本与更新。
+  final AppUpdate? update;
 
   /// 桌面壳用它在 `MaterialApp` 内插一条自定义标题栏；Web 传 null。
   /// 放在 builder 里才能拿到应用自己的主题（标题栏跟随亮/暗色）。
@@ -219,6 +224,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
                     onTextScaleChanged: _setTextScale,
                     notifyOnMessage: _notify,
                     onNotifyChanged: _setNotify,
+                    update: widget.update,
                   )
                 : LoginScreen(
                     state: _state,

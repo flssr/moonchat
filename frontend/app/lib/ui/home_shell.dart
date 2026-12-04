@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../update_channel.dart';
 import 'account_view.dart';
 import 'blocklist_dialog.dart';
 import 'contacts_view.dart';
@@ -29,6 +30,7 @@ class HomeShell extends StatefulWidget {
     required this.onTextScaleChanged,
     this.notifyOnMessage = true,
     this.onNotifyChanged,
+    this.update,
   });
 
   final AppState state;
@@ -41,6 +43,9 @@ class HomeShell extends StatefulWidget {
   final ValueChanged<double> onTextScaleChanged;
   final bool notifyOnMessage;
   final ValueChanged<bool>? onNotifyChanged;
+
+  /// 仅桌面壳提供；Web 为 null，设置里不显示版本与更新。
+  final AppUpdate? update;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -127,6 +132,7 @@ class _HomeShellState extends State<HomeShell> {
                         onDeleteAccount: state.account?.isAgent == true
                             ? null
                             : () => showDeleteAccountDialog(context, state),
+                        update: widget.update,
                       ),
                       onSelect: state.showView,
                       pendingCount: state.pending.length,
