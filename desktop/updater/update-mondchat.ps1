@@ -19,6 +19,16 @@ $app = Split-Path -Parent $here
 $exe = Join-Path $app 'MondChat.exe'
 $versionFile = Join-Path $here 'version.txt'
 $buildFile = Join-Path $here 'build.txt'
+$logFile = Join-Path $here 'update.log'
+
+# 和桌面壳共用同一个日志：app 记「拉起更新器」，脚本记「下载/校验/覆盖」的结果。
+function Write-UpdateLog([string]$text) {
+    try {
+        Add-Content -Path $logFile -Value ("{0} [script] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $text) -Encoding utf8
+    } catch {
+        # 日志写不进去不影响更新。
+    }
+}
 
 $currentVersion = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { '未知' }
 $currentBuild = 0
@@ -44,7 +54,7 @@ $newBuild = [int]$latest.build
 Write-Host "线上版本：$newVersion (build $newBuild)"
 
 if ($newBuild -le $currentBuild -and -not $Force) {
-    Write-Host '已经是最新版。' -ForegroundColor Green
+    Write-UpdateLog "已是最新：$currentBuild >= $newBuild"`n    Write-Host '已经是最新版。' -ForegroundColor Green
     Start-Sleep -Seconds 2
     exit 0
 }
@@ -56,7 +66,7 @@ Invoke-WebRequest -Uri $latest.url -OutFile $zip -UseBasicParsing
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 if ($latest.sha256 -and $hash -ne $latest.sha256.ToLower()) {
     Remove-Item $zip -Force
-    Write-Host "校验失败：下载件 sha256 是 $hash，期望 $($latest.sha256)" -ForegroundColor Red
+    Write-UpdateLog "校验失败：$hash != $($latest.sha256)"`n    Write-Host "校验失败：下载件 sha256 是 $hash，期望 $($latest.sha256)" -ForegroundColor Red
     exit 1
 }
 
@@ -79,7 +89,7 @@ Expand-Archive -Path $zip -DestinationPath $stage -Force
 # /E 而不是 /MIR：产物里没有的文件一律不删，私有数据目录因此完全不受影响。
 & robocopy $stage $app /E /R:3 /W:2 /NFL /NDL /NJH /NJS /XD (Join-Path $app 'MondChat') | Out-Null
 if ($LASTEXITCODE -ge 8) {
-    Write-Host "覆盖失败：robocopy 退出码 $LASTEXITCODE（新的 MondChat.exe 可能仍被占用）" -ForegroundColor Red
+    Write-UpdateLog "覆盖失败：robocopy $LASTEXITCODE"`n    Write-Host "覆盖失败：robocopy 退出码 $LASTEXITCODE（新的 MondChat.exe 可能仍被占用）" -ForegroundColor Red
     exit 1
 }
 
@@ -90,7 +100,7 @@ if (-not (Test-Path $buildFile)) { Set-Content -Path $buildFile -Value $newBuild
 Remove-Item $zip -Force
 Remove-Item $stage -Recurse -Force
 
-Write-Host "更新完成：$newVersion (build $newBuild)" -ForegroundColor Green
+Write-UpdateLog "完成：$newVersion (build $newBuild)"`nWrite-Host "更新完成：$newVersion (build $newBuild)" -ForegroundColor Green
 if (-not $NoLaunch -and (Test-Path $exe)) {
     Start-Process -FilePath $exe -WorkingDirectory $app
 }
