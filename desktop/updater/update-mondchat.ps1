@@ -61,11 +61,15 @@ if ($latest.sha256 -and $hash -ne $latest.sha256.ToLower()) {
 }
 
 # 只关同目录的那个实例；别误杀用户从别处启动的副本。
+# 从设置里点「更新」时是 app 自己拉起本脚本再退出，所以要等它真的退出再覆盖文件。
 $running = Get-Process MondChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
 if ($running) {
     Write-Host '关闭正在运行的 MondChat ...'
     $running | Stop-Process -Force
-    Start-Sleep -Seconds 1
+}
+for ($i = 0; $i -lt 40; $i++) {
+    if (-not (Get-Process MondChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" })) { break }
+    Start-Sleep -Milliseconds 250
 }
 
 $stage = Join-Path $env:TEMP "MondChat-update-$newBuild"
@@ -73,7 +77,7 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath $stage -Force
 
 # /E 而不是 /MIR：产物里没有的文件一律不删，私有数据目录因此完全不受影响。
-& robocopy $stage $app /E /R:1 /W:1 /NFL /NDL /NJH /NJS /XD (Join-Path $app 'MondChat') | Out-Null
+& robocopy $stage $app /E /R:3 /W:2 /NFL /NDL /NJH /NJS /XD (Join-Path $app 'MondChat') | Out-Null
 if ($LASTEXITCODE -ge 8) {
     Write-Host "覆盖失败：robocopy 退出码 $LASTEXITCODE（新的 MondChat.exe 可能仍被占用）" -ForegroundColor Red
     exit 1

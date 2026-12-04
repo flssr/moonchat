@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'notifier.dart';
 import 'shell.dart';
 import 'storage.dart';
+import 'updater.dart';
 
 /// 桌面端没有网页同源，必须给绝对地址；生产默认走反代入口，
 /// 开发时用 `--dart-define=MONDCHAT_API_BASE=http://127.0.0.1:8080` 覆盖。
@@ -58,6 +59,7 @@ Future<void> main() async {
       store: settings,
       chrome: (BuildContext context, Widget child) => DesktopShell(state: state, child: child),
       edgeToEdge: true,
+      update: DesktopUpdate(),
     ),
   );
 }

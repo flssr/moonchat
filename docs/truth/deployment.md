@@ -80,6 +80,7 @@ Windows 客户端不靠安装包升级：[`ci.yml`](../../.github/workflows/ci.y
 - `latest.json` 字段：`version`（`desktop/pubspec.yaml` 的版本）、`build`（`GITHUB_RUN_NUMBER`）、`sha256`、`size`、`url`。
 - 更新入口是 `{app}\updater\`：`update-mondchat.ps1` 取清单，`build` 大于本机 `build.txt` 才下载；校验 `sha256`；只关同目录的 `MondChat.exe`；`robocopy /E` 覆盖（不是 `/MIR`，绝不删除 `{app}\MondChat\` 里的账号缓存、会话与设置）；再重启。桌面与开始菜单的「更新 MondChat」就是它。
 - `desktop/updater/` 是脚本唯一来源：`desktop/build.ps1` 与 `ci.yml` 都会把它复制进产物并写 `version.txt` / `build.txt`，所以整份 `Release/` 目录自带更新能力，解压即可用。
+- 客户端内也有入口：设置 → 版本，显示当前版本与「检查更新 / 立即更新」。检查只读同一份清单（`frontend/app/lib/update_channel.dart` 定义接口，`desktop/lib/updater.dart` 实现）；点「立即更新」拉起同一个脚本后进程退出，脚本等它真的退出再覆盖并重启。Web 端不传 `AppUpdate`，这块不显示。
 - 安装包只服务两件事：全新安装，以及旧更新器（下载安装包静默重装那版）迁移一次。`gh release upload preview` 把 `MondChat-Setup-<版本>.exe` 传到同一个 release。
 - PowerShell 5.1 的两个硬约束：`.ps1` 必须带 UTF-8 BOM，否则中文按 ANSI 解析直接语法错；Release 资产按 `octet-stream` 下发，`Invoke-WebRequest` 的 `Content` 是 `byte[]`，要先按 UTF-8 解码再 `ConvertFrom-Json`。
 
