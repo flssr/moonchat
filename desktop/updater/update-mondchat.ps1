@@ -30,6 +30,8 @@ function Write-UpdateLog([string]$text) {
     }
 }
 
+Write-UpdateLog "开始：current=/ feed="
+
 $currentVersion = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { '未知' }
 $currentBuild = 0
 if (Test-Path $buildFile) { [void][int]::TryParse((Get-Content $buildFile -Raw).Trim(), [ref]$currentBuild) }
