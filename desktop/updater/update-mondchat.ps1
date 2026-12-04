@@ -65,9 +65,21 @@ if ($newBuild -le $currentBuild -and -not $Force) {
     exit 0
 }
 
-$zip = Join-Path $env:TEMP "MondChat-win-$newBuild.zip"
+# 下载到安装目录自己的 staging：从应用里拉起的 powershell 写系统 TEMP 可能被拒
+# （UnauthorizedAccessException），安装目录则一定可写（update.log 就写在这）。
+$work = Join-Path $here 'staging'
+New-Item -ItemType Directory -Force $work | Out-Null
+$zip = Join-Path $work "MondChat-win-$newBuild.zip"
+if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
+Write-UpdateLog "下载：$($latest.url) → $zip"
 Write-Host "下载 $($latest.url) ..."
-Invoke-WebRequest -Uri $latest.url -OutFile $zip -UseBasicParsing
+try {
+    Invoke-WebRequest -Uri $latest.url -OutFile $zip -UseBasicParsing
+} catch {
+    Write-UpdateLog "下载失败：$($_.Exception.Message)"
+    Write-Host "下载失败：$($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
 
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 if ($latest.sha256 -and $hash -ne $latest.sha256.ToLower()) {
@@ -89,7 +101,7 @@ for ($i = 0; $i -lt 40; $i++) {
     Start-Sleep -Milliseconds 250
 }
 
-$stage = Join-Path $env:TEMP "MondChat-update-$newBuild"
+$stage = Join-Path $work "unpack-$newBuild"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath $stage -Force
 
