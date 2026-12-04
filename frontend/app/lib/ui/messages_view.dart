@@ -68,6 +68,11 @@ class _MessagesViewState extends State<MessagesView> {
   /// 群聊输入框里 `@` 后面的成员名前缀；null 表示当前没在选人。
   String? _mentionQuery;
 
+  /// 右键「回复」选中的消息；只在同一个会话里有效。
+  ChatMessage? _replyTo;
+  String? _replyKey;
+  bool _replyMention = true;
+
   /// 已经为哪个会话拉过历史：防止重建时反复翻页。
   String? _loadedKey;
 
@@ -259,10 +264,21 @@ class _MessagesViewState extends State<MessagesView> {
       _mentionQuery = null;
     });
     try {
-      await widget.state.sendMessage(conv, text);
+      // 引用回复：群里按「是否 @」在正文前补上被回复者的名字；私聊不需要。
+      final ChatMessage? reply = _replyKey == conv.key ? _replyTo : null;
+      final String body = reply != null && conv.isRoom && _replyMention
+          ? '@${reply.senderName ?? '#${shortAccountId(reply.senderAccountId)}'} ${text.trim()}'
+          : text;
+      await widget.state.sendMessage(conv, body);
       // 发送期间用户可能接着打字：只有输入框还是刚发出去的那句时才清空。
       if (mounted && composer.text.trim() == text.trim()) {
         composer.clear();
+      }
+      if (mounted) {
+        setState(() {
+          _replyTo = null;
+          _replyKey = null;
+        });
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -740,6 +756,14 @@ class _MessagesViewState extends State<MessagesView> {
                           key: PageStorageKey<String>(active.key),
                           state: widget.state,
                           conversation: active,
+                          onReply: (ChatMessage m) {
+                            setState(() {
+                              _replyTo = m;
+                              _replyKey = active.key;
+                              _replyMention = true;
+                            });
+                            _composerFocus.requestFocus();
+                          },
                           onRetry: (ChatMessage m) {
                             // 重试成功要收掉旧的横幅：否则「连接已断开」会一直挂着。
                             setState(() => _sendErrors.remove(active.key));
@@ -780,6 +804,50 @@ class _MessagesViewState extends State<MessagesView> {
                         query: _mentionQuery!,
                         onPick: (RoomMember member) =>
                             _pickMention(active, member),
+                      ),
+                    if (_replyTo != null && _replyKey == active.key)
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                        decoration: BoxDecoration(
+                          color: p.surface2,
+                          border: Border(top: BorderSide(color: p.line)),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                '${context.tr('回复')} ${_replyTo!.senderName ?? '#${shortAccountId(_replyTo!.senderAccountId)}'}：${_replyTo!.text}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11.5, color: p.ink3),
+                              ),
+                            ),
+                            if (active.isRoom)
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => _replyMention = !_replyMention),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: _replyMention
+                                      ? p.accent
+                                      : p.ink3,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                child: Text(
+                                  context.tr('@对方'),
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            IconButton(
+                              tooltip: context.tr('取消回复'),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => setState(() {
+                                _replyTo = null;
+                                _replyKey = null;
+                              }),
+                              icon: Icon(Icons.close, size: 14, color: p.ink3),
+                            ),
+                          ],
+                        ),
                       ),
                     Container(
                       padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
@@ -888,11 +956,13 @@ class _MessageList extends StatefulWidget {
     required this.state,
     required this.conversation,
     required this.onRetry,
+    required this.onReply,
   });
 
   final AppState state;
   final Conversation conversation;
   final ValueChanged<ChatMessage> onRetry;
+  final ValueChanged<ChatMessage> onReply;
 
   @override
   State<_MessageList> createState() => _MessageListState();
@@ -974,6 +1044,7 @@ class _MessageListState extends State<_MessageList> {
             conversation: widget.conversation,
             members: members,
             onRetry: widget.onRetry,
+            onReply: widget.onReply,
           );
         },
       ),
@@ -1052,6 +1123,7 @@ class _MessageGroup extends StatelessWidget {
     required this.conversation,
     required this.members,
     required this.onRetry,
+    required this.onReply,
   });
 
   final List<ChatMessage> group;
@@ -1059,6 +1131,7 @@ class _MessageGroup extends StatelessWidget {
   final Conversation conversation;
   final Map<int, RoomMember> members;
   final ValueChanged<ChatMessage> onRetry;
+  final ValueChanged<ChatMessage> onReply;
 
   String _name() {
     final ChatMessage first = group.first;
@@ -1124,7 +1197,11 @@ class _MessageGroup extends StatelessWidget {
                 for (int i = 0; i < group.length; i++)
                   Padding(
                     padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
-                    child: _bubble(context, group[i], i == group.length - 1),
+                    child: GestureDetector(
+                      onSecondaryTapDown: (TapDownDetails detail) =>
+                          _menu(context, group[i], detail.globalPosition),
+                      child: _bubble(context, group[i], i == group.length - 1),
+                    ),
                   ),
                 const SizedBox(height: 4),
                 _meta(context, last),
@@ -1171,6 +1248,61 @@ class _MessageGroup extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// 右键菜单：复制 / 转发 / 回复。协议只有文本段，转发就不再带引用元数据。
+  Future<void> _menu(BuildContext context, ChatMessage m, Offset at) async {
+    final OverlayState? overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+    final RenderBox box = overlay.context.findRenderObject() as RenderBox;
+    final String? choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(at & const Size(40, 40), Offset.zero & box.size),
+      items: <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(value: 'copy', child: Text(context.tr('复制'), style: const TextStyle(fontSize: 12.5))),
+        PopupMenuItem<String>(value: 'forward', child: Text(context.tr('转发'), style: const TextStyle(fontSize: 12.5))),
+        PopupMenuItem<String>(value: 'reply', child: Text(context.tr('回复'), style: const TextStyle(fontSize: 12.5))),
+      ],
+    );
+    if (!context.mounted || choice == null) return;
+    switch (choice) {
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: m.text));
+      case 'forward':
+        await _forward(context, m);
+      case 'reply':
+        onReply(m);
+    }
+  }
+
+  Future<void> _forward(BuildContext context, ChatMessage m) async {
+    final Conversation? target = await showDialog<Conversation>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        backgroundColor: context.moon.surface,
+        title: Text(context.tr('转发到'), style: const TextStyle(fontSize: 14)),
+        content: SizedBox(
+          width: 320,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 360),
+            child: ListView(shrinkWrap: true, children: <Widget>[
+              for (final Conversation c in state.conversations)
+                ListTile(
+                  dense: true,
+                  title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                  onTap: () => Navigator.of(context).pop(c),
+                ),
+            ]),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.tr('取消'))),
+        ],
+      ),
+    );
+    if (target != null) {
+      await state.sendMessage(target, m.text);
+    }
   }
 
   Widget _meta(BuildContext context, ChatMessage last) {
