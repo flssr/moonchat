@@ -824,8 +824,9 @@ class _MessagesViewState extends State<MessagesView> {
                             ),
                             if (active.isRoom)
                               TextButton(
-                                onPressed: () =>
-                                    setState(() => _replyMention = !_replyMention),
+                                onPressed: () => setState(
+                                  () => _replyMention = !_replyMention,
+                                ),
                                 style: TextButton.styleFrom(
                                   foregroundColor: _replyMention
                                       ? p.accent
@@ -970,6 +971,9 @@ class _MessageList extends StatefulWidget {
 
 class _MessageListState extends State<_MessageList> {
   final ScrollController _scroll = ScrollController();
+  // 「全选」只作用于消息列表：右键菜单自己调，不再用系统默认菜单。
+  final GlobalKey<SelectableRegionState> _selectionKey =
+      GlobalKey<SelectableRegionState>();
 
   @override
   void initState() {
@@ -1015,7 +1019,12 @@ class _MessageListState extends State<_MessageList> {
     };
     final List<Object> rows = _rows(messages);
     // 消息可以被框选复制（Flutter 自带的 SelectionArea），不额外做右键菜单的选中态。
-    return SelectionArea(
+    return SelectableRegion(
+      key: _selectionKey,
+      selectionControls: materialTextSelectionControls,
+      // 默认右键菜单（全选/复制）会和自己的菜单叠在一起，这里关掉。
+      contextMenuBuilder: (BuildContext context, SelectableRegionState state) =>
+          const SizedBox.shrink(),
       child: ListView.builder(
         controller: _scroll,
         reverse: true,
@@ -1045,6 +1054,7 @@ class _MessageListState extends State<_MessageList> {
             members: members,
             onRetry: widget.onRetry,
             onReply: widget.onReply,
+            onSelectAll: () => _selectionKey.currentState?.selectAll(),
           );
         },
       ),
@@ -1124,6 +1134,7 @@ class _MessageGroup extends StatelessWidget {
     required this.members,
     required this.onRetry,
     required this.onReply,
+    required this.onSelectAll,
   });
 
   final List<ChatMessage> group;
@@ -1132,6 +1143,7 @@ class _MessageGroup extends StatelessWidget {
   final Map<int, RoomMember> members;
   final ValueChanged<ChatMessage> onRetry;
   final ValueChanged<ChatMessage> onReply;
+  final VoidCallback onSelectAll;
 
   String _name() {
     final ChatMessage first = group.first;
@@ -1223,30 +1235,15 @@ class _MessageGroup extends StatelessWidget {
       bottomLeft: Radius.circular(m.mine ? 14 : (isLast ? 4 : 14)),
       bottomRight: Radius.circular(m.mine ? (isLast ? 4 : 14) : 14),
     );
-    return Container(
-      constraints: BoxConstraints(
-        maxWidth: MediaQuery.sizeOf(context).width * 0.66,
-      ),
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        border: Border.all(color: failed ? p.accent : p.line),
-      ),
-      child: _HoverBox(
-        color: base,
-        // 悬停时加深一点：光标停在气泡上有反馈，不改变消息本身的可读性。
-        hoverColor: Color.alphaBlend(
-          Colors.black.withValues(alpha: 0.05),
-          base,
-        ),
-        borderRadius: radius,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-          child: Text(
-            m.text,
-            style: TextStyle(fontSize: 13.5, height: 1.6, color: p.ink),
-          ),
-        ),
-      ),
+    // 悬停区只取正文那块，四周留边：贴着两条气泡的边线走不会两边同时亮。
+    return _HoverBubble(
+      text: m.text,
+      color: base,
+      hoverColor: Color.alphaBlend(Colors.black.withValues(alpha: 0.05), base),
+      radius: radius,
+      borderColor: failed ? p.accent : p.line,
+      textColor: p.ink,
+      maxWidth: MediaQuery.sizeOf(context).width * 0.66,
     );
   }
 
@@ -1257,15 +1254,40 @@ class _MessageGroup extends StatelessWidget {
     final RenderBox box = overlay.context.findRenderObject() as RenderBox;
     final String? choice = await showMenu<String>(
       context: context,
-      position: RelativeRect.fromRect(at & const Size(40, 40), Offset.zero & box.size),
+      position: RelativeRect.fromRect(
+        at & const Size(40, 40),
+        Offset.zero & box.size,
+      ),
+      // 底色跟面板一致，只靠阴影和描边分层，不用强调色抢视线。
+      color: context.moon.surface,
+      elevation: 6,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: context.moon.line),
+      ),
       items: <PopupMenuEntry<String>>[
-        PopupMenuItem<String>(value: 'copy', child: Text(context.tr('复制'), style: const TextStyle(fontSize: 12.5))),
-        PopupMenuItem<String>(value: 'forward', child: Text(context.tr('转发'), style: const TextStyle(fontSize: 12.5))),
-        PopupMenuItem<String>(value: 'reply', child: Text(context.tr('回复'), style: const TextStyle(fontSize: 12.5))),
+        PopupMenuItem<String>(
+          value: 'selectAll',
+          child: Text(context.tr('全选'), style: const TextStyle(fontSize: 12.5)),
+        ),
+        PopupMenuItem<String>(
+          value: 'copy',
+          child: Text(context.tr('复制'), style: const TextStyle(fontSize: 12.5)),
+        ),
+        PopupMenuItem<String>(
+          value: 'forward',
+          child: Text(context.tr('转发'), style: const TextStyle(fontSize: 12.5)),
+        ),
+        PopupMenuItem<String>(
+          value: 'reply',
+          child: Text(context.tr('回复'), style: const TextStyle(fontSize: 12.5)),
+        ),
       ],
     );
     if (!context.mounted || choice == null) return;
     switch (choice) {
+      case 'selectAll':
+        onSelectAll();
       case 'copy':
         await Clipboard.setData(ClipboardData(text: m.text));
       case 'forward':
@@ -1285,18 +1307,29 @@ class _MessageGroup extends StatelessWidget {
           width: 320,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 360),
-            child: ListView(shrinkWrap: true, children: <Widget>[
-              for (final Conversation c in state.conversations)
-                ListTile(
-                  dense: true,
-                  title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-                  onTap: () => Navigator.of(context).pop(c),
-                ),
-            ]),
+            child: ListView(
+              shrinkWrap: true,
+              children: <Widget>[
+                for (final Conversation c in state.conversations)
+                  ListTile(
+                    dense: true,
+                    title: Text(
+                      c.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    onTap: () => Navigator.of(context).pop(c),
+                  ),
+              ],
+            ),
           ),
         ),
         actions: <Widget>[
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.tr('取消'))),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(context.tr('取消')),
+          ),
         ],
       ),
     );
@@ -1761,19 +1794,73 @@ class _MentionPicker extends StatelessWidget {
   }
 }
 
+/// 消息气泡：悬停只认正文区域，四周留边，避免两条气泡的边线互相触发。
+class _HoverBubble extends StatefulWidget {
+  const _HoverBubble({
+    required this.text,
+    required this.color,
+    required this.hoverColor,
+    required this.radius,
+    required this.borderColor,
+    required this.textColor,
+    required this.maxWidth,
+  });
+
+  final String text;
+  final Color color;
+  final Color hoverColor;
+  final BorderRadius radius;
+  final Color borderColor;
+  final Color textColor;
+  final double maxWidth;
+
+  @override
+  State<_HoverBubble> createState() => _HoverBubbleState();
+}
+
+class _HoverBubbleState extends State<_HoverBubble> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      constraints: BoxConstraints(maxWidth: widget.maxWidth),
+      decoration: BoxDecoration(
+        color: _hover ? widget.hoverColor : widget.color,
+        borderRadius: widget.radius,
+        border: Border.all(color: widget.borderColor),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: Text(
+            widget.text,
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.6,
+              color: widget.textColor,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 悬停反馈：会话项和消息气泡共用，鼠标移上去底色加深一点。
 class _HoverBox extends StatefulWidget {
   const _HoverBox({
     required this.child,
     required this.color,
     required this.hoverColor,
-    this.borderRadius,
   });
 
   final Widget child;
   final Color color;
   final Color hoverColor;
-  final BorderRadius? borderRadius;
 
   @override
   State<_HoverBox> createState() => _HoverBoxState();
@@ -1791,7 +1878,6 @@ class _HoverBoxState extends State<_HoverBox> {
         duration: const Duration(milliseconds: 120),
         decoration: BoxDecoration(
           color: _hover ? widget.hoverColor : widget.color,
-          borderRadius: widget.borderRadius,
         ),
         child: widget.child,
       ),
