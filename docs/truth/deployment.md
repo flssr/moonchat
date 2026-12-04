@@ -73,6 +73,16 @@ location /im {
 
 部署串行，不取消进行中的任务。回滚把 `MONDCHAT_BIZ_TAG` 改成目标 sha，再执行 `docker compose up -d`。
 
+## 客户端更新通道
+
+Windows 客户端不靠安装包升级：[`ci.yml`](../../.github/workflows/ci.yml) 的 `desktop` job 在 `main` 构建后把整份 `Release/` 打成 `MondChat-win.zip`，连同 `latest.json` 覆盖到 Release `preview`（该 job 需要 `contents: write`，用自带 `GITHUB_TOKEN`）。资产名固定，所以清单地址稳定：`https://github.com/flssr/moonchat/releases/download/preview/latest.json`。
+
+- `latest.json` 字段：`version`（`desktop/pubspec.yaml` 的版本）、`build`（`GITHUB_RUN_NUMBER`）、`sha256`、`size`、`url`。
+- 更新入口是 `{app}\updater\`：`update-mondchat.ps1` 取清单，`build` 大于本机 `build.txt` 才下载；校验 `sha256`；只关同目录的 `MondChat.exe`；`robocopy /E` 覆盖（不是 `/MIR`，绝不删除 `{app}\MondChat\` 里的账号缓存、会话与设置）；再重启。桌面与开始菜单的「更新 MondChat」就是它。
+- `desktop/updater/` 是脚本唯一来源：`desktop/build.ps1` 与 `ci.yml` 都会把它复制进产物并写 `version.txt` / `build.txt`，所以整份 `Release/` 目录自带更新能力，解压即可用。
+- 安装包只服务两件事：全新安装，以及旧更新器（下载安装包静默重装那版）迁移一次。`gh release upload preview` 把 `MondChat-Setup-<版本>.exe` 传到同一个 release。
+- PowerShell 5.1 的两个硬约束：`.ps1` 必须带 UTF-8 BOM，否则中文按 ANSI 解析直接语法错；Release 资产按 `octet-stream` 下发，`Invoke-WebRequest` 的 `Content` 是 `byte[]`，要先按 UTF-8 解码再 `ConvertFrom-Json`。
+
 ## 本地开发
 
 前置 JDK 21、Docker Compose v2。

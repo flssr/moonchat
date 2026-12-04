@@ -68,6 +68,7 @@
 
 ## 目录
 
+- [客户端改走绿色包更新](#客户端改走绿色包更新)
 - [Dispatch 租约、探测与部署版本收紧](#dispatch-租约探测与部署版本收紧)
 - [定稿 Dispatch 消息架构](#定稿-dispatch-消息架构)
 - [部署判活与密钥属主口径](#部署判活与密钥属主口径)
@@ -114,6 +115,14 @@
 - [项目改名](#项目改名)
 
 ## 议题
+
+### 客户端改走绿色包更新
+
+2026-12-04 14:36 CET   [2026-12-04 13:36 UTC]
+
+决策：桌面端升级不再打安装器、也不再让更新器下载安装包静默重装。`ci.yml` 的 `desktop` job 在每次 `main` 构建后把整份 `Release/` 打成 `MondChat-win.zip`，连同 `latest.json`（`version` 取 `desktop/pubspec.yaml`、`build` 取 `GITHUB_RUN_NUMBER`、`sha256`、`size`、`url`）覆盖到 Release `preview`；客户端 `{app}\updater\update-mondchat.ps1` 只在 `build` 更大时下载，校验 `sha256` 后 `robocopy /E` 覆盖并重启，从不删除 `{app}\MondChat\` 私有数据。安装包只留全新安装与旧更新器迁移用；过渡版本 1.1.1 是「1.1.0 客户端代码 + 新更新器」。
+
+原因：Flutter Windows 客户端改一行代码必须重新编译，但编译完还要打安装包、用户再覆盖安装是纯浪费——`Release/` 目录本身就是完整客户端。构建号用 `GITHUB_RUN_NUMBER` 而不是手改版本号，是为了每次 `main` 构建都能推给线上。实施时踩到两个 PS 5.1 的坑（`.ps1` 需 UTF-8 BOM；Release 资产按 `byte[]` 返回需手动 UTF-8 解码），已写进脚本与部署文档。
 
 ### 部署判活与密钥属主口径
 

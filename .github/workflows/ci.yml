@@ -54,10 +54,13 @@ jobs:
 
   # 桌面壳独立成包：复用 frontend/app 的界面与 Dispatch 通道，只带 Windows 存储与窗口壳。
   desktop:
-    # PR 不构建 Windows：这里只是发安装包，不是合并门槛；PR 每次 push 会烧一台 windows-latest 并留下 14.7MB 产物。
+    # PR 不构建 Windows：这里只是发布桌面包，不是合并门槛；PR 每次 push 会烧一台 windows-latest。
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 30
+    # 每次 main 构建都要覆盖 Release 里的绿色包，需要写权限。
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: desktop
@@ -78,6 +81,29 @@ jobs:
       - run: flutter test
       # MondChat.exe 在这里出；开发机没有 VS 的 C++ 工作负载，用 artifact 分发。
       - run: flutter build windows --release
+      # 整份 Release 目录就是绿色包：客户端下它、原地覆盖即可升级，不再打包安装器。
+      # build 用 run number，客户端按 build 比大小，所以每次 main 构建都能推给线上客户端。
+      - name: 打绿色包并生成更新清单
+        shell: pwsh
+        run: |
+          $rel = 'build/windows/x64/runner/Release'
+          $ver = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)').Matches[0].Groups[1].Value) -split '\+' | Select-Object -First 1
+          $build = [int]$env:GITHUB_RUN_NUMBER
+          New-Item -ItemType Directory -Force "$rel/updater" | Out-Null
+          Copy-Item updater\* "$rel/updater" -Force
+          [IO.File]::WriteAllText("$rel/updater/version.txt", $ver)
+          [IO.File]::WriteAllText("$rel/updater/build.txt", "$build")
+          Compress-Archive -Path "$rel/*" -DestinationPath MondChat-win.zip -Force
+          $sha = (Get-FileHash MondChat-win.zip -Algorithm SHA256).Hash.ToLower()
+          $json = [ordered]@{ version = $ver; build = $build; sha256 = $sha;
+                              size = (Get-Item MondChat-win.zip).Length;
+                              url = 'https://github.com/flssr/moonchat/releases/download/preview/MondChat-win.zip' } | ConvertTo-Json
+          [IO.File]::WriteAllText("$PWD/latest.json", $json)
+          Get-Content latest.json
+      - name: 发布绿色包与清单到 Release preview
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload preview MondChat-win.zip latest.json --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: mondchat-windows
