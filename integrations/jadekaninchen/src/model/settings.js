@@ -21,6 +21,11 @@ export const DEFAULTS = {
         maxPerHour: 2,
         quietHours: '23:00-08:00',
     },
+    mood: {
+        enabled: true,
+        judge: false,
+        halfLifeHours: 3,
+    },
 }
 
 const positive = (value, fallback) => {
@@ -49,6 +54,7 @@ export function normalizeGroupWhitelist(raw) {
 /** 插件 config → 全局设置。认不出的值一律退回默认，不让坏配置把插件带偏。 */
 export function normalizeGlobal(config = {}) {
     const proactive = config.proactive ?? {}
+    const mood = config.mood ?? {}
     return {
         persona: text(config.persona, DEFAULTS.persona).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)
             || DEFAULTS.persona,
@@ -65,6 +71,11 @@ export function normalizeGlobal(config = {}) {
             idleMinutes: positive(proactive.idleMinutes, DEFAULTS.proactive.idleMinutes),
             maxPerHour: positive(proactive.maxPerHour, DEFAULTS.proactive.maxPerHour),
             quietHours: typeof proactive.quietHours === 'string' ? proactive.quietHours : DEFAULTS.proactive.quietHours,
+        },
+        mood: {
+            enabled: mood.enabled !== false,
+            judge: mood.judge === true,
+            halfLifeHours: positive(mood.halfLifeHours, DEFAULTS.mood.halfLifeHours),
         },
     }
 }

@@ -33,6 +33,8 @@ src/
     core-json.js      JSON 回退与旧事实迁移
     compress.js       压缩提示词、模型输出解析与夹紧
     model.js          后台记忆任务的最小宿主模型调用
+  mood/
+    store.js          心情：值、按半衰期回落、最近变化
   persona/
     personas.js       人格卡：seed、frontmatter、当前正文
   bridge/client.js    OneBot 12 WS 客户端：连接、echo、退避
@@ -40,7 +42,8 @@ src/
     conversation.js   ConversationId、Conversation、describe/titleOf
     message.js        InboundMessage、入站解析、队列上限
     settings.js       全局设置、每会话覆盖、gateFor、时区与安静时段
-    prompt.js         结构化提示词（context/language/task/rules/example）
+    mood.js           心情等级、说话风格、关键词评分、模型判定解析
+    prompt.js         结构化提示词（context/memory/mood/language/task/rules/example）
     wake.js           唤醒原因
     bridge.js         BridgeState（进程态 / 连接态分开）
 personas/             自带人格卡，首次启动复制到数据目录
@@ -129,9 +132,13 @@ mock 起来后按提示在终端输入：`p <文本>` 发私聊，`g <文本>` �
 
 侧栏面板里和「便签」「自动化任务」并排，点图标在主栏整页打开，显示：
 
-- 桥的进程态与连接态、连的哪个地址；
-- 群聊开关与群聊白名单、主动话题闸门、安静时段、模型、工作目录；
-- 已接入的每个 MondChat 会话：名字、DSH 会话是否在线、还有几条待处理、最近一条消息的时间。
+- 顶部的桥状态、当前人格与心情，以及会话 / 待处理 / 原话 / 长期事实四个汇总数；
+- 群聊接入卡（紧挨汇总数）：总开关决定是否接群，群号白名单决定只接哪些群（留空 = 全部）；
+- 桥的进程态与连接态、连的哪个地址、桥脚本和账号密钥路径；
+- 心情的等级、进度条、原因和最近变化，可手动推、可重置；
+- 主动话题闸门、安静时段、模型、工作目录、心情开关与模型判定开关；
+- 三层记忆的计数，以及长期事实的 JSON 导入入口；
+- 已接入的每个 MondChat 会话：名字、DSH 会话是否在线、还有几条待处理、最近一条消息的时间和主动话题摘要。
 
 页面每 5 秒刷新一次，数据来自 `/api/mondchat/status`（走共享 `/api` 通道，和别的插件同一套会话鉴权）。
 
@@ -140,7 +147,10 @@ mock 起来后按提示在终端输入：`p <文本>` 发私聊，`g <文本>` �
 - **启动 / 停止 / 重启桥**：`POST /api/mondchat/bridge`，插件用 `subprocess.spawn` 托管桥进程，卸载时一起停；只允许操作自己托管的桥。端口上已有外部桥在应答时，面板禁用启动与重启，服务层和路由也会拒绝外部桥的启动、停止与重启，避免重复进程和撞端口；
 - **桥地址（含端口）**：同一个 `global` 里的 `bridge`，只认 `ws://` / `wss://`；托管桥时子进程绑的就是这个地址的 host 与 port；
 - **时区与回复语言**：`POST /api/mondchat/settings` 的 `global`，写回 profile patch（会触发一次插件重装，桥跟着重连）；
-- **每个会话的主动话题闸门**：同一路由的 `gate`（安静分钟、每小时上限、免打扰时段、开关），写 `state.json`，立刻生效不重装；提交空 gate 表示回到全局。
+- **群聊接入**：同一路由的 `global.groups` 与 `global.groupWhitelist`，写回 profile patch，保存后重装一次；白名单留空表示不限制，填了就只接名单里的群；
+- **每个会话的主动话题闸门**：同一路由的 `gate`（安静分钟、每小时上限、免打扰时段、开关），写 `state.json`，立刻生效不重装；提交空 gate 表示回到全局；
+- **导入记忆**：`POST /api/mondchat/memory`，body 为 `{ action: 'import', data: <JSON> }`；面板只负责读文件与提交，校验和合并都在服务层；
+- **手动推心情**：`POST /api/mondchat/mood`，body 为 `{ action: 'adjust', delta }` 或 `{ action: 'reset' }`；只写运行状态，不重装插件。
 
 ## 行为
 
@@ -152,6 +162,7 @@ mock 起来后按提示在终端输入：`p <文本>` 发私聊，`g <文本>` �
 | agent 看消息 | 调 `mondchat_unread`；读走即清空，不重复出现 |
 | agent 回忆 | 调 `mondchat_recall`；短期摘要 + 长期事实 + 原话兜底，取走队列或重启后仍在，可按关键词检索 |
 | 记忆整理 | 原话攒到阈值或会话空闲时，后台调一次宿主模型：更早的段落压成短期摘要，重要事实进核心记忆；永远保留最后 `tailMessages` 条原话 |
+| 心情 | 聊天里的话按关键词推一推（群聊只算三成），随时间回到基线；偏离平常时，唤醒提示词带上这一轮该怎么说话 |
 | agent 发言 | 调 `mondchat_send`；不调就是不想说，没有哨兵文本、没有自动转发 |
 | 权限 | 会话建好后按 `permissionPresets` 里 `sandbox === 'read-only'` 的档位压成只读 |
 | 主动话题 | 每个会话各自的闸门：安静满 `idleMinutes`、不在免打扰时段、每小时不超过 `maxPerHour` |
@@ -170,10 +181,20 @@ mock 起来后按提示在终端输入：`p <文本>` 发私聊，`g <文本>` �
 | 长期 | 结构化事实（文本、主体、重要度、是否过时） | `memory-core.sqlite` |
 
 - 触发：原话攒到 `compressMessages` 条或 `compressChars` 字符，或会话空闲 `idleMinutes` 分钟后，后台调一次宿主模型；永远保留最后 `tailMessages` 条原话，压缩边界附近不会只剩摘要。
+- 导入：面板「记忆」卡选一个 JSON 文件导入长期事实，格式为 `{ "facts": [...] }` 或直接给对象数组；每条要有 `conversation`（`private:<id>` / `group:<id>`）和 `text`，可选 `subject` / `subjectName` / `importance` / `at`。坏条目跳过并计数，导入的事实仍按同会话、同主体的合并与过时规则处理。
 - 长期事实先和同会话、同主体的旧事实比对：能合并就合并，冲突（否定词/数字不同）把旧的标 `stale`，不直接删。检索用 SQLite FTS5 的中文二元切词 + BM25，再乘重要度和新近程度；`node:sqlite` 不可用时自动回退 JSON 后端。
 - 作用域：事实只在原会话可见，不跨私聊也不进群；人物档案按账号持久化，但不会把别处的私聊内容带进来。短期摘要也按会话隔离。
 - 失败：模型不可用、输出不是合法 JSON 或调用失败时，原话和旧摘要都不动，下次再试；摘要先落盘成功，原话仍按保留期管理。
 - 成本：一次整理最多一次模型调用，只有在阈值/空闲触发时才发生；不做向量检索，不引 embedding。
+
+## 心情
+
+心情是一份全局状态（`mood.json`），不按会话拆；值域 0~100，基线 60，平常是「平平常常」。
+
+- 变化：入站消息按关键词加减（夸奖 / 关心往上，辱骂 / 冷落往下），单条最多 ±20；私聊按全额，群聊只算三成。开启 `mood.judge` 后，每次 agent 发言还会让宿主模型看一轮「对方说的 + 自己回的」，同一会话 60 秒最多一次；模型没把握（confidence < 0.6）或变化 < 2 不算。
+- 回落：按 `mood.halfLifeHours`（默认 3 小时）往基线走一半，一天后基本回到平常。
+- 说话方式：等级偏离平常时，唤醒提示词加 `<mood>`，里面是英文的 `<style>`（这一轮怎么说话）和 `<why>`（因为什么）；「平平常常」不注入，免得把人格念定。回复语言仍只由 `<language>` 决定。
+- 手动：面板显示等级、进度条和最近 5 次变化，可以「开心一点 / 低落一点 / 回到平常」；`mood.enabled: false` 时全部关闭，手动按钮也不可用。
 
 ## 人格
 
@@ -245,6 +266,11 @@ pnpm install    # profile 目录
     #   tailMessages: 12          # 压缩时永远留多少条原话
     #   idleMinutes: 10           # 空闲多久后整理
     #   retainDays: 30            # 原话保留天数
+    # moodFile: /path/to/mood.json
+    # mood:
+    #   enabled: true             # false = 心情全关，也不注入提示词
+    #   judge: false              # 每轮回完让模型判一次，默认关
+    #   halfLifeHours: 3          # 多久回落到基线的一半
     # groups: true
     # groupWhitelist: [1, 2]      # 只接这些群号（OneBot 的 group_id 即业务 room_id）；空 = 不限
     # timezone: Asia/Shanghai     # 空 = 跟随宿主；提示词里的时间与免打扰都按它算
@@ -261,7 +287,7 @@ pnpm install    # profile 目录
     #   quietHours: '23:00-08:00'
 ```
 
-自检：`npm test`（假 ctx + 假 WebSocket，覆盖收/发/会话复用/只读预设/主动话题闸门/token 传递/托管桥重启/外部桥启停防护/卸载回收/人格 seed 与提示词、三层记忆写入、合并、检索、压缩解析与提示词注入；外加 mock-onebot 的真实 WS 冒烟和 mock WS + 插件 bridge/记忆/人格路由的端到端联调；不连 DSH 也不连真桥）。
+自检：`npm test`（假 ctx + 假 WebSocket，覆盖收/发/会话复用/只读预设/主动话题闸门/token 传递/托管桥重启/外部桥启停防护/卸载回收/人格 seed 与提示词、三层记忆写入、合并、检索、导入路由、心情评分与回落、模型判心情、压缩解析与提示词注入；外加 mock-onebot 的真实 WS 冒烟和 mock WS + 插件 bridge/记忆/人格/心情路由的端到端联调；不连 DSH 也不连真桥）。
 
 ## 不做什么
 

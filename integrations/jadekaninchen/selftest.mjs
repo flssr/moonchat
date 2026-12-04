@@ -154,6 +154,7 @@ function fakeHost(options = {}) {
         groups: options.groups !== false,
         groupWhitelist: options.groupWhitelist,
         memory: options.memory,
+        mood: options.mood,
         proactive: { enabled: true, idleMinutes: 1, maxPerHour: 2, quietHours: options.quietHours ?? '' },
     }, { callBridge: host.callBridge })
     return { ...host, rt }
@@ -181,6 +182,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     const { gateFor, normalizeGlobal, normalizeGroupWhitelist, normalizeOverrides } = await import('./src/model/settings.js')
     const { proactiveReason, inboundReason } = await import('./src/model/wake.js')
     const { bridgeState, withConnection, withProcess } = await import('./src/model/bridge.js')
+    const {
+        MOOD_BASELINE, decayedMood, moodLevel, moodStyle, parseMoodJudge, scoreMoodText, weightOf,
+    } = await import('./src/model/mood.js')
     const {
         createConversation, describe, parseConversation, recordMessage, takeMessages, titleOf,
     } = await import('./src/model/conversation.js')
@@ -225,11 +229,52 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     })
     assert.match(withPersona, /^<persona>\n&lt;角色&gt;\n<\/persona>/)
 
+    // 心情：等级、风格、关键词、半衰期、模型判定解析
+    assert.equal(moodLevel(90), 'bright')
+    assert.equal(moodLevel(70), 'good')
+    assert.equal(moodLevel(60), 'normal')
+    assert.equal(moodLevel(40), 'low')
+    assert.equal(moodLevel(20), 'sad')
+    assert.equal(moodStyle('normal'), '', '平常心情不往提示词里塞东西')
+    assert.match(moodStyle('sad'), /Short and a little hurt/)
+    assert.equal(scoreMoodText('谢谢你，真棒'), 12)
+    assert.equal(scoreMoodText('滚 闭嘴 讨厌'), -20, '单条最多往下跌 20')
+    assert.equal(scoreMoodText('今天天气不错'), 0)
+    assert.equal(weightOf('group:1'), 0.3)
+    assert.equal(weightOf('private:1'), 1)
+    assert.equal(decayedMood(100, Date.now(), 3), 100)
+    assert.equal(decayedMood(100, Date.now() - 3 * 3_600_000, 3), 80, '一个半衰期走到一半')
+    assert.equal(decayedMood(100, Date.now() - 24 * 3_600_000, 3), MOOD_BASELINE, '放很久回到基线')
+    assert.deepEqual(
+        parseMoodJudge('前言 {"delta": 99, "reason": "因为你夸我", "confidence": 2} 后记'),
+        { delta: 15, reason: '因为你夸我', confidence: 1 },
+    )
+    assert.equal(parseMoodJudge('不是 JSON'), null)
+
+    const withMood = buildWakePrompt({
+        conversation: 'private:1',
+        reason: inboundReason(1),
+        mood: { level: 'low', value: 38, reason: '对方说「<闭嘴>」' },
+    })
+    assert.match(withMood, /<mood level="low" value="38">/)
+    assert.match(withMood, /Quieter and shorter/)
+    assert.match(withMood, /&lt;闭嘴&gt;/, '心情理由也是数据，要转义')
+    assert.doesNotMatch(
+        buildWakePrompt({ conversation: 'private:1', reason: inboundReason(1), mood: { level: 'normal', value: 60 } }),
+        /<mood/,
+        '平常心情不注入',
+    )
+
     assert.equal(normalizeGlobal({}).persona, 'jadekaninchen')
     assert.equal(normalizeGlobal({ persona: '../bad id' }).persona, 'badid')
     assert.deepEqual(normalizeGlobal({}).groupWhitelist, [], '空 = 不限')
     assert.deepEqual(normalizeGroupWhitelist(['G1', 2, '2', 'x', 0, -3]), [1, 2], 'G 前缀、去重、坏值')
     assert.deepEqual(normalizeGlobal({ groupWhitelist: 'G3, 4' }).groupWhitelist, [3, 4])
+    assert.deepEqual(normalizeGlobal({}).mood, { enabled: true, judge: false, halfLifeHours: 3 })
+    assert.deepEqual(
+        normalizeGlobal({ mood: { enabled: false, judge: true, halfLifeHours: 12 } }).mood,
+        { enabled: false, judge: true, halfLifeHours: 12 },
+    )
 
     const settings = normalizeGlobal({ proactive: { idleMinutes: 30 } })
     const overrides = normalizeOverrides({ 'group:2': { idleMinutes: 5, quietHours: '' }, 'group:bad': 'x' })
@@ -313,6 +358,31 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     assert.deepEqual(reopened.recent('private:2'), [], '会话之间不串')
     assert.deepEqual(reopened.search('hello', { conversation: 'private:1' }).map((entry) => entry.text), ['Hello'])
     assert.deepEqual(reopened.stats(), { records: 2, conversations: 1 })
+}
+
+// ---- 心情：手动推、跨实例读回、按半衰期回落 ----
+
+{
+    const { createMoodStore } = await import('./src/mood/store.js')
+    const file = join(process.env.DSH_HOME, 'mood-test.json')
+    const store = createMoodStore({ file, halfLifeHours: 3 })
+    const now = Date.now()
+    assert.equal(store.state(now).level, 'normal')
+    store.nudge(15, '被夸', now)
+    assert.equal(store.state(now).value, 75)
+    assert.equal(createMoodStore({ file, halfLifeHours: 3 }).state(now).value, 75, '重开也读得回')
+    store.observe('谢谢你，真棒', { weight: 1, now })
+    assert.equal(store.state(now).value, 87)
+    store.observe('滚 闭嘴', { weight: 0.3, now })
+    assert.equal(store.state(now).value, 82, '群里的话只算一部分')
+    const reset = store.reset('测试', now)
+    assert.equal(reset.value, 60)
+    assert.equal(reset.history[0].to, 60)
+    store.nudge(40, '测试', now)
+    assert.equal(store.current(now), 100)
+    assert.equal(store.current(now + 3 * 3_600_000), 80, '半衰期走到一半')
+    assert.equal(store.current(now + 24 * 3_600_000), 60, '一天后回到基线')
+    assert.equal(store.state(now + 24 * 3_600_000).history.length <= 20, true)
 }
 
 // ---- 短期摘要 / 长期事实 / 压缩解析 ----
@@ -440,6 +510,36 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     assert.equal(state.created, 1, '同一会话只建一个 DSH 会话')
     await rt.ensureSession('private:100000004')
     assert.equal(state.created, 1, '第二次不再新建')
+
+    assert.equal(rt.status().mood.value, 60, '平平常常的消息不动心情')
+    rt.ingest(message({
+        id: 'e2',
+        message_id: '1882482168775573501',
+        message: [{ type: 'text', data: { text: '谢谢你，真棒' } }],
+        alt_message: '谢谢你，真棒',
+    }))
+    await settle()
+    assert.equal(rt.status().mood.value, 72, '被夸会开心，下一条唤醒要带上心情')
+    assert.match(state.prompts.at(-1).content[0].text, /<mood level="good"/)
+    assert.match(state.prompts.at(-1).content[0].text, /谢谢你，真棒/)
+}
+
+// ---- 心情：模型判心情（默认关，开了才调一次模型）----
+
+{
+    const { rt } = fakeHost({
+        llmOutput: JSON.stringify({ delta: 9, reason: '被夸了', confidence: 0.9 }),
+        mood: { enabled: true, judge: true },
+    })
+    const key = 'private:100000004'
+    rt.ingest(message())
+    await settle()
+    assert.equal(rt.status().mood.judge, true)
+    const judged = await rt.service.judgeMood(key, '你在吗', '在的')
+    assert.deepEqual(judged, { delta: 9, reason: '被夸了', confidence: 0.9 })
+    assert.equal(rt.status().mood.value, 69)
+    assert.equal(rt.status().mood.history[0].reason, '被夸了')
+    assert.equal(await rt.service.judgeMood(key, '再聊一句', '好'), null, '同一会话一分钟内只判一次')
 }
 
 // ---- 压缩：短期摘要 + 长期事实，且唤醒提示词能带上 ----
@@ -707,6 +807,12 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     assert.equal(host.state.edits.at(-1).config.bridge, 'ws://127.0.0.1:6700', '没改的字段保持原样')
     await assert.rejects(() => rt.service.setGlobal({ persona: 'nope' }), /人格不存在/)
 
+    const moodSettings = await settingsRoute.fetch({
+        json: async () => ({ global: { mood: { judge: true } } }),
+    })
+    assert.equal(moodSettings.status, 200)
+    assert.deepEqual(host.state.edits.at(-1).config.mood, { enabled: true, judge: true, halfLifeHours: 3 })
+
     const whitelistSettings = await settingsRoute.fetch({
         json: async () => ({ global: { groupWhitelist: ['G7', 8, 8, 'x'] } }),
     })
@@ -743,6 +849,67 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     })
     assert.equal(deleteSaved.status, 200)
     assert.ok(!rt.status().personas.some((item) => item.id === 'panel-persona'))
+
+    const memoryRoute = host.state.routes.get('/api/mondchat/memory')
+    assert.ok(memoryRoute, '记忆导入路由要注册上')
+    const imported = await (await memoryRoute.fetch({
+        json: async () => ({
+            action: 'import',
+            data: {
+                facts: [
+                    { conversation: 'private:100000004', text: '导入的长期事实', importance: 0.9 },
+                    { conversation: 'bad:1', text: '坏会话' },
+                    { text: '缺会话' },
+                ],
+            },
+        }),
+    })).json()
+    assert.equal(imported.imported, 1)
+    assert.equal(imported.skipped, 2)
+    assert.equal(imported.memory.facts, 1)
+    assert.equal(imported.memory.rawRecords, 1, '导入不动原话层')
+    assert.equal(rt.service.recallFacts('private:100000004', { query: '导入' })[0].text, '导入的长期事实')
+    assert.equal(rt.status().memory.activeFacts, 1)
+
+    const arrayImport = await (await memoryRoute.fetch({
+        json: async () => ({
+            action: 'import',
+            data: [{ conversation: 'group:9', text: '数组形式也能导入' }],
+        }),
+    })).json()
+    assert.equal(arrayImport.imported, 1)
+    assert.equal(arrayImport.memory.facts, 2)
+
+    const repeatedId = await (await memoryRoute.fetch({
+        json: async () => ({
+            action: 'import',
+            data: [
+                { id: 'fixed', conversation: 'private:7', text: '第一条' },
+                { id: 'fixed', conversation: 'private:7', text: '第二条' },
+            ],
+        }),
+    })).json()
+    assert.equal(repeatedId.imported, 2, '外部 id 不进主键，重复 id 也不撞')
+    assert.equal(repeatedId.memory.facts, 4)
+
+    const badImport = await memoryRoute.fetch({
+        json: async () => ({ action: 'import', data: {} }),
+    })
+    assert.equal(badImport.status, 400, '没有 facts 数组要拒绝')
+
+    const moodRoute = host.state.routes.get('/api/mondchat/mood')
+    assert.ok(moodRoute, '心情路由要注册上')
+    const bumped = await (await moodRoute.fetch({
+        json: async () => ({ action: 'adjust', delta: 10 }),
+    })).json()
+    assert.equal(bumped.mood.value, 70)
+    assert.equal(bumped.mood.level, 'good')
+    const resetMood = await (await moodRoute.fetch({
+        json: async () => ({ action: 'reset' }),
+    })).json()
+    assert.equal(resetMood.mood.value, 60)
+    const badMood = await moodRoute.fetch({ json: async () => ({ action: 'nope' }) })
+    assert.equal(badMood.status, 400, '心情只接受 adjust / reset')
 
     const bridgeRoute = host.state.routes.get('/api/mondchat/bridge')
     await bridgeRoute.fetch({ json: async () => ({ action: 'start' }) })

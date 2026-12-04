@@ -11,6 +11,7 @@ import { bridgeState, withConnection, withProcess } from './model/bridge.js'
 import {
     createConversation,
     describe,
+    parseConversation,
     recordMessage,
     takeMessages,
     titleOf as sessionTitleOf,
@@ -19,7 +20,9 @@ import { parseInbound, textOfSegments } from './model/message.js'
 import { createPersonaStore, safePersonaId } from './persona/personas.js'
 import { createMemoryStore } from './memory/store.js'
 import { createShortStore } from './memory/short.js'
-import { createCoreStore } from './memory/core.js'
+import { createCoreStore, normalizeFact } from './memory/core.js'
+import { createMoodStore } from './mood/store.js'
+import { moodJudgePrompt, parseMoodJudge, weightOf } from './model/mood.js'
 import { compressionPrompt, parseCompression } from './memory/compress.js'
 import { askHostModel } from './memory/model.js'
 import { buildWakePrompt } from './model/prompt.js'
@@ -37,6 +40,10 @@ import { registerTools } from './tools.js'
 
 const WAKE_DEBOUNCE_MS = 3_000
 const TICK_MS = 60_000
+// 同一会话一分钟内最多让模型判一次心情，连发几条也只算一轮。
+const MOOD_JUDGE_COOLDOWN_MS = 60_000
+// 导入是手工操作，一次几千条已经远超正常使用；上限只防手滑贴进整库。
+const MAX_IMPORT_FACTS = 2_000
 const PLUGIN_DIR = dirname(dirname(fileURLToPath(import.meta.url)))
 
 export class MondChatService {
@@ -101,6 +108,13 @@ export class MondChatService {
         this.state = this.loadState()
         this.global = normalizeGlobal(config)
         this.overrides = normalizeOverrides(this.state.settings)
+        // 心情是全局的一份状态，不按会话拆；等级只影响提示词里的说话方式。
+        this.mood = createMoodStore({
+            file: config.moodFile ?? join(this.home, 'mood.json'),
+            halfLifeHours: this.global.mood.halfLifeHours,
+        })
+        this.moodJudging = new Set()
+        this.moodJudgedAt = new Map()
 
         /** conversation key → Conversation（队列、丢弃、DSH 会话 id 都在里面）。 */
         this.conversations = new Map()
@@ -282,6 +296,15 @@ export class MondChatService {
             if (!id || !this.personas.read(id)) throw new Error('人格不存在')
             next.persona = id
         }
+        if (patch.mood !== undefined) {
+            const mood = patch.mood ?? {}
+            next.mood = { ...this.global.mood }
+            if (typeof mood.enabled === 'boolean') next.mood.enabled = mood.enabled
+            if (typeof mood.judge === 'boolean') next.mood.judge = mood.judge
+            if (Number.isFinite(Number(mood.halfLifeHours)) && Number(mood.halfLifeHours) > 0) {
+                next.mood.halfLifeHours = Number(mood.halfLifeHours)
+            }
+        }
         if (Object.keys(next).length === 0) throw new Error('没有可改的全局设置')
 
         await editor.edit(entry, (current) => ({ ...current, ...next }))
@@ -349,6 +372,9 @@ export class MondChatService {
             groupWhitelist: this.global.groupWhitelist,
         })
         if (!parsed) return
+        if (this.global.mood.enabled) {
+            this.mood.observe(parsed.message.text, { weight: weightOf(parsed.conversation) })
+        }
         this.memory.append({
             conversation: parsed.conversation,
             direction: 'in',
@@ -384,6 +410,7 @@ export class MondChatService {
             language: this.global.language,
             timeZone: zoneOf(this.global),
             memory: this.memoryContext(key),
+            mood: this.moodPrompt(),
             persona: this.personaText(),
         })
         try {
@@ -565,6 +592,10 @@ export class MondChatService {
         const messageId = String(result?.message_id ?? '')
         const text = textOfSegments(segments)
         if (text.trim()) {
+            // 回复前最后一条入站就是这轮聊天的对方发言；没有就说明是主动起话头，不判。
+            const lastInbound = [...this.memory.recent(key, 20)]
+                .reverse()
+                .find((entry) => entry.direction === 'in')
             this.memory.append({
                 conversation: key,
                 direction: 'out',
@@ -573,6 +604,8 @@ export class MondChatService {
                 at: Date.now(),
             })
             this.maybeCompress(key).catch((error) => this.log(`整理 ${key} 记忆失败：`, error.message))
+            this.judgeMood(key, lastInbound?.text ?? '', text)
+                .catch((error) => this.log(`判断 ${key} 心情失败：`, error.message))
         }
         return { message_id: messageId }
     }
@@ -615,6 +648,104 @@ export class MondChatService {
             ? this.core.search(query, { conversation: key, limit })
             : this.core.recent(key, limit)
         return hits.map((hit) => hit.fact)
+    }
+
+    /** 面板显示的三层记忆计数。 */
+    memoryStats() {
+        const raw = this.memory.stats()
+        const facts = this.core.stats()
+        return {
+            rawRecords: raw.records,
+            summaries: Object.keys(this.short.all()).length,
+            facts: facts.facts,
+            activeFacts: facts.active,
+        }
+    }
+
+    /** 面板与提示词共用的一份心情快照。 */
+    moodState() {
+        return {
+            enabled: this.global.mood.enabled,
+            judge: this.global.mood.judge,
+            halfLifeHours: this.global.mood.halfLifeHours,
+            ...this.mood.state(),
+        }
+    }
+
+    /** 平常心情不阻塞提示词；关闭时连块都不出现。 */
+    moodPrompt() {
+        return this.global.mood.enabled ? this.mood.state() : null
+    }
+
+    /** 面板手动推一下心情；夹到 ±30，免得一次点到极端。 */
+    adjustMood(delta) {
+        if (!this.global.mood.enabled) throw new Error('心情已关闭')
+        const amount = Number(delta)
+        if (!Number.isFinite(amount) || amount === 0) throw new Error('delta 必须是非零数字')
+        this.mood.nudge(Math.max(-30, Math.min(30, Math.trunc(amount))), '手动调整')
+        return this.moodState()
+    }
+
+    resetMood() {
+        if (!this.global.mood.enabled) throw new Error('心情已关闭')
+        this.mood.reset('手动重置')
+        return this.moodState()
+    }
+
+    /**
+     * 模型判心情（默认关）：一轮聊完看「对方说的 + 自己回的」，比关键词更能分清玩笑和真骂。
+     * 同一会话 60 秒内只判一次；模型失败不动心情，也不影响发消息。
+     */
+    async judgeMood(key, userText, reply) {
+        if (!this.global.mood.enabled || !this.global.mood.judge) return null
+        const line = String(userText ?? '').trim()
+        const answer = String(reply ?? '').trim()
+        if (!line || !answer) return null
+        const now = Date.now()
+        if (now - (this.moodJudgedAt.get(key) ?? 0) < MOOD_JUDGE_COOLDOWN_MS) return null
+        if (this.moodJudging.has(key) || !this.hasMemoryModel()) return null
+        this.moodJudging.add(key)
+        this.moodJudgedAt.set(key, now)
+        try {
+            const judged = parseMoodJudge(await askHostModel(this.ctx, {
+                ...moodJudgePrompt({ value: this.mood.current(), userText: line, reply: answer }),
+                config: this.config,
+                maxTokens: 200,
+                temperature: 0.2,
+            }))
+            if (judged && judged.confidence >= 0.6 && Math.abs(judged.delta) >= 2) {
+                this.mood.nudge(judged.delta, judged.reason || '刚才那一下')
+            }
+            return judged
+        } catch (error) {
+            this.log(`判断 ${key} 心情失败：`, error.message)
+            return null
+        } finally {
+            this.moodJudging.delete(key)
+        }
+    }
+
+    /**
+     * 导入长期事实：接受 `{ facts: [...] }` 或数组，和自动提炼走同一套归一化与合并。
+     * 会话 key 不合法或文本为空的条目跳过，不影响整批。
+     */
+    importMemory(input) {
+        const list = Array.isArray(input) ? input : input?.facts
+        if (!Array.isArray(list)) throw new Error('JSON 里没有 facts 数组')
+        if (list.length > MAX_IMPORT_FACTS) throw new Error(`一次最多导入 ${MAX_IMPORT_FACTS} 条事实`)
+        let imported = 0
+        let skipped = 0
+        for (const raw of list) {
+            const fact = normalizeFact(raw)
+            if (!fact || !parseConversation(fact.conversation)) {
+                skipped += 1
+                continue
+            }
+            // 外部文件的 id 不可信：重新生成，靠同主体相似度合并，重导同一份文件不会撞主键。
+            if (this.core.add({ ...fact, id: '' })) imported += 1
+            else skipped += 1
+        }
+        return { imported, skipped, memory: this.memoryStats() }
     }
 
     /** 唤醒时给提示词用的两层记忆；原话仍走 mondchat_unread / mondchat_recall。 */
@@ -783,8 +914,11 @@ export class MondChatService {
                 timezone: this.global.timezone,
                 model: this.global.model,
                 proactive: this.global.proactive,
+                mood: this.global.mood,
             },
             personas: this.personas.list(),
+            memory: this.memoryStats(),
+            mood: this.moodState(),
             conversations: list,
         }
     }
