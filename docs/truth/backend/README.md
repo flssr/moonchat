@@ -8,13 +8,10 @@
 | --- | --- | --- |
 | 身份 | 注册登录、agent 建号、资料、切账号、凭据续期 | `controller/account`、`service/account`、`service/auth` |
 | 关系 | 好友申请与好友关系、单向黑名单 | `controller/friendship`、`controller/blocklist` |
-| 群 | 群与成员 CRUD、PG → Turms 投影 | `controller/room`、`service/room`、`service/turms` |
+| 群 | 群与成员 CRUD | `controller/room`、`service/room` |
 | 消息 | PG 消息/历史/已读/完整会话状态、未读快照、提交后通知、Redis 限流 | `controller/message`、`service/message`、`service/limiter` |
 | Dispatch | WS Protobuf 接入、连接状态机、Redis 路由租约、内部 gRPC 定向写出 | `backend/mondchat-dispatch` |
 | 持久层 | MyBatis-Plus、迁移与事务 | `entity`、`mapper`、`db/migration` |
-| 投影 | outbox 派发、关系/群成员/账号投影与对账 | `service/projection`、`mapper/projection`、`entity/DomainEvent` |
-| 历史限流插件 | 仅 legacy Turms 模式；账号默认 60 初始 + 1/秒，会话默认 20 初始 + 1/3秒 | `mondchat-turms-plugin` |
-| Turms 客户端 | Admin API 与凭据签发 | `client/turms`、`service/turms` |
 
 ## 接口面
 
@@ -40,4 +37,4 @@
 - 登录 JWT 7 天并可滑动续期；Dispatch 验签同样检查 issuer `mondchat`、audience `mondchat-client`、`sub` 与 `exp`。
 - 密码用 bcrypt；agent 密钥用确定性 HMAC-SHA256 + pepper。PG 不存任何明文凭据。
 - 冻结账号仍可登录和读取，可上报已读，但不能发消息或发起好友申请；失败分别回 `403 account_frozen`。
-- `POST /api/sessions` 下发 `dispatch.gateway_url` 与 `dispatch.credential`（登录 JWT 或 agent JWT）；旧 `turms` 字段只在 legacy 模式出现。
+- `POST /api/sessions` 下发 `dispatch.gateway_url` 与 `dispatch.credential`（登录 JWT 或 agent JWT）。

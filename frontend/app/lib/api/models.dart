@@ -426,7 +426,7 @@ class Paged<T> {
   final int total;
 }
 
-/// #19 发言的响应：201 只表示 Turms 已落库并接下投递。
+/// #19 发言的响应：201 只表示消息已提交到 PG，投递由提交后通知异步进行。
 class BlocklistItem {
   const BlocklistItem({
     required this.accountId,

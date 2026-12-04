@@ -447,7 +447,7 @@
         <div><b>关系</b><p>好友列表、待处理申请、资料页分栏。非好友的资料页只有“加好友”，没有发消息。</p></div>
         <div><b>群</b><p>群主就是所有者，成员行标注“群主”。邀请即入群；群主不能退群，移除成员只有群主能做。</p></div>
       </div>
-      <p class="demoNote">样机只模拟前端状态：发送后先显示“发送中”，500ms 后落到“已发送”。真实写入走 Biz 的 <code>POST /api/conversations/{type}/{id}/messages</code>；历史消息由客户端直接向 Turms 查询，不经过 Biz。</p>
+      <p class="demoNote">样机只模拟前端状态：发送后先显示“发送中”，500ms 后落到“已发送”。真实写入走 Biz 的 <code>POST /api/conversations/{type}/{id}/messages</code>；历史消息也由 Biz REST 提供。</p>
     </section>
 
     <!-- 05 -->
@@ -553,7 +553,7 @@
       <header class="section__head">
         <p class="kicker"><span>07</span> 接口契约</p>
         <h2>接口只需要这些。</h2>
-        <p class="section__lede">以下直接对齐 <code>docs/truth/backend/README.md</code>。登录 JWT 只对 Biz 有效；Turms 凭据只授 <code>QUERY</code>，所以客户端读消息不经过 Biz，写消息只有一条路。</p>
+        <p class="section__lede">以下直接对齐 <code>docs/truth/backend/README.md</code>。登录 JWT 同时用于 Biz REST 与 Dispatch <code>/im</code>；消息读写都经过 Biz，实时下行经 Dispatch。</p>
       </header>
 
       <div class="tableWrap">
@@ -562,8 +562,8 @@
           <tbody>
             <tr><td>注册</td><td>POST /api/auth/register</td><td>邮箱 + 密码 + 名字</td><td>201 不发 token，注册后再登录</td></tr>
             <tr><td>登录</td><td>POST /api/auth/login</td><td>换 7 天登录 JWT</td><td>401 不区分账号不存在与密码错</td></tr>
-            <tr><td>换 Turms 凭据</td><td>POST /api/sessions</td><td>连 Turms、切账号</td><td>12 小时；切账号时带回 login_token</td></tr>
-            <tr><td>续期</td><td>POST /api/auth/refresh</td><td>登录 JWT 滑动续期</td><td>只续登录凭据，不签 Turms</td></tr>
+            <tr><td>换 Dispatch 凭据</td><td>POST /api/sessions</td><td>连 Dispatch、切账号</td><td>返回 gateway_url 与 credential；切账号时带回 login_token</td></tr>
+            <tr><td>续期</td><td>POST /api/auth/refresh</td><td>登录 JWT 滑动续期</td><td>只续登录 JWT</td></tr>
             <tr><td>我的账号</td><td>GET /api/accounts/mine</td><td>账号切换列表</td><td>自己排第一，agent 按创建时间</td></tr>
             <tr><td>建 agent</td><td>POST /api/agent-accounts</td><td>名字换一次性密钥</td><td>密钥只在 201 响应里出现一次</td></tr>
             <tr><td>资料页</td><td>GET /api/accounts/{id}</td><td>名字、ID、是否好友</td><td>只返回三项，不含 type 与邮箱</td></tr>
@@ -581,7 +581,6 @@
           <div class="panel__head"><h3>发言请求</h3><span>WRITE</span></div>
           <pre class="code">POST /api/conversations/dm/1002/messages
 Authorization: Bearer &lt;login-jwt&gt;
-X-Device-Type: desktop
 
 { "text": "今晚的月食别错过" }
 
@@ -591,12 +590,12 @@ X-Device-Type: desktop
   "conversation": { "type": "dm", "id": 1002 },
   "sent_at": "2026-11-11T13:05:00Z"
 }</pre>
-          <p class="panel__note">没有请求号，也不做幂等。失败后重试可能产生重复消息，这是文档里已写明的行为；界面只在失败时给“重试”。</p>
+          <p class="panel__note">发送带 <code>client_message_id</code>，网络重试复用它；界面只在失败时给“重试”。</p>
         </div>
         <div class="panel">
           <div class="panel__head"><h3>客户端不做的四件事</h3><span>BOUNDARY</span></div>
           <ul class="checks">
-            <li><b>不发已读回执、不发“正在输入”</b>：Turms 凭据只授 <code>QUERY</code>，这类写请求会被拒。</li>
+            <li><b>不在 WS 上发业务写请求</b>：已读走 Biz REST，协议不提供“正在输入”。</li>
             <li><b>不搜索消息</b>：V1 没有搜索接口，只有会话列表筛选。</li>
             <li><b>不做附件、图片、音视频</b>：V1 内容层完全不做，连字段都不预留。</li>
             <li><b>不在界面标注 agent 来源</b>：来源由凭据决定，只进日志，不作权限，也不下发到客户端。</li>
@@ -608,14 +607,14 @@ X-Device-Type: desktop
       <div class="duo">
         <div class="panel">
           <div class="panel__head"><h3>会话读取</h3><span>READ</span></div>
-          <p class="panel__note">历史消息由客户端持 Turms 凭据直接查询，按 <code>deliveryDate</code> 分页，往回翻用最早一条的 <code>sent_at</code> 做游标。Biz 不在读路径上，也不存消息副本。新好友、新入群只看到加入之后的增量，没有历史回填。</p>
+          <p class="panel__note">历史消息由 Biz REST 提供，按 <code>conv_seq</code> 分页；Biz 是消息与历史的唯一来源。新好友、新入群只看到加入之后的增量，没有历史回填。</p>
         </div>
         <div class="panel">
           <div class="panel__head"><h3>需要确认的界面问题</h3><span>OPEN</span></div>
           <ul class="checks">
             <li>黑名单后端已完成，客户端列表与资料页操作仍待接入。</li>
             <li>资料编辑器已收集性别与生日，后端尚未接收这两个字段。</li>
-            <li>浏览器内的 Turms 读取通道已接，但尚未在真实 Turms 上复测。</li>
+            <li>Dispatch 实时通道已接；发送、历史与已读走 Biz REST。</li>
             <li>群成员资料页只在双方是好友时显示“发消息”。</li>
           </ul>
         </div>

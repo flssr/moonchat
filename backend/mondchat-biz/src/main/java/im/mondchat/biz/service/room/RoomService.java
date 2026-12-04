@@ -6,14 +6,14 @@ import im.mondchat.biz.dto.room.RoomResponses;
 
 /**
  * 群与成员的行为（docs/truth/architecture.md、docs/truth/backend/room.md）：群与成员的真相在 PG，
- * Turms 里的群与成员只是投影。成员操作只有真人能做，`agent` 来源在五条写接口上一律 403。
+ * 成员操作只有真人能做，`agent` 来源在五条写接口上一律 403。
  */
 public interface RoomService {
 
-    /** #12 建群：一个事务写群、群主的成员行与镜像行，然后投影。 */
+    /** #12 建群：一个事务写群、群主的成员行与镜像行。 */
     RoomResponses.CreateResponse create(CurrentAccount me, RoomRequests.CreateRequest request);
 
-    /** #13 我加入的群：读 `account_room`，不读 Turms 的群列表。 */
+    /** #13 我加入的群：读 `account_room`。 */
     RoomResponses.ListResponse mine(CurrentAccount me);
 
     /** #13.1 按群号搜群：只回预览，不要求是成员；群号即 `room_id`。 */

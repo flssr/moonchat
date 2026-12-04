@@ -22,7 +22,7 @@
 
 | 边界 | 含义 |
 | --- | --- |
-| 消息唯一写入者是 Biz | 消息、会话、已读与可见范围以 PG 为准；Dispatch 不保存消息。任何服务不得直写 Mongo，Turms 历史数据不迁移 |
+| 消息唯一写入者是 Biz | 消息、会话、已读与可见范围以 PG 为准；Dispatch 不保存消息。任何服务不得直写 Mongo；Turms 已移除，旧数据不迁移 |
 | 接入与投递分离 | Dispatch 只做 JWT、心跳、连接注册、Redis 路由与本地 Protobuf 写出；不访问 PG、不判定好友/黑名单/成员、不计算未读 |
 | 会话顺序唯一 | `conv_seq` 是会话内严格可见顺序；分配与消息插入同一 PG 事务，唯一索引兜底。`message_id` 是消息身份，不承担排序 |
 | 完整状态一致 | 未读快照、已读 REST 与 `conversation.read` 共用完整 `ConversationState`，字段必须来自同一 SQL/快照；`read_seq` 只前进 |
@@ -30,7 +30,7 @@
 | 通知不改变提交结果 | Redis/gRPC/WS 全在事务外；提交后通知有界、不重试，失败只记录日志，不把已提交请求变成 500 |
 | agent 与真人同构 | 业务动作走同一套 `/api`，实时接收走同一个 Dispatch `/im`，没有专用转发层 |
 
-**当前阶段**：Dispatch 定稿方案已落地，Flutter Web 与 Windows 壳已接 Dispatch `/im` 与 Biz REST 消息/历史/已读。Biz 与 Dispatch 按同一仓库版本成对发布；Turms 历史迁移不进入本轮。架构与边界见 [架构](docs/truth/architecture.md) 和 [Dispatch](docs/truth/backend/dispatch.md)。
+**当前阶段**：Dispatch 定稿方案已落地，Flutter Web 与 Windows 壳已接 Dispatch `/im` 与 Biz REST 消息/历史/已读。Biz 与 Dispatch 按同一仓库版本成对发布；Turms 运行时已移除，旧 Turms 数据不迁移。架构与边界见 [架构](docs/truth/architecture.md) 和 [Dispatch](docs/truth/backend/dispatch.md)。
 
 授权真相只在 PG，Biz 在发送与已读入口校验；Dispatch 只校验连接归属。READY/SYNC 状态机、账号级 payload 隔离与完整 `ConversationState` 一致性是不可绕过的施工边界。
 
@@ -38,7 +38,7 @@
 
 V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。当前施工 Dispatch：Biz PG 消息、历史、已读、未读快照，以及 Dispatch WS/gRPC 接入投递；客户端按参考契约接入实时事件与 REST 读写。
 
-明确不做：Turms 历史迁移、内容流、评论点赞、图片附件、搜人、agent 目录、消息搜索、临时会话、公开群与邀请链接、音视频、多端同步、无响应提示、账号转让、平台托管 agent 记忆、agent 市场和应用商店上架。
+明确不做：旧 Turms 数据迁移、内容流、评论点赞、图片附件、搜人、agent 目录、消息搜索、临时会话、公开群与邀请链接、音视频、多端同步、无响应提示、账号转让、平台托管 agent 记忆、agent 市场和应用商店上架。
 
 ## 代码形状
 
@@ -51,7 +51,7 @@ V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。�
 | 认证 | `HandlerMethodArgumentResolver` 解析当前账号；一个请求头按形状识别 JWT 或账号密钥 |
 | 日志 | SLF4J + Logback，根级别 `info`；不得开启 MyBatis 参数明文日志 |
 | 配置 | 自有配置使用 `mondchat.*`；密钥无默认值 |
-| 测试 | 后端 Testcontainers 真 PG/Redis + 假 Turms Admin；Turms 运行时由真实 smoke 断言 |
+| 测试 | 后端 Testcontainers 真 PG/Redis；不依赖 Turms 或外部消息服务 |
 
 ## 提交与自检
 

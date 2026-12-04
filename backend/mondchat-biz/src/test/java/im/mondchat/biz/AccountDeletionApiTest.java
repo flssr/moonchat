@@ -9,13 +9,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import im.mondchat.biz.service.projection.ProjectionDispatcher;
-import im.mondchat.biz.service.projection.ProjectionEvents;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Instant;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -23,21 +20,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** #81 注销后端：硬删、级联 agent、关系清理、旧凭据失效与 Turms outbox。 */
-@SpringBootTest(properties = {"mondchat.turms.enabled=true", "mondchat.projection.enabled=true"})
+/** #81 注销后端：硬删、级联 agent、关系清理与旧凭据失效。 */
 class AccountDeletionApiTest extends ApiTestSupport {
-
-    @Autowired
-    ProjectionDispatcher dispatcher;
-
-    @Autowired
-    ProjectionEvents projectionEvents;
 
     @Autowired
     StringRedisTemplate redis;
@@ -55,12 +44,6 @@ class AccountDeletionApiTest extends ApiTestSupport {
         assertAccountRowsAbsent(me.accountId());
         assertAccountRowsAbsent(agent.accountId());
         assertAccountRowsAbsent(nestedAgentId);
-        assertThat(jdbc.queryForObject("""
-                select count(*) from domain_event
-                where event_type = 'account.created' and aggregate_id in (?, ?, ?)
-                """, Long.class, Long.toString(me.accountId()), Long.toString(agent.accountId()),
-                Long.toString(nestedAgentId))).isZero();
-        projectionEvents.accountCreated(me.accountId(), "late event must not revive");
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -87,14 +70,6 @@ class AccountDeletionApiTest extends ApiTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
                 .andExpect(status().isUnauthorized());
         deleteAccount(me.token(), "secret123").andExpect(status().isUnauthorized());
-
-        dispatchUntilAccountDeleted(me.accountId());
-        dispatchUntilAccountDeleted(agent.accountId());
-        dispatchUntilAccountDeleted(nestedAgentId);
-        assertThat(TestStack.TURMS_ADMIN.lastDeleteUserQuery()).contains("deleteLogically=false");
-        assertThat(TestStack.TURMS_ADMIN.hasUser(me.accountId())).isFalse();
-        assertThat(TestStack.TURMS_ADMIN.hasUser(agent.accountId())).isFalse();
-        assertThat(TestStack.TURMS_ADMIN.hasUser(nestedAgentId)).isFalse();
     }
 
     @Test
@@ -105,9 +80,6 @@ class AccountDeletionApiTest extends ApiTestSupport {
         long roomId = createRoom(other);
         addMember(other, roomId, me.accountId());
         addMember(other, roomId, agent.accountId());
-        Long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
-                Long.class, roomId);
-        assertThat(turmsGroupId).isNotNull();
 
         mockMvc.perform(post("/api/friendships")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
@@ -154,12 +126,6 @@ class AccountDeletionApiTest extends ApiTestSupport {
                 Long.class, me.accountId(), agent.accountId())).isZero();
         assertThat(jdbc.queryForObject("select owner_account_id from room_info where id = ?",
                 Long.class, roomId)).isEqualTo(other.accountId());
-
-        dispatchUntilAccountDeleted(me.accountId());
-        dispatchUntilAccountDeleted(agent.accountId());
-        assertThat(TestStack.TURMS_ADMIN.membersOf(turmsGroupId)).containsExactly(other.accountId());
-        assertThat(TestStack.TURMS_ADMIN.hasUser(me.accountId())).isFalse();
-        assertThat(TestStack.TURMS_ADMIN.hasUser(agent.accountId())).isFalse();
     }
 
     @Test
@@ -299,72 +265,6 @@ class AccountDeletionApiTest extends ApiTestSupport {
         assertAccountRowsAbsent(me.accountId());
     }
 
-    @Test
-    void 退群事件先失败而用户删除成功后可重试清理() throws Exception {
-        Caller me = newCaller();
-        Caller owner = newCaller();
-        long roomId = createRoom(owner);
-        addMember(owner, roomId, me.accountId());
-        Long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
-                Long.class, roomId);
-        TestStack.TURMS_ADMIN.failNext("DELETE", "/groups/members", 500);
-
-        deleteAccount(me.token(), "secret123").andExpect(status().isNoContent());
-        dispatcher.dispatchPending();
-
-        assertThat(TestStack.TURMS_ADMIN.hasUser(me.accountId())).isFalse();
-        assertThat(TestStack.TURMS_ADMIN.membersOf(turmsGroupId)).contains(me.accountId());
-        Map<String, Object> event = jdbc.queryForMap("""
-                select id, attempt_count, processed_at from domain_event
-                where aggregate_type = 'room_member' and aggregate_id = ?
-                order by id desc limit 1
-                """, roomId + ":" + me.accountId());
-        assertThat(event.get("processed_at")).isNull();
-        assertThat(((Number) event.get("attempt_count")).intValue()).isEqualTo(1);
-
-        jdbc.update("update domain_event set next_attempt_at = now() where id = ?", event.get("id"));
-        for (int i = 0; i < 30; i++) {
-            dispatcher.dispatchPending();
-            Map<String, Object> current = jdbc.queryForMap("""
-                    select attempt_count, processed_at from domain_event where id = ?
-                    """, event.get("id"));
-            if (current.get("processed_at") != null) {
-                break;
-            }
-        }
-        assertThat(TestStack.TURMS_ADMIN.membersOf(turmsGroupId)).doesNotContain(me.accountId());
-    }
-
-    @Test
-    void Turms删除失败由outbox重试且旧事件不会复活账号() throws Exception {
-        Caller me = newCaller();
-        TestStack.TURMS_ADMIN.respondWith(500);
-
-        deleteAccount(me.token(), "secret123").andExpect(status().isNoContent());
-        Map<String, Object> failed = dispatchUntilAccountDeleted(me.accountId());
-        assertThat(failed.get("processed_at")).isNull();
-        assertThat(((Number) failed.get("attempt_count")).intValue()).isEqualTo(1);
-        assertThat(TestStack.TURMS_ADMIN.hasUser(me.accountId())).isTrue();
-
-        TestStack.TURMS_ADMIN.reset();
-        jdbc.update("update domain_event set next_attempt_at = now() where id = ?", failed.get("id"));
-        Map<String, Object> recovered = null;
-        for (int i = 0; i < 30; i++) {
-            dispatcher.dispatchPending();
-            recovered = jdbc.queryForMap("""
-                    select id, event_type, attempt_count, processed_at
-                    from domain_event
-                    where aggregate_type = 'account' and aggregate_id = ?
-                    order by id desc limit 1
-                    """, Long.toString(me.accountId()));
-            if (recovered.get("processed_at") != null) {
-                break;
-            }
-        }
-        assertThat(recovered.get("processed_at")).isNotNull();
-        assertThat(TestStack.TURMS_ADMIN.hasUser(me.accountId())).isFalse();
-    }
-
     private Caller callerWithEmail(String email) throws Exception {
         String body = register(email, "secret123", "注销测试");
         long accountId = ((Number) JsonPath.read(body, "$.account_id")).longValue();
@@ -409,24 +309,4 @@ class AccountDeletionApiTest extends ApiTestSupport {
                 Long.class, accountId)).isZero();
     }
 
-    private Map<String, Object> dispatchUntilAccountDeleted(long accountId) {
-        Map<String, Object> event = null;
-        for (int i = 0; i < 30; i++) {
-            dispatcher.dispatchPending();
-            event = jdbc.queryForMap("""
-                    select id, event_type, attempt_count, processed_at
-                    from domain_event
-                    where aggregate_type = 'account' and aggregate_id = ?
-                      and event_type = 'account.deleted'
-                    order by id desc limit 1
-                    """, Long.toString(accountId));
-            boolean settled = "account.deleted".equals(event.get("event_type"))
-                    && (event.get("processed_at") != null
-                    || ((Number) event.get("attempt_count")).intValue() > 0);
-            if (settled) {
-                return event;
-            }
-        }
-        return event;
-    }
 }

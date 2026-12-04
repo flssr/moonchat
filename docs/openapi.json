@@ -525,13 +525,6 @@
             "type" : "integer",
             "format" : "int64"
           }
-        }, {
-          "name" : "X-Device-Type",
-          "in" : "header",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
         } ],
         "requestBody" : {
           "content" : {
@@ -1004,27 +997,9 @@
           "dispatch" : {
             "$ref" : "#/components/schemas/Dispatch"
           },
-          "turms" : {
-            "$ref" : "#/components/schemas/Turms"
-          },
           "expires_at" : {
             "type" : "string",
             "format" : "date-time"
-          }
-        }
-      },
-      "Turms" : {
-        "type" : "object",
-        "properties" : {
-          "user_id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "credential" : {
-            "type" : "string"
-          },
-          "gateway_url" : {
-            "type" : "string"
           }
         }
       },
@@ -1433,9 +1408,6 @@
           "joined_at" : {
             "type" : "string",
             "format" : "date-time"
-          },
-          "turms_group_id" : {
-            "type" : "string"
           }
         }
       },

@@ -10,7 +10,7 @@
 | 窗口 | 浏览器标签页 | 无边框窗口，自定义 32px 标题栏（`lib/title_bar.dart`） |
 
 两端的帧编解码、READY/SYNC 状态机与重连都在共享包 `lib/dispatch/` 与 `AppState` 里；
-桌面不再维护第二套 Turms 协议实现。消息发送、历史与已读走 Biz REST。
+桌面只维护 Dispatch 实时通道。消息发送、历史与已读走 Biz REST。
 
 窗口由 `window_manager` 的 `TitleBarStyle.hidden` 去掉系统标题栏；`DesktopTitleBar` 负责
 拖动、双击最大化、最小化/最大化/关闭。登录页传 `edgeToEdge: true`，表单与舞台铺满客户区，

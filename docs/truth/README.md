@@ -14,7 +14,6 @@
 - [账号与认证](./backend/identity.md)
 - [好友与黑名单](./backend/friendship.md)
 - [群与成员](./backend/room.md)
-- [历史 Turms 投影（非新消息链路）](./backend/projection.md)
 - [消息、历史与已读](./backend/messaging.md)
 - [Dispatch 接入与投递](./backend/dispatch.md)
 - [持久层与数据](./backend/persistence.md)

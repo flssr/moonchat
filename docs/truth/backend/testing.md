@@ -1,6 +1,6 @@
 # 测试与验证
 
-后端测试使用 Testcontainers 启动真 PostgreSQL 与 Redis；不依赖 Docker 的单元测试覆盖纯状态、协议和拒绝策略。Turms Admin 的历史测试由 JDK `HttpServer` 假服务替代，真实 Turms smoke 只服务 legacy 兼容模式。
+后端测试使用 Testcontainers 启动真 PostgreSQL 与 Redis；不依赖 Docker 的单元测试覆盖纯状态、协议和拒绝策略。测试不启动 Turms 或任何外部消息服务。
 
 ## Dispatch 验收底线
 

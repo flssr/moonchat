@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 彻底移除 Turms 运行时与生产残留
+
+2026-12-04 21:20 CST   [2026-12-04 13:20 UTC]
+
+决策：从仓库删除 Turms 子模块、Turms 限流插件、Admin 客户端、投影 outbox、legacy 凭据/已读分支、`infra/turms` 编排与 smoke，以及对应测试；新增 V10 迁移删除 `domain_event`、`account.turms_sync_state`、`room_info.turms_group_id/turms_sync_state`，保留账号、群、成员与消息等业务行。CD 在部署前幂等清理服务器 `/opt/mondchat/.env` 中的 Turms 变量、Turms JWT 密钥、旧 Turms/Mongo 容器、镜像与 Mongo 卷，并删除旧 GHCR Turms 包；PG/Redis 数据卷不动。
+
+原因：`8f6153da` 已定稿自有 Dispatch，Turms 不再在运行链路；保留 legacy 双轨会让配置、测试与部署继续为不存在的能力付费，也会让服务器残留卷和镜像继续占用空间。V10 只删除 Turms 专用结构，不触碰业务数据；PG 仍是消息与业务真相。
+
 ## Biz 与 Dispatch 共用 Redis DB0
 
 2026-12-04 05:45 CST   [2026-12-03 21:45 UTC]

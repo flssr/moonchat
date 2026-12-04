@@ -33,7 +33,7 @@ class ApiException implements Exception {
   String get displayText {
     switch (code) {
       case 'validation_failed':
-        // `field` 是契约里的字段名（可能是 `X-Device-Type` 这种头名），不直接给用户看。
+        // `field` 是契约里的字段名，不直接给用户看。
         return '有一项输入不合法，请检查后重试';
       case 'unauthenticated':
         return '邮箱或密码不对';
@@ -41,8 +41,6 @@ class ApiException implements Exception {
         return '密码不正确';
       case 'owner_cannot_delete_account':
         return '群主不能注销账号（V1 没有转让或解散）';
-      case 'projection_disabled':
-        return '服务暂时不可用，请重试';
       case 'forbidden':
         return '这个动作当前账号没有权限';
       case 'account_frozen':

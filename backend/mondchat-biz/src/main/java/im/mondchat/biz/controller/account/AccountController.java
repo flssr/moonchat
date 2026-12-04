@@ -41,14 +41,14 @@ public class AccountController {
         return accountService.updateProfile(me, request);
     }
 
-    /** 头像单独一条路由：资料保存是全量 `PUT`，把头像塞进去会让选头像顺带提交昵称（触发 Turms 改名）。 */
+    /** 头像单独一条路由：资料保存是全量 `PUT`，把头像塞进去会让选头像顺带提交昵称。 */
     @PutMapping("/me/avatar")
     public AccountResponses.AvatarResponse updateAvatar(CurrentAccount me,
             @Valid @RequestBody AccountRequests.AvatarRequest request) {
         return accountService.updateAvatar(me, request);
     }
 
-    /** 硬删真人账号及其名下 agent；远端 Turms 清理由 account.deleted outbox 重试。 */
+    /** 硬删真人账号及其名下 agent 与 PG 关联数据。 */
     @DeleteMapping("/me")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteMe(CurrentAccount me,

@@ -95,7 +95,7 @@ selftest.mjs          假 ctx + 假 WebSocket，覆盖收/发/会话/设置/提�
 **提交与文档**
 
 - 提交用中文陈述句，一次提交只做一件事；
-- 行为变化同步本 README；若触及平台边界（Biz 的写入口、Turms 凭据、agent 收消息口径），同时改 `docs/truth` 并只在 `docs/history` 追加；
+- 行为变化同步本 README；若触及平台边界（Biz 的写入口、Dispatch 凭据、agent 收消息口径），同时改 `docs/truth` 并只在 `docs/history` 追加；
 - 不提交密钥、`node_modules`、临时探针脚本。
 
 **改完怎么验**
@@ -116,7 +116,7 @@ node mock-onebot.mjs --port 6700
 # 另一个窗口：把插件配置的 bridge 指到 ws://127.0.0.1:6700
 ```
 
-mock 起来后按提示在终端输入：`p <文本>` 发私聊，`g <文本>` 发群聊，`q` 退出。`--interval 5000` 可以每 5 秒自动发一条；`--text` 起来后先发一条。它只实现插件用到的动作和事件，不连 Turms，也不写数据库。
+mock 起来后按提示在终端输入：`p <文本>` 发私聊，`g <文本>` 发群聊，`q` 退出。`--interval 5000` 可以每 5 秒自动发一条；`--text` 起来后先发一条。它只实现插件用到的动作和事件，不连真实平台服务，也不写数据库。
 
 自动化联调：`node ws-integration.test.mjs` 会起 mock 桥、真实连上插件的 bridge 客户端，走一遍消息入队、人格注入、短期/长期记忆、压缩、`mondchat_recall`、发言和人格编辑路由；不需要 DSH 或 IM。
 

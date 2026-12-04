@@ -36,8 +36,7 @@ springdoc:
 # 自有配置：给 im-facade 与登录凭据用，命名与前缀对应 docs/truth/architecture.md。
 mondchat:
   message:
-    # 默认只写 PG 并经 Dispatch 通知；旧 Turms REST 代发仅在显式兼容时打开。
-    pg-enabled: ${MONDCHAT_MESSAGE_PG_ENABLED:true}
+    # 消息只写 PG，并经 Dispatch 通知。
     dedupe-ttl: ${MONDCHAT_MESSAGE_DEDUPE_TTL:10m}
   dispatch:
     # 内部 gRPC 目标；客户端 WS 地址随 /api/sessions 返回。
@@ -47,28 +46,6 @@ mondchat:
     queue-capacity: ${MONDCHAT_DISPATCH_QUEUE_CAPACITY:256}
     timeout: ${MONDCHAT_DISPATCH_TIMEOUT:2s}
     max-channels: ${MONDCHAT_DISPATCH_MAX_CHANNELS:16}
-  turms:
-    # 生产四容器不启用 Turms；旧 client/projection 代码保留供显式兼容。
-    enabled: ${MONDCHAT_TURMS_ENABLED:false}
-    # Turms Admin REST（建用户 / 建群 / 代发）。本地编排固定 turms/turms。
-    admin-url: ${MONDCHAT_TURMS_ADMIN_URL:http://localhost:8510}
-    admin-username: ${MONDCHAT_TURMS_ADMIN_USERNAME:turms}
-    admin-password: ${MONDCHAT_TURMS_ADMIN_PASSWORD:turms}
-    # 客户端连 /im 的地址：生产是反代域名下的 /im，本地跳过是复用冒烟覆盖文件的 20510。
-    gateway-url: ${MONDCHAT_TURMS_GATEWAY_URL:ws://localhost:20510}
-    # 与 turms-gateway 共享的 HMAC 密钥文件（Turms 只支持从文件读密钥）。
-    jwt-secret-file: ${MONDCHAT_JWT_SECRET_FILE:}
-    # 客户端 Turms 凭据时长，界面契约见 docs/truth/backend/identity.md。
-    credential-ttl: 12h
-    # 群投影重放器的扫描间隔（未确认：只为了「失败的群最多晚半分钟收敛」）。
-    replay-interval: ${MONDCHAT_TURMS_REPLAY_INTERVAL:30s}
-    # 客户端直写开关：默认关闭时只签 QUERY（与切换前一致）；打开后按账号状态签两套 statements。
-    # 必须与 `allow-send-messages-to-stranger=false` 同一次切换（docs/truth/backend/identity.md）。
-    write-credential-enabled: ${MONDCHAT_TURMS_WRITE_CREDENTIAL_ENABLED:false}
-    # Turms 卡死时不能让 Admin 调用无限占线程：超时走既有 catch 回 503，派发器照常退避重试。
-    http:
-      connect-timeout: ${MONDCHAT_TURMS_HTTP_CONNECT_TIMEOUT:2s}
-      read-timeout: ${MONDCHAT_TURMS_HTTP_READ_TIMEOUT:5s}
   auth:
     # 登录 JWT 自签自验；Dispatch 使用同一 issuer/audience 验签。
     jwt-secret: ${MONDCHAT_AUTH_JWT_SECRET}
@@ -84,11 +61,3 @@ mondchat:
     conversation-per-minute: ${MONDCHAT_LIMIT_CONVERSATION_PER_MINUTE:20}
     # 注销是 destructive 操作：按账号限制密码确认次数，包含失败尝试。
     account-deletion-per-minute: ${MONDCHAT_LIMIT_ACCOUNT_DELETION_PER_MINUTE:5}
-  projection:
-    # PG → Turms 读模型的投影（docs/truth/backend/projection.md）。
-    # 默认关：P1 只累积事件、不派发，进入 P2 验证 Turms 判定时再打开（打开会一次性派发积压）。
-    enabled: ${MONDCHAT_PROJECTION_ENABLED:false}
-    dispatch-interval-ms: ${MONDCHAT_PROJECTION_DISPATCH_INTERVAL_MS:2000}
-    batch-size: ${MONDCHAT_PROJECTION_BATCH_SIZE:100}
-    # 每天 03:00 对账一次；对账只修 Turms，永不反写 PG。
-    reconcile-cron: ${MONDCHAT_PROJECTION_RECONCILE_CRON:0 0 3 * * *}
