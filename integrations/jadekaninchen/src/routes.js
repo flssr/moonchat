@@ -8,6 +8,7 @@ const PERSONAS_PATH = '/api/mondchat/personas'
 const MEMORY_PATH = '/api/mondchat/memory'
 const MOOD_PATH = '/api/mondchat/mood'
 const LOG_PATH = '/api/mondchat/log'
+const SECRETS_PATH = '/api/mondchat/secrets'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
     status,
@@ -42,6 +43,17 @@ export function registerRoutes(ctx, service, { log = () => {} } = {}) {
         } catch (error) {
             log('读取状态失败：', error.message)
             return json({ error: String(error.message ?? error) }, 500)
+        }
+    })
+
+    // 密钥只写 /mondchat/secrets.json，不进 profile patch。
+    register(SECRETS_PATH, ['POST'], async (request) => {
+        const body = await readBody(request)
+        try {
+            return json({ secrets: service.setSecrets(body) })
+        } catch (error) {
+            log('保存密钥失败：', error.message)
+            return json({ error: String(error.message ?? error) }, 400)
         }
     })
 

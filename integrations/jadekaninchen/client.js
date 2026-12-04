@@ -13,6 +13,7 @@ window.__ModuleLoader__.load({
     const MEMORY = '/api/mondchat/memory'
     const MOOD = '/api/mondchat/mood'
 const LOG = '/api/mondchat/log'
+const SECRETS = '/api/mondchat/secrets'
     const PANEL_ID = 'jadekaninchen'
 
     const DICTS = {
@@ -97,6 +98,13 @@ const LOG = '/api/mondchat/log'
     logHint: 'Everything the plugin logs is written to a file; export it as .log.',
     logBadge: 'file',
     logExport: 'Download .log',
+    secretsTitle: 'Keys',
+    secretsDesc: 'The bridge token and account key live in a local file, never in the profile patch.',
+    accountKey: 'Account key',
+    accessToken: 'Bridge access token',
+    secretsSave: 'Save keys',
+    secretsSet: 'set',
+    secretsUnset: 'not set',
         moodReason: 'because {reason}',
         moodValue: '{value} / 100',
         moodBright: 'Super happy',
@@ -213,6 +221,13 @@ const LOG = '/api/mondchat/log'
     logHint: '插件记下的每一行都会落到文件，可以导出成 .log。',
     logBadge: '文件',
     logExport: '导出 .log',
+    secretsTitle: '密钥',
+    secretsDesc: '桥的 accessToken 与账号密钥存在本机文件里，不写进 profile patch。',
+    accountKey: '账号密钥',
+    accessToken: '桥 accessToken',
+    secretsSave: '保存密钥',
+    secretsSet: '已设置',
+    secretsUnset: '未设置',
         moodReason: '因为{reason}',
         moodValue: '{value} / 100',
         moodBright: '超开心',
@@ -519,6 +534,7 @@ const LOG = '/api/mondchat/log'
       const [memoryError, setMemoryError] = React.useState('')
       const [moodBusy, setMoodBusy] = React.useState(false)
       const [moodError, setMoodError] = React.useState('')
+      const [secretDraft, setSecretDraft] = React.useState({ accountKey: '', accessToken: '' })
       const memoryInput = React.useRef(null)
       const loadedPersona = React.useRef('')
 
@@ -824,6 +840,43 @@ const LOG = '/api/mondchat/log'
             href: `${LOG}?download=1`,
             download: 'jadekaninchen.log',
           }, t('logExport'))))
+
+      const secretsCard = h(Card, {
+        title: t('secretsTitle'),
+        desc: t('secretsDesc'),
+        right: h('span', { className: cx('jk-badge', data.secrets?.hasAccountKey ? 'ok' : '') },
+          data.secrets?.hasAccountKey ? t('secretsSet') : t('secretsUnset')),
+      },
+        h('div', { className: 'jk-form' },
+          h(Field, { label: t('accountKey'), hint: data.secrets?.accountKey || t('secretsUnset') },
+            h('input', {
+              className: 'jk-input',
+              type: 'password',
+              value: secretDraft.accountKey,
+              onChange: (event) => setSecretDraft({ ...secretDraft, accountKey: event.target.value }),
+            })),
+          h(Field, { label: t('accessToken'), hint: data.secrets?.accessToken || t('secretsUnset') },
+            h('input', {
+              className: 'jk-input',
+              type: 'password',
+              value: secretDraft.accessToken,
+              onChange: (event) => setSecretDraft({ ...secretDraft, accessToken: event.target.value }),
+            }))),
+        h('div', { className: 'jk-actions' },
+          h(Btn, {
+            kind: 'primary',
+            disabled: busy !== '' || (!secretDraft.accountKey && !secretDraft.accessToken),
+            onClick: () => run('secrets', async () => {
+              const saved = await post(SECRETS, {
+                accountKey: secretDraft.accountKey,
+                accessToken: secretDraft.accessToken,
+              })
+              setSecretDraft({ accountKey: '', accessToken: '' })
+              return saved
+            }),
+          }, busy === 'secrets' ? t('busy') : t('secretsSave')),
+          h('span', { className: 'jk-note' }, data.secrets?.file || '')),
+      )
 
       const bridgeCard = h(Card, {
         title: t('bridge'),
@@ -1190,6 +1243,7 @@ const LOG = '/api/mondchat/log'
           memoryCard,
           h('div', { className: 'jk-grid' },
             bridgeCard,
+            secretsCard,
             moodCard,
             logCard,
             settingsCard,

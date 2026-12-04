@@ -139,6 +139,7 @@ mock 起来后按提示在终端输入：`p <文本>` 发私聊，`g <文本>` �
 - 主动话题闸门、安静时段、模型、工作目录、心情开关与模型判定开关、报错提醒档位；
 - 三层记忆的计数，以及长期事实的 JSON 导入入口；
 - 日志卡：一键导出 `.log`（内容就是 `$DSH_HOME/mondchat/jadekaninchen.log`）；
+- 密钥卡：账号密钥与桥 accessToken 输入（只写 $DSH_HOME/mondchat/secrets.json，不进 profile patch，面板只回显末 4 位）；
 - 已接入的每个 MondChat 会话：名字、DSH 会话是否在线、还有几条待处理、最近一条消息的时间和主动话题摘要。
 
 页面每 5 秒刷新一次，数据来自 `/api/mondchat/status`（走共享 `/api` 通道，和别的插件同一套会话鉴权）。

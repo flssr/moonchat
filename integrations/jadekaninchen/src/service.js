@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { createBridgeClient } from './bridge/client.js'
 import { createLogger } from './log.js'
+import { createSecretStore, maskSecret } from './secrets.js'
 import { bridgeState, withConnection, withProcess } from './model/bridge.js'
 import {
     createConversation,
@@ -59,6 +60,7 @@ export class MondChatService {
         // 分组名就是工作区目录名：建会话时按它归组，所以默认叫 Jadekaninchen 而不是 workspace。
         this.workspace = config.workspace ?? join(this.home, 'Jadekaninchen')
         this.logger = createLogger(this.home)
+        this.secrets = createSecretStore(this.home)
         this.log = log ?? ((...args) => this.logger.info(...args))
         this.bridgeUrl = config.bridge ?? 'ws://127.0.0.1:6700'
         this.accessToken = config.accessToken ?? ''
@@ -143,7 +145,7 @@ export class MondChatService {
         this.bridge = deps.callBridge === undefined
             ? createBridgeClient({
                 url: this.bridgeUrl,
-                token: this.accessToken,
+                token: this.bridgeToken(),
                 onEvent: (event) => this.ingest(event),
                 onStatus: (connection) => {
                     this.bridgeStatus = withConnection(this.bridgeStatus, connection)
@@ -186,8 +188,10 @@ export class MondChatService {
 
     // ---- 桥进程 ----
 
-    /** 密钥只从 config 或文件读，不落日志、不进 state。 */
+    /** 密钥只从 secrets.json、config 或文件读，不落日志、不进 state。 */
     accountKey() {
+        const saved = this.secrets.read().accountKey
+        if (saved) return saved
         if (typeof this.config.accountKey === 'string' && this.config.accountKey.trim()) {
             return this.config.accountKey.trim()
         }
@@ -196,6 +200,35 @@ export class MondChatService {
         } catch {
             return ''
         }
+    }
+
+    /** 桥用的 OneBot accessToken：secrets.json 优先，profile 里的旧配置兜底。 */
+    bridgeToken() {
+        return this.secrets.read().accessToken || this.accessToken
+    }
+
+    /** 面板只看到「配没配」和末 4 位，完整密钥不回显。 */
+    secretsView() {
+        const saved = this.secrets.read()
+        const accountKey = saved.accountKey || String(this.config.accountKey ?? '')
+        const accessToken = saved.accessToken || String(this.accessToken ?? '')
+        return {
+            file: this.secrets.file,
+            accountKey: maskSecret(accountKey),
+            accessToken: maskSecret(accessToken),
+            hasAccountKey: Boolean(accountKey.trim()),
+            hasAccessToken: Boolean(accessToken.trim()),
+        }
+    }
+
+    /** 面板保存密钥：只写 secrets.json，不动 profile；桥下次启动/重连才用新值。 */
+    setSecrets(patch = {}) {
+        const clean = {}
+        if (patch.accountKey !== undefined) clean.accountKey = String(patch.accountKey ?? '').trim()
+        if (patch.accessToken !== undefined) clean.accessToken = String(patch.accessToken ?? '').trim()
+        if (Object.keys(clean).length === 0) throw new Error('没有可保存的密钥')
+        this.secrets.write(clean)
+        return this.secretsView()
     }
 
     canManageBridge() {
@@ -225,7 +258,7 @@ export class MondChatService {
                     ...process.env,
                     MONDCHAT_ACCOUNT_KEY: key,
                     MONDCHAT_API_BASE: this.apiBase,
-                    ONEBOT_ACCESS_TOKEN: this.accessToken,
+                    ONEBOT_ACCESS_TOKEN: this.bridgeToken(),
                     // 自选端口：子进程绑定的就是配置里那个地址。
                     ONEBOT_WS_HOST: this.bridgeHost,
                     ONEBOT_WS_PORT: String(this.bridgePort),
@@ -922,6 +955,7 @@ export class MondChatService {
         list.sort((a, b) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0))
         return {
             bridge: this.bridgeStatus,
+            secrets: this.secretsView(),
             controls: {
                 bridge: this.canManageBridge(),
                 inProcess: Boolean(this.subprocessHandle),
