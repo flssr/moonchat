@@ -69,14 +69,30 @@ class DesktopUpdate implements AppUpdate {
     if (!_script.existsSync()) {
       throw StateError('找不到更新器：${_script.path}');
     }
-    final File launcher = File('${_updaterDir.path}\\更新-MondChat.cmd');
-    await Process.start(
-      'cmd.exe',
-      <String>['/c', launcher.path],
+    _log('apply：script=${_script.path}');
+    // 直接起 powershell 跑脚本，不经过 cmd 批处理：
+    // 少一层解析（中文路径、chcp、pause 都不再参与），失败也只会留在 update.log 里。
+    final Process updater = await Process.start(
+      'powershell.exe',
+      <String>['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', _script.path],
       workingDirectory: _updaterDir.parent.path,
       mode: ProcessStartMode.detached,
     );
-    // 脚本会等本进程退出再覆盖文件并重启，所以这里直接收尾。
+    _log('apply：spawned pid=${updater.pid}');
+    // 给更新器一点时间接手；它会把本进程关掉，再覆盖文件并重启。
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
     exit(0);
+  }
+
+  /// 更新过程写到 `{app}\updater\update.log`，和脚本共用同一个文件，出问题能回看。
+  void _log(String line) {
+    try {
+      File('${_updaterDir.path}\\update.log').writeAsStringSync(
+        '${DateTime.now().toIso8601String()} [app] $line\n',
+        mode: FileMode.append,
+      );
+    } catch (_) {
+      // 日志写不进去不影响更新本身。
+    }
   }
 }
