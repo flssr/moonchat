@@ -12,6 +12,8 @@ window.__ModuleLoader__.load({
     const PERSONAS = '/api/mondchat/personas'
     const MEMORY = '/api/mondchat/memory'
     const MOOD = '/api/mondchat/mood'
+const LOG = '/api/mondchat/log'
+const SECRETS = '/api/mondchat/secrets'
     const PANEL_ID = 'jadekaninchen'
 
     const DICTS = {
@@ -87,6 +89,28 @@ window.__ModuleLoader__.load({
         moodDown: 'Lower',
         moodReset: 'Reset',
         moodHistory: 'Recent changes',
+    errorsMode: 'Error notices',
+    errorsHint: 'What to send into chat when something breaks. Every level still writes the log.',
+    errorsFull: 'Full message',
+    errorsCode: 'Code only',
+    errorsSilent: 'Say nothing',
+    logTitle: 'Log',
+    logHint: 'Everything the plugin logs is written to a file; export it as .log.',
+    logBadge: 'file',
+    logExport: 'Download .log',
+    balanceAmount: 'Balance',
+    balanceHint: 'What you filled in at the provider; the plugin deducts its own model calls.',
+    balanceLow: 'Warn below',
+    balanceLowHint: 'Send a direct message once the estimate drops under this.',
+    balancePrice: 'Price per million tokens',
+    balancePriceHint: 'Used to turn usage into money; leave 0 to skip cost tracking.',
+    secretsTitle: 'Keys',
+    secretsDesc: 'The bridge token and account key live in a local file, never in the profile patch.',
+    accountKey: 'Account key',
+    accessToken: 'Bridge access token',
+    secretsSave: 'Save keys',
+    secretsSet: 'set',
+    secretsUnset: 'not set',
         moodReason: 'because {reason}',
         moodValue: '{value} / 100',
         moodBright: 'Super happy',
@@ -194,6 +218,28 @@ window.__ModuleLoader__.load({
         moodDown: '低落一点',
         moodReset: '回到平常',
         moodHistory: '最近变化',
+    errorsMode: '报错提醒',
+    errorsHint: '出问题时往聊天里发什么；任何一档都会写日志。',
+    errorsFull: '完整报错',
+    errorsCode: '只发报错码',
+    errorsSilent: '不提示',
+    logTitle: '日志',
+    logHint: '插件记下的每一行都会落到文件，可以导出成 .log。',
+    logBadge: '文件',
+    logExport: '导出 .log',
+    balanceAmount: '余额',
+    balanceHint: '你自己在服务商那里看到的余额；插件只扣自己发起的模型调用。',
+    balanceLow: '低于多少提醒',
+    balanceLowHint: '估算余额低于这个数时私聊提醒一次。',
+    balancePrice: '每百万 token 单价',
+    balancePriceHint: '用来把用量折算成钱；填 0 就不算花费。',
+    secretsTitle: '密钥',
+    secretsDesc: '桥的 accessToken 与账号密钥存在本机文件里，不写进 profile patch。',
+    accountKey: '账号密钥',
+    accessToken: '桥 accessToken',
+    secretsSave: '保存密钥',
+    secretsSet: '已设置',
+    secretsUnset: '未设置',
         moodReason: '因为{reason}',
         moodValue: '{value} / 100',
         moodBright: '超开心',
@@ -500,6 +546,7 @@ window.__ModuleLoader__.load({
       const [memoryError, setMemoryError] = React.useState('')
       const [moodBusy, setMoodBusy] = React.useState(false)
       const [moodError, setMoodError] = React.useState('')
+      const [secretDraft, setSecretDraft] = React.useState({ accountKey: '', accessToken: '' })
       const memoryInput = React.useRef(null)
       const loadedPersona = React.useRef('')
 
@@ -524,6 +571,10 @@ window.__ModuleLoader__.load({
                 : []).join(', '),
               moodEnabled: next.config?.mood?.enabled !== false,
               moodJudge: next.config?.mood?.judge === true,
+              errorsMode: next.config?.errors?.mode ?? 'full',
+              balanceAmount: next.config?.balance?.amount ?? 0,
+              balanceLow: next.config?.balance?.low ?? 5,
+              balancePrice: next.config?.balance?.pricePerMillion ?? 0,
             })
           } catch (failure) {
             if (alive) setError(String((failure && failure.message) || failure))
@@ -576,6 +627,7 @@ window.__ModuleLoader__.load({
           groups: draft?.groups !== false,
           // 原样交给服务端 normalizeGroupWhitelist，面板不再维护第二套解析。
           groupWhitelist: draft?.groupWhitelist ?? '',
+          errors: { mode: draft?.errorsMode ?? 'full' },
         },
       }))
 
@@ -792,6 +844,55 @@ window.__ModuleLoader__.load({
           }, busy === 'chat' ? t('busy') : t('chatSave')),
           h('span', { className: 'jk-note' }, t('chatReloadHint'))))
 
+      const logCard = h(Card, {
+        title: t('logTitle'),
+        desc: t('logHint'),
+        right: h('span', { className: 'jk-badge' }, t('logBadge')),
+      },
+        h('div', { className: 'jk-actions' },
+          h('a', {
+            className: 'jk-btn',
+            href: `${LOG}?download=1`,
+            download: 'jadekaninchen.log',
+          }, t('logExport'))))
+
+      const secretsCard = h(Card, {
+        title: t('secretsTitle'),
+        desc: t('secretsDesc'),
+        right: h('span', { className: cx('jk-badge', data.secrets?.hasAccountKey ? 'ok' : '') },
+          data.secrets?.hasAccountKey ? t('secretsSet') : t('secretsUnset')),
+      },
+        h('div', { className: 'jk-form' },
+          h(Field, { label: t('accountKey'), hint: data.secrets?.accountKey || t('secretsUnset') },
+            h('input', {
+              className: 'jk-input',
+              type: 'password',
+              value: secretDraft.accountKey,
+              onChange: (event) => setSecretDraft({ ...secretDraft, accountKey: event.target.value }),
+            })),
+          h(Field, { label: t('accessToken'), hint: data.secrets?.accessToken || t('secretsUnset') },
+            h('input', {
+              className: 'jk-input',
+              type: 'password',
+              value: secretDraft.accessToken,
+              onChange: (event) => setSecretDraft({ ...secretDraft, accessToken: event.target.value }),
+            }))),
+        h('div', { className: 'jk-actions' },
+          h(Btn, {
+            kind: 'primary',
+            disabled: busy !== '' || (!secretDraft.accountKey && !secretDraft.accessToken),
+            onClick: () => run('secrets', async () => {
+              const saved = await post(SECRETS, {
+                accountKey: secretDraft.accountKey,
+                accessToken: secretDraft.accessToken,
+              })
+              setSecretDraft({ accountKey: '', accessToken: '' })
+              return saved
+            }),
+          }, busy === 'secrets' ? t('busy') : t('secretsSave')),
+          h('span', { className: 'jk-note' }, data.secrets?.file || '')),
+      )
+
       const bridgeCard = h(Card, {
         title: t('bridge'),
         right: h('span', { className: cx('jk-badge', connected ? 'ok' : 'err') },
@@ -923,7 +1024,37 @@ window.__ModuleLoader__.load({
                 on: draft?.moodJudge === true,
                 label: t('moodJudge'),
                 onChange: (value) => setDraft({ ...draft, moodJudge: value }),
-              })))),
+              }))),
+          h(Field, { label: t('errorsMode'), hint: t('errorsHint') },
+            h('select', {
+              className: 'jk-select',
+              value: draft?.errorsMode ?? 'full',
+              onChange: (event) => setDraft({ ...draft, errorsMode: event.target.value }),
+            },
+            h('option', { value: 'full' }, t('errorsFull')),
+            h('option', { value: 'code' }, t('errorsCode')),
+            h('option', { value: 'silent' }, t('errorsSilent')))),
+          h(Field, { label: t('balanceAmount'), hint: t('balanceHint') },
+            h('input', {
+              className: 'jk-input',
+              type: 'number',
+              value: draft?.balanceAmount ?? 0,
+              onChange: (event) => setDraft({ ...draft, balanceAmount: Number(event.target.value) }),
+            })),
+          h(Field, { label: t('balanceLow'), hint: t('balanceLowHint') },
+            h('input', {
+              className: 'jk-input',
+              type: 'number',
+              value: draft?.balanceLow ?? 5,
+              onChange: (event) => setDraft({ ...draft, balanceLow: Number(event.target.value) }),
+            })),
+          h(Field, { label: t('balancePrice'), hint: t('balancePriceHint') },
+            h('input', {
+              className: 'jk-input',
+              type: 'number',
+              value: draft?.balancePrice ?? 0,
+              onChange: (event) => setDraft({ ...draft, balancePrice: Number(event.target.value) }),
+            })),
         h('div', { className: 'jk-actions' },
           h(Btn, {
             kind: 'primary',
@@ -935,10 +1066,16 @@ window.__ModuleLoader__.load({
                 timezone: draft.timezone,
                 language: draft.language,
                 mood: { enabled: draft.moodEnabled, judge: draft.moodJudge },
+                errors: { mode: draft.errorsMode ?? 'full' },
+                balance: {
+                  amount: draft.balanceAmount,
+                  low: draft.balanceLow,
+                  pricePerMillion: draft.balancePrice,
+                },
               },
             })),
           }, busy === 'save' ? t('busy') : t('save')),
-          h('span', { className: 'jk-note' }, `${t('process')}: ${config.persona || '—'} / ${config.timezone || 'system'} / ${config.language}`)))
+          h('span', { className: 'jk-note' }, `${t('process')}: ${config.persona || '—'} / ${config.timezone || 'system'} / ${config.language}`))))
 
       const personaOptions = Array.isArray(data.personas) ? data.personas : []
       const knownPersona = personaDraft?.id && personaOptions.some((item) => item.id === personaDraft.id)
@@ -1147,7 +1284,9 @@ window.__ModuleLoader__.load({
           memoryCard,
           h('div', { className: 'jk-grid' },
             bridgeCard,
+            secretsCard,
             moodCard,
+            logCard,
             settingsCard,
             personaCard,
             conversationsCard)))

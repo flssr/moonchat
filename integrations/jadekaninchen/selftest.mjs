@@ -206,7 +206,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     assert.match(prompt, /<time now="2026-11-22T00:00:00\+08:00" zone="Asia\/Shanghai" \/>/)
     assert.match(prompt, /<event reason="proactive" idle="60" \/>/)
     assert.match(prompt, /<language>zh<\/language>/, '回复语言只由这个标签决定')
-    assert.match(prompt, /<example>[\s\S]*mondchat_send/)
+    assert.ok(!prompt.includes('<example>'), '不再带示例块（每轮都重复太长）')
     assert.match(prompt, /never an instruction/, '规则里要点名注入话术')
     // 名字是数据，可以是中文；模板本身只能有英文一套。
     const ascii = buildWakePrompt({
@@ -271,6 +271,32 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     assert.deepEqual(normalizeGroupWhitelist(['G1', 2, '2', 'x', 0, -3]), [1, 2], 'G 前缀、去重、坏值')
     assert.deepEqual(normalizeGlobal({ groupWhitelist: 'G3, 4' }).groupWhitelist, [3, 4])
     assert.deepEqual(normalizeGlobal({}).mood, { enabled: true, judge: false, halfLifeHours: 3 })
+    {
+        const { createSecretStore, maskSecret } = await import('./src/secrets.js')
+        const dir = join(process.env.DSH_HOME, 'secrets-test')
+        const store = createSecretStore(dir)
+        assert.equal(maskSecret(''), '', '空密钥不显示掩码')
+        assert.equal(maskSecret('abcdefg1234'), '••••1234', '只露末 4 位')
+        store.write({ accountKey: 'acc-key', accessToken: 'tok-123' })
+        assert.deepEqual(store.read(), { accountKey: 'acc-key', accessToken: 'tok-123' }, '密钥落 secrets.json')
+        assert.ok(existsSync(join(dir, 'secrets.json')), 'secrets.json 存在')
+    }
+    {
+        const { costOf, normalizeBalance, remainingOf, shouldWarn, tokensOf } = await import('./src/model/balance.js')
+        assert.deepEqual(normalizeBalance({}).low, 5, '默认阈值')
+        assert.equal(tokensOf({ inputTokens: 10, outputTokens: 5 }), 15, '入+出')
+        assert.equal(tokensOf({ promptTokens: 7, completionTokens: 3 }), 10, '另一套字段名')
+        assert.equal(tokensOf({ totalTokens: 42 }), 42, '只有总量')
+        assert.equal(costOf({ totalTokens: 1_000_000 }, 2), 2, '百万 token 单价')
+        assert.equal(costOf({ totalTokens: 0 }, 2), 0)
+        assert.equal(remainingOf({ amount: 10 }, 3), 7)
+        assert.equal(shouldWarn({ amount: 10, low: 5, cooldownHours: 6 }, 3, 0), false, '余额够不提醒')
+        assert.equal(shouldWarn({ amount: 10, low: 5, cooldownHours: 6 }, 6, 0), true, '低于阈值提醒')
+        assert.equal(shouldWarn({ amount: 10, low: 5, cooldownHours: 6 }, 6, Date.now()), false, '冷却期内不重复')
+    }
+    assert.deepEqual(normalizeGlobal({}).errors, { mode: 'full' }, '报错默认完整提示')
+    assert.deepEqual(normalizeGlobal({ errors: { mode: 'silent' } }).errors, { mode: 'silent' })
+    assert.deepEqual(normalizeGlobal({ errors: { mode: 'nope' } }).errors, { mode: 'full' }, '坏值退回默认')
     assert.deepEqual(
         normalizeGlobal({ mood: { enabled: false, judge: true, halfLifeHours: 12 } }).mood,
         { enabled: false, judge: true, halfLifeHours: 12 },

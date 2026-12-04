@@ -27,8 +27,8 @@ export function apply(ctx, config = {}) {
 }
 
 export function createRuntime(ctx, config = {}, deps = {}) {
-  const log = (...args) => console.log('[jadekaninchen]', ...args)
-  const service = new MondChatService({ ctx, config, deps, log })
+  // 服务自己按 home 建日志文件；这里只在路由出错时补一行到同一个文件。
+  const service = new MondChatService({ ctx, config, deps })
 
   return {
     service,
@@ -37,7 +37,7 @@ export function createRuntime(ctx, config = {}, deps = {}) {
         service.start()
         return () => service.dispose()
       }, 'jadekaninchen: service')
-      registerRoutes(ctx, service, { log })
+      registerRoutes(ctx, service, { log: (...args) => service.logger.error(...args) })
     },
     ingest: (event) => service.ingest(event),
     tick: (now) => service.tick(now),

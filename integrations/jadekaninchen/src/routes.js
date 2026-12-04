@@ -7,6 +7,8 @@ const SETTINGS_PATH = '/api/mondchat/settings'
 const PERSONAS_PATH = '/api/mondchat/personas'
 const MEMORY_PATH = '/api/mondchat/memory'
 const MOOD_PATH = '/api/mondchat/mood'
+const LOG_PATH = '/api/mondchat/log'
+const SECRETS_PATH = '/api/mondchat/secrets'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
     status,
@@ -42,6 +44,31 @@ export function registerRoutes(ctx, service, { log = () => {} } = {}) {
             log('读取状态失败：', error.message)
             return json({ error: String(error.message ?? error) }, 500)
         }
+    })
+
+    // 密钥只写 /mondchat/secrets.json，不进 profile patch。
+    register(SECRETS_PATH, ['POST'], async (request) => {
+        const body = await readBody(request)
+        try {
+            return json({ secrets: service.setSecrets(body) })
+        } catch (error) {
+            log('保存密钥失败：', error.message)
+            return json({ error: String(error.message ?? error) }, 400)
+        }
+    })
+
+    // 插件日志：默认返回最后 200 行给面板预览，`?download=1` 直接当 .log 附件下载。
+    register(LOG_PATH, ['GET'], async (request) => {
+        const url = new URL(request.url, 'http://localhost')
+        const download = url.searchParams.get('download') === '1'
+        const lines = Number(url.searchParams.get('lines')) || 0
+        const text = download || lines <= 0 ? service.logger.read() : service.logger.tail(lines)
+        return new Response(text, {
+            headers: {
+                'content-type': 'text/plain; charset=utf-8',
+                ...(download ? { 'content-disposition': 'attachment; filename="jadekaninchen.log"' } : {}),
+            },
+        })
     })
 
     register(BRIDGE_PATH, ['POST'], async (request) => {

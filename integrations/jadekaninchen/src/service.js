@@ -7,6 +7,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { createBridgeClient } from './bridge/client.js'
+import { createLogger } from './log.js'
+import { createSecretStore, maskSecret } from './secrets.js'
+import { costOf, remainingOf, shouldWarn } from './model/balance.js'
 import { bridgeState, withConnection, withProcess } from './model/bridge.js'
 import {
     createConversation,
@@ -27,6 +30,7 @@ import { compressionPrompt, parseCompression } from './memory/compress.js'
 import { askHostModel } from './memory/model.js'
 import { buildWakePrompt } from './model/prompt.js'
 import {
+    ERROR_MODES,
     LANGUAGES,
     gateFor,
     inQuietHours,
@@ -36,6 +40,7 @@ import {
     zoneOf,
 } from './model/settings.js'
 import { inboundReason, proactiveReason } from './model/wake.js'
+import { oneBotText } from './tools/present.js'
 import { registerTools } from './tools.js'
 
 const WAKE_DEBOUNCE_MS = 3_000
@@ -47,14 +52,17 @@ const MAX_IMPORT_FACTS = 2_000
 const PLUGIN_DIR = dirname(dirname(fileURLToPath(import.meta.url)))
 
 export class MondChatService {
-    constructor({ ctx, config = {}, deps = {}, log = (...args) => console.log('[jadekaninchen]', ...args) }) {
+    constructor({ ctx, config = {}, deps = {}, log = null }) {
         this.ctx = ctx
         this.config = config
-        this.log = log
 
         const dshHome = process.env.DSH_HOME ?? join(process.env.USERPROFILE ?? '.', '.dsh')
         this.home = config.home ?? join(dshHome, 'mondchat')
-        this.workspace = config.workspace ?? join(this.home, 'workspace')
+        // 分组名就是工作区目录名：建会话时按它归组，所以默认叫 Jadekaninchen 而不是 workspace。
+        this.workspace = config.workspace ?? join(this.home, 'Jadekaninchen')
+        this.logger = createLogger(this.home)
+        this.secrets = createSecretStore(this.home)
+        this.log = log ?? ((...args) => this.logger.info(...args))
         this.bridgeUrl = config.bridge ?? 'ws://127.0.0.1:6700'
         this.accessToken = config.accessToken ?? ''
         this.wakeDebounceMs = Number(config.wakeDebounceMs ?? WAKE_DEBOUNCE_MS)
@@ -106,6 +114,7 @@ export class MondChatService {
             this.log('清理旧原话失败：', error.message)
         }
         this.state = this.loadState()
+        this.state.balance = this.state.balance ?? { spent: 0, lastNotifiedAt: 0 }
         this.global = normalizeGlobal(config)
         this.overrides = normalizeOverrides(this.state.settings)
         // 心情是全局的一份状态，不按会话拆；等级只影响提示词里的说话方式。
@@ -138,7 +147,7 @@ export class MondChatService {
         this.bridge = deps.callBridge === undefined
             ? createBridgeClient({
                 url: this.bridgeUrl,
-                token: this.accessToken,
+                token: this.bridgeToken(),
                 onEvent: (event) => this.ingest(event),
                 onStatus: (connection) => {
                     this.bridgeStatus = withConnection(this.bridgeStatus, connection)
@@ -181,8 +190,10 @@ export class MondChatService {
 
     // ---- 桥进程 ----
 
-    /** 密钥只从 config 或文件读，不落日志、不进 state。 */
+    /** 密钥只从 secrets.json、config 或文件读，不落日志、不进 state。 */
     accountKey() {
+        const saved = this.secrets.read().accountKey
+        if (saved) return saved
         if (typeof this.config.accountKey === 'string' && this.config.accountKey.trim()) {
             return this.config.accountKey.trim()
         }
@@ -191,6 +202,77 @@ export class MondChatService {
         } catch {
             return ''
         }
+    }
+
+    /** 桥用的 OneBot accessToken：secrets.json 优先，profile 里的旧配置兜底。 */
+    bridgeToken() {
+        return this.secrets.read().accessToken || this.accessToken
+    }
+
+    // ---- 余额 ----
+
+    /** 面板看到的余额：用户填的总额、估算已花、剩余。 */
+    balanceView() {
+        const balance = this.global.balance
+        const spent = Number(this.state.balance?.spent ?? 0)
+        return {
+            amount: balance.amount,
+            low: balance.low,
+            pricePerMillion: balance.pricePerMillion,
+            spent,
+            remaining: remainingOf(balance, spent),
+        }
+    }
+
+    /** 记一次插件发起的模型调用花费；到阈值就私聊提醒一次（有冷却）。 */
+    recordUsage(usage) {
+        const balance = this.global.balance
+        const cost = costOf(usage, balance.pricePerMillion)
+        if (cost <= 0) return
+        this.state.balance.spent = Number(this.state.balance.spent ?? 0) + cost
+        this.saveState()
+        if (!shouldWarn(balance, this.state.balance.spent, this.state.balance.lastNotifiedAt)) return
+        this.state.balance.lastNotifiedAt = Date.now()
+        this.saveState()
+        const key = this.latestPrivateKey()
+        const text = `余额提醒：估算剩余 $${remainingOf(balance, this.state.balance.spent).toFixed(2)}，已低于 $${balance.low}。`
+        this.logger.error(text)
+        if (!key) return
+        this.send(key, oneBotText(text)).catch((again) => this.logger.error(`余额提醒发送失败：${again.message}`))
+    }
+
+    /** 提醒发到最近活跃的私聊；没有私聊就不发（群消息不适合报账）。 */
+    latestPrivateKey() {
+        let best = null
+        for (const conversation of this.conversations.values()) {
+            if (conversation.kind !== 'private') continue
+            if (!best || (conversation.lastActivity ?? 0) > (best.lastActivity ?? 0)) best = conversation
+        }
+        return best?.key ?? null
+    }
+
+    /** 面板只看到「配没配」和末 4 位，完整密钥不回显。 */
+    secretsView() {
+        const saved = this.secrets.read()
+        const accountKey = saved.accountKey || String(this.config.accountKey ?? '')
+        const accessToken = saved.accessToken || String(this.accessToken ?? '')
+        return {
+            file: this.secrets.file,
+            accountKey: maskSecret(accountKey),
+            accessToken: maskSecret(accessToken),
+            hasAccountKey: Boolean(accountKey.trim()),
+            hasAccessToken: Boolean(accessToken.trim()),
+        }
+    }
+
+    /** 面板保存密钥：只写 secrets.json，不动 profile；桥下次启动/重连才用新值。 */
+    setSecrets(patch = {}) {
+        const clean = {}
+        if (patch.accountKey !== undefined) clean.accountKey = String(patch.accountKey ?? '').trim()
+        if (patch.accessToken !== undefined) clean.accessToken = String(patch.accessToken ?? '').trim()
+        if (Object.keys(clean).length === 0) throw new Error('没有可保存的密钥')
+        this.secrets.write(clean)
+        return this.secretsView()
     }
 
     canManageBridge() {
@@ -220,7 +302,7 @@ export class MondChatService {
                     ...process.env,
                     MONDCHAT_ACCOUNT_KEY: key,
                     MONDCHAT_API_BASE: this.apiBase,
-                    ONEBOT_ACCESS_TOKEN: this.accessToken,
+                    ONEBOT_ACCESS_TOKEN: this.bridgeToken(),
                     // 自选端口：子进程绑定的就是配置里那个地址。
                     ONEBOT_WS_HOST: this.bridgeHost,
                     ONEBOT_WS_PORT: String(this.bridgePort),
@@ -304,6 +386,18 @@ export class MondChatService {
             if (Number.isFinite(Number(mood.halfLifeHours)) && Number(mood.halfLifeHours) > 0) {
                 next.mood.halfLifeHours = Number(mood.halfLifeHours)
             }
+        }
+        if (patch.balance !== undefined) {
+            const raw = patch.balance ?? {}
+            next.balance = { ...this.global.balance }
+            if (Number.isFinite(Number(raw.amount)) && Number(raw.amount) >= 0) next.balance.amount = Number(raw.amount)
+            if (Number.isFinite(Number(raw.low)) && Number(raw.low) >= 0) next.balance.low = Number(raw.low)
+            if (Number.isFinite(Number(raw.pricePerMillion)) && Number(raw.pricePerMillion) >= 0) next.balance.pricePerMillion = Number(raw.pricePerMillion)
+        }
+        if (patch.errors !== undefined) {
+            const mode = patch.errors?.mode
+            if (!ERROR_MODES.includes(mode)) throw new Error('errors.mode 只能是 full / code / silent')
+            next.errors = { mode }
         }
         if (Object.keys(next).length === 0) throw new Error('没有可改的全局设置')
 
@@ -398,6 +492,21 @@ export class MondChatService {
         this.timers.set(key, timer)
     }
 
+    /**
+     * 出错时先写日志，再按 global.errors.mode 决定要不要在该会话里提醒用户：
+     * full = 完整报错，code = 只给错误码，silent = 不打扰（日志照写）。
+     */
+    reportError(key, scope, error) {
+        const message = String(error?.message ?? error ?? 'unknown')
+        this.logger.error(`[${scope}]${key ? ` ${key}` : ''} ${message}`)
+        const mode = this.global.errors?.mode ?? 'full'
+        if (mode === 'silent' || !key) return
+        const text = mode === 'code'
+            ? `[${scope}] ${String(error?.code ?? error?.name ?? 'error')}`
+            : `[${scope}] ${message}`.slice(0, 500)
+        this.send(key, oneBotText(text)).catch((again) => this.logger.error(`报错提醒发送失败：${again.message}`))
+    }
+
     async wake(key, reason) {
         const entry = await this.ensureSession(this.conversationFor(key))
         const conversation = this.conversationFor(key)
@@ -423,6 +532,7 @@ export class MondChatService {
         } catch (error) {
             // 排队失败时消息还在队列里；补一次重试，否则这个会话可能永远安静下去。
             this.log(`唤醒 ${key} 失败，15 秒后重试：`, error.message)
+            this.reportError(key, 'wake', error)
             const retryKey = `retry:${key}`
             clearTimeout(this.timers.get(retryKey))
             const timer = setTimeout(() => {
@@ -708,6 +818,7 @@ export class MondChatService {
         this.moodJudgedAt.set(key, now)
         try {
             const judged = parseMoodJudge(await askHostModel(this.ctx, {
+            onUsage: (usage) => this.recordUsage(usage),
                 ...moodJudgePrompt({ value: this.mood.current(), userText: line, reply: answer }),
                 config: this.config,
                 maxTokens: 200,
@@ -818,6 +929,7 @@ export class MondChatService {
                 conversation: key,
             })
             const output = await askHostModel(this.ctx, {
+            onUsage: (usage) => this.recordUsage(usage),
                 ...prompt,
                 config: this.config,
                 maxTokens: 900,
@@ -896,6 +1008,8 @@ export class MondChatService {
         list.sort((a, b) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0))
         return {
             bridge: this.bridgeStatus,
+            secrets: this.secretsView(),
+            balance: this.balanceView(),
             controls: {
                 bridge: this.canManageBridge(),
                 inProcess: Boolean(this.subprocessHandle),
