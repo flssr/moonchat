@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { createBridgeClient } from './bridge/client.js'
 import { createLogger } from './log.js'
 import { createSecretStore, maskSecret } from './secrets.js'
+import { costOf, remainingOf, shouldWarn } from './model/balance.js'
 import { bridgeState, withConnection, withProcess } from './model/bridge.js'
 import {
     createConversation,
@@ -113,6 +114,7 @@ export class MondChatService {
             this.log('清理旧原话失败：', error.message)
         }
         this.state = this.loadState()
+        this.state.balance = this.state.balance ?? { spent: 0, lastNotifiedAt: 0 }
         this.global = normalizeGlobal(config)
         this.overrides = normalizeOverrides(this.state.settings)
         // 心情是全局的一份状态，不按会话拆；等级只影响提示词里的说话方式。
@@ -205,6 +207,48 @@ export class MondChatService {
     /** 桥用的 OneBot accessToken：secrets.json 优先，profile 里的旧配置兜底。 */
     bridgeToken() {
         return this.secrets.read().accessToken || this.accessToken
+    }
+
+    // ---- 余额 ----
+
+    /** 面板看到的余额：用户填的总额、估算已花、剩余。 */
+    balanceView() {
+        const balance = this.global.balance
+        const spent = Number(this.state.balance?.spent ?? 0)
+        return {
+            amount: balance.amount,
+            low: balance.low,
+            pricePerMillion: balance.pricePerMillion,
+            spent,
+            remaining: remainingOf(balance, spent),
+        }
+    }
+
+    /** 记一次插件发起的模型调用花费；到阈值就私聊提醒一次（有冷却）。 */
+    recordUsage(usage) {
+        const balance = this.global.balance
+        const cost = costOf(usage, balance.pricePerMillion)
+        if (cost <= 0) return
+        this.state.balance.spent = Number(this.state.balance.spent ?? 0) + cost
+        this.saveState()
+        if (!shouldWarn(balance, this.state.balance.spent, this.state.balance.lastNotifiedAt)) return
+        this.state.balance.lastNotifiedAt = Date.now()
+        this.saveState()
+        const key = this.latestPrivateKey()
+        const text = `余额提醒：估算剩余 $${remainingOf(balance, this.state.balance.spent).toFixed(2)}，已低于 $${balance.low}。`
+        this.logger.error(text)
+        if (!key) return
+        this.send(key, oneBotText(text)).catch((again) => this.logger.error(`余额提醒发送失败：${again.message}`))
+    }
+
+    /** 提醒发到最近活跃的私聊；没有私聊就不发（群消息不适合报账）。 */
+    latestPrivateKey() {
+        let best = null
+        for (const conversation of this.conversations.values()) {
+            if (conversation.kind !== 'private') continue
+            if (!best || (conversation.lastActivity ?? 0) > (best.lastActivity ?? 0)) best = conversation
+        }
+        return best?.key ?? null
     }
 
     /** 面板只看到「配没配」和末 4 位，完整密钥不回显。 */
@@ -342,6 +386,13 @@ export class MondChatService {
             if (Number.isFinite(Number(mood.halfLifeHours)) && Number(mood.halfLifeHours) > 0) {
                 next.mood.halfLifeHours = Number(mood.halfLifeHours)
             }
+        }
+        if (patch.balance !== undefined) {
+            const raw = patch.balance ?? {}
+            next.balance = { ...this.global.balance }
+            if (Number.isFinite(Number(raw.amount)) && Number(raw.amount) >= 0) next.balance.amount = Number(raw.amount)
+            if (Number.isFinite(Number(raw.low)) && Number(raw.low) >= 0) next.balance.low = Number(raw.low)
+            if (Number.isFinite(Number(raw.pricePerMillion)) && Number(raw.pricePerMillion) >= 0) next.balance.pricePerMillion = Number(raw.pricePerMillion)
         }
         if (patch.errors !== undefined) {
             const mode = patch.errors?.mode
@@ -767,6 +818,7 @@ export class MondChatService {
         this.moodJudgedAt.set(key, now)
         try {
             const judged = parseMoodJudge(await askHostModel(this.ctx, {
+            onUsage: (usage) => this.recordUsage(usage),
                 ...moodJudgePrompt({ value: this.mood.current(), userText: line, reply: answer }),
                 config: this.config,
                 maxTokens: 200,
@@ -877,6 +929,7 @@ export class MondChatService {
                 conversation: key,
             })
             const output = await askHostModel(this.ctx, {
+            onUsage: (usage) => this.recordUsage(usage),
                 ...prompt,
                 config: this.config,
                 maxTokens: 900,
@@ -956,6 +1009,7 @@ export class MondChatService {
         return {
             bridge: this.bridgeStatus,
             secrets: this.secretsView(),
+            balance: this.balanceView(),
             controls: {
                 bridge: this.canManageBridge(),
                 inProcess: Boolean(this.subprocessHandle),

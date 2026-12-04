@@ -1,3 +1,5 @@
+import { normalizeBalance } from './balance.js'
+
 // 设置实体：全局（进 profile patch）与每会话覆盖（进 state.json）分开，
 // 合并后的「最终生效值」才参与判定。纯函数，不碰宿主也不读环境。
 
@@ -30,6 +32,8 @@ export const DEFAULTS = {
     errors: {
         mode: 'full',
     },
+    /** 余额记账：用户自己填余额与单价，插件按自己的模型调用折算。 */
+    balance: { ...normalizeBalance() },
 }
 
 export const ERROR_MODES = ['full', 'code', 'silent']
@@ -86,6 +90,7 @@ export function normalizeGlobal(config = {}) {
         errors: {
             mode: ERROR_MODES.includes(config.errors?.mode) ? config.errors.mode : DEFAULTS.errors.mode,
         },
+        balance: normalizeBalance(config.balance),
     }
 }
 

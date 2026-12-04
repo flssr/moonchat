@@ -17,7 +17,7 @@ function defaultModel(ctx, config) {
     return null
 }
 
-export async function askHostModel(ctx, { system, text, maxTokens = 800, temperature = 0.2, config } = {}) {
+export async function askHostModel(ctx, { system, text, maxTokens = 800, temperature = 0.2, config, onUsage = null } = {}) {
     const llm = ctx?.llm ?? ctx?.get?.('llm')
     if (!llm || typeof llm.stream !== 'function') throw new Error('宿主没有 llm 服务')
     const target = defaultModel(ctx, config)
@@ -39,6 +39,7 @@ export async function askHostModel(ctx, { system, text, maxTokens = 800, tempera
     for await (const chunk of llm.stream(params)) {
         if (!chunk) continue
         if (chunk.type === 'text-delta') output += chunk.text
+        if (onUsage && chunk.usage) onUsage(chunk.usage)
         if (chunk.type === 'finish' && chunk.reason?.kind === 'error') {
             const failure = chunk.reason.failure ?? {}
             throw new Error(`记忆模型报错：${failure.message ?? failure.code ?? '未知'}`)
