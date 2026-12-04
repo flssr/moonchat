@@ -1,21 +1,13 @@
-// 纯桥逻辑：协议形状与直发辅助，不 import 任何依赖，selftest 可以直接跑。
+// 纯桥逻辑：协议形状与切段/事件辅助，不 import 任何第三方依赖，selftest 可以直接跑。
 import { randomUUID } from 'node:crypto'
 
 export const PLATFORM = 'mondchat'
+/** 与后端 `MessageRequests.SendRequest` 的 maxLength=500 保持一致。 */
 export const TEXT_LIMIT = 500
 
-/** 网关地址可能是 http(s)://、ws(s):// 或裸 host:port，统一成 ws(s)://。 */
-export function toWsUrl(gatewayUrl) {
-    const url = String(gatewayUrl ?? '').trim()
-    if (url.startsWith('ws://') || url.startsWith('wss://')) return url
-    if (url.startsWith('https://')) return `wss://${url.slice('https://'.length)}`
-    if (url.startsWith('http://')) return `ws://${url.slice('http://'.length)}`
-    return `ws://${url}`
-}
-
 /**
- * 500 是 Turms `max-text-limit` 的默认值。按 UTF-16 码元切，与 Java 的
- * `String.length()` 同口径（一个 emoji 算 2），并在边界避开代理对。
+ * 按 UTF-16 码元切，与 Java `String.length()` 同口径（一个 emoji 算 2），
+ * 并在边界避开代理对。所有分段都经 REST 发送，不重试。
  */
 export function splitText(text, limit = TEXT_LIMIT) {
     const source = String(text ?? '')
@@ -23,7 +15,6 @@ export function splitText(text, limit = TEXT_LIMIT) {
     let start = 0
     while (start < source.length) {
         let end = Math.min(start + limit, source.length)
-        // end 落在低位代理上说明要劈开一对：退一格，让这对留在同一段。
         if (end < source.length && isLowSurrogate(source.charCodeAt(end))) end -= 1
         const part = source.slice(start, end)
         if (part.trim()) parts.push(part)
@@ -36,53 +27,71 @@ function isLowSurrogate(code) {
     return code >= 0xdc00 && code <= 0xdfff
 }
 
-/** 群列表整体替换，避免已退群或已删除的旧映射一直留着。 */
+/** 群列表只用于展示群名；会话路由直接使用业务 `room_id`。 */
 export function buildRoomMaps(rooms) {
-    const roomIdByTurmsGroupId = new Map()
-    const turmsGroupIdByRoomId = new Map()
     const roomTitleById = new Map()
     for (const room of rooms) {
-        if (room.turms_group_id == null) continue
-        const turmsGroupId = String(room.turms_group_id)
-        const roomId = String(room.room_id)
-        roomIdByTurmsGroupId.set(turmsGroupId, roomId)
-        turmsGroupIdByRoomId.set(roomId, turmsGroupId)
-        roomTitleById.set(roomId, String(room.name ?? ''))
+        roomTitleById.set(String(room.room_id), String(room.name ?? ''))
     }
-    return { roomIdByTurmsGroupId, turmsGroupIdByRoomId, roomTitleById }
+    return { roomTitleById }
 }
 
 export function removeRoom(roomMaps, roomId) {
-    const id = String(roomId)
-    const turmsGroupId = roomMaps.turmsGroupIdByRoomId.get(id)
-    roomMaps.turmsGroupIdByRoomId.delete(id)
-    roomMaps.roomTitleById.delete(id)
-    if (turmsGroupId !== undefined) roomMaps.roomIdByTurmsGroupId.delete(turmsGroupId)
+    roomMaps.roomTitleById.delete(String(roomId))
 }
 
-/** 只经当前账号已登录的 Turms 连接发送；返回 OneBot 12 的字符串 id 与秒级时间。 */
-export async function sendText(messageService, { isGroupMessage, targetId, text }) {
+/**
+ * 一条 dispatch MessageCreated → OneBot 12 消息事件。
+ * 群消息的 `group_id` 直接用业务 `conversation_ref`（= room_id）。
+ */
+export function buildEvent({ selfId, message, roomId }) {
+    const text = String(message.text ?? '')
+    const sentAt = Date.parse(String(message.sentAt ?? ''))
+    const event = {
+        id: randomUUID(),
+        self: { platform: PLATFORM, user_id: String(selfId) },
+        time: (Number.isFinite(sentAt) ? sentAt : Date.now()) / 1000,
+        type: 'message',
+        detail_type: roomId == null ? 'private' : 'group',
+        sub_type: '',
+        message_id: String(message.messageId ?? message.id ?? ''),
+        message: [{ type: 'text', data: { text } }],
+        alt_message: text,
+        user_id: String(message.senderId ?? ''),
+    }
+    if (roomId != null) event.group_id = String(roomId)
+    return event
+}
+
+/**
+ * 按 500 切段调用注入的 `sendChunk`（REST 或测试替身），返回最后一条响应。
+ * `sendChunk` 返回 `{ messageId, sentAt }`。
+ */
+export async function sendText(sendChunk, { text }) {
     let last = null
     for (const chunk of splitText(text)) {
-        last = await messageService.sendMessage({
-            isGroupMessage,
-            targetId: String(targetId),
-            text: chunk,
-        })
+        last = await sendChunk(chunk)
     }
+    if (last == null) {
+        throw Object.assign(new Error('消息内容为空'), { retcode: 1400 })
+    }
+    const sentAt = Date.parse(String(last.sentAt ?? ''))
     return {
-        message_id: String(last.data),
-        time: last.timestamp.getTime() / 1000,
+        message_id: String(last.messageId ?? ''),
+        time: (Number.isFinite(sentAt) ? sentAt : Date.now()) / 1000,
     }
 }
 
-/** Turms ResponseError 的 code/reason 原样落到 OneBot 的 retcode/message。 */
+/** Biz 错误码是字符串；OneBot 只认数字 retcode，保留原 message 给人看。 */
 export function failureView(error) {
     const retcode = error?.retcode ?? error?.code ?? 1500
     const message = error?.retcode !== undefined
         ? error.message
         : error?.reason ?? error?.message ?? String(error)
-    return { retcode, message: String(message) }
+    return {
+        retcode: Number.isFinite(Number(retcode)) ? Number(retcode) : 1500,
+        message: String(message),
+    }
 }
 
 /**
@@ -100,26 +109,6 @@ export function segmentsToText(message) {
         texts.push(String(segment.data?.text ?? ''))
     }
     return { text: texts.join(''), unsupported: null }
-}
-
-export function buildEvent({ selfId, message, roomId }) {
-    const text = String(message.text ?? '')
-    const sentAt = Date.parse(String(message.deliveryDate ?? ''))
-    const event = {
-        id: randomUUID(),
-        self: { platform: PLATFORM, user_id: String(selfId) },
-        time: (Number.isFinite(sentAt) ? sentAt : Date.now()) / 1000,
-        type: 'message',
-        detail_type: roomId == null ? 'private' : 'group',
-        sub_type: '',
-        message_id: String(message.id ?? ''),
-        message: [{ type: 'text', data: { text } }],
-        alt_message: text,
-        user_id: String(message.senderId ?? ''),
-    }
-    // 群消息的 group_id 用业务 room_id，不用 Turms 的 group id（两者只有桥自己知道映射）。
-    if (roomId != null) event.group_id = String(roomId)
-    return event
 }
 
 export function metaConnectEvent({ selfId, impl, version }) {

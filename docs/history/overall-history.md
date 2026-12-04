@@ -26,6 +26,14 @@
 
 原因：Biz 的 `DispatchRouteStore` 用默认 `StringRedisTemplate` 查 `mondchat:route:*`，而 Dispatch 在 DB0 注册；Biz 配成 DB1 后永远查不到路由，提交后通知静默丢失。表现为所有客户端与 agent 收不到实时消息（未读快照仍正确），测试环境的两个进程默认同一逻辑库，所以没暴露。拆分独立路由连接模板可以保留 DB1 限流，但当前最小修复是同库 + 前缀隔离。
 
+## OneBot 桥升级到 Dispatch
+
+2026-12-04 05:20 CST   [2026-12-03 21:20 UTC]
+
+决策：`integrations/onebot` 从 `turms-client-js` 切到 Dispatch：`POST /api/sessions` 取 `dispatch.gateway_url/credential`，用二进制 Protobuf WS 收 `MessageCreated`，发送走 `POST /api/conversations/{dm|room}/{ref}/messages`；心跳、退避重连和凭据续期由桥内处理。群/私聊直接使用 `conversation_ref`（业务 `room_id` / 对端账号 id），删除 Turms group id 双向映射。新增 `dispatch.mjs` 与 `ws.proto` 副本，`selftest.mjs` 覆盖帧、READY、心跳、事件与切段。
+
+原因：新后端已移除 Turms，旧桥拿不到 `session.turms`，Jadekaninchen 无法收发；桥必须按新协议升级，否则 agent 侧永久离线。教程见 `docs/guides/jadekaninchen-mondchat.md`。
+
 ## Dispatch 事件循环续住进程
 
 2026-12-04 03:40 CST   [2026-12-03 19:40 UTC]
