@@ -50,11 +50,11 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
                    order by m.conv_seq desc
                    limit 1
               ) lm on true
-             where c.type = 'dm' or exists (
+             where (c.type = 'dm' or exists (
                    select 1 from room_member rm
                     where rm.room_id = c.room_id
                       and rm.account_id = #{accountId}
-                      and rm.deleted_at is null)
+                      and rm.deleted_at is null))
             """;
 
     @Select(STATE_SQL + " and c.type = #{type} and c.id = #{conversationId}")

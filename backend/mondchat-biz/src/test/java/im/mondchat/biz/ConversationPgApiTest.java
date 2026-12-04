@@ -115,6 +115,35 @@ class ConversationPgApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 多个私聊与群并存时单会话已读仍只返回本会话() throws Exception {
+        Caller me = newCaller();
+        Caller one = newCaller();
+        Caller two = newCaller();
+        befriend(me, one);
+        befriend(me, two);
+        String fromOne = send(one, me.accountId(), "one", "one")
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        send(two, me.accountId(), "two", "two").andExpect(status().isCreated());
+        long roomId = createRoom(me);
+        String inRoom = sendRoom(me, roomId, "room", "room")
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        String dmRead = read(me.token(), "dm", one.accountId(), "1",
+                JsonPath.read(fromOne, "$.message_id"));
+        assertThat(JsonPath.<String>read(dmRead, "$.conversation_id"))
+                .isEqualTo(JsonPath.read(fromOne, "$.conversation_id"));
+        assertThat(JsonPath.<String>read(dmRead, "$.read_seq")).isEqualTo("1");
+
+        String roomRead = read(me.token(), "room", roomId, "1",
+                JsonPath.read(inRoom, "$.message_id"));
+        assertThat(JsonPath.<String>read(roomRead, "$.conversation_id"))
+                .isEqualTo(JsonPath.read(inRoom, "$.conversation_id"));
+        assertThat(JsonPath.<String>read(roomRead, "$.read_seq")).isEqualTo("1");
+    }
+
+    @Test
     void 新成员visibilityStart大于一且最新消息可为空() throws Exception {
         Caller owner = newCaller();
         long roomId = createRoom(owner);

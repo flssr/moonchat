@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 单会话状态查询补括号
+
+2026-12-04 23:20 CST   [2026-12-04 15:20 UTC]
+
+决策：`ConversationMapper.state` 的过滤条件改为 `where (c.type = 'dm' or exists (...)) and c.type = ? and c.id = ?`，确保单会话查询只返回目标会话；补多个私聊与群并存时的已读回归测试。
+
+原因：原 SQL 的 `and c.type = ? and c.id = ?` 只作用于 `exists` 分支。账号有多个私聊时，单会话状态查询会返回全部私聊，`selectOne()` 抛 `TooManyResultsException`，已读接口 500，客户端角标无法清除。生产日志已复现 `found: 3 / 4`。
+
 ### 私聊历史与已读保持 V1 语义
 
 2026-12-03 23:54 CST   [2026-12-03 15:54 UTC]
