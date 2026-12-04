@@ -612,9 +612,10 @@ class AppState extends ChangeNotifier {
       loginToken = session.loginToken;
       loginExpiresAt = session.loginExpiresAt;
     }
-    await refreshAll();
     _restoreCache(accountId);
-    await _connectDispatch();
+    await refreshAll();
+    // 列表只依赖好友/群数据；WS 握手放到后台，别让左侧栏陪着等。
+    unawaited(_connectDispatch());
     _scheduleCredentialRenewal();
   }
 
@@ -1266,14 +1267,14 @@ class AppState extends ChangeNotifier {
     return RegExp('@$escaped(?![A-Za-z0-9_\\u4e00-\\u9fff])').hasMatch(text);
   }
 
-  /// 已读上报按会话合并：1 秒内的多次触发只写到最大已渲染位置。
+  /// 已读上报按会话合并：200 毫秒内的多次触发只写到最大已渲染位置。
   void _scheduleReadReport(String key) {
     if (_states[key] == null) {
       return;
     }
     _pendingReadReports.add(key);
     _readTimer?.cancel();
-    _readTimer = Timer(const Duration(seconds: 1), () {
+    _readTimer = Timer(const Duration(milliseconds: 200), () {
       final List<String> keys = _pendingReadReports.toList(growable: false);
       _pendingReadReports.clear();
       for (final String pending in keys) {
