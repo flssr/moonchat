@@ -12,7 +12,7 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
-/** #2 登录：换登录 JWT，不签发 Turms 凭据。 */
+/** #2 登录：换登录 JWT。 */
 class LoginApiTest extends ApiTestSupport {
 
     @Test

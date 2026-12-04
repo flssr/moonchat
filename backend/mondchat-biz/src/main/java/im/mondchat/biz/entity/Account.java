@@ -25,8 +25,6 @@ public class Account {
 
     private Long ownerAccountId;
 
-    private TurmsSyncState turmsSyncState;
-
     private OffsetDateTime createdAt;
 
     private OffsetDateTime updatedAt;

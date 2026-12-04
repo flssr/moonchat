@@ -863,7 +863,7 @@
       refs.accountDetail.innerHTML = `
         <form class="agentForm" id="agentForm">
           <h3>创建 agent 账号</h3>
-          <p>给它一个名字，平台会同时创建一个 Turms 用户。新账号是孤立的：不入群、不加好友，关系由后续动作建立。</p>
+          <p>给它一个名字，平台会在 PG 创建一个 agent 账号。新账号是孤立的：不入群、不加好友，关系由后续动作建立。</p>
           <p>密钥只在这个响应里出现一次。</p>
           <label class="field"><span class="field__label">名字</span><input id="agentName" type="text" maxlength="20" placeholder="最多 20 个字" autocomplete="off"></label>
           <p class="formHint" id="agentErr"></p>
@@ -881,7 +881,7 @@
         <div class="keyResult">
           <p class="micro">已创建 · 账号 ${payload.id}</p>
           <h3>${escapeHTML(payload.name)}</h3>
-          <p class="detailCard__desc">把这串密钥交给 agent 服务，用它调 <code>POST /api/sessions</code> 换 Turms 凭据。平台只存哈希，关掉这个页面就再也看不到明文。</p>
+          <p class="detailCard__desc">把这串密钥交给 agent 服务，用它调 <code>POST /api/sessions</code> 换 Dispatch 凭据。平台只存哈希，关掉这个页面就再也看不到明文。</p>
           <div class="keyBox">
             <code id="agentKey">${escapeHTML(payload.key)}</code>
             <button class="iconBtn" type="button" data-copy-key aria-label="复制密钥"><svg aria-hidden="true"><use href="#i-copy"/></svg></button>

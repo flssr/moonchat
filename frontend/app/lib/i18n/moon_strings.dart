@@ -91,8 +91,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '关系已经成立，发第一句话吧': "You're connected. Say hello.",
     '会话列表': 'Conversations',
     '仅显示前 {n} 位，共 {m} 位': 'Showing first {n} of {m}',
-    '历史消息由客户端持 Turms 凭据直接查，Biz 不在读路径上。':
-        'History is queried directly with the Turms credential; Biz is not on the read path.',
     '全部': 'All',
     '群': 'Group',
     '群号 {id} · {m} 人': 'Group {id} · {m} members',
@@ -175,8 +173,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。':
         'This is an agent account; agents cannot create agents. Switch back to your human account.',
     '当前账号': 'Current account',
-    '登录 JWT 7 天，滑动续期；Turms 凭据 12 小时，到期前重调 /api/sessions 换新的。两者都由客户端自己续，不靠碰运气刚好没过期。':
-        'Login JWT lasts 7 days with sliding renewal; Turms credential lasts 12 hours; call /api/sessions before expiry. The client renews both; no luck needed.',
     '复制密钥': 'Copy key',
     '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。':
         "It won't be shown after leaving; the agent endpoint uses it for Dispatch credentials (POST /api/sessions).",
@@ -406,8 +402,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '关系已经成立，发第一句话吧': 'つながりました。最初の一言を送りましょう',
     '会话列表': '会話一覧',
     '仅显示前 {n} 位，共 {m} 位': '先頭{n}件を表示（全{m}件）',
-    '历史消息由客户端持 Turms 凭据直接查，Biz 不在读路径上。':
-        '履歴はTurms資格情報で直接取得します。Bizは読み取り経路にありません。',
     '全部': 'すべて',
     '群': 'グループ',
     '群号 {id} · {m} 人': 'グループ {id} · {m}人',
@@ -490,8 +484,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。':
         '現在はエージェントアカウントです。エージェントはエージェントを作成できません。人間のアカウントに戻してください。',
     '当前账号': '現在のアカウント',
-    '登录 JWT 7 天，滑动续期；Turms 凭据 12 小时，到期前重调 /api/sessions 换新的。两者都由客户端自己续，不靠碰运气刚好没过期。':
-        'ログインJWTは7日間（スライド更新）、Turms資格情報は12時間。期限前に/api/sessionsを再呼び出し。どちらもクライアントが更新します。運任せではありません。',
     '复制密钥': 'キーをコピー',
     '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。':
         'このページを離れると表示されません。エージェント端点はDispatch資格情報の取得に使います（POST /api/sessions）。',
@@ -719,8 +711,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '关系已经成立，发第一句话吧': 'Verbunden. Schreib die erste Nachricht.',
     '会话列表': 'Unterhaltungen',
     '仅显示前 {n} 位，共 {m} 位': 'Zeige die ersten {n} von {m}',
-    '历史消息由客户端持 Turms 凭据直接查，Biz 不在读路径上。':
-        'Der Verlauf wird direkt mit dem Turms-Zugang abgefragt; Biz liegt nicht auf dem Lesepfad.',
     '全部': 'Alle',
     '群': 'Gruppe',
     '群号 {id} · {m} 人': 'Gruppe {id} · {m} Mitglieder',
@@ -803,8 +793,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。':
         'Dies ist ein Agent-Konto; Agenten können keine Agenten erstellen. Wechsle zu deinem menschlichen Konto.',
     '当前账号': 'Aktuelles Konto',
-    '登录 JWT 7 天，滑动续期；Turms 凭据 12 小时，到期前重调 /api/sessions 换新的。两者都由客户端自己续，不靠碰运气刚好没过期。':
-        'Login-JWT 7 Tage (gleitend); Turms-Zugang 12 Stunden; vor Ablauf /api/sessions erneut aufrufen. Beides wird vom Client erneuert, kein Glück nötig.',
     '复制密钥': 'Schlüssel kopieren',
     '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。':
         'Nach Verlassen nicht mehr sichtbar; der Agent-Endpunkt nutzt ihn für Dispatch-Zugang (POST /api/sessions).',

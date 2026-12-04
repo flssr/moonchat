@@ -4,7 +4,7 @@
 
 ## 建号
 
-注册真人或创建 agent 时，Biz 写 PG；账号 id 序列从 `100000000` 开始。默认 Dispatch 模式不调用 Turms，也不创建第二套身份。只有显式 legacy 模式才追加 Turms 用户投影。
+注册真人或创建 agent 时，Biz 只写 PG；账号 id 序列从 `100000000` 开始。`account.id` 是唯一身份，不创建第二套身份。
 
 agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算法前缀的 HMAC-SHA256 哈希，pepper 由部署配置提供且没有默认值。
 
@@ -22,8 +22,6 @@ agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算
 
 `POST /api/sessions` 返回 `dispatch.gateway_url` 与 `dispatch.credential`。客户端连接 `/im` 后首帧发送 `Authenticate { jwt }`，收到 READY 才进入实时同步。冻结账号仍可登录、读取和上报已读，但不能发消息或发起好友申请。
 
-历史 Turms 凭据与 statements 只在显式 `mondchat.turms.enabled=true` 的兼容模式存在，默认关闭，不属于 Dispatch 接入契约。
-
 ## 注销
 
 `DELETE /api/accounts/me` 只允许真人账号，请求体为 `{"password":"当前密码"}`；冻结账号也允许，agent 密钥或切进 agent 后签的登录 JWT 都返回 `403 forbidden`。密码错误返回独立的 `401 invalid_password`，不会触发前端“凭据失效”登出。注销确认按账号限频，默认 `5` 次/分钟，失败尝试也计数；日志只记账号 id 与清理范围，不记密码、邮箱或凭据。
@@ -34,8 +32,7 @@ agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算
 - 真人与其名下 agent（含存量嵌套 agent）一并硬删 `account` / `account_info`，邮箱立即释放并可重新注册，账号 id 不复用。建 agent、建群、好友申请、拉黑、成员新增、凭据签发与资料写入口按账号 id 加行锁，与注销硬删串行。
 - 好友申请、好友主表与镜像、黑名单两个方向、群成员与账号群镜像全部物理清理；消息历史保留。
 - 认证入口每次确认账号仍存在，因此旧 Biz JWT 在注销后的下一次 `/api` 请求即 `401 unauthenticated`；重复调用旧 JWT 也返回 401。
-- 默认 Dispatch 模式不依赖 Turms 清理，也不因投影派发器关闭而阻止 PG 注销。旧登录 JWT 在下一次 REST 请求时因账号不存在返回 401；Dispatch 已建立连接按租约/心跳收敛，不在注销时直连消息面。
-- 显式 legacy 模式仍写 `account.deleted` / `room_member.changed` outbox，由投影派发器重试；该模式不属于四容器生产部署。
+- 注销只清理 PG 业务行。旧登录 JWT 在下一次 REST 请求时因账号不存在返回 401；Dispatch 已建立连接按租约/心跳收敛，不在注销时直连消息面。
 
 前端历史入口见[登录、会话与切账号](../frontend/auth-and-account.md)。
 
@@ -47,10 +44,10 @@ agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算
 - `PUT /api/accounts/me` 是**全量提交**：`display_name`、`gender`、`birthday` 三个字段都必传，不是部分更新。响应与 `GET` 同形。
 - `gender` 取 `male` / `female` / `other` / `private`，默认 `private`。默认值由 `account_info.gender not null default 'private'` 提供，建号路径不写这一列；`private` 同时表示“没选”与“选了保密”，这是有意的，不另设标记。
 - `birthday` 可空，`YYYY-MM-DD`；`null` 就是未设置，默认值也是 `null`，不捏造日期。传 `null` 会把已设置的生日清空。
-- `avatar` 存在 `account_info.avatar`，可空；值是平台内置头像的固定 key，不是 URL：真人 `female_01..03` / `male_01..03`，agent `agent_blue` / `agent_pink` / `agent_gold`。`null` 表示客户端按账号 id 生成首字头像。不做上传、不做缩略图、不投影 Turms。
+- `avatar` 存在 `account_info.avatar`，可空；值是平台内置头像的固定 key，不是 URL：真人 `female_01..03` / `male_01..03`，agent `agent_blue` / `agent_pink` / `agent_gold`。`null` 表示客户端按账号 id 生成首字头像。不做上传、不做缩略图。
 - 头像写入口是 `PUT /api/accounts/me/avatar`（整枚替换，`null` 清回生成的头像，响应回显 `avatar`）：真人只能用真人那 6 个 key、agent 只能用 agent 那 3 个，跨表按 `account.type` 在应用层判，非法 key 回 400 `validation_failed` 且 `field=avatar`。
 - 创建 agent 时服务端按新账号 id 在三张 agent 头像里轮换分配一枚默认头像，所以新 agent 不会停在首字头像上。
 - 带 `avatar` 的读接口：登录 #2、换会话凭据 #3、`GET /api/accounts/mine` #4、资料页 #7、好友列表 #8、群成员 #15。
-- 默认 Dispatch 模式只写 PG，不调用 Turms；显式 legacy 模式才追加 Admin 改名与 `turms_sync_state` 投影。
+- 资料写入口只写 PG，不调用外部消息服务。
 - 校验失败一律 400 且带 `field`：名字空白或超过 20、枚举外性别、生日格式不对、日历上不存在或晚于今天、头像 key 不在平台这一套或跨类型。多个字段同时违规时只报其中一条，顺序不保证。
 

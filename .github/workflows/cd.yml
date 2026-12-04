@@ -1,6 +1,7 @@
 name: CD
 
 # 只做后端：push 到 main（用户合完 PR 之后）成对构建 biz/dispatch 镜像、推 GHCR、上机 pull + up。
+# 上机前会幂等清理旧 Turms 环境变量、容器、镜像与 Mongo 卷；PG/Redis 数据卷保留。
 # Flutter Web 产物不在这条流水线里，前端与它的反代都在别处。
 on:
   push:
@@ -23,8 +24,6 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with:
-          submodules: false
 
       # GHCR 只收小写；仓库所属账号可能带大写。
       - name: 算出镜像名
@@ -73,6 +72,42 @@ jobs:
           chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
+      - name: 清理旧 Turms 遗留
+        # 清理是幂等的；失败不能挡住已经构建好的 Biz/Dispatch 部署。
+        continue-on-error: true
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" 'set -u
+            cd /opt/mondchat || exit 0
+            if [ -f .env ] && grep -qE "^(MONDCHAT_TURMS_|MONDCHAT_PROJECTION_|MONDCHAT_MESSAGE_PG_ENABLED=)" .env; then
+              cp -a .env ".env.bak.$(date +%Y%m%d%H%M%S)"
+              awk "!/^(MONDCHAT_TURMS_|MONDCHAT_PROJECTION_|MONDCHAT_MESSAGE_PG_ENABLED=)/" .env > .env.tmp
+              cat .env.tmp > .env
+              rm -f .env.tmp
+            fi
+            if [ -f secrets/jwt-hmac256.key ] && ! grep -q "jwt-hmac256.key" compose.yaml; then
+              rm -f secrets/jwt-hmac256.key
+            fi
+            find secrets -maxdepth 1 -type f -iname "*turms*" -delete 2>/dev/null || true
+            for c in $(docker ps -a --format "{{.Names}}" | grep -Ei "turms|mondchat[-_].*mongo"); do
+              docker rm -f "$c" >/dev/null 2>&1 || true
+            done
+            for v in mondchat_mongo-data mondchat_mongo-config-data mondchat_mongo-shard-data; do
+              docker volume rm "$v" >/dev/null 2>&1 || true
+            done
+            for v in $(docker volume ls --format "{{.Name}}" | grep -Ei "(^|[-_])turms"); do
+              docker volume rm "$v" >/dev/null 2>&1 || true
+            done
+            for id in $(docker images --format "{{.ID}} {{.Repository}}" | awk "\$2 ~ /turms/ {print \$1}" | sort -u); do
+              docker image rm -f "$id" >/dev/null 2>&1 || true
+            done
+            if ! docker ps -a --format "{{.Image}}" | grep -qx "mongo:8.0.12-noble"; then
+              docker image rm mongo:8.0.12-noble >/dev/null 2>&1 || true
+            fi
+          '
+
       - name: 上机 pull + up
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -81,7 +116,7 @@ jobs:
         run: |
           scp -i ~/.ssh/id_deploy infra/prod/compose.yaml "$SSH_USER@$SSH_HOST:/opt/mondchat/compose.yaml"
           ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
-            "set -eu; cd /opt/mondchat; export MONDCHAT_BIZ_TAG=$IMAGE_TAG; docker compose pull; docker compose up -d --wait --wait-timeout 300 --remove-orphans"
+            "set -eu; cd /opt/mondchat; export MONDCHAT_BIZ_TAG=$IMAGE_TAG; docker compose config >/dev/null; docker compose pull; docker compose up -d --wait --wait-timeout 300 --remove-orphans"
 
       - name: 健康检查
         env:
@@ -107,6 +142,24 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
+      - name: 删除旧 Turms 镜像包（尽力而为）
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_PAT }}
+        run: |
+          set -u
+          for base in "/user/packages/container/mondchat-turms-service" \
+                      "/repos/${GITHUB_REPOSITORY}/packages/container/mondchat-turms-service"; do
+            if gh api "$base/versions?per_page=1" >/dev/null 2>&1; then
+              ids=$(gh api "$base/versions?per_page=100" --paginate --jq '.[].id')
+              for id in $ids; do
+                gh api -X DELETE "$base/versions/$id" >/dev/null 2>&1 || true
+              done
+              echo "deleted old Turms package versions under $base"
+              break
+            fi
+          done
+
       - name: 两个包各保留 latest 与最近 3 个 sha
         env:
           GH_TOKEN: ${{ secrets.GHCR_PAT }}

@@ -18,7 +18,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -29,7 +28,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** 接口测试的公共件：真容器 + 假 Turms Admin + 几处容易重复的调用。 */
+/** 接口测试的公共件：真容器 + 几处容易重复的调用。 */
 @SpringBootTest
 @AutoConfigureMockMvc
 abstract class ApiTestSupport {
@@ -45,11 +44,6 @@ abstract class ApiTestSupport {
     @DynamicPropertySource
     static void stackProperties(DynamicPropertyRegistry registry) {
         TestStack.register(registry);
-    }
-
-    @BeforeEach
-    void resetTurmsAdmin() {
-        TestStack.TURMS_ADMIN.reset();
     }
 
     static String uniqueEmail() {
@@ -119,7 +113,7 @@ abstract class ApiTestSupport {
         return JsonPath.read(loginBody, "$.token");
     }
 
-    /** 登录 JWT 得用 Biz 自己的密钥才验得开（Turms 的密钥是另一把）。 */
+    /** 登录 JWT 得用 Biz 自己的密钥才验得开。 */
     JWTClaimsSet loginClaims(String token) throws Exception {
         SignedJWT jwt = SignedJWT.parse(token);
         assertThat(jwt.verify(new MACVerifier(TestStack.LOGIN_JWT_SECRET.getBytes(StandardCharsets.UTF_8))))
@@ -160,8 +154,8 @@ abstract class ApiTestSupport {
     /** 建 agent 账号的接口在 S2，所以 S1 的测试直接落一行 agent（归属、资料齐全）。 */
     long insertAgent(long ownerAccountId, String displayName, Instant createdAt) {
         Long accountId = jdbc.queryForObject("""
-                insert into account (type, owner_account_id, turms_sync_state, created_at)
-                values ('agent', ?, 'synced', ?)
+                insert into account (type, owner_account_id, created_at)
+                values ('agent', ?, ?)
                 returning id
                 """, Long.class, ownerAccountId, Timestamp.from(createdAt));
         jdbc.update("""

@@ -2,7 +2,6 @@ package im.mondchat.biz.service.message.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import im.mondchat.biz.auth.CurrentAccount;
-import im.mondchat.biz.client.turms.TurmsAdminClient;
 import im.mondchat.biz.common.ApiException;
 import im.mondchat.biz.config.MessageProperties;
 import im.mondchat.biz.dto.message.MessageRequests;
@@ -30,9 +29,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -47,7 +44,6 @@ public class MessageServiceImpl implements MessageService {
     private static final String DM = "dm";
     private static final String FROZEN = "frozen";
     private static final String DEDUPE_PREFIX = "mondchat:message:dedupe:";
-    private static final AtomicLong LEGACY_SEQUENCE = new AtomicLong();
 
     private final RoomInfoMapper roomInfoMapper;
     private final RoomMemberMapper roomMemberMapper;
@@ -56,7 +52,6 @@ public class MessageServiceImpl implements MessageService {
     private final BlocklistService blocklistService;
     private final AccountRateLimiter accountRateLimiter;
     private final ConversationRateLimiter conversationRateLimiter;
-    private final ObjectProvider<TurmsAdminClient> turmsAdmin;
     private final TransactionTemplate transactions;
     private final ConversationMapper conversationMapper;
     private final MessageMapper messageMapper;
@@ -68,8 +63,8 @@ public class MessageServiceImpl implements MessageService {
     public MessageServiceImpl(RoomInfoMapper roomInfoMapper, RoomMemberMapper roomMemberMapper,
             AccountInfoMapper accountInfoMapper, FriendshipService friendshipService,
             BlocklistService blocklistService, AccountRateLimiter accountRateLimiter,
-            ConversationRateLimiter conversationRateLimiter, ObjectProvider<TurmsAdminClient> turmsAdmin,
-            PlatformTransactionManager transactionManager, ConversationMapper conversationMapper,
+            ConversationRateLimiter conversationRateLimiter, PlatformTransactionManager transactionManager,
+            ConversationMapper conversationMapper,
             MessageMapper messageMapper, AccountConversationStateMapper stateMapper,
             StringRedisTemplate redis, MessageProperties properties, DispatchPublisher dispatch) {
         this.roomInfoMapper = roomInfoMapper;
@@ -79,7 +74,6 @@ public class MessageServiceImpl implements MessageService {
         this.blocklistService = blocklistService;
         this.accountRateLimiter = accountRateLimiter;
         this.conversationRateLimiter = conversationRateLimiter;
-        this.turmsAdmin = turmsAdmin;
         this.transactions = new TransactionTemplate(transactionManager);
         this.conversationMapper = conversationMapper;
         this.messageMapper = messageMapper;
@@ -91,17 +85,13 @@ public class MessageServiceImpl implements MessageService {
 
     @Override
     public MessageResponses.SendResponse send(CurrentAccount me, String conversationType, long conversationId,
-            MessageRequests.SendRequest request, String senderDeviceType, String senderIp) {
+            MessageRequests.SendRequest request) {
         boolean group = type(conversationType).equals(ROOM);
         authorize(me, group, conversationId);
         if (me.source() == CurrentAccount.Source.AGENT) {
             accountRateLimiter.check(me.accountId());
             conversationRateLimiter.check(me.accountId(), conversationType, conversationId);
         }
-        if (!properties.pgEnabled()) {
-            return legacySend(me, group, conversationId, request, senderDeviceType, senderIp);
-        }
-
         String dedupeKey = request.clientMessageId() == null ? null
                 : DEDUPE_PREFIX + me.accountId() + ":" + conversationType + ":" + conversationId + ":"
                         + request.clientMessageId();
@@ -147,10 +137,6 @@ public class MessageServiceImpl implements MessageService {
     public MessageResponses.ConversationState markRead(CurrentAccount me, String conversationType,
             long conversationId, MessageRequests.ReadRequest request) {
         String type = type(conversationType);
-        if (!properties.pgEnabled()) {
-            legacyMarkRead(me, type.equals(ROOM), conversationId);
-            return null;
-        }
         return transactions.execute(status -> {
             Conversation conversation = accessibleConversation(me.accountId(), type, conversationId);
             Long visibility = stateMapper.visibilityStart(me.accountId(), conversation.getId());
@@ -365,42 +351,6 @@ public class MessageServiceImpl implements MessageService {
         } catch (RuntimeException e) {
             log.warn("释放消息防重键失败", e);
         }
-    }
-
-    private MessageResponses.SendResponse legacySend(CurrentAccount me, boolean group, long id,
-            MessageRequests.SendRequest request, String deviceType, String senderIp) {
-        long targetId = id;
-        if (group) {
-            Long turmsGroupId = resolveRoom(id).getTurmsGroupId();
-            if (turmsGroupId == null) {
-                throw ApiException.upstreamUnavailable();
-            }
-            targetId = turmsGroupId;
-        }
-        long messageId = (System.currentTimeMillis() << 20) | (LEGACY_SEQUENCE.incrementAndGet() & 0xFFFFF);
-        OffsetDateTime sentAt = OffsetDateTime.now();
-        turmsAdmin.getObject().sendMessage(messageId, me.accountId(), deviceType, group, targetId,
-                request.text(), senderIp);
-        MessageResponses.Message message = new MessageResponses.Message(Long.toString(messageId),
-                Long.toString(id), null, Long.toString(me.accountId()), request.clientMessageId(),
-                request.text(), sentAt.toInstant(), group ? ROOM : DM, Long.toString(id));
-        return MessageResponses.SendResponse.from(message, new MessageResponses.Conversation(group ? ROOM : DM,
-                Long.toString(id)));
-    }
-
-    private void legacyMarkRead(CurrentAccount me, boolean group, long id) {
-        long targetId = id;
-        if (group) {
-            Long turmsGroupId = resolveRoom(id).getTurmsGroupId();
-            requireRoomMember(id, me.accountId());
-            if (turmsGroupId == null) {
-                throw ApiException.upstreamUnavailable();
-            }
-            targetId = turmsGroupId;
-        } else {
-            resolvePeer(me, id);
-        }
-        turmsAdmin.getObject().updateReadDate(me.accountId(), group, targetId);
     }
 
     private static String type(String value) {

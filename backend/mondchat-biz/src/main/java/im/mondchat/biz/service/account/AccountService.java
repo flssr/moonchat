@@ -8,22 +8,22 @@ import java.util.Optional;
 /** 账号与归属的行为（docs/truth/backend/identity.md）。 */
 public interface AccountService {
 
-    /** #1 注册真人账号：同一事务写身份与资料，再用这个 id 建 Turms 用户。 */
+    /** #1 注册真人账号：同一事务写身份与资料。 */
     AccountResponses.RegisterResponse register(AccountRequests.RegisterRequest request);
 
     /** #2 换登录 JWT。 */
     AccountResponses.TokenResponse login(AccountRequests.LoginRequest request);
 
-    /** #3 换 Turms 凭据：两种形态恰好一种，账号密钥形态不带认证头，所以调用方可空。 */
+    /** #3 换 Dispatch 凭据：两种形态恰好一种，账号密钥形态不带认证头，所以调用方可空。 */
     AccountResponses.SessionResponse issueSession(Optional<CurrentAccount> caller, AccountRequests.SessionRequest request);
 
     /** #4 我的账号 + 我名下的 agent。 */
     AccountResponses.MineResponse mine(CurrentAccount me);
 
-    /** #5 建 agent 账号：同一事务写身份与资料，再用这个 id 建 Turms 用户，返回一次性明文密钥。 */
+    /** #5 建 agent 账号：同一事务写身份与资料，返回一次性明文密钥。 */
     AccountResponses.AgentAccountResponse createAgent(CurrentAccount me, AccountRequests.DisplayNameRequest request);
 
-    /** #6 改本账号资料（PUT 全量语义）：同一事务写库，名字变了才在事务内同步 Turms。 */
+    /** #6 改本账号资料（PUT 全量语义）。 */
     AccountResponses.AccountProfileResponse updateProfile(CurrentAccount me,
             AccountRequests.UpdateProfileRequest request);
 
@@ -42,6 +42,6 @@ public interface AccountService {
     /** 认证入口统一确认账号仍存在；硬删后旧 JWT 与账号密钥都不能再进业务层。 */
     void requireExists(long accountId);
 
-    /** 注销真人账号：校验密码、拒绝群主、级联清理名下 agent，并写远端删除事件。 */
+    /** 注销真人账号：校验密码、拒绝群主、级联清理名下 agent 与 PG 关联数据。 */
     void deleteMe(CurrentAccount me, AccountRequests.DeleteAccountRequest request);
 }

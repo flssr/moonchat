@@ -11,7 +11,6 @@ import im.mondchat.biz.entity.AccountInfo;
 import im.mondchat.biz.entity.AccountRoom;
 import im.mondchat.biz.entity.RoomInfo;
 import im.mondchat.biz.entity.RoomMember;
-import im.mondchat.biz.entity.TurmsSyncState;
 import im.mondchat.biz.mapper.account.AccountInfoMapper;
 import im.mondchat.biz.mapper.room.AccountRoomMapper;
 import im.mondchat.biz.mapper.room.RoomInfoMapper;
@@ -20,8 +19,6 @@ import im.mondchat.biz.mapper.message.ConversationMapper;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.room.RoomService;
-import im.mondchat.biz.service.projection.ProjectionEvents;
-import im.mondchat.biz.service.turms.RoomProjectionService;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -30,15 +27,12 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 群与成员的读写。三张表里 `room_member` 是唯一真相，`account_room` 是同一事务里的查询镜像
- * （一次写入使用同一个应用时间值），`room_info.turms_sync_state` 是投影的待办标记。
+ * （一次写入使用同一个应用时间值）。
  */
 @Service
 @RequiredArgsConstructor
@@ -55,11 +49,9 @@ public class RoomServiceImpl implements RoomService {
     private final AccountInfoMapper accountInfoMapper;
     private final AccountLockService accountLocks;
     private final FriendshipService friendshipService;
-    private final ObjectProvider<RoomProjectionService> projectionService;
     private final ConversationMapper conversationMapper;
-    private final ProjectionEvents projectionEvents;
 
-    /** 「群主一定是成员」是事务产物：群、群主的成员行、镜像行一次写完，再投影。 */
+    /** 「群主一定是成员」是事务产物：群、群主的成员行、镜像行一次写完。 */
     @Override
     @Transactional
     public RoomResponses.CreateResponse create(CurrentAccount me, RoomRequests.CreateRequest request) {
@@ -71,21 +63,17 @@ public class RoomServiceImpl implements RoomService {
                 .name(request.name())
                 .description(request.description())
                 .ownerAccountId(owner.getId())
-                .turmsSyncState(TurmsSyncState.PENDING)
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
         roomInfoMapper.insert(room);
         addMembership(room.getId(), owner.getId(), now);
-        // 建群时还没有 Turms group 句柄：事件带 null，派发器按 room_id 读回填后的最新句柄
-        projectionEvents.roomMemberChanged(room.getId(), owner.getId(), null, true);
-        projectAfterCommit(room.getId());
 
         return new RoomResponses.CreateResponse(room.getId(), room.getName(), room.getDescription(),
                 owner.getId(), now.toInstant());
     }
 
-    /** 不读 Turms 的群列表：它的群列表不等于业务列表（Turms 里可能有残留的游离群）。 */
+    /** 我加入的群只读 `account_room`。 */
     @Override
     public RoomResponses.ListResponse mine(CurrentAccount me) {
         List<AccountRoom> links = accountRoomMapper.selectList(new LambdaQueryWrapper<AccountRoom>()
@@ -104,10 +92,8 @@ public class RoomServiceImpl implements RoomService {
         List<RoomResponses.Item> items = links.stream()
                 .map(link -> {
                     RoomInfo room = rooms.get(link.getRoomId());
-                    Long turmsGroupId = room.getTurmsGroupId();
                     return new RoomResponses.Item(link.getRoomId(), room.getName(), room.getOwnerAccountId(),
-                            link.getJoinedAt().toInstant(),
-                            turmsGroupId == null ? null : turmsGroupId.toString());
+                            link.getJoinedAt().toInstant());
                 })
                 .toList();
         return new RoomResponses.ListResponse(items);
@@ -129,16 +115,13 @@ public class RoomServiceImpl implements RoomService {
     public RoomResponses.MemberResponse join(CurrentAccount me, long roomId) {
         Account account = lockHuman(me);
         ensureNotFrozen(account.getId());
-        RoomInfo room = requireRoom(roomId);
+        requireRoom(roomId);
         if (isMember(roomId, account.getId())) {
             throw ApiException.conflict("这个账号已经在群里");
         }
 
         OffsetDateTime now = OffsetDateTime.now();
         addMembership(roomId, account.getId(), now);
-        projectionEvents.roomMemberChanged(roomId, account.getId(), room.getTurmsGroupId(), true);
-        markPending(roomId, now);
-        projectAfterCommit(roomId);
         return new RoomResponses.MemberResponse(roomId, account.getId(), now.toInstant());
     }
 
@@ -205,9 +188,6 @@ public class RoomServiceImpl implements RoomService {
 
         OffsetDateTime now = OffsetDateTime.now();
         addMembership(roomId, accountId, now);
-        projectionEvents.roomMemberChanged(roomId, accountId, room.getTurmsGroupId(), true);
-        markPending(roomId, now);
-        projectAfterCommit(roomId);
         return new RoomResponses.MemberResponse(roomId, accountId, now.toInstant());
     }
 
@@ -226,9 +206,6 @@ public class RoomServiceImpl implements RoomService {
 
         OffsetDateTime now = OffsetDateTime.now();
         quit(roomId, account.getId(), now);
-        projectionEvents.roomMemberChanged(roomId, account.getId(), room.getTurmsGroupId(), false);
-        markPending(roomId, now);
-        projectAfterCommit(roomId);
     }
 
     @Override
@@ -252,25 +229,6 @@ public class RoomServiceImpl implements RoomService {
 
         OffsetDateTime now = OffsetDateTime.now();
         quit(roomId, accountId, now);
-        projectionEvents.roomMemberChanged(roomId, accountId, room.getTurmsGroupId(), false);
-        markPending(roomId, now);
-        projectAfterCommit(roomId);
-    }
-
-    /**
-     * 投影在提交之后跑：事务回滚时 Turms 里不该多出一个 PG 不认的群（投影只有一个方向，PG 为准）。
-     * 投影失败不向上抛——业务写已经成立，剩下的是重放器的事。
-     */
-    private void projectAfterCommit(long roomId) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                RoomProjectionService projection = projectionService.getIfAvailable();
-                if (projection != null) {
-                    projection.reconcile(roomId);
-                }
-            }
-        });
     }
 
     /**
@@ -320,14 +278,6 @@ public class RoomServiceImpl implements RoomService {
                 .eq(AccountRoom::getAccountId, accountId)
                 .eq(AccountRoom::getRoomId, roomId)
                 .set(AccountRoom::getDeletedAt, now));
-    }
-
-    /** 成员集合变了就是群聚合变了：投影标记回到 pending，投影读的是 `room_member` 全量。 */
-    private void markPending(long roomId, OffsetDateTime now) {
-        roomInfoMapper.update(null, new LambdaUpdateWrapper<RoomInfo>()
-                .eq(RoomInfo::getId, roomId)
-                .set(RoomInfo::getTurmsSyncState, TurmsSyncState.PENDING)
-                .set(RoomInfo::getUpdatedAt, now));
     }
 
     private RoomInfo requireRoom(long roomId) {

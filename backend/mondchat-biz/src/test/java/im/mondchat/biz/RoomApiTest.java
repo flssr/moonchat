@@ -19,33 +19,25 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
 /**
- * #12–#18 群七条：建群回填 `turms_group_id`、三张表同事务、成员集合与 Turms 投影逐条一致，
+ * #12–#18 群七条：三张表同事务、成员集合逐条一致，
  * 以及「成员操作只有真人能做」与群主不能退群。
  */
-@SpringBootTest(properties = "mondchat.turms.enabled=true")
 class RoomApiTest extends ApiTestSupport {
 
     @Autowired
     RoomMemberMapper roomMemberMapper;
 
     @Test
-    void 建群后回填turms群id且群主是成员() throws Exception {
+    void 建群后群主是成员() throws Exception {
         Caller owner = newCaller();
 
         long roomId = createRoom(owner, "读书会");
 
-        Long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
-                Long.class, roomId);
-        assertThat(turmsGroupId).isNotNull();
-        assertThat(jdbc.queryForObject("select turms_sync_state from room_info where id = ?", String.class, roomId))
-                .isEqualTo("synced");
-        assertThat(TestStack.TURMS_ADMIN.membersOf(turmsGroupId)).containsExactly(owner.accountId());
         // 「群主一定是成员」是事务产物：两张成员表都有他，且时间一致
         assertThat(jdbc.queryForObject("""
                 select count(*) from room_member m join account_room a
@@ -54,17 +46,14 @@ class RoomApiTest extends ApiTestSupport {
                     and a.joined_at = m.joined_at and a.deleted_at is null
                 """, Long.class, roomId, owner.accountId())).isEqualTo(1);
 
-        // 对外的群标识只有 room_id：详情里不出现 turms_group_id / turms_sync_state
-        // （列表 #13 例外，它要给出投递句柄，见下一条用例）
+        // 对外的群标识只有 room_id
         mockMvc.perform(get("/api/rooms/" + roomId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.room_id").value(roomId))
                 .andExpect(jsonPath("$.name").value("读书会"))
                 .andExpect(jsonPath("$.owner_account_id").value(owner.accountId()))
-                .andExpect(jsonPath("$.member_count").value(1))
-                .andExpect(jsonPath("$.turms_group_id").doesNotExist())
-                .andExpect(jsonPath("$.turms_sync_state").doesNotExist());
+                .andExpect(jsonPath("$.member_count").value(1));
     }
 
     @Test
@@ -122,12 +111,10 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 按群号加群后成为成员且同步Turms() throws Exception {
+    void 按群号加群后成为成员() throws Exception {
         Caller owner = newCaller();
         Caller joiner = newCaller();
         long roomId = createRoom(owner, "读书会");
-        Long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
-                Long.class, roomId);
 
         mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
                         .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
@@ -135,8 +122,6 @@ class RoomApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.room_id").value(roomId))
                 .andExpect(jsonPath("$.account_id").value(joiner.accountId()));
 
-        assertThat(TestStack.TURMS_ADMIN.membersOf(turmsGroupId))
-                .containsExactlyInAnyOrder(owner.accountId(), joiner.accountId());
         mockMvc.perform(get("/api/rooms/" + roomId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
                 .andExpect(status().isOk());
@@ -211,18 +196,12 @@ class RoomApiTest extends ApiTestSupport {
         Caller owner = newCaller();
         Caller outsider = newCaller();
         long roomId = createRoom(owner, "读书会");
-        Long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
-                Long.class, roomId);
-        assertThat(turmsGroupId).isNotNull();
-
         mockMvc.perform(get("/api/rooms")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].room_id").value(roomId))
-                .andExpect(jsonPath("$.items[0].joined_at").exists())
-                // 群历史/推送归并要的 Turms 句柄：字符串，避免前端 JS 丢精度
-                .andExpect(jsonPath("$.items[0].turms_group_id").value(turmsGroupId.toString()));
+                .andExpect(jsonPath("$.items[0].joined_at").exists());
 
         mockMvc.perform(get("/api/rooms")
                         .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
@@ -243,17 +222,13 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 拉人后Turms成员集合与有效成员行逐条一致() throws Exception {
+    void 拉人后成员两张表逐条一致() throws Exception {
         Caller owner = newCaller();
         Caller member = newCaller();
         long roomId = createRoom(owner, "读书会");
 
         addMember(owner, roomId, member.accountId());
 
-        Long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
-                Long.class, roomId);
-        assertThat(TestStack.TURMS_ADMIN.membersOf(turmsGroupId))
-                .containsExactlyInAnyOrder(owner.accountId(), member.accountId());
         assertThat(jdbc.queryForObject("""
                 select count(*) from room_member m join account_room a
                     on a.account_id = m.account_id and a.room_id = m.room_id
@@ -306,7 +281,7 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 退群后Turms成员同步减少且再查是not_room_member() throws Exception {
+    void 退群后两张成员表写tombstone且再查是not_room_member() throws Exception {
         Caller owner = newCaller();
         Caller member = newCaller();
         long roomId = createRoom(owner, "读书会");
@@ -316,9 +291,6 @@ class RoomApiTest extends ApiTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
                 .andExpect(status().isNoContent());
 
-        Long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
-                Long.class, roomId);
-        assertThat(TestStack.TURMS_ADMIN.membersOf(turmsGroupId)).containsExactly(owner.accountId());
         assertThat(jdbc.queryForObject("select deleted_at from room_member where room_id = ? and account_id = ?",
                 Timestamp.class, roomId, member.accountId())).isNotNull();
         assertThat(jdbc.queryForObject("select deleted_at from account_room where room_id = ? and account_id = ?",
@@ -372,10 +344,6 @@ class RoomApiTest extends ApiTestSupport {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("not_found"));
 
-        Long turmsGroupId = jdbc.queryForObject("select turms_group_id from room_info where id = ?",
-                Long.class, roomId);
-        assertThat(TestStack.TURMS_ADMIN.membersOf(turmsGroupId))
-                .containsExactlyInAnyOrder(owner.accountId(), member.accountId());
     }
 
     @Test

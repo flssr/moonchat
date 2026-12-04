@@ -19,7 +19,7 @@ public interface FriendshipService {
     /** #10 拒绝：写 tombstone，不增加状态枚举值，对方可以再申请。 */
     void reject(CurrentAccount me, long peerAccountId);
 
-    /** #11 删好友：写 tombstone，Turms 侧什么都不发生（会话保留、历史只读）。 */
+    /** #11 删好友：写 tombstone（会话保留、历史只读）。 */
     void delete(CurrentAccount me, long peerAccountId);
 
     /** 授权事实：`accepted` 且未写 tombstone。一律规范序后读主表 `friendship`，不看反向表。 */

@@ -1,9 +1,10 @@
 package im.mondchat.biz.dto.account;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import com.fasterxml.jackson.annotation.JsonInclude;
 
 /**
  * #1 #2 #3 #4 #5 #6 #7 #20 的响应体。这里是一张白名单：只放契约里写过的字段，
@@ -27,15 +28,12 @@ public final class AccountResponses {
     public record TokenResponse(String token, Instant expiresAt, AccountSummary account) {
     }
 
-    /** `dispatch.credential` 是 `/im` 首帧 Authenticate 使用的 JWT；旧 Turms 字段只在 legacy 模式出现。 */
+    /** `dispatch.credential` 是 `/im` 首帧 Authenticate 使用的 JWT；账号密钥形态没有登录 token。 */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record SessionResponse(long accountId, String displayName, String type, String avatar,
-            String loginToken, Instant loginExpiresAt, Dispatch dispatch, Turms turms, Instant expiresAt) {
+            String loginToken, Instant loginExpiresAt, Dispatch dispatch, Instant expiresAt) {
 
         public record Dispatch(String gatewayUrl, String credential) {
-        }
-
-        public record Turms(long userId, String credential, String gatewayUrl) {
         }
     }
 

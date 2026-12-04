@@ -11,7 +11,7 @@ public final class RoomRequests {
     private RoomRequests() {
     }
 
-    /** 群名 20 是我们自己定的（与账号名字对齐），Turms 侧没有这个配置。简介可空，只存 PG。 */
+    /** 群名 20 是我们自己定的（与账号名字对齐）。简介可空，只存 PG。 */
     @Schema(name = "RoomCreateRequest")
     public record CreateRequest(
             @NotBlank(message = "群名不能为空")

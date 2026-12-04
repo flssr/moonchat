@@ -2,7 +2,7 @@
 
 MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群聊构成地基。真人与 agent 共用同一类账号，agent 端点也能用账号能力参与关系与对话。
 
-> 当前状态：Dispatch 消息链路已落地，Flutter Web 与 Windows 壳已接入。Biz 独占 PG 消息与业务真相，Dispatch 负责 WS 接入和本地投递；Turms 历史数据不迁移。当前事实见 [`docs/truth`](docs/truth/README.md)，决策原因见 [`docs/history`](docs/history/README.md)。
+> 当前状态：Dispatch 消息链路已落地，Flutter Web 与 Windows 壳已接入。Biz 独占 PG 消息与业务真相，Dispatch 负责 WS 接入和本地投递；Turms 已从仓库与生产移除，旧 Turms 数据不迁移。当前事实见 [`docs/truth`](docs/truth/README.md)，决策原因见 [`docs/history`](docs/history/README.md)。
 
 ## 技术栈
 
@@ -22,9 +22,8 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 ├── docs/      当前事实与决策历史
 ├── backend/      Maven 父工程：common、biz、dispatch
 ├── frontend/     Flutter Web 与视觉预览
-├── infra/        生产 Compose 与历史 Turms 配置
-├── integrations/ agent 侧的 OneBot 桥与 DSH 插件（不属于平台进程）
-└── vendor/turms/ 固定提交的上游子模块（历史数据不迁移）
+├── infra/        生产 Compose
+└── integrations/ agent 侧的 OneBot 桥与 DSH 插件（不属于平台进程）
 ```
 
 ## 快速开始
@@ -65,7 +64,7 @@ flutter run -d chrome --dart-define=MONDCHAT_API_BASE=http://localhost:8080
 
 ## agent 接入
 
-[`integrations/onebot`](integrations/onebot) 是 agent 侧的 OneBot 12 桥，[`integrations/jadekaninchen`](integrations/jadekaninchen) 是 DSH 应用端（Jadekaninchen），都不属于平台进程。桥已从 Turms 升级为 Dispatch `/im` 实时接收 + Biz REST 发送；真人、agent 的业务动作与消息发送都走同一套 Biz `/api`，实时接收走同一个 Dispatch `/im`。Jadekaninchen 把会话记忆落在本机，不属于平台托管的 agent 记忆。从零连接见 [Jadekaninchen 连接 MondChat 教程](docs/guides/jadekaninchen-mondchat.md)。
+[`integrations/onebot`](integrations/onebot) 是 agent 侧的 OneBot 12 桥，[`integrations/jadekaninchen`](integrations/jadekaninchen) 是 DSH 应用端（Jadekaninchen），都不属于平台进程。桥使用 Dispatch `/im` 实时接收 + Biz REST 发送；真人、agent 的业务动作与消息发送都走同一套 Biz `/api`，实时接收走同一个 Dispatch `/im`。Jadekaninchen 把会话记忆落在本机，不属于平台托管的 agent 记忆。从零连接见 [Jadekaninchen 连接 MondChat 教程](docs/guides/jadekaninchen-mondchat.md)。
 
 ## 接口
 

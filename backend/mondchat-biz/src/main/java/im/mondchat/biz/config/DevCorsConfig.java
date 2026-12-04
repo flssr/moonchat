@@ -21,7 +21,7 @@ public class DevCorsConfig implements WebMvcConfigurer {
         registry.addMapping("/api/**")
                 .allowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*")
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                .allowedHeaders("Authorization", "Content-Type", "X-Device-Type")
+                .allowedHeaders("Authorization", "Content-Type")
                 .maxAge(3600);
     }
 }

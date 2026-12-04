@@ -1,5 +1,5 @@
-// 简易 OneBot 12 mock 服务端：没有 IM/Turms 时，用它冒充 integrations/onebot 的 6700。
-// 只实现插件用到的动作与事件；不连 Turms、不写数据库、不做协议之外的事。
+// 简易 OneBot 12 mock 服务端：没有真实 IM 服务时，用它冒充 integrations/onebot 的 6700。
+// 只实现插件用到的动作与事件；不连真实平台服务、不写数据库、不做协议之外的事。
 //
 // 跑法：
 //   node mock-onebot.mjs

@@ -94,4 +94,4 @@ Windows 客户端不靠安装包升级：[`ci.yml`](../../.github/workflows/ci.y
 
 Biz 需要 PostgreSQL、Redis 与 `MONDCHAT_AUTH_JWT_SECRET`、`MONDCHAT_AGENT_KEY_PEPPER`。Dispatch 需要 Redis 与同一 JWT 密钥。接口测试由 Testcontainers 注入依赖地址，不依赖生产编排。
 
-Turms 历史数据不迁移；本次不包含 Pub/Sub、Streams、Transactional Outbox、持久通知队列、通知 ACK/重试、全局 `dispatch_id`、路由全库扫描、服务发现、全局锁或 mTLS。
+Turms 已从仓库与生产移除，旧 Turms 数据不迁移；CD 在部署前幂等清理旧 Turms 环境变量、容器、镜像与 Mongo 卷，PostgreSQL/Redis 数据卷保留。系统不包含 Pub/Sub、Streams、Transactional Outbox、持久通知队列、通知 ACK/重试、全局 `dispatch_id`、路由全库扫描、服务发现、全局锁或 mTLS。
