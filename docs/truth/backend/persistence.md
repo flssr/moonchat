@@ -1,6 +1,6 @@
 # 持久层与数据
 
-PostgreSQL 是业务与消息真相，持久层统一使用 MyBatis-Plus。当前业务表由账号、好友、群、黑名单、资料与投影迁移建立；消息链路新增 V9。
+PostgreSQL 是业务与消息真相，持久层统一使用 MyBatis-Plus。当前业务表由账号、好友、群、黑名单、资料与消息迁移建立；V10 移除 Turms 专用结构。
 
 | 迁移 | 表 |
 | --- | --- |
@@ -9,9 +9,10 @@ PostgreSQL 是业务与消息真相，持久层统一使用 MyBatis-Plus。当�
 | `V3__biz_room.sql` | `room_info`、`room_member`、`account_room` |
 | `V4__biz_blocklist.sql` | `blocklist` |
 | `V5`–`V6` | 账号资料扩展 |
-| `V7__biz_domain_event.sql` | `domain_event`（旧 Turms 投影 outbox） |
+| `V7__biz_domain_event.sql` | `domain_event`（旧投影 outbox，V10 已删除） |
 | `V8__biz_room_description.sql` | 群描述扩展 |
 | `V9__biz_dispatch_messaging.sql` | `conversation`、`message`、`account_conversation_state` |
+| `V10__drop_turms_legacy.sql` | 删除 `domain_event`、`account.turms_sync_state`、`room_info.turms_group_id/turms_sync_state`，保留业务行 |
 
 ## 消息与会话
 
@@ -29,7 +30,7 @@ Biz 在同一个短事务内 `UPDATE conversation SET last_seq = last_seq + 1 ..
 - 时间列为 `timestamptz`，由应用写入，不建更新时间触发器。
 - 枚举用 `text + check`；外键是逻辑外键，DDL 不写 `references` 或级联删除。
 - 账号、好友、群、成员与黑名单只以 PG 为准。
-- 消息不进入 Mongo，也不依赖 Turms 历史数据迁移。
+- 消息不进入 Mongo，也不依赖旧 Turms 历史数据。
 - 好友/成员软删查询排除、私聊授权、群成员授权、`read_seq` 只前进由应用保证；数据库唯一键作为并发最后守卫。
 
-旧 `domain_event` 只服务历史 Turms 投影，可清空、不参与新消息授权或投递。账号注销仍是明确硬删例外；新增账号引用写入口必须与注销互斥。
+V10 只删除 Turms 专用结构与 `domain_event`，不删除账号、好友、群、成员、黑名单、消息等业务行。账号注销仍是明确硬删例外；新增账号引用写入口必须与注销互斥。

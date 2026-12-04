@@ -21,7 +21,7 @@
 
 - 发送走 `POST /api/conversations/{type}/{ref}/messages`，`type` 为 `dm`/`room`，`ref` 私聊是对端账号 id、群是业务群 id；`client_message_id` 由客户端生成，网络重试复用。
 - 本地先插「发送中」；REST 返回已提交消息后用 `message_id`/`conv_seq` 落定。自己的 WS 回声也按 `client_message_id` 认领同一个气泡，不按正文认领（双方同发一句话不会吞消息）。`conflict` 表示这次重试的 `client_message_id` 已提交，客户端从最新一页认回消息。
-- 错误按 Biz 的 `code` 分流：`not_friend`、`blocked`、`not_room_member`、`rate_limited`、`account_frozen` 等；没有 Turms 数值码。失败保留正文可重试。
+- 错误按 Biz 的 `code` 分流：`not_friend`、`blocked`、`not_room_member`、`rate_limited`、`account_frozen` 等。失败保留正文可重试。
 - 历史用 `before_seq`（不含游标）向前翻，`after_seq` 修缺口；所有 id/序号按十进制字符串接收，`conv_seq` 在客户端按整数比较。
 
 ## 通知、@ 与本地缓存
@@ -29,7 +29,7 @@
 - 非当前会话或窗口不在前台时按设置弹桌面通知；登录后由快照恢复未读与预览，不逐会话补拉，也不把历史重算成未读。
 - 群消息正文出现 `@我的显示名`（后面不能紧跟字母/数字/汉字）时挂「有人@我」；只对实时事件判断，打开会话清掉。
 - Windows 桌面把每个会话最后 200 条、草稿、会话标题与 @ 提醒缓存到 `MondChat\cache.json`；重登先铺回缓存，再由快照与历史覆盖。Web 不落盘。
-- 协议不提供输入状态与撤回：客户端不再显示「正在输入」、不提供撤回入口；旧 Turms 的本地读时间基线与 `turms_group_id` 映射已删除。
+- 协议不提供输入状态与撤回：客户端不显示「正在输入」、不提供撤回入口。
 
 ## 渲染
 

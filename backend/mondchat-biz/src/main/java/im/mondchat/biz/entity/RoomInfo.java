@@ -9,10 +9,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/**
- * `room_info` 表：群与群主（docs/truth/backend/persistence.md）。`id` 就是对外的 `room_id`，
- * `turms_group_id` 只是投递句柄，永不出现在响应里。
- */
+/** `room_info` 表：群与群主（docs/truth/backend/persistence.md）。`id` 就是对外的 `room_id`。 */
 @Data
 @Builder
 @NoArgsConstructor
@@ -25,17 +22,11 @@ public class RoomInfo {
 
     private String name;
 
-    /** 群简介，可空；只存在 PG，不投影到 Turms（issue #38）。 */
+    /** 群简介，可空（issue #38）。 */
     private String description;
 
     /** 群主；V1 没有转让与解散，所以它永远指向一个有效成员。 */
     private Long ownerAccountId;
-
-    /** Turms 生成的群 id，建群投影成功前为空。 */
-    private Long turmsGroupId;
-
-    /** `pending` / `synced`：成员或群资料变化后回到 `pending`，重放器按 PG 重算。 */
-    private TurmsSyncState turmsSyncState;
 
     private OffsetDateTime createdAt;
 

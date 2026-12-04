@@ -9,7 +9,7 @@ import org.springframework.dao.DataAccessException;
 
 /**
  * 上下文装配与迁移结果：PG 与 Redis 都跑在容器里，迁移由 Flyway 在启动时执行。
- * 镜像版本跟 Turms 自带的 compose 对齐（Redis 8.0.3）；PostgreSQL 用 17，spec 未钉版本。
+ * PostgreSQL 用 17，Redis 用 8.0.3。
  */
 class BizApplicationTests extends ApiTestSupport {
 
@@ -20,7 +20,7 @@ class BizApplicationTests extends ApiTestSupport {
     }
 
     @Test
-    void 迁移建齐十二张表() {
+    void 迁移建齐十一张表() {
         List<String> tables = jdbc.queryForList("""
                 select table_name from information_schema.tables
                 where table_schema = 'public' and table_name <> 'flyway_schema_history'
@@ -29,7 +29,7 @@ class BizApplicationTests extends ApiTestSupport {
 
         assertThat(tables).containsExactly(
                 "account", "account_conversation_state", "account_info", "account_room", "blocklist",
-                "conversation", "domain_event", "friendship", "friendship_reverse",
+                "conversation", "friendship", "friendship_reverse",
                 "message", "room_info", "room_member");
     }
 

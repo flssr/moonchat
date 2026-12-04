@@ -17,13 +17,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** #5 建 agent 账号：两行同事务、一次性明文密钥、agent 建不了 agent。 */
-@SpringBootTest(properties = "mondchat.turms.enabled=true")
 class AgentAccountApiTest extends ApiTestSupport {
 
     @Test
@@ -49,25 +47,12 @@ class AgentAccountApiTest extends ApiTestSupport {
                 .isEqualTo("agent");
         assertThat(jdbc.queryForObject("select owner_account_id from account where id = ?", Long.class, agentId))
                 .isEqualTo(me.accountId());
-        assertThat(jdbc.queryForObject("select turms_sync_state from account where id = ?", String.class, agentId))
-                .isEqualTo("synced");
         assertThat(jdbc.queryForObject("select email from account_info where account_id = ?", String.class, agentId))
                 .isNull();
         assertThat(jdbc.queryForObject("select credential_hash from account_info where account_id = ?",
                 String.class, agentId))
                 .startsWith("hmac-sha256$")
                 .doesNotContain(accountKey);
-    }
-
-    @Test
-    void 建agent按同一个id建Turms用户() throws Exception {
-        Caller me = newCaller();
-        Agent agent = newAgent(me, "阿助");
-
-        assertThat(TestStack.TURMS_ADMIN.lastPath()).isEqualTo("/users");
-        String turmsUser = TestStack.TURMS_ADMIN.lastBody();
-        assertThat(((Number) JsonPath.read(turmsUser, "$.id")).longValue()).isEqualTo(agent.accountId());
-        assertThat(JsonPath.read(turmsUser, "$.name").toString()).isEqualTo("阿助");
     }
 
     @Test
@@ -114,29 +99,6 @@ class AgentAccountApiTest extends ApiTestSupport {
         } finally {
             pool.shutdownNow();
         }
-    }
-
-    @Test
-    void 建Turms用户失败时连账号行一起回滚() throws Exception {
-        Caller me = newCaller();
-        TestStack.TURMS_ADMIN.respondWith(500);
-
-        mockMvc.perform(post("/api/agent-accounts")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"display_name":"孤儿"}
-                                """))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("upstream_unavailable"));
-
-        assertThat(jdbc.queryForObject("select count(*) from account where owner_account_id = ?", Long.class,
-                me.accountId()))
-                .isZero();
-        // 好友两行也在同一事务里：建用户失败不留「半截好友关系」
-        assertThat(jdbc.queryForObject("""
-                select count(*) from friendship where account_id = ? or peer_account_id = ?
-                """, Long.class, me.accountId(), me.accountId())).isZero();
     }
 
     @Test

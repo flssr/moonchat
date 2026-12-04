@@ -17,7 +17,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * issue #10：头像变成服务端真相。平台默认头像的 key 落在 `account_info.avatar`，
- * 登录 / 换凭据 / 我的账号 / 资料页 / 好友列表 / 群成员都带 `avatar`；不做上传、不投影 Turms。
+ * 登录 / 换凭据 / 我的账号 / 资料页 / 好友列表 / 群成员都带 `avatar`；不做上传。
  */
 class AvatarApiTest extends ApiTestSupport {
 
@@ -60,7 +60,7 @@ class AvatarApiTest extends ApiTestSupport {
         // #2 登录
         assertThat(loginBody(emailOf(me.accountId()), "secret123")).contains("\"avatar\":\"female_02\"");
 
-        // #3 换 Turms 凭据
+        // #3 换 Dispatch 凭据
         mockMvc.perform(post("/api/sessions")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                         .contentType(MediaType.APPLICATION_JSON)

@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
-/** #3 换 Turms 凭据：S1 只做归属者形态，凭据只授 QUERY。 */
+/** #3 换 Dispatch 凭据：归属者与 agent 两种形态。 */
 class SessionApiTest extends ApiTestSupport {
 
     @Test
@@ -33,7 +33,6 @@ class SessionApiTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"account_id\":" + me.accountId() + "}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.turms").doesNotExist())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         assertThat(((Number) JsonPath.read(body, "$.account_id")).longValue()).isEqualTo(me.accountId());

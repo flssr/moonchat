@@ -81,17 +81,6 @@ public class ApiException extends RuntimeException {
         return new ApiException("conflict", HttpStatus.CONFLICT, message, null);
     }
 
-    /** im-facade 没从 Turms 拿到确认；注册建用户与发言两处都会用到。 */
-    public static ApiException upstreamUnavailable() {
-        return new ApiException("upstream_unavailable", HttpStatus.SERVICE_UNAVAILABLE, "Turms 没有确认这次请求", null);
-    }
-
-    /** 注销的 Turms 清理依赖 outbox；派发关闭时不能先硬删 PG。 */
-    public static ApiException projectionDisabled() {
-        return new ApiException("projection_disabled", HttpStatus.SERVICE_UNAVAILABLE,
-                "账号注销需要投影派发器清理 Turms 数据", null);
-    }
-
     /** 只对 `agent` 来源的账号级限流桶（好友申请）；会话级桶随 S4 的写入网关。 */
     public static ApiException rateLimited() {
         return new ApiException("rate_limited", HttpStatus.TOO_MANY_REQUESTS, "请求太频繁，稍后再试", null);

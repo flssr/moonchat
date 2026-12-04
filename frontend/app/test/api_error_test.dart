@@ -20,7 +20,6 @@ void main() {
       'owner_cannot_leave',
       'invalid_password',
       'owner_cannot_delete_account',
-      'projection_disabled',
       'rate_limited',
       'upstream_unavailable',
       'network',

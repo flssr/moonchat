@@ -46,7 +46,7 @@ lib/
   发言（REST）、发送中 / 失败 / 重试、明暗主题、按容器宽度收栏。
 - **Dispatch 通道已接**：登录后 `POST /api/sessions` 取 `dispatch.gateway_url` 与
   `dispatch.credential`，连二进制 WebSocket；READY 后先拉未读快照、归并缓冲再进 LIVE。
-  发送、历史、已读走 Biz REST；客户端不持有 Turms 凭据。
+  发送、历史、已读走 Biz REST；客户端只持有 Dispatch 凭据。
 - 协议没有输入状态与撤回，界面不再显示这两类入口。
 
 ## 怎么验证的

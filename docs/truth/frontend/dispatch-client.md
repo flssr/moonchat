@@ -34,7 +34,7 @@ Content-Type: application/json
 }
 ```
 
-`dispatch.credential` 就是 WS 首帧认证使用的 JWT；不要用历史 Turms 字段接新链路。
+`dispatch.credential` 就是 WS 首帧认证使用的 JWT。
 
 ## 2. 建立 WebSocket
 

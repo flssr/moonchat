@@ -1,6 +1,6 @@
 """MondChat 临时 Mock Biz 后端。
 
-仅用于本地预览 Flutter Web。数据全在内存，进程退出后重置；不实现 Turms WebSocket。
+仅用于本地预览 Flutter Web。数据全在内存，进程退出后重置；不实现 Dispatch `/im` 实时通道。
 启动：python frontend/mock_backend/mock_backend.py（默认 8081，8080 留给真 Biz）
 前端：flutter run -d chrome --dart-define=MONDCHAT_API_BASE=http://localhost:8081
 """
@@ -61,8 +61,8 @@ friendships: dict[tuple[int, int], dict] = {
 }
 
 rooms: dict[int, dict] = {
-    21: {"room_id": 21, "name": "月面基地", "owner_account_id": 1003, "created_at": iso_now(), "turms_group_id": "mock-group-21", "members": {1001, 1002, 1003, 1004}},
-    22: {"room_id": 22, "name": "阿波罗计划", "owner_account_id": 1001, "created_at": iso_now(), "turms_group_id": "mock-group-22", "members": {1001, 1002, 1006}},
+    21: {"room_id": 21, "name": "月面基地", "owner_account_id": 1003, "created_at": iso_now(), "members": {1001, 1002, 1003, 1004}},
+    22: {"room_id": 22, "name": "阿波罗计划", "owner_account_id": 1001, "created_at": iso_now(), "members": {1001, 1002, 1006}},
 }
 
 message_id = 10000
@@ -87,7 +87,7 @@ def send_json(handler: BaseHTTPRequestHandler, status: int, value: object = None
     payload = b"" if status == 204 or value is None else json.dumps(value, ensure_ascii=False).encode("utf-8")
     handler.send_response(status)
     handler.send_header("Access-Control-Allow-Origin", "*")
-    handler.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Device-Type")
+    handler.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
     handler.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(payload)))
@@ -135,20 +135,19 @@ def login_token(account_id: int) -> tuple[str, str]:
     return token, iso_after(days=7)
 
 
-def turms_session(account_id: int, owner_token: bool = True) -> dict:
+def session_response(account_id: int, owner_token: bool = True) -> dict:
     a = accounts[account_id]
     token, expires = login_token(account_id)
     result = {
         "account_id": account_id,
         "display_name": a["display_name"],
         "type": a["type"],
-        "turms": {
-            "user_id": account_id,
-            "credential": "mock-turms-" + secrets.token_urlsafe(18),
-            # No Turms server is started by this mock. Flutter will keep REST UI usable.
+        "avatar": a.get("avatar"),
+        "dispatch": {
             "gateway_url": "ws://127.0.0.1:1",
+            "credential": token,
         },
-        "expires_at": iso_after(hours=12),
+        "expires_at": expires,
     }
     if owner_token:
         result["login_token"] = token
@@ -302,7 +301,7 @@ class MockHandler(BaseHTTPRequestHandler):
             found = next((a for a in accounts.values() if a.get("key") == key), None)
             if found is None:
                 return error(self, 401, "unauthenticated", "账号密钥无效")
-            return send_json(self, 200, turms_session(found["account_id"], owner_token=False))
+            return send_json(self, 200, session_response(found["account_id"], owner_token=False))
         if current is not None and "account_id" in body and str(body["account_id"]).isdigit():
             account_id = int(body["account_id"])
             target = accounts.get(account_id)
@@ -310,7 +309,7 @@ class MockHandler(BaseHTTPRequestHandler):
                 return error(self, 404, "not_found", "账号不存在")
             if account_id != current and target.get("owner_account_id") != current:
                 return error(self, 403, "forbidden", "账号不属于当前归属者")
-            return send_json(self, 200, turms_session(account_id))
+            return send_json(self, 200, session_response(account_id))
         return error(self, 400, "validation_failed", "会话请求不合法")
 
     def create_agent(self, me: int, body: dict) -> None:
@@ -393,7 +392,7 @@ class MockHandler(BaseHTTPRequestHandler):
         items = []
         for room in rooms.values():
             if me in room["members"]:
-                items.append({"room_id": room["room_id"], "name": room["name"], "owner_account_id": room["owner_account_id"], "joined_at": room["created_at"], "turms_group_id": room["turms_group_id"]})
+                items.append({"room_id": room["room_id"], "name": room["name"], "owner_account_id": room["owner_account_id"], "joined_at": room["created_at"]})
         return send_json(self, 200, {"items": items})
 
     def create_room(self, me: int, body: dict) -> None:
@@ -403,7 +402,7 @@ class MockHandler(BaseHTTPRequestHandler):
         global next_room_id
         room_id = next_room_id
         next_room_id += 1
-        room = {"room_id": room_id, "name": name, "owner_account_id": me, "created_at": iso_now(), "turms_group_id": f"mock-group-{room_id}", "members": {me}}
+        room = {"room_id": room_id, "name": name, "owner_account_id": me, "created_at": iso_now(), "members": {me}}
         rooms[room_id] = room
         return send_json(self, 201, {k: room[k] for k in ("room_id", "name", "owner_account_id", "created_at")})
 
@@ -522,5 +521,5 @@ class MockHandler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print(f"MondChat mock backend: http://{HOST}:{PORT}")
     print("Preview account: test@example.com / any non-empty password")
-    print("Data is in memory; no Turms WebSocket is provided.")
+    print("Data is in memory; Dispatch /im is not provided by this mock.")
     ThreadingHTTPServer((HOST, PORT), MockHandler).serve_forever()
