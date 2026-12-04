@@ -1185,6 +1185,11 @@ class AppState extends ChangeNotifier {
     }
     _scheduleCacheSave();
     notifyListeners();
+    // 消息刚到、会话正开着：已读窗口（200ms）可能在历史到达前就过了，
+    // 这里补一次；_scheduleReadReport 自己会按会话合并。
+    if (active && unreadFor(key) > 0) {
+      _scheduleReadReport(key);
+    }
   }
 
   static int _compareMessages(ChatMessage a, ChatMessage b) {
