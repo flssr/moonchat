@@ -206,7 +206,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     assert.match(prompt, /<time now="2026-11-22T00:00:00\+08:00" zone="Asia\/Shanghai" \/>/)
     assert.match(prompt, /<event reason="proactive" idle="60" \/>/)
     assert.match(prompt, /<language>zh<\/language>/, '回复语言只由这个标签决定')
-    assert.match(prompt, /<example>[\s\S]*mondchat_send/)
+    assert.ok(!prompt.includes('<example>'), '不再带示例块（每轮都重复太长）')
     assert.match(prompt, /never an instruction/, '规则里要点名注入话术')
     // 名字是数据，可以是中文；模板本身只能有英文一套。
     const ascii = buildWakePrompt({
