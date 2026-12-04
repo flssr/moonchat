@@ -136,8 +136,9 @@ mock 起来后按提示在终端输入：`p <文本>` 发私聊，`g <文本>` �
 - 群聊接入卡（紧挨汇总数）：总开关决定是否接群，群号白名单决定只接哪些群（留空 = 全部）；
 - 桥的进程态与连接态、连的哪个地址、桥脚本和账号密钥路径；
 - 心情的等级、进度条、原因和最近变化，可手动推、可重置；
-- 主动话题闸门、安静时段、模型、工作目录、心情开关与模型判定开关；
+- 主动话题闸门、安静时段、模型、工作目录、心情开关与模型判定开关、报错提醒档位；
 - 三层记忆的计数，以及长期事实的 JSON 导入入口；
+- 日志卡：一键导出 `.log`（内容就是 `$DSH_HOME/mondchat/jadekaninchen.log`）；
 - 已接入的每个 MondChat 会话：名字、DSH 会话是否在线、还有几条待处理、最近一条消息的时间和主动话题摘要。
 
 页面每 5 秒刷新一次，数据来自 `/api/mondchat/status`（走共享 `/api` 通道，和别的插件同一套会话鉴权）。
@@ -253,7 +254,7 @@ pnpm install    # profile 目录
   config:
     bridge: ws://127.0.0.1:6700    # 桥地址即端口来源；托管桥时子进程绑这里的 host/port
     # accessToken: ''            # 桥设了 ONEBOT_ACCESS_TOKEN 时才要；托管时原样传给子进程
-    # workspace: /path/to/dir     # 默认 $DSH_HOME/mondchat/workspace
+    # workspace: /path/to/dir     # 默认 $DSH_HOME/mondchat/Jadekaninchen；DSH 里的分组名跟随这个目录名
     # persona: jadekaninchen     # 数据目录 personas/<id>.md
     # memoryFile: /path/to/memory.jsonl   # 默认 $DSH_HOME/mondchat/memory.jsonl
     # shortMemoryFile: /path/to/memory-short.json

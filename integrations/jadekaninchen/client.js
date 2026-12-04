@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({
     const PERSONAS = '/api/mondchat/personas'
     const MEMORY = '/api/mondchat/memory'
     const MOOD = '/api/mondchat/mood'
+const LOG = '/api/mondchat/log'
     const PANEL_ID = 'jadekaninchen'
 
     const DICTS = {
@@ -87,6 +88,15 @@ window.__ModuleLoader__.load({
         moodDown: 'Lower',
         moodReset: 'Reset',
         moodHistory: 'Recent changes',
+    errorsMode: 'Error notices',
+    errorsHint: 'What to send into chat when something breaks. Every level still writes the log.',
+    errorsFull: 'Full message',
+    errorsCode: 'Code only',
+    errorsSilent: 'Say nothing',
+    logTitle: 'Log',
+    logHint: 'Everything the plugin logs is written to a file; export it as .log.',
+    logBadge: 'file',
+    logExport: 'Download .log',
         moodReason: 'because {reason}',
         moodValue: '{value} / 100',
         moodBright: 'Super happy',
@@ -194,6 +204,15 @@ window.__ModuleLoader__.load({
         moodDown: '低落一点',
         moodReset: '回到平常',
         moodHistory: '最近变化',
+    errorsMode: '报错提醒',
+    errorsHint: '出问题时往聊天里发什么；任何一档都会写日志。',
+    errorsFull: '完整报错',
+    errorsCode: '只发报错码',
+    errorsSilent: '不提示',
+    logTitle: '日志',
+    logHint: '插件记下的每一行都会落到文件，可以导出成 .log。',
+    logBadge: '文件',
+    logExport: '导出 .log',
         moodReason: '因为{reason}',
         moodValue: '{value} / 100',
         moodBright: '超开心',
@@ -524,6 +543,7 @@ window.__ModuleLoader__.load({
                 : []).join(', '),
               moodEnabled: next.config?.mood?.enabled !== false,
               moodJudge: next.config?.mood?.judge === true,
+              errorsMode: next.config?.errors?.mode ?? 'full',
             })
           } catch (failure) {
             if (alive) setError(String((failure && failure.message) || failure))
@@ -576,6 +596,7 @@ window.__ModuleLoader__.load({
           groups: draft?.groups !== false,
           // 原样交给服务端 normalizeGroupWhitelist，面板不再维护第二套解析。
           groupWhitelist: draft?.groupWhitelist ?? '',
+          errors: { mode: draft?.errorsMode ?? 'full' },
         },
       }))
 
@@ -792,6 +813,18 @@ window.__ModuleLoader__.load({
           }, busy === 'chat' ? t('busy') : t('chatSave')),
           h('span', { className: 'jk-note' }, t('chatReloadHint'))))
 
+      const logCard = h(Card, {
+        title: t('logTitle'),
+        desc: t('logHint'),
+        right: h('span', { className: 'jk-badge' }, t('logBadge')),
+      },
+        h('div', { className: 'jk-actions' },
+          h('a', {
+            className: 'jk-btn',
+            href: `${LOG}?download=1`,
+            download: 'jadekaninchen.log',
+          }, t('logExport'))))
+
       const bridgeCard = h(Card, {
         title: t('bridge'),
         right: h('span', { className: cx('jk-badge', connected ? 'ok' : 'err') },
@@ -923,7 +956,16 @@ window.__ModuleLoader__.load({
                 on: draft?.moodJudge === true,
                 label: t('moodJudge'),
                 onChange: (value) => setDraft({ ...draft, moodJudge: value }),
-              })))),
+              }))),
+          h(Field, { label: t('errorsMode'), hint: t('errorsHint') },
+            h('select', {
+              className: 'jk-select',
+              value: draft?.errorsMode ?? 'full',
+              onChange: (event) => setDraft({ ...draft, errorsMode: event.target.value }),
+            },
+            h('option', { value: 'full' }, t('errorsFull')),
+            h('option', { value: 'code' }, t('errorsCode')),
+            h('option', { value: 'silent' }, t('errorsSilent')))),
         h('div', { className: 'jk-actions' },
           h(Btn, {
             kind: 'primary',
@@ -935,10 +977,11 @@ window.__ModuleLoader__.load({
                 timezone: draft.timezone,
                 language: draft.language,
                 mood: { enabled: draft.moodEnabled, judge: draft.moodJudge },
+                errors: { mode: draft.errorsMode ?? 'full' },
               },
             })),
           }, busy === 'save' ? t('busy') : t('save')),
-          h('span', { className: 'jk-note' }, `${t('process')}: ${config.persona || '—'} / ${config.timezone || 'system'} / ${config.language}`)))
+          h('span', { className: 'jk-note' }, `${t('process')}: ${config.persona || '—'} / ${config.timezone || 'system'} / ${config.language}`))))
 
       const personaOptions = Array.isArray(data.personas) ? data.personas : []
       const knownPersona = personaDraft?.id && personaOptions.some((item) => item.id === personaDraft.id)
@@ -1148,6 +1191,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'jk-grid' },
             bridgeCard,
             moodCard,
+            logCard,
             settingsCard,
             personaCard,
             conversationsCard)))

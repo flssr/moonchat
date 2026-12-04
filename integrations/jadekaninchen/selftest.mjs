@@ -271,6 +271,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     assert.deepEqual(normalizeGroupWhitelist(['G1', 2, '2', 'x', 0, -3]), [1, 2], 'G 前缀、去重、坏值')
     assert.deepEqual(normalizeGlobal({ groupWhitelist: 'G3, 4' }).groupWhitelist, [3, 4])
     assert.deepEqual(normalizeGlobal({}).mood, { enabled: true, judge: false, halfLifeHours: 3 })
+    assert.deepEqual(normalizeGlobal({}).errors, { mode: 'full' }, '报错默认完整提示')
+    assert.deepEqual(normalizeGlobal({ errors: { mode: 'silent' } }).errors, { mode: 'silent' })
+    assert.deepEqual(normalizeGlobal({ errors: { mode: 'nope' } }).errors, { mode: 'full' }, '坏值退回默认')
     assert.deepEqual(
         normalizeGlobal({ mood: { enabled: false, judge: true, halfLifeHours: 12 } }).mood,
         { enabled: false, judge: true, halfLifeHours: 12 },

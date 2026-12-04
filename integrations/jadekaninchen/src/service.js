@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { createBridgeClient } from './bridge/client.js'
+import { createLogger } from './log.js'
 import { bridgeState, withConnection, withProcess } from './model/bridge.js'
 import {
     createConversation,
@@ -27,6 +28,7 @@ import { compressionPrompt, parseCompression } from './memory/compress.js'
 import { askHostModel } from './memory/model.js'
 import { buildWakePrompt } from './model/prompt.js'
 import {
+    ERROR_MODES,
     LANGUAGES,
     gateFor,
     inQuietHours,
@@ -36,6 +38,7 @@ import {
     zoneOf,
 } from './model/settings.js'
 import { inboundReason, proactiveReason } from './model/wake.js'
+import { oneBotText } from './tools/present.js'
 import { registerTools } from './tools.js'
 
 const WAKE_DEBOUNCE_MS = 3_000
@@ -47,14 +50,16 @@ const MAX_IMPORT_FACTS = 2_000
 const PLUGIN_DIR = dirname(dirname(fileURLToPath(import.meta.url)))
 
 export class MondChatService {
-    constructor({ ctx, config = {}, deps = {}, log = (...args) => console.log('[jadekaninchen]', ...args) }) {
+    constructor({ ctx, config = {}, deps = {}, log = null }) {
         this.ctx = ctx
         this.config = config
-        this.log = log
 
         const dshHome = process.env.DSH_HOME ?? join(process.env.USERPROFILE ?? '.', '.dsh')
         this.home = config.home ?? join(dshHome, 'mondchat')
-        this.workspace = config.workspace ?? join(this.home, 'workspace')
+        // 分组名就是工作区目录名：建会话时按它归组，所以默认叫 Jadekaninchen 而不是 workspace。
+        this.workspace = config.workspace ?? join(this.home, 'Jadekaninchen')
+        this.logger = createLogger(this.home)
+        this.log = log ?? ((...args) => this.logger.info(...args))
         this.bridgeUrl = config.bridge ?? 'ws://127.0.0.1:6700'
         this.accessToken = config.accessToken ?? ''
         this.wakeDebounceMs = Number(config.wakeDebounceMs ?? WAKE_DEBOUNCE_MS)
@@ -305,6 +310,11 @@ export class MondChatService {
                 next.mood.halfLifeHours = Number(mood.halfLifeHours)
             }
         }
+        if (patch.errors !== undefined) {
+            const mode = patch.errors?.mode
+            if (!ERROR_MODES.includes(mode)) throw new Error('errors.mode 只能是 full / code / silent')
+            next.errors = { mode }
+        }
         if (Object.keys(next).length === 0) throw new Error('没有可改的全局设置')
 
         await editor.edit(entry, (current) => ({ ...current, ...next }))
@@ -398,6 +408,21 @@ export class MondChatService {
         this.timers.set(key, timer)
     }
 
+    /**
+     * 出错时先写日志，再按 global.errors.mode 决定要不要在该会话里提醒用户：
+     * full = 完整报错，code = 只给错误码，silent = 不打扰（日志照写）。
+     */
+    reportError(key, scope, error) {
+        const message = String(error?.message ?? error ?? 'unknown')
+        this.logger.error(`[${scope}]${key ? ` ${key}` : ''} ${message}`)
+        const mode = this.global.errors?.mode ?? 'full'
+        if (mode === 'silent' || !key) return
+        const text = mode === 'code'
+            ? `[${scope}] ${String(error?.code ?? error?.name ?? 'error')}`
+            : `[${scope}] ${message}`.slice(0, 500)
+        this.send(key, oneBotText(text)).catch((again) => this.logger.error(`报错提醒发送失败：${again.message}`))
+    }
+
     async wake(key, reason) {
         const entry = await this.ensureSession(this.conversationFor(key))
         const conversation = this.conversationFor(key)
@@ -423,6 +448,7 @@ export class MondChatService {
         } catch (error) {
             // 排队失败时消息还在队列里；补一次重试，否则这个会话可能永远安静下去。
             this.log(`唤醒 ${key} 失败，15 秒后重试：`, error.message)
+            this.reportError(key, 'wake', error)
             const retryKey = `retry:${key}`
             clearTimeout(this.timers.get(retryKey))
             const timer = setTimeout(() => {

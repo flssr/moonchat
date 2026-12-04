@@ -26,7 +26,13 @@ export const DEFAULTS = {
         judge: false,
         halfLifeHours: 3,
     },
+    /** 出问题时给用户发什么：完整报错 / 只报错码 / 不提示（日志照写）。 */
+    errors: {
+        mode: 'full',
+    },
 }
+
+export const ERROR_MODES = ['full', 'code', 'silent']
 
 const positive = (value, fallback) => {
     const number = Number(value)
@@ -76,6 +82,9 @@ export function normalizeGlobal(config = {}) {
             enabled: mood.enabled !== false,
             judge: mood.judge === true,
             halfLifeHours: positive(mood.halfLifeHours, DEFAULTS.mood.halfLifeHours),
+        },
+        errors: {
+            mode: ERROR_MODES.includes(config.errors?.mode) ? config.errors.mode : DEFAULTS.errors.mode,
         },
     }
 }
