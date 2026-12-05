@@ -581,9 +581,54 @@ class _ContactsViewState extends State<ContactsView> {
               Container(
                 height: 56,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                alignment: Alignment.centerLeft,
                 decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line))),
-                child: Text(context.tr('联系人'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.ink)),
+                child: Row(
+                  children: <Widget>[
+                    Text(context.tr('联系人'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.ink)),
+                    const Spacer(),
+                    // 「+」收掉建群 / 加好友 / 加群三个按钮：联系人页只留搜索框。
+                    PopupMenuButton<String>(
+                      position: PopupMenuPosition.under,
+                      padding: EdgeInsets.zero,
+                      color: p.surface,
+                      elevation: 6,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: p.line)),
+                      onSelected: (String value) {
+                        switch (value) {
+                          case 'create':
+                            _openCreateRoom();
+                          case 'friend':
+                            _openAddFriend();
+                          case 'join':
+                            _openSearchRoom();
+                        }
+                      },
+                      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                        PopupMenuItem<String>(
+                          value: 'create',
+                          child: Text(context.tr('创建群聊'), style: const TextStyle(fontSize: 12.5)),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'friend',
+                          child: Text(context.tr('添加好友'), style: const TextStyle(fontSize: 12.5)),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'join',
+                          child: Text(context.tr('添加群'), style: const TextStyle(fontSize: 12.5)),
+                        ),
+                      ],
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          border: Border.all(color: p.line),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(Icons.add, size: 16, color: p.ink2),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -633,33 +678,6 @@ class _ContactsViewState extends State<ContactsView> {
                     child: Text(context.tr(_lookupError!), style: TextStyle(fontSize: 11, color: p.accent)),
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    MoonButton(
-                      label: context.tr('建群'),
-                      kind: MoonButtonKind.secondary,
-                      small: true,
-                      onPressed: _openCreateRoom,
-                    ),
-                    MoonButton(
-                      label: context.tr('添加好友'),
-                      kind: MoonButtonKind.secondary,
-                      small: true,
-                      onPressed: _openAddFriend,
-                    ),
-                    MoonButton(
-                      label: context.tr('搜索群聊'),
-                      kind: MoonButtonKind.secondary,
-                      small: true,
-                      onPressed: _openSearchRoom,
-                    ),
-                  ],
-                ),
-              ),
               SizedBox(
                 height: 36,
                 child: Row(

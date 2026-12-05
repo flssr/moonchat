@@ -237,6 +237,10 @@ class AppState extends ChangeNotifier {
   int? profileAccountId;
 
   void showView(String v) {
+    // 已经在消息页时再点一次「消息」：收起当前会话，回到问候页。
+    if (v == 'messages' && view == 'messages') {
+      activeConversationKey = null;
+    }
     view = v;
     if (v != 'messages') {
       activeConversationKey = null;

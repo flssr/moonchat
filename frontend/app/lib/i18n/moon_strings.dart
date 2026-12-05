@@ -101,7 +101,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群主不能退群（V1 没有转让）。': 'The owner cannot leave (no transfer in V1).',
     '群主不能退群：V1 没有群主转让，也没有解散群':
         'The owner cannot leave: V1 has no transfer or disband.',
-    '实时': 'Live',
     '收起会话列表': 'Collapse conversations',
     '私聊': 'Direct message',
     '私聊只能从好友进入，群聊只能从自己已加入的群进入。':
@@ -157,6 +156,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '加好友需要对方的账号 ID 或主页链接。':
         'To add a friend, you need their account ID or profile link.',
     '建群': 'Create group',
+    '创建群聊': 'Create a group',
     '拒绝': 'Reject',
     '没有待处理的申请。': 'No pending requests.',
     '取消建群': 'Cancel',
@@ -216,6 +216,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '搜索': 'Search',
     '添加好友': 'Add friend',
     '搜索群聊': 'Search groups',
+    '添加群': 'Add a group',
     '群号（如 G1）': 'Group number (e.g. G1)',
     '需要群号（如 G1）': 'Enter a group number (e.g. G1)',
     '未搜索到此群聊': 'No such group',
@@ -403,7 +404,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群主': 'オーナー',
     '群主不能退群（V1 没有转让）。': 'オーナーは退出できません（V1に譲渡なし）。',
     '群主不能退群：V1 没有群主转让，也没有解散群': 'オーナーは退出できません。V1には譲渡も解散もありません。',
-    '实时': 'リアルタイム',
     '收起会话列表': '会話一覧を閉じる',
     '私聊': 'ダイレクトメッセージ',
     '私聊只能从好友进入，群聊只能从自己已加入的群进入。': 'DMは友達から、グループは参加済みのグループからのみ。',
@@ -453,6 +453,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '好友': '友達',
     '加好友需要对方的账号 ID 或主页链接。': '友達追加にはアカウントIDかプロフィールリンクが必要。',
     '建群': 'グループ作成',
+    '创建群聊': 'グループを作成',
     '拒绝': '拒否',
     '没有待处理的申请。': '保留中の申請はありません。',
     '取消建群': 'キャンセル',
@@ -512,6 +513,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '搜索': '検索',
     '添加好友': '友達を追加',
     '搜索群聊': 'グループを検索',
+    '添加群': 'グループを追加',
     '群号（如 G1）': 'グループ番号（例：G1）',
     '需要群号（如 G1）': 'グループ番号を入力してください（例：G1）',
     '未搜索到此群聊': 'このグループは見つかりません',
@@ -699,7 +701,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群主不能退群（V1 没有转让）。':
         'Der Inhaber kann nicht austreten (keine Übertragung in V1).',
     '群主不能退群：V1 没有群主转让，也没有解散群': 'Der Inhaber kann nicht austreten: V1 hat weder Übertragung noch Auflösung.',
-    '实时': 'Live',
     '收起会话列表': 'Unterhaltungen einklappen',
     '私聊': 'Direktnachricht',
     '私聊只能从好友进入，群聊只能从自己已加入的群进入。':
@@ -755,6 +756,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '加好友需要对方的账号 ID 或主页链接。':
         'Zum Hinzufügen brauchst du die Konto-ID oder den Profillink.',
     '建群': 'Gruppe erstellen',
+    '创建群聊': 'Neue Gruppe anlegen',
     '拒绝': 'Ablehnen',
     '没有待处理的申请。': 'Keine ausstehenden Anfragen.',
     '取消建群': 'Abbrechen',
@@ -815,6 +817,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '搜索': 'Suchen',
     '添加好友': 'Freund hinzufügen',
     '搜索群聊': 'Gruppen suchen',
+    '添加群': 'Gruppe hinzufügen',
     '群号（如 G1）': 'Gruppennummer (z. B. G1)',
     '需要群号（如 G1）': 'Gruppennummer eingeben (z. B. G1)',
     '未搜索到此群聊': 'Keine solche Gruppe gefunden',
