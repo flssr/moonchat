@@ -78,6 +78,7 @@ location /im {
 Windows 客户端不靠安装包升级：[`ci.yml`](../../.github/workflows/ci.yml) 的 `desktop` job 在 `main` 构建后把整份 `Release/` 打成 `MondChat-win.zip`，连同 `latest.json` 覆盖到 Release `preview`（该 job 需要 `contents: write`，用自带 `GITHUB_TOKEN`）。资产名固定，所以清单地址稳定：`https://github.com/flssr/moonchat/releases/download/preview/latest.json`。
 
 - `latest.json` 字段：`version`（`desktop/pubspec.yaml` 的版本）、`build`（`GITHUB_RUN_NUMBER`）、`sha256`、`size`、`url`。
+- 版本号按改动量进位：小改动第三位 +1（`1.1.1 → 1.1.2`），大改动第二位 +1（`1.1.2 → 1.2.0`），巨大改动第一位 +1（`1.2.0 → 2.0.0`）。客户端只比较 `build`，`version` 只给人看。
 - 更新入口是 `{app}\updater\`：`update-mondchat.ps1` 取清单，`build` 大于本机 `build.txt` 才下载；校验 `sha256`；只关同目录的 `MondChat.exe`；`robocopy /E` 覆盖（不是 `/MIR`，绝不删除 `{app}\MondChat\` 里的账号缓存、会话与设置）；再重启。桌面与开始菜单的「更新 MondChat」就是它。
 - `desktop/updater/` 是脚本唯一来源：`desktop/build.ps1` 与 `ci.yml` 都会把它复制进产物并写 `version.txt` / `build.txt`，所以整份 `Release/` 目录自带更新能力，解压即可用。
 - 客户端内也有入口：设置 → 版本，显示当前版本与「检查更新 / 立即更新」。检查只读同一份清单（`frontend/app/lib/update_channel.dart` 定义接口，`desktop/lib/updater.dart` 实现）；点「立即更新」拉起同一个脚本后进程退出，脚本等它真的退出再覆盖并重启。Web 端不传 `AppUpdate`，这块不显示。
