@@ -25,6 +25,7 @@ import { createPersonaStore, safePersonaId } from './persona/personas.js'
 import { createMemoryStore } from './memory/store.js'
 import { createShortStore } from './memory/short.js'
 import { createCoreStore, normalizeFact } from './memory/core.js'
+import { createQqBridge } from './memory/qq-bridge.js'
 import { createMoodStore } from './mood/store.js'
 import { moodJudgePrompt, parseMoodJudge, weightOf } from './model/mood.js'
 import { compressionPrompt, parseCompression } from './memory/compress.js'
@@ -104,6 +105,10 @@ export class MondChatService {
             file: config.coreDatabaseFile ?? join(this.home, 'memory-core.sqlite'),
             legacyFile: config.coreMemoryFile ?? join(this.home, 'memory-core.json'),
         })
+        // QQ 侧记忆：只读 Aurabot 导出的 json；路径可用 config.qqEventsFile 覆盖，config.qqMemory === false 可关掉
+        this.qq = config.qqMemory === false
+            ? null
+            : createQqBridge({ home: this.home, file: config.qqEventsFile ?? '', log: (msg, err) => this.log(msg, err) })
         const memory = config.memory ?? {}
         this.memoryPolicy = {
             auto: memory.auto !== false,
@@ -537,6 +542,10 @@ export class MondChatService {
         // 否则每一轮都会因为召回的事实不同而重复注入整块记忆。
         const memorySig = String(memory.summary ?? '')
         const memoryChanged = agent?.memorySig !== memorySig
+        // QQ 侧记忆：Aurabot 每天导出的「QQ 今天发生了什么」。只在第一次唤醒、或内容变了时注入
+        const qqFacts = this.qq?.context(4) ?? []
+        const qqSig = qqFacts.join('\u0001')
+        const qqChanged = agent?.qqSig !== qqSig
         // 人格/协议通常写在 workspace/AGENTS.md，由 DSH 作为工作区指令加载；
         // 只有写不进去时才退回把人格、规则和示例塞进提示词。
         const hasProtocol = this.hasWorkspaceProtocol()
@@ -547,6 +556,7 @@ export class MondChatService {
             language: this.global.language,
             timeZone: zoneOf(this.global),
             memory: first || memoryChanged ? memory : null,
+            qq: first || qqChanged ? qqFacts : [],
             mood: this.moodPrompt(),
             persona: first && !hasProtocol ? this.personaText() : '',
             account: this.accountLabel ? { id: this.accountId, label: this.accountLabel } : null,
@@ -564,6 +574,7 @@ export class MondChatService {
             if (current) {
                 current.seeded = true
                 current.memorySig = memorySig
+                current.qqSig = qqSig
             }
         } catch (error) {
             // 排队失败时消息还在队列里；补一次重试，否则这个会话可能永远安静下去。
@@ -672,6 +683,7 @@ export class MondChatService {
             // 第一次唤醒带完整人格/记忆/示例；后续只带短上下文。
             seeded: false,
             memorySig: '',
+            qqSig: '',
         }
         this.agents.set(key, entry)
 

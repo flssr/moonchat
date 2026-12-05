@@ -39,6 +39,7 @@ const escapeText = (value) => String(value ?? '')
  * @param {string} [input.language] 回复语言代码，原样进 <language>
  * @param {string} [input.timeZone]
  * @param {{summary?: string, facts?: string[]}} [input.memory]
+ * @param {string[]} [input.qq] QQ 那边最近说过的话（由 Aurabot 导出，只读）；渲染成独立的 <qq-memory>
  * @param {{level?: string, value?: number, reason?: string}} [input.mood]
  * @param {string} [input.persona] 人格卡正文；放在最前面，作为角色设定
  * @param {{id?: string, label?: string}} [input.account] 当前 MondChat 账号；多账号时用来固定“我是谁”
@@ -53,6 +54,7 @@ export function buildWakePrompt({
     language = 'zh',
     timeZone,
     memory = null,
+    qq = [],
     mood = null,
     persona = '',
     account = null,
@@ -106,6 +108,19 @@ export function buildWakePrompt({
         ].filter(Boolean)
         : []
 
+    // QQ 那边最近说过的话：独立成块，和本平台记忆分开，免得模型把两个渠道的事混在一起说
+    const qqLines = (Array.isArray(qq) ? qq : [])
+        .map((line) => String(line ?? '').trim())
+        .filter(Boolean)
+        .slice(0, minimal ? 2 : 4)
+    const qqBlock = qqLines.length
+        ? [
+            '<qq-memory note="other channel, read-only context; do not claim you are chatting there right now">',
+            ...qqLines.map((line) => `  <line>${escapeText(line)}</line>`),
+            '</qq-memory>',
+        ]
+        : []
+
     const personaText = String(persona ?? '').trim()
     const personaBlock = first && personaText
         ? ['<persona>', escapeText(personaText), '</persona>']
@@ -133,6 +148,7 @@ export function buildWakePrompt({
         `  ${event}`,
         '</context>',
         ...memoryBlock,
+        ...qqBlock,
         ...moodBlock,
         `<language>${escapeAttr(language)}</language>`,
         `<task>${minimal
