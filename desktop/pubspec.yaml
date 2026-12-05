@@ -1,7 +1,7 @@
 name: mondchat_desktop
 description: "MondChat 桌面客户端：复用 frontend/app 的界面，Windows 侧实现本机存储与窗口壳。"
 publish_to: 'none'
-version: 1.1.1+2
+version: 1.1.2+3
 
 environment:
   sdk: ^3.13.7

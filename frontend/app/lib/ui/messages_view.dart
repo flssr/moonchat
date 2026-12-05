@@ -339,9 +339,7 @@ class _MessagesViewState extends State<MessagesView> {
                             size: 18,
                             color: p.ink3,
                           ),
-                        )
-                      else
-                        const MoonTag(text: 'V1'),
+                        ),
                     ],
                   ),
                 ),
@@ -743,9 +741,6 @@ class _MessagesViewState extends State<MessagesView> {
                               ),
                             ],
                           ),
-                          const Spacer(),
-                          if (widget.state.realtimeUp)
-                            MoonTag(text: context.tr('实时')),
                         ],
                       ),
                     ),
@@ -975,6 +970,9 @@ class _MessageListState extends State<_MessageList> {
   final GlobalKey<SelectableRegionState> _selectionKey =
       GlobalKey<SelectableRegionState>();
 
+  /// 当前选中的正文：右键「复制」优先复制它，没选中才复制点中的那条消息。
+  String? _selected;
+
   @override
   void initState() {
     super.initState();
@@ -1000,6 +998,120 @@ class _MessageListState extends State<_MessageList> {
     }
   }
 
+  /// 右键菜单：气泡上和空白处共用。全选永远可用；转发、回复只有点中消息时才有，
+  /// 复制优先复制选中的正文（这样「全选」之后复制拿到的是整场会话）。
+  Future<void> _menu(BuildContext context, ChatMessage? m, Offset at) async {
+    final OverlayState? overlay = Overlay.maybeOf(context);
+    if (overlay == null) {
+      return;
+    }
+    final RenderBox box = overlay.context.findRenderObject() as RenderBox;
+    final String picked = _selected ?? '';
+    final String copyText = picked.isNotEmpty ? picked : (m?.text ?? '');
+    final String? choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        at & const Size(40, 40),
+        Offset.zero & box.size,
+      ),
+      // 底色跟面板一致，只靠阴影和描边分层，不用强调色抢视线。
+      color: context.moon.surface,
+      elevation: 6,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: context.moon.line),
+      ),
+      items: <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          value: 'selectAll',
+          child: Text(context.tr('全选'), style: const TextStyle(fontSize: 12.5)),
+        ),
+        if (copyText.isNotEmpty)
+          PopupMenuItem<String>(
+            value: 'copy',
+            child: Text(
+              context.tr('复制'),
+              style: const TextStyle(fontSize: 12.5),
+            ),
+          ),
+        if (m != null) ...<PopupMenuEntry<String>>[
+          PopupMenuItem<String>(
+            value: 'forward',
+            child: Text(
+              context.tr('转发'),
+              style: const TextStyle(fontSize: 12.5),
+            ),
+          ),
+          PopupMenuItem<String>(
+            value: 'reply',
+            child: Text(
+              context.tr('回复'),
+              style: const TextStyle(fontSize: 12.5),
+            ),
+          ),
+        ],
+      ],
+    );
+    if (!context.mounted || choice == null) {
+      return;
+    }
+    switch (choice) {
+      case 'selectAll':
+        _selectionKey.currentState?.selectAll();
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: copyText));
+      case 'forward':
+        if (m != null) {
+          await _forward(context, m);
+        }
+      case 'reply':
+        if (m != null) {
+          widget.onReply(m);
+        }
+    }
+  }
+
+  Future<void> _forward(BuildContext context, ChatMessage m) async {
+    final Conversation? target = await showDialog<Conversation>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        backgroundColor: context.moon.surface,
+        title: Text(context.tr('转发到'), style: const TextStyle(fontSize: 14)),
+        content: SizedBox(
+          width: 320,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 360),
+            child: ListView(
+              shrinkWrap: true,
+              children: <Widget>[
+                for (final Conversation c in widget.state.conversations)
+                  ListTile(
+                    dense: true,
+                    title: Text(
+                      c.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    onTap: () => Navigator.of(context).pop(c),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(context.tr('取消')),
+          ),
+        ],
+      ),
+    );
+    if (target != null) {
+      await widget.state.sendMessage(target, m.text);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<ChatMessage> messages = widget.state.messagesOf(
@@ -1018,45 +1130,52 @@ class _MessageListState extends State<_MessageList> {
         m.accountId: m,
     };
     final List<Object> rows = _rows(messages);
-    // 消息可以被框选复制（Flutter 自带的 SelectionArea），不额外做右键菜单的选中态。
+    // 消息正文用 Flutter 自带的 SelectionArea 框选；选中内容只喂给右键「复制」，不画选中态。
     return SelectableRegion(
       key: _selectionKey,
       selectionControls: materialTextSelectionControls,
       // 默认右键菜单（全选/复制）会和自己的菜单叠在一起，这里关掉。
       contextMenuBuilder: (BuildContext context, SelectableRegionState state) =>
           const SizedBox.shrink(),
-      child: ListView.builder(
-        controller: _scroll,
-        reverse: true,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        itemCount: rows.length + (loadingOlder ? 1 : 0),
-        itemBuilder: (BuildContext context, int i) {
-          if (loadingOlder && i == rows.length) {
-            return const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Center(
-                child: SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 1.5),
+      // 选中内容只给右键「复制」用，不需要重建。
+      onSelectionChanged: (content) => _selected = content?.plainText,
+      child: GestureDetector(
+        // 空白处右键也给「全选」「复制」：气泡之外仍然是消息区。
+        onSecondaryTapDown: (TapDownDetails detail) =>
+            _menu(context, null, detail.globalPosition),
+        child: ListView.builder(
+          controller: _scroll,
+          reverse: true,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          itemCount: rows.length + (loadingOlder ? 1 : 0),
+          itemBuilder: (BuildContext context, int i) {
+            if (loadingOlder && i == rows.length) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Center(
+                  child: SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 1.5),
+                  ),
                 ),
-              ),
+              );
+            }
+            final Object row = rows[rows.length - 1 - i];
+            if (row is DateTime) {
+              return _DayDivider(day: row);
+            }
+            return _MessageGroup(
+              group: row as List<ChatMessage>,
+              state: widget.state,
+              conversation: widget.conversation,
+              members: members,
+              onRetry: widget.onRetry,
+              onReply: widget.onReply,
+              onMenu: (ChatMessage m, Offset at) => _menu(context, m, at),
             );
-          }
-          final Object row = rows[rows.length - 1 - i];
-          if (row is DateTime) {
-            return _DayDivider(day: row);
-          }
-          return _MessageGroup(
-            group: row as List<ChatMessage>,
-            state: widget.state,
-            conversation: widget.conversation,
-            members: members,
-            onRetry: widget.onRetry,
-            onReply: widget.onReply,
-            onSelectAll: () => _selectionKey.currentState?.selectAll(),
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -1134,7 +1253,7 @@ class _MessageGroup extends StatelessWidget {
     required this.members,
     required this.onRetry,
     required this.onReply,
-    required this.onSelectAll,
+    required this.onMenu,
   });
 
   final List<ChatMessage> group;
@@ -1143,7 +1262,7 @@ class _MessageGroup extends StatelessWidget {
   final Map<int, RoomMember> members;
   final ValueChanged<ChatMessage> onRetry;
   final ValueChanged<ChatMessage> onReply;
-  final VoidCallback onSelectAll;
+  final void Function(ChatMessage message, Offset at) onMenu;
 
   String _name() {
     final ChatMessage first = group.first;
@@ -1211,7 +1330,7 @@ class _MessageGroup extends StatelessWidget {
                     padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
                     child: GestureDetector(
                       onSecondaryTapDown: (TapDownDetails detail) =>
-                          _menu(context, group[i], detail.globalPosition),
+                          onMenu(group[i], detail.globalPosition),
                       child: _bubble(context, group[i], i == group.length - 1),
                     ),
                   ),
@@ -1245,97 +1364,6 @@ class _MessageGroup extends StatelessWidget {
       textColor: p.ink,
       maxWidth: MediaQuery.sizeOf(context).width * 0.66,
     );
-  }
-
-  /// 右键菜单：复制 / 转发 / 回复。协议只有文本段，转发就不再带引用元数据。
-  Future<void> _menu(BuildContext context, ChatMessage m, Offset at) async {
-    final OverlayState? overlay = Overlay.maybeOf(context);
-    if (overlay == null) return;
-    final RenderBox box = overlay.context.findRenderObject() as RenderBox;
-    final String? choice = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromRect(
-        at & const Size(40, 40),
-        Offset.zero & box.size,
-      ),
-      // 底色跟面板一致，只靠阴影和描边分层，不用强调色抢视线。
-      color: context.moon.surface,
-      elevation: 6,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: context.moon.line),
-      ),
-      items: <PopupMenuEntry<String>>[
-        PopupMenuItem<String>(
-          value: 'selectAll',
-          child: Text(context.tr('全选'), style: const TextStyle(fontSize: 12.5)),
-        ),
-        PopupMenuItem<String>(
-          value: 'copy',
-          child: Text(context.tr('复制'), style: const TextStyle(fontSize: 12.5)),
-        ),
-        PopupMenuItem<String>(
-          value: 'forward',
-          child: Text(context.tr('转发'), style: const TextStyle(fontSize: 12.5)),
-        ),
-        PopupMenuItem<String>(
-          value: 'reply',
-          child: Text(context.tr('回复'), style: const TextStyle(fontSize: 12.5)),
-        ),
-      ],
-    );
-    if (!context.mounted || choice == null) return;
-    switch (choice) {
-      case 'selectAll':
-        onSelectAll();
-      case 'copy':
-        await Clipboard.setData(ClipboardData(text: m.text));
-      case 'forward':
-        await _forward(context, m);
-      case 'reply':
-        onReply(m);
-    }
-  }
-
-  Future<void> _forward(BuildContext context, ChatMessage m) async {
-    final Conversation? target = await showDialog<Conversation>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        backgroundColor: context.moon.surface,
-        title: Text(context.tr('转发到'), style: const TextStyle(fontSize: 14)),
-        content: SizedBox(
-          width: 320,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 360),
-            child: ListView(
-              shrinkWrap: true,
-              children: <Widget>[
-                for (final Conversation c in state.conversations)
-                  ListTile(
-                    dense: true,
-                    title: Text(
-                      c.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                    onTap: () => Navigator.of(context).pop(c),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.tr('取消')),
-          ),
-        ],
-      ),
-    );
-    if (target != null) {
-      await state.sendMessage(target, m.text);
-    }
   }
 
   Widget _meta(BuildContext context, ChatMessage last) {
@@ -1823,8 +1851,7 @@ class _HoverBubbleState extends State<_HoverBubble> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
+    return Container(
       constraints: BoxConstraints(maxWidth: widget.maxWidth),
       decoration: BoxDecoration(
         color: _hover ? widget.hoverColor : widget.color,
@@ -1874,8 +1901,7 @@ class _HoverBoxState extends State<_HoverBox> {
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+      child: Container(
         decoration: BoxDecoration(
           color: _hover ? widget.hoverColor : widget.color,
         ),

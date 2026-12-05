@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -757,7 +758,9 @@ void main() {
 
     await tester.tap(find.byTooltip('联系人'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('建群'));
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('创建群聊'));
     await tester.pumpAndSettle();
     expect(find.text('创建'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -1297,7 +1300,12 @@ void main() {
     state.showView('contacts');
     await tester.pumpAndSettle();
 
-    expect(find.text('添加好友'), findsWidgets);
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(find.text('添加好友'), findsOneWidget, reason: '「+」菜单要有添加好友');
+    await tester.tapAt(const Offset(300, 400));
+    await tester.pumpAndSettle();
+
     await tester.enterText(find.byType(TextField).first, '3');
     await tester.tap(find.text('查找'));
     await tester.pumpAndSettle();
@@ -1312,7 +1320,9 @@ void main() {
     state.showView('contacts');
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('搜索群聊'));
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加群'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'G9');
     await tester.tap(find.text('搜索').last);
@@ -1323,6 +1333,93 @@ void main() {
 
     expect(state.rooms.map((Room r) => r.roomId), contains(9));
     expect(state.activeConversationKey, 'room:9');
+    state.dispose();
+  });
+
+  testWidgets('再点一次「消息」页签：收起当前会话，回到问候页', (WidgetTester tester) async {
+    final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
+    final AppState state = await _loggedIn();
+    await tester.pumpWidget(_shell(state));
+    await tester.pumpAndSettle();
+    state.selectConversation('dm:2');
+    await tester.pumpAndSettle();
+    expect(state.activeConversationKey, 'dm:2');
+    expect(find.text(greeting), findsNothing, reason: '打开会话后不该是问候页');
+
+    // 同一页签再点一次：会话退出，中间回到「问候，用户名」。
+    await tester.tap(find.byTooltip('消息'));
+    await tester.pumpAndSettle();
+    expect(state.activeConversationKey, isNull);
+    expect(state.view, 'messages');
+    expect(find.text(greeting), findsOneWidget);
+    state.dispose();
+  });
+
+  testWidgets('右键气泡「全选」选中整场会话，不只当前消息', (WidgetTester tester) async {
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '第一条')
+      ..seedMessage('dm', '2', sender: 2, text: '第二条')
+      ..seedMessage('dm', '2', sender: 2, text: '第三条');
+    final AppState state = _stateOn(biz);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await tester.pumpWidget(_shell(state));
+    await _pumpFrames(tester);
+    state.selectConversation('dm:2');
+    await _pumpFrames(tester, 20);
+    expect(find.text('第二条'), findsOneWidget);
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    final SelectableRegionState region = tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion).first);
+    await tester.tapAt(
+      tester.getCenter(find.text('第二条')),
+      buttons: kSecondaryMouseButton,
+    );
+    await _pumpFrames(tester, 10);
+    expect(find.text('全选'), findsOneWidget, reason: '右键气泡应弹出菜单');
+    await tester.tap(find.text('全选'));
+    await _pumpFrames(tester, 10);
+    // ignore: deprecated_member_use
+    region.copySelection(SelectionChangedCause.toolbar);
+    await _pumpFrames(tester, 2);
+    expect(copied ?? '', contains('第一条'));
+    expect(copied ?? '', contains('第二条'));
+    expect(copied ?? '', contains('第三条'));
+
+    // 空白处右键也有菜单；没选中内容时不出现「复制」。
+    final Rect listRect = tester.getRect(find.byType(ListView).last);
+    final Offset blank = Offset(listRect.left + 4, listRect.center.dy);
+    await tester.tapAt(blank, buttons: kSecondaryMouseButton);
+    await _pumpFrames(tester, 10);
+    expect(find.text('全选'), findsOneWidget, reason: '右键空白处应弹出菜单');
+    expect(find.text('复制'), findsNothing);
+
+    // 全选之后在空白处「复制」：拿到的是整场会话，不只是某一条。
+    await tester.tap(find.text('全选'));
+    await _pumpFrames(tester, 6);
+    await tester.tapAt(blank, buttons: kSecondaryMouseButton);
+    await _pumpFrames(tester, 10);
+    await tester.tap(find.text('复制'));
+    await _pumpFrames(tester, 4);
+    expect(copied ?? '', contains('第一条'));
+    expect(copied ?? '', contains('第二条'));
+    expect(copied ?? '', contains('第三条'));
     state.dispose();
   });
 
@@ -1351,6 +1448,13 @@ void main() {
     expect(state.messagesOf('dm:2').length, 1, reason: 'Shift+Enter 是换行，不能发出去');
     state.dispose();
   });
+}
+
+/// 不用 pumpAndSettle：消息区在内容不足一屏时会持续触发翻页，settle 永远等不到。
+Future<void> _pumpFrames(WidgetTester tester, [int frames = 8]) async {
+  for (int i = 0; i < frames; i++) {
+    await tester.pump(const Duration(milliseconds: 30));
+  }
 }
 
 /// 登录后的状态，供 widget 测试用。
