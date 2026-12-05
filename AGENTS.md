@@ -44,7 +44,9 @@ V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。�
 
 | 层 | 约定 |
 | --- | --- |
-| 分包 | `controller/<module>`、`service/<module>` + `impl`、`mapper/<module>`、`dto/<module>` |
+| Biz 分包 | `controller/<module>`、`service/<module>` + `impl`、`mapper/<module>`、`dto/<module>` |
+| Dispatch 分包 | `access/{ws,grpc}`、`service/{connection,push}`、`repository/route`、`auth`、`runtime`、`config`；不套用 Biz 的 controller/service/mapper 模板 |
+| Dispatch 边界 | `service` 不依赖 Netty/gRPC/Reactor/Protobuf/Spring Data Redis/生成 proto；生成类型只在 `access..`；Runtime 只做生命周期编排 |
 | 持久层 | MyBatis-Plus：`@TableName` 实体 + `BaseMapper` + Wrapper |
 | 实体 | `@Data @Builder @NoArgsConstructor @AllArgsConstructor`；凭据哈希不得进入日志 |
 | 响应 | 只使用 DTO 白名单 record，实体不直接出接口 |

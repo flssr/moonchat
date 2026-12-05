@@ -9,12 +9,14 @@ service Dispatch {
 }
 message Target {
   string connection_id = 1;
-  string expected_account_id = 2;
+  reserved 2;
+  reserved "expected_account_id";
 }
 message PushRequest {
   // Opaque serialized mondchat.ws.ServerFrame; this schema does not import ws.proto.
   bytes server_frame = 1;
   repeated Target targets = 2;
+  string expected_account_id = 3;
 }
 message PushResponse {
   enum Result { ACCEPTED = 0; MISSING = 1; }

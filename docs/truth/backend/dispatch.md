@@ -28,7 +28,7 @@ Biz 发现 connection hash 缺失时只精确 `SREM` 当前错误索引；hash �
 
 ## 内部 gRPC
 
-`PushRequest.server_frame` 是 Biz 已序列化的 WS `ServerFrame`，Dispatch 视为 opaque bytes。每个 `Target` 带 `connection_id` 与 `expected_account_id`。同一请求必须单账号、单 payload；混合账号、空帧、重复 target 或超限返回 `INVALID_ARGUMENT`。
+`PushRequest.server_frame` 是 Biz 已序列化的 WS `ServerFrame`，Dispatch 视为 opaque bytes。`PushRequest.expected_account_id` 是请求级账号，每个 `Target` 只带 `connection_id`。同一请求只有单账号、单 payload；请求级账号为空、空帧、重复 target 或超限返回 `INVALID_ARGUMENT`。
 
 - `ACCEPTED`：READY、账号匹配且 Netty 已接受 `writeAndFlush`。
 - `MISSING`：不存在、非 READY、账号不符或明确拒绝入队。
@@ -38,6 +38,6 @@ deadline、write future failure 与 `MISSING` 均不重试。`GetConnectionState
 
 ## 背压与 draining
 
-Netty 配置高低水位，并限制待写字节/帧数或最长不可写时间。不可写宽限期内不继续无界入队；超限进入 CLOSING。gRPC 不调用 `sync()`，写失败异步关闭。WS EventLoop 不执行阻塞 PG/Redis；Redis 异步或使用有界 offload。
+Netty 配置高低水位，并限制待写字节/帧数或最长不可写时间。不可写宽限期内不继续无界入队；超限进入 CLOSING。gRPC 不调用 `sync()`，写失败异步关闭。WS EventLoop 不执行阻塞 PG/Redis；Redis 异步或使用有界 offload。WS 写失败、心跳失败等失败路径日志经 Logback `AsyncAppender`（`neverBlock`）输出，不在 EventLoop 上同步等待 stdout IO。
 
 draining 固定顺序：拒绝新认证与新 READY → 新 Push `UNAVAILABLE` → 关闭现有 WS → 有界等待本地关闭与路由清理 → 停止 gRPC → 停止 Reactor Netty、执行器与 Redis client。Redis 故障不能阻塞进程退出。

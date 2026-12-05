@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Dispatch 接入与投递分层重构
+
+2026-12-05 21:25 CST   [2026-12-05 13:25 UTC]
+
+决策：`mondchat-dispatch` 主源码改为 `access/{ws,grpc}`、`service/{connection,push}`、`repository/route`、`auth`、`runtime`、`config`。`ConnectionRegistry` 只做本地连接的 add/remove/find/all/snapshot；`ConnectionFactory` 构造连接；WS access 建 Transport/Executor 后经 Factory 创建并注册；Runtime 只决定节点启停与按 Registry 关闭连接。`ConnectionTransport` 与 `ConnectionExecutor` 分离，Netty 帧编解码留在 access；gRPC 的批量推送编排抽到 `LocalPushService`，诊断查询改读 Registry `ConnectionSnapshot`。Push 契约把 `expected_account_id` 从 `Target` 提升为 `PushRequest` 请求级字段，Biz 同步只填 `connection_id`；旧 Target 字段号与名称保留 reservation。Dispatch 控制台日志改为 Logback `AsyncAppender`（`neverBlock`），避免 WS 失败路径日志在 EventLoop 上同步等待 stdout。新增 ArchUnit 主源码依赖约束测试。
+
+原因：原扁平结构让 Runtime、Connection 与 gRPC access 同时承担装配、协议和生命周期，Redis 路由适配也与连接状态机混在一起，后续改动容易绕过 READY/账号校验或引入 service locator。显式端口与 Registry/Factory 分离让状态机保持 plain Java，Netty/gRPC/Redis 细节集中在对应 adapter；请求级账号让“单请求单账号”由 schema 表达，避免每个 target 重复携带并消除混合账号的运行时分支。失败路径日志若同步写 stdout，stdout 背压会反压 Netty EventLoop；异步 appender 把日志 IO 从连接线程移走。Biz 与 Dispatch 继续同版本成对发布，不做旧 Target 账号字段兼容。
+
 ## 彻底移除 Turms 运行时与生产残留
 
 2026-12-04 21:20 CST   [2026-12-04 13:20 UTC]

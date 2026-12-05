@@ -9,30 +9,41 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import im.mondchat.common.ws.ClientFrame;
 import im.mondchat.common.ws.ServerFrame;
+import im.mondchat.dispatch.config.DispatchProperties;
+import im.mondchat.dispatch.service.connection.ConnectionPolicy;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 
-final class DispatchTestSupport {
-    static final String SECRET = "dispatch-test-secret-0123456789abcdef";
-    static final String ISSUER = "mondchat";
-    static final String AUDIENCE = "mondchat-client";
+public final class DispatchTestSupport {
+    public static final String SECRET = "dispatch-test-secret-0123456789abcdef";
+    public static final String ISSUER = "mondchat";
+    public static final String AUDIENCE = "mondchat-client";
 
     private DispatchTestSupport() {
     }
 
-    static DispatchProperties properties(Duration heartbeat, Duration ttl, int maxPendingBytes) {
+    public static DispatchProperties properties(Duration heartbeat, Duration ttl, int maxPendingBytes) {
         return new DispatchProperties(new DispatchProperties.Auth(SECRET, ISSUER, AUDIENCE),
                 "node-a", "127.0.0.1", 10510, 10511, "node-a:10511", heartbeat, ttl,
                 Duration.ofMillis(200), Duration.ofMillis(200), Duration.ofMillis(200),
                 Duration.ofSeconds(1), 1024, 1024, maxPendingBytes, 16, 32, 128);
     }
 
-    static DispatchProperties properties() {
+    public static DispatchProperties properties() {
         return properties(Duration.ofMillis(100), Duration.ofMillis(300), 1024);
     }
 
-    static String token(String subject, String issuer, String audience, Instant expiresAt) {
+    public static ConnectionPolicy connectionPolicy(Duration heartbeat, Duration ttl, int maxPendingBytes) {
+        return new ConnectionPolicy("node-a", "node-a:10511", heartbeat, ttl,
+                Duration.ofMillis(200), Duration.ofMillis(200), Duration.ofMillis(200), maxPendingBytes);
+    }
+
+    public static ConnectionPolicy connectionPolicy() {
+        return connectionPolicy(Duration.ofMillis(100), Duration.ofMillis(300), 1024);
+    }
+
+    public static String token(String subject, String issuer, String audience, Instant expiresAt) {
         try {
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
                     .subject(subject)
@@ -48,15 +59,15 @@ final class DispatchTestSupport {
         }
     }
 
-    static String validToken() {
+    public static String validToken() {
         return token("42", ISSUER, AUDIENCE, Instant.now().plusSeconds(60));
     }
 
-    static byte[] frame(ClientFrame frame) {
+    public static byte[] frame(ClientFrame frame) {
         return encode(frame.toByteArray());
     }
 
-    static byte[] encode(byte[] message) {
+    public static byte[] encode(byte[] message) {
         byte[] framed = new byte[CodedOutputStream.computeUInt32SizeNoTag(message.length) + message.length];
         CodedOutputStream output = CodedOutputStream.newInstance(framed);
         try {
@@ -69,7 +80,7 @@ final class DispatchTestSupport {
         }
     }
 
-    static ServerFrame serverFrame(byte[] framed) throws Exception {
+    public static ServerFrame serverFrame(byte[] framed) throws Exception {
         CodedInputStream input = CodedInputStream.newInstance(framed);
         int length = input.readRawVarint32();
         byte[] message = input.readRawBytes(length);

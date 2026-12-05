@@ -37,7 +37,7 @@ PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-di
 2. Biz 校验账号状态、会话、好友/黑名单或群成员，并执行限流。
 3. Biz 在同一 PG 事务内推进 `conversation.last_seq`、插入消息并提交，返回 `201`。
 4. 有界 after-commit 执行器读取 Redis 路由，校验账号与 `grpc_target`，按 target、账号和 payload 分组调用 gRPC。
-5. Dispatch 只查本地 Registry，校验 READY 与 `expected_account_id` 后异步 `writeAndFlush`。
+5. Dispatch 只查本地 Registry，校验 READY 与请求级 `expected_account_id` 后异步 `writeAndFlush`。
 6. 客户端在 READY 回调中先进入 SYNCING 并缓冲事件，再请求 `/api/conversations/unread-snapshot`；完整快照与缓冲按版本规则归并，详见[客户端同步契约](./frontend/dispatch-sync.md)。
 
 历史与已读接口见[消息](./backend/messaging.md)，连接与路由状态机见[Dispatch](./backend/dispatch.md)。

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WS 写失败、心跳失败等日志发生在 Netty EventLoop；默认 ConsoleAppender 会同步写 stdout，
+  stdout 背压时会把事件循环一起卡住。这里保留 Boot 的控制台格式，但由 AsyncAppender 输出：
+  neverBlock 保证队列满时丢弃日志而不是阻塞调用线程。
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <appender name="ASYNC_CONSOLE" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>1024</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="CONSOLE"/>
+    </appender>
+
+    <root level="info">
+        <appender-ref ref="ASYNC_CONSOLE"/>
+    </root>
+</configuration>

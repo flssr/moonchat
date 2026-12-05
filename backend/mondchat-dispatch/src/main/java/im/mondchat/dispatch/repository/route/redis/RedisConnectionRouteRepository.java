@@ -1,18 +1,21 @@
-package im.mondchat.dispatch;
+package im.mondchat.dispatch.repository.route.redis;
 
+import im.mondchat.dispatch.repository.route.ConnectionRoute;
+import im.mondchat.dispatch.repository.route.ConnectionRouteRepository;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 
-final class RedisRoutes {
+public final class RedisConnectionRouteRepository implements ConnectionRouteRepository, AutoCloseable {
     static final String CONNECTION_PREFIX = "mondchat:route:";
     static final String ACCOUNT_PREFIX = "mondchat:account:";
 
@@ -46,24 +49,29 @@ final class RedisRoutes {
 
     private final StringRedisTemplate redis;
     private final Executor executor;
+    private final Duration shutdownTimeout;
 
-    RedisRoutes(StringRedisTemplate redis, Executor executor) {
+    public RedisConnectionRouteRepository(StringRedisTemplate redis, Executor executor, Duration shutdownTimeout) {
         this.redis = redis;
         this.executor = executor;
+        this.shutdownTimeout = shutdownTimeout;
     }
 
-    CompletableFuture<Boolean> register(UUID connectionId, String accountId, String nodeId,
-                                        String grpcTarget, int ttlSeconds, Duration timeout) {
-        return execute(() -> Long.valueOf(1).equals(redis.execute(REGISTER, keys(connectionId, accountId),
-                accountId, nodeId, grpcTarget, connectionId.toString(), Integer.toString(ttlSeconds))), timeout);
+    @Override
+    public CompletableFuture<Boolean> register(ConnectionRoute route, int ttlSeconds, Duration timeout) {
+        return execute(() -> Long.valueOf(1).equals(redis.execute(REGISTER, keys(route.connectionId(), route.accountId()),
+                route.accountId(), route.nodeId(), route.grpcTarget(), route.connectionId().toString(),
+                Integer.toString(ttlSeconds))), timeout);
     }
 
-    CompletableFuture<Boolean> renew(UUID connectionId, String accountId, int ttlSeconds, Duration timeout) {
+    @Override
+    public CompletableFuture<Boolean> renew(UUID connectionId, String accountId, int ttlSeconds, Duration timeout) {
         return execute(() -> Long.valueOf(1).equals(redis.execute(RENEW, keys(connectionId, accountId),
                 accountId, connectionId.toString(), Integer.toString(ttlSeconds))), timeout);
     }
 
-    CompletableFuture<Boolean> cleanup(UUID connectionId, String accountId, Duration timeout) {
+    @Override
+    public CompletableFuture<Boolean> cleanup(UUID connectionId, String accountId, Duration timeout) {
         if (accountId == null) {
             return CompletableFuture.completedFuture(false);
         }
@@ -98,5 +106,19 @@ final class RedisRoutes {
             result.completeExceptionally(e);
         }
         return result;
+    }
+
+    @Override
+    public void close() {
+        if (!(executor instanceof ExecutorService service)) {
+            return;
+        }
+        service.shutdown();
+        try {
+            service.awaitTermination(shutdownTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            service.shutdownNow();
+        }
     }
 }
