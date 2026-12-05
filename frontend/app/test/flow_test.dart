@@ -1415,6 +1415,13 @@ void main() {
     await _pumpFrames(tester, 6);
     await tester.tapAt(blank, buttons: kSecondaryMouseButton);
     await _pumpFrames(tester, 10);
+    expect(
+      tester
+          .widget<SelectableRegion>(find.byType(SelectableRegion).first)
+          .selectionControls,
+      same(emptyTextSelectionControls),
+      reason: '不能用 material 的选中控件：右键会再叠一层系统「复制 / 全选」工具条',
+    );
     await tester.tap(find.text('复制'));
     await _pumpFrames(tester, 4);
     expect(copied ?? '', contains('第一条'));

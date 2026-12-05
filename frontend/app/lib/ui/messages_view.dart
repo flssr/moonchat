@@ -1133,10 +1133,10 @@ class _MessageListState extends State<_MessageList> {
     // 消息正文用 Flutter 自带的 SelectionArea 框选；选中内容只喂给右键「复制」，不画选中态。
     return SelectableRegion(
       key: _selectionKey,
-      selectionControls: materialTextSelectionControls,
-      // 默认右键菜单（全选/复制）会和自己的菜单叠在一起，这里关掉。
-      contextMenuBuilder: (BuildContext context, SelectableRegionState state) =>
-          const SizedBox.shrink(),
+      // 空控件：`SelectableRegion` 只有 selectionControls 是
+      // `TextSelectionHandleControls` 时才走 `contextMenuBuilder`，用 material 那套会
+      // 在右键时额外弹一层系统「复制 / 全选」工具条，和自己的菜单叠在一起。
+      selectionControls: emptyTextSelectionControls,
       // 选中内容只给右键「复制」用，不需要重建。
       onSelectionChanged: (content) => _selected = content?.plainText,
       child: GestureDetector(

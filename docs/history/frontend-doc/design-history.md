@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 右键只剩自己的菜单
+
+2026-12-05 21:30 CET   [2026-12-05 20:30 UTC]
+
+决策：消息列表的 `SelectableRegion` 改用 `emptyTextSelectionControls`，删掉 `contextMenuBuilder: SizedBox.shrink()`。
+
+原因：12-04 那次以为 `contextMenuBuilder` 能关掉系统选择工具条，实际 `SelectableRegion` 只有 `selectionControls` 是 `TextSelectionHandleControls` 时才走 `contextMenuBuilder`；用 `materialTextSelectionControls` 时会走 `SelectionOverlay.showToolbar()`，在桌面右键时照样弹一层系统「复制 / 全选」胶囊，和自己的「全选 / 复制 / 转发 / 回复」叠在一起。空控件让那层工具条和手柄都变成零尺寸，选中高亮与 Ctrl+C 不受影响（复制靠 `SelectableRegion` 自己的动作）。Web 端浏览器原生右键菜单仍需另关，不在这次范围。
+
 ### 联系人页收进「+」菜单
 
 2026-12-05 16:58 CET   [2026-12-05 15:58 UTC]
