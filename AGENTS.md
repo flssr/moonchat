@@ -30,7 +30,7 @@
 | 通知不改变提交结果 | Redis/gRPC/WS 全在事务外；提交后通知有界、不重试，失败只记录日志，不把已提交请求变成 500 |
 | agent 与真人同构 | 业务动作走同一套 `/api`，实时接收走同一个 Dispatch `/im`，没有专用转发层 |
 
-**当前阶段**：Dispatch 定稿方案已落地，Flutter Web 与 Windows 壳已接 Dispatch `/im` 与 Biz REST 消息/历史/已读。Biz 与 Dispatch 按同一仓库版本成对发布；Turms 运行时已移除，旧 Turms 数据不迁移。架构与边界见 [架构](docs/truth/architecture.md) 和 [Dispatch](docs/truth/backend/dispatch.md)。
+**当前阶段**：Dispatch 定稿方案已落地，Windows 客户端已接 Dispatch `/im` 与 Biz REST 消息/历史/已读。Biz 与 Dispatch 按同一仓库版本成对发布；Turms 运行时已移除，旧 Turms 数据不迁移。架构与边界见 [架构](docs/truth/architecture.md) 和 [Dispatch](docs/truth/backend/dispatch.md)。
 
 授权真相只在 PG，Biz 在发送与已读入口校验；Dispatch 只校验连接归属。READY/SYNC 状态机、账号级 payload 隔离与完整 `ConversationState` 一致性是不可绕过的施工边界。
 
@@ -61,4 +61,4 @@ V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。�
 - 改动前确认是否触碰硬边界、当前范围或已定简化。
 - 行为变化同步覆盖 `docs/truth` 对应章节，并向 `docs/history` 追加原因。
 - 所有 Markdown 相对链接必须可解析；不得重新引入旧 spec 或旧四份施工文档。`docs/openapi.json` 只由 `OpenApiDocTest` 生成，不手改。
-- 后端至少跑相关测试；改动跨模块时跑 `.\backend\mvnw.cmd -f backend\pom.xml test`。客户端改动跑 analyze、test 与 Web build。
+- 后端至少跑相关测试；改动跨模块时跑 `.\backend\mvnw.cmd -f backend\pom.xml test`。客户端改动跑 `flutter analyze` 与 `flutter test`（工作目录 `desktop/`）。

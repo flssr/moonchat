@@ -1,6 +1,6 @@
 # 消息与会话
 
-客户端经 Dispatch `/im` 收实时事件，发送、历史与已读走 Biz REST；归并规则见 [Dispatch 同步契约](./dispatch-sync.md)，接入步骤见 [Dispatch 客户端接入](./dispatch-client.md)。Web 与 Windows 共用 `lib/dispatch/` 的帧编解码与状态归并，平台差异只在 WebSocket 传输层。
+客户端经 Dispatch `/im` 收实时事件，发送、历史与已读走 Biz REST；归并规则见 [Dispatch 同步契约](./dispatch-sync.md)，接入步骤见 [Dispatch 客户端接入](./dispatch-client.md)。Windows 客户端统一用 `desktop/lib/dispatch/` 的帧编解码与状态归并，平台差异只在 `dart:io` WebSocket 传输层。
 
 ## 连接与 SYNC
 
@@ -28,7 +28,7 @@
 
 - 非当前会话或窗口不在前台时按设置弹桌面通知；登录后由快照恢复未读与预览，不逐会话补拉，也不把历史重算成未读。
 - 群消息正文出现 `@我的显示名`（后面不能紧跟字母/数字/汉字）时挂「有人@我」；只对实时事件判断，打开会话清掉。
-- Windows 桌面把每个会话最后 200 条、草稿、会话标题与 @ 提醒缓存到 `MondChat\cache.json`；重登先铺回缓存，再由快照与历史覆盖。Web 不落盘。
+- 客户端把每个会话最后 200 条、草稿、会话标题与 @ 提醒缓存到 `MondChat\cache.json`；重登先铺回缓存，再由快照与历史覆盖。
 - 协议不提供输入状态与撤回：客户端不显示「正在输入」、不提供撤回入口。
 
 ## 渲染

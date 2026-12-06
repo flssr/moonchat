@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:local_notifier/local_notifier.dart';
 import 'package:mondchat/api/api_client.dart';
-import 'package:mondchat/main.dart';
+import 'package:mondchat/app.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:window_manager/window_manager.dart';
 

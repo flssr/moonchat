@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mondchat/session/session_store.dart';
 import 'package:mondchat/settings/settings.dart';
-import 'package:mondchat_desktop/storage.dart';
+import 'package:mondchat/storage.dart';
 
 void main() {
   late Directory dir;

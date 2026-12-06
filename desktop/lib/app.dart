@@ -10,11 +10,6 @@ import 'ui/home_shell.dart';
 import 'ui/login_screen.dart';
 import 'update_channel.dart';
 
-void main() {
-  final SettingsStore store = createSettingsStore();
-  runApp(MondChatApp(settings: store.load(), store: store));
-}
-
 class MondChatApp extends StatefulWidget {
   /// [state] 只给测试注入；生产入口不传，由外壳自己持有并负责释放。
   const MondChatApp({
@@ -31,14 +26,14 @@ class MondChatApp extends StatefulWidget {
   final MoonSettings? settings;
   final SettingsStore? store;
 
-  /// 桌面壳传自己的更新入口；Web 不传，设置里就没有版本与更新。
+  /// 桌面壳传自己的更新入口；不传时设置里就没有版本与更新。
   final AppUpdate? update;
 
-  /// 桌面壳用它在 `MaterialApp` 内插一条自定义标题栏；Web 传 null。
+  /// 桌面壳用它在 `MaterialApp` 内插一条自定义标题栏。
   /// 放在 builder 里才能拿到应用自己的主题（标题栏跟随亮/暗色）。
   final Widget Function(BuildContext context, Widget child)? chrome;
 
-  /// 登录页铺满可用区域（桌面无边框窗口）；Web 保持居中的卡片。
+  /// 登录页铺满客户区；测试与嵌入场景可以保持居中卡片。
   final bool edgeToEdge;
 
   @override
@@ -60,9 +55,6 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   late Locale _locale;
   late bool _notify;
 
-  /// `?theme=` 是预览参数，不能把被强制的值写回用户偏好。
-  bool _themeForced = false;
-
   /// 登录成功后，登录页要把登舱过渡播完再交棒；这里等它的回调。
   /// 不复用 `phase`：登录态与「动画播完没有」是两件事，塞进 AppState 会污染状态机。
   bool _arrived = false;
@@ -71,14 +63,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // 预览参数优先于上次保存；其余设置从本地偏好恢复。
-    final String? forced = Uri.base.queryParameters['theme'];
-    _themeForced = forced == 'light' || forced == 'dark';
-    _mode = switch (forced) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => _initial.themeMode,
-    };
+    _mode = _initial.themeMode;
     _textScale = _initial.textScale;
     _locale = _localeFor(_initial.languageCode);
     _notify = _initial.notifyOnMessage;
@@ -87,7 +72,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
     // 本机记住的账号由登录页的“记住我”卡片显示，点登录再恢复；不再自动跳过登录页。
   }
 
-  /// 浏览器/桌面切到后台也算“不在看”：否则后台标签页收到消息会直接上报已读。
+  /// 窗口切到后台也算“不在看”：否则最小化时收到消息会直接上报已读。
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
     _state.setWindowFocused(lifecycle == AppLifecycleState.resumed);
@@ -106,7 +91,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
     _store.save(MoonSettings(
       textScale: _textScale,
       languageCode: _locale.languageCode,
-      themeMode: _themeForced ? _initial.themeMode : _mode,
+      themeMode: _mode,
       notifyOnMessage: _notify,
     ));
   }
@@ -118,14 +103,12 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   }
 
   void _toggleTheme(Brightness current) {
-    _themeForced = false;
     setState(() => _mode = current == Brightness.dark ? ThemeMode.light : ThemeMode.dark);
     _persist();
   }
 
   /// 设置页的三档主题：把它设成 system 后导航栏二态切换仍可覆盖，但能再选回跟随系统。
   void _setThemeMode(ThemeMode mode) {
-    _themeForced = false;
     setState(() => _mode = mode);
     _persist();
   }

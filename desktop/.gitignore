@@ -47,7 +47,5 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# 构建前从 frontend/app/assets 同步，见 build.ps1
-/assets/
 # CI artifact 下载与本地打包产物
 /out/
