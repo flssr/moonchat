@@ -237,6 +237,38 @@ class AppState extends ChangeNotifier {
   /// 资料页正在看的账号；null 表示没开。
   int? profileAccountId;
 
+  /// 置顶的会话 key：本机偏好，跟着账号缓存走（`docs/truth/frontend/messages.md`）。
+  final Set<String> _pinned = <String>{};
+
+  /// 右键「删除」隐藏的会话 → 删除当时的 `latest_seq`；之后来了新消息（seq 前进）自动恢复。
+  final Map<String, int> _hidden = <String, int>{};
+
+  bool isPinned(String key) => _pinned.contains(key);
+
+  /// 删除过、且之后没有新消息的会话不显示；有未读也算新消息，会自己回来。
+  bool isHidden(String key) {
+    final int? seq = _hidden[key];
+    return seq != null && (_states[key]?.latestSeq ?? 0) <= seq;
+  }
+
+  void togglePin(String key) {
+    if (!_pinned.remove(key)) {
+      _pinned.add(key);
+    }
+    notifyListeners();
+    _scheduleCacheSave();
+  }
+
+  /// 删除只是本地隐藏：消息、未读与通知都不动；对方再发消息就重新出现。
+  void hideConversation(String key) {
+    _hidden[key] = _states[key]?.latestSeq ?? 0;
+    if (activeConversationKey == key) {
+      activeConversationKey = null;
+    }
+    notifyListeners();
+    _scheduleCacheSave();
+  }
+
   void showView(String v) {
     // 已经在消息页时再点一次「消息」：收起当前会话，回到问候页。
     if (v == 'messages' && view == 'messages') {
@@ -513,7 +545,7 @@ class AppState extends ChangeNotifier {
         title: _dmTitles[key] ?? '#${shortAccountId(id)}',
       ));
     }
-    return out;
+    return out.where((Conversation c) => !isHidden(c.key)).toList();
   }
 
   Conversation? conversationOf(String key) {
@@ -630,6 +662,8 @@ class AppState extends ChangeNotifier {
     _dmTitles.clear();
     _blocked.clear();
     _mentioned.clear();
+    _pinned.clear();
+    _hidden.clear();
     // 用归属者 JWT 换目标账号的会话；切进 agent 后仍靠它切回来。
     final AccountSession session = await api.sessionForOwner(token: identityToken!, accountId: accountId);
     final DispatchCredential? nextCredential = session.dispatch;
@@ -681,6 +715,21 @@ class AppState extends ChangeNotifier {
       _mentioned
         ..clear()
         ..addAll(rawMentioned.whereType<String>());
+    }
+    final Object? rawPinned = data['pinned'];
+    if (rawPinned is List<dynamic>) {
+      _pinned
+        ..clear()
+        ..addAll(rawPinned.whereType<String>());
+    }
+    final Object? rawHidden = data['hidden'];
+    if (rawHidden is Map<String, dynamic>) {
+      _hidden.clear();
+      rawHidden.forEach((String key, Object? value) {
+        if (value is num) {
+          _hidden[key] = value.toInt();
+        }
+      });
     }
     final Object? rawMessages = data['messages'];
     if (rawMessages is Map<String, dynamic>) {
@@ -755,6 +804,8 @@ class AppState extends ChangeNotifier {
       'drafts': _drafts,
       'dm_titles': _dmTitles,
       'mentioned': _mentioned.toList(growable: false),
+      'pinned': _pinned.toList(growable: false),
+      'hidden': _hidden,
       'messages': messages,
     };
   }

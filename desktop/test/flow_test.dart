@@ -1360,6 +1360,99 @@ void main() {
     state.dispose();
   });
 
+  testWidgets('会话行右键：置顶排最前，删除只本机隐藏，来新消息自动回来', (WidgetTester tester) async {
+    final _FakeBiz biz = _FakeBiz();
+    biz.friends.add(<String, Object?>{
+      'peer_account_id': 3,
+      'display_name': '阿星',
+      'status': 'accepted',
+      'incoming': false,
+      'requested_at': '2026-11-09T09:00:00Z',
+    });
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await tester.pumpWidget(_shell(state));
+    await _pumpFrames(tester, 20);
+
+    // dm:2 有消息、dm:3 没有：默认有消息的在前。
+    dispatch.emitMessage(_record(seq: 1, sender: 2, text: '早'));
+    await _pumpFrames(tester, 10);
+    expect(
+      tester.getTopLeft(find.text('小助手')).dy <
+          tester.getTopLeft(find.text('阿星')).dy,
+      isTrue,
+    );
+
+    // 右键 dm:3 → 置顶：没有消息也排到最前。
+    await tester.tapAt(
+      tester.getCenter(find.text('阿星')),
+      buttons: kSecondaryMouseButton,
+    );
+    await _pumpFrames(tester, 10);
+    expect(find.text('置顶'), findsOneWidget);
+    await tester.tap(find.text('置顶'));
+    await _pumpFrames(tester, 10);
+    expect(state.isPinned('dm:3'), isTrue);
+    expect(
+      tester.getTopLeft(find.text('阿星')).dy <
+          tester.getTopLeft(find.text('小助手')).dy,
+      isTrue,
+    );
+
+    // 再右键 → 取消置顶。
+    await tester.tapAt(
+      tester.getCenter(find.text('阿星')),
+      buttons: kSecondaryMouseButton,
+    );
+    await _pumpFrames(tester, 10);
+    expect(find.text('取消置顶'), findsOneWidget);
+    await tester.tap(find.text('取消置顶'));
+    await _pumpFrames(tester, 10);
+    expect(state.isPinned('dm:3'), isFalse);
+
+    // 删除：行消失，但对方再发消息会回来并照常计未读。
+    await tester.tapAt(
+      tester.getCenter(find.text('阿星')),
+      buttons: kSecondaryMouseButton,
+    );
+    await _pumpFrames(tester, 10);
+    await tester.tap(find.text('删除'));
+    await _pumpFrames(tester, 10);
+    expect(find.text('阿星'), findsNothing);
+    expect(
+      state.conversations.any((Conversation c) => c.key == 'dm:3'),
+      isFalse,
+    );
+
+    dispatch.emitMessage(_record(type: 'dm', ref: '3', seq: 1, sender: 3, text: '来了'));
+    await _pumpFrames(tester, 10);
+    expect(find.text('阿星'), findsOneWidget);
+    expect(state.unreadFor('dm:3'), 1);
+    state.dispose();
+  });
+
+  test('置顶与删除写进本机缓存，重登录还在', () async {
+    final _FakeCache cache = _FakeCache();
+    final AppState first = _stateOn(_FakeBiz(), cache: cache);
+    await first.login(email: 'a@b.c', password: 'password1');
+    await _settle(first);
+    first.togglePin('dm:2');
+    first.hideConversation('room:7');
+    first.flushCache();
+    first.dispose();
+
+    final AppState second = _stateOn(_FakeBiz(), cache: cache);
+    await second.login(email: 'a@b.c', password: 'password1');
+    await _settle(second);
+    expect(second.isPinned('dm:2'), isTrue);
+    expect(
+      second.conversations.any((Conversation c) => c.key == 'room:7'),
+      isFalse,
+    );
+    second.dispose();
+  });
+
   testWidgets('再点一次「消息」页签：收起当前会话，回到问候页', (WidgetTester tester) async {
     final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
     final AppState state = await _loggedIn();
