@@ -5,6 +5,7 @@ option java_multiple_files = true;
 
 service Dispatch {
   rpc Push(PushRequest) returns (PushResponse);
+  rpc PushBatch(PushBatchRequest) returns (PushBatchResponse);
   rpc GetConnectionState(ConnectionStateRequest) returns (ConnectionStateResponse);
 }
 message Target {
@@ -22,6 +23,16 @@ message PushResponse {
   enum Result { ACCEPTED = 0; MISSING = 1; }
   message TargetResult { string connection_id = 1; Result result = 2; }
   repeated TargetResult results = 1;
+}
+
+// Every entry is still one account and one opaque ServerFrame. The batch is
+// only a transport envelope so Biz can notify all recipients with fewer RPCs.
+message PushBatchRequest {
+  repeated PushRequest requests = 1;
+}
+message PushBatchResponse {
+  int32 accepted = 1;
+  int32 missing = 2;
 }
 message ConnectionStateRequest { string connection_id = 1; string expected_account_id = 2; }
 message ConnectionStateResponse {

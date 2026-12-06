@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.google.protobuf.ByteString;
+import im.mondchat.common.dispatch.PushBatchRequest;
 import im.mondchat.common.dispatch.PushRequest;
 import im.mondchat.common.dispatch.PushResponse;
 import im.mondchat.common.dispatch.Target;
@@ -86,6 +87,45 @@ class GrpcDispatchMapperTest {
         assertEquals(PushResponse.Result.ACCEPTED, response.getResults(0).getResult());
         assertEquals(second.toString(), response.getResults(1).getConnectionId());
         assertEquals(PushResponse.Result.MISSING, response.getResults(1).getResult());
+    }
+
+    @Test
+    void mapsBatchRequestsInOrder() {
+        PushBatchRequest batch = PushBatchRequest.newBuilder()
+                .addRequests(request(ByteString.copyFrom(new byte[]{1}), 1))
+                .addRequests(request(ByteString.copyFrom(new byte[]{2}), 2))
+                .build();
+
+        List<LocalPushCommand> commands = GrpcDispatchMapper.toCommands(batch, 2, 10, 4, 4, 8);
+
+        assertEquals(2, commands.size());
+        assertEquals("42", commands.get(0).expectedAccountId());
+        assertEquals(1, commands.get(0).connectionIds().size());
+        assertEquals(2, commands.get(1).connectionIds().size());
+    }
+
+    @Test
+    void rejectsEmptyOversizedOrOverTargetBatches() {
+        PushRequest first = request(ByteString.copyFrom(new byte[]{1, 2}), 1);
+        PushRequest second = request(ByteString.copyFrom(new byte[]{3, 4}), 1);
+        PushBatchRequest two = batch(first, second);
+
+        assertBatchInvalid(PushBatchRequest.getDefaultInstance(), 2, 10, 4);
+        assertBatchInvalid(batch(first, second, first), 2, 10, 4);
+        assertBatchInvalid(two, 2, 3, 4);
+        assertBatchInvalid(two, 2, 10, 1);
+        assertBatchInvalid(batch(first, request(ByteString.EMPTY, 1)), 2, 10, 4);
+    }
+
+    private static PushBatchRequest batch(PushRequest... requests) {
+        return PushBatchRequest.newBuilder().addAllRequests(List.of(requests)).build();
+    }
+
+    private static void assertBatchInvalid(PushBatchRequest request, int maxRequests, int maxBytes,
+            int maxTargets) {
+        StatusRuntimeException error = assertThrows(StatusRuntimeException.class,
+                () -> GrpcDispatchMapper.toCommands(request, maxRequests, maxBytes, maxTargets, 4, 8));
+        assertEquals(Status.Code.INVALID_ARGUMENT, error.getStatus().getCode());
     }
 
     private static PushRequest request(ByteString frame, int targets) {

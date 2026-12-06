@@ -1,5 +1,6 @@
 package im.mondchat.dispatch.access.grpc;
 
+import im.mondchat.common.dispatch.PushBatchRequest;
 import im.mondchat.common.dispatch.PushRequest;
 import im.mondchat.common.dispatch.PushResponse;
 import im.mondchat.common.dispatch.Target;
@@ -46,6 +47,30 @@ final class GrpcDispatchMapper {
         }
         return new LocalPushCommand(request.getExpectedAccountId(), request.getServerFrame().toByteArray(),
                 parsed);
+    }
+
+    static List<LocalPushCommand> toCommands(PushBatchRequest request, int maxBatchRequests,
+            int maxBatchBytes, int maxBatchTargets, int maxTargets, int maxPushBytes) {
+        if (request.getRequestsCount() == 0 || request.getRequestsCount() > maxBatchRequests) {
+            throw invalid("invalid batch request count");
+        }
+        int bytes = 0;
+        int targets = 0;
+        for (PushRequest push : request.getRequestsList()) {
+            bytes += push.getServerFrame().size();
+            targets += push.getTargetsCount();
+        }
+        if (bytes > maxBatchBytes) {
+            throw invalid("batch is too large");
+        }
+        if (targets > maxBatchTargets) {
+            throw invalid("batch has too many targets");
+        }
+        List<LocalPushCommand> commands = new ArrayList<>(request.getRequestsCount());
+        for (PushRequest push : request.getRequestsList()) {
+            commands.add(toCommand(push, maxTargets, maxPushBytes));
+        }
+        return commands;
     }
 
     static PushResponse toResponse(PushRequest request, LocalPushResult result) {

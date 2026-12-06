@@ -27,7 +27,7 @@ public final class DispatchTestSupport {
         return new DispatchProperties(new DispatchProperties.Auth(SECRET, ISSUER, AUDIENCE),
                 "node-a", "127.0.0.1", 10510, 10511, "node-a:10511", heartbeat, ttl,
                 Duration.ofMillis(200), Duration.ofMillis(200), Duration.ofMillis(200),
-                Duration.ofSeconds(1), 1024, 1024, maxPendingBytes, 16, 32, 128);
+                Duration.ofSeconds(1), 1024, 1024, maxPendingBytes, 16, 32, 128, 64, 2_097_152, 1024);
     }
 
     public static DispatchProperties properties() {

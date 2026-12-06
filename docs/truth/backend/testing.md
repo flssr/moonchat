@@ -11,6 +11,7 @@
 - 跨账号隔离：篡改 route/account/target 时 Biz 与 Dispatch 两层都阻断。
 - 账号级 payload：发送者 delta=0，其他接收人 delta=1；已读事件不跨账号。
 - 提交边界：队列满、执行器关闭、Redis/gRPC 超时时已提交 REST 仍成功，PG 数据正确。
+- 批量推送：`PushBatch` 保持每个条目单账号、单 payload；整批超限或任一条非法整批拒绝，超时只关闭未完成的连接。
 - 慢连接：无无界出站增长、无 `.sync()`，超限关闭。
 - 安全与关闭：非法 JWT、超大帧、重复认证按协议关闭；draining 全过程有超时界。
 - 依赖约束：ArchUnit 约束主源码分层，`service` 不依赖 access/runtime/config、Netty/gRPC/Reactor/Protobuf/Spring Data Redis 或生成 proto；生成类型只在 `access..`；Runtime 不被下层注入。

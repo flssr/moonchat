@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 批量推送账号消息
+
+2026-12-06 20:46 CST   [2026-12-06 12:46 UTC]
+
+决策：新增内部 `PushBatch`，`PushBatchRequest.requests` 承载多个现有单账号 `PushRequest`；Biz 按 target 分组后以 64 条请求、1MB、512 个 target 为上限分块，每个 target 一次 RPC。Dispatch 一次校验整批，`LocalPushService.pushBatch` 展平所有 target 后只做一次有界等待，返回 accepted/missing 计数。`PushBatch` 的单项上限为 64 条请求、2MB、1024 个 target。
+
+原因：群消息原先每个收件账号一次同步 gRPC，100 人群就是 100 次串行 RPC，长期占住 Biz 通知线程。批量信封把 RPC 次数降到按节点计，同时保持“每个条目只面向一个账号、一份已序列化 payload”的账号隔离边界；通知仍是提交后、有界、不重试、不改变 REST 结果。
+
 ## 批量查询 Dispatch 路由
 
 2026-12-06 20:41 CST   [2026-12-06 12:41 UTC]

@@ -28,7 +28,7 @@ Biz 发现 connection hash 缺失时只精确 `SREM` 当前错误索引；hash �
 
 ## 内部 gRPC
 
-`PushRequest.server_frame` 是 Biz 已序列化的 WS `ServerFrame`，Dispatch 视为 opaque bytes。`PushRequest.expected_account_id` 是请求级账号，每个 `Target` 只带 `connection_id`。同一请求只有单账号、单 payload；请求级账号为空、空帧、重复 target 或超限返回 `INVALID_ARGUMENT`。
+`PushRequest.server_frame` 是 Biz 已序列化的 WS `ServerFrame`，Dispatch 视为 opaque bytes。`PushRequest.expected_account_id` 是请求级账号，每个 `Target` 只带 `connection_id`。同一请求只有单账号、单 payload；请求级账号为空、空帧、重复 target 或超限返回 `INVALID_ARGUMENT`。`PushBatch` 是多个单账号 `PushRequest` 的传输信封，每个条目仍单账号、单 payload；整批默认最多 64 条请求、2MB、1024 个 target，整批一次校验。
 
 - `ACCEPTED`：READY、账号匹配且 Netty 已接受 `writeAndFlush`。
 - `MISSING`：不存在、非 READY、账号不符或明确拒绝入队。

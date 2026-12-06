@@ -16,6 +16,8 @@ import static org.mockito.Mockito.when;
 import im.mondchat.biz.config.DispatchProperties;
 import im.mondchat.biz.dto.message.MessageResponses;
 import im.mondchat.common.dispatch.DispatchGrpc;
+import im.mondchat.common.dispatch.PushBatchRequest;
+import im.mondchat.common.dispatch.PushBatchResponse;
 import im.mondchat.common.dispatch.PushRequest;
 import im.mondchat.common.dispatch.PushResponse;
 import io.grpc.Server;
@@ -24,6 +26,7 @@ import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -124,6 +127,55 @@ class DispatchPublisherTest {
             assertEquals(Map.of("2", 0, "1", 1), payloads);
         } finally {
             publisher.destroy();
+        }
+    }
+
+    @Test
+    void messageChunksRecipientsIntoBatchesPerTarget() throws Exception {
+        List<PushBatchRequest> requests = new CopyOnWriteArrayList<>();
+        CountDownLatch received = new CountDownLatch(2);
+        Server server = ServerBuilder.forPort(0)
+                .addService(new DispatchGrpc.DispatchImplBase() {
+                    @Override
+                    public void pushBatch(PushBatchRequest request, StreamObserver<PushBatchResponse> observer) {
+                        requests.add(request);
+                        observer.onNext(PushBatchResponse.getDefaultInstance());
+                        observer.onCompleted();
+                        received.countDown();
+                    }
+                })
+                .build()
+                .start();
+        DispatchPublisher publisher = null;
+        try {
+            String target = "localhost:" + server.getPort();
+            DispatchRouteStore routes = mock(DispatchRouteStore.class);
+            DispatchFrames frames = mock(DispatchFrames.class);
+            byte[] payload = new byte[]{1};
+            when(frames.message(any(), anyInt())).thenReturn(payload);
+            Map<Long, List<DispatchRouteStore.Route>> found = new LinkedHashMap<>();
+            for (long accountId = 1; accountId <= 65; accountId++) {
+                found.put(accountId, List.of(new DispatchRouteStore.Route(
+                        "connection-" + accountId, accountId, target)));
+            }
+            when(routes.routes(anyCollection(), any())).thenReturn(found);
+            publisher = new DispatchPublisher(new DispatchProperties(List.of(target), null, 2, 4,
+                    Duration.ofSeconds(2), 4), routes, frames);
+
+            publisher.message(new MessageResponses.Message("91", "42", "7", "1", null, "hello",
+                    Instant.parse("2026-12-03T10:00:00Z"), "room", "77"), "room", 77L,
+                    LongStream.rangeClosed(1, 65).boxed().toList());
+
+            assertTrue(received.await(5, TimeUnit.SECONDS));
+            assertEquals(2, requests.size());
+            assertEquals(65, requests.stream().mapToInt(PushBatchRequest::getRequestsCount).sum());
+            assertTrue(requests.stream().allMatch(request -> request.getRequestsCount() <= 64));
+            assertEquals("1", requests.get(0).getRequests(0).getExpectedAccountId());
+        } finally {
+            if (publisher != null) {
+                publisher.destroy();
+            }
+            server.shutdownNow();
         }
     }
 }

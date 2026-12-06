@@ -3,6 +3,7 @@ package im.mondchat.biz.service.dispatch;
 import im.mondchat.biz.config.DispatchProperties;
 import im.mondchat.biz.dto.message.MessageResponses;
 import im.mondchat.common.dispatch.DispatchGrpc;
+import im.mondchat.common.dispatch.PushBatchRequest;
 import im.mondchat.common.dispatch.PushRequest;
 import im.mondchat.common.dispatch.Target;
 import io.grpc.ManagedChannel;
@@ -22,10 +23,14 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** 提交后通知：有界队列、独立线程、按 target/account/payload 分组；失败只记日志。 */
+/** 提交后通知：有界队列、独立线程、按 target 批量 Push；失败只记日志。 */
 @Slf4j
 @Component
 public class DispatchPublisher {
+
+    private static final int BATCH_REQUESTS = 64;
+    private static final int BATCH_BYTES = 1024 * 1024;
+    private static final int BATCH_TARGETS = 512;
 
     private final DispatchProperties properties;
     private final DispatchRouteStore routes;
@@ -69,6 +74,7 @@ public class DispatchPublisher {
                 return;
             }
             Map<PayloadKey, byte[]> payloads = new LinkedHashMap<>();
+            Map<String, List<PushRequest>> requestsByTarget = new LinkedHashMap<>();
             for (long accountId : snapshot) {
                 try {
                     String ref = "dm".equals(conversationType)
@@ -82,10 +88,22 @@ public class DispatchPublisher {
                     if (found.isEmpty()) {
                         continue;
                     }
-                    deliver(payload, accountId, found, deadline);
+                    Map<String, List<Target>> targetsByNode = new LinkedHashMap<>();
+                    for (DispatchRouteStore.Route route : found) {
+                        deadline.check();
+                        targetsByNode.computeIfAbsent(route.grpcTarget(), ignored -> new ArrayList<>())
+                                .add(Target.newBuilder().setConnectionId(route.connectionId()).build());
+                    }
+                    for (Map.Entry<String, List<Target>> entry : targetsByNode.entrySet()) {
+                        requestsByTarget.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
+                                .add(pushRequest(accountId, payload, entry.getValue()));
+                    }
                 } catch (RuntimeException e) {
                     log.warn("消息提交后通知失败：accountId={} messageId={}", accountId, message.messageId(), e);
                 }
+            }
+            for (Map.Entry<String, List<PushRequest>> entry : requestsByTarget.entrySet()) {
+                pushBatches(entry.getKey(), entry.getValue());
             }
         });
     }
@@ -119,17 +137,56 @@ public class DispatchPublisher {
     private void push(String target, long accountId, byte[] payload, List<Target> targets) {
         ManagedChannel channel = channel(target);
         try {
-            PushRequest request = PushRequest.newBuilder()
-                    .setServerFrame(com.google.protobuf.ByteString.copyFrom(payload))
-                    .addAllTargets(targets)
-                    .setExpectedAccountId(Long.toString(accountId))
-                    .build();
             DispatchGrpc.DispatchBlockingStub stub = DispatchGrpc.newBlockingStub(channel)
                     .withDeadlineAfter(properties.timeout().toMillis(), TimeUnit.MILLISECONDS);
-            stub.push(request);
+            stub.push(pushRequest(accountId, payload, targets));
         } catch (RuntimeException e) {
             log.warn("Dispatch Push 失败：target={} accountId={}", target, accountId, e);
         }
+    }
+
+    private void pushBatches(String target, List<PushRequest> requests) {
+        List<PushRequest> batch = new ArrayList<>();
+        int bytes = 0;
+        int targets = 0;
+        for (PushRequest request : requests) {
+            int requestBytes = request.getSerializedSize();
+            int requestTargets = request.getTargetsCount();
+            if (!batch.isEmpty() && (batch.size() >= BATCH_REQUESTS
+                    || bytes + requestBytes > BATCH_BYTES
+                    || targets + requestTargets > BATCH_TARGETS)) {
+                pushBatch(target, List.copyOf(batch));
+                batch.clear();
+                bytes = 0;
+                targets = 0;
+            }
+            batch.add(request);
+            bytes += requestBytes;
+            targets += requestTargets;
+        }
+        if (!batch.isEmpty()) {
+            pushBatch(target, List.copyOf(batch));
+        }
+    }
+
+    private void pushBatch(String target, List<PushRequest> requests) {
+        ManagedChannel channel = channel(target);
+        try {
+            PushBatchRequest request = PushBatchRequest.newBuilder().addAllRequests(requests).build();
+            DispatchGrpc.DispatchBlockingStub stub = DispatchGrpc.newBlockingStub(channel)
+                    .withDeadlineAfter(properties.timeout().toMillis(), TimeUnit.MILLISECONDS);
+            stub.pushBatch(request);
+        } catch (RuntimeException e) {
+            log.warn("Dispatch PushBatch 失败：target={} requests={}", target, requests.size(), e);
+        }
+    }
+
+    private static PushRequest pushRequest(long accountId, byte[] payload, List<Target> targets) {
+        return PushRequest.newBuilder()
+                .setServerFrame(com.google.protobuf.ByteString.copyFrom(payload))
+                .addAllTargets(targets)
+                .setExpectedAccountId(Long.toString(accountId))
+                .build();
     }
 
     private synchronized ManagedChannel channel(String target) {
