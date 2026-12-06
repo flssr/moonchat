@@ -42,6 +42,7 @@ public class RoomServiceImpl implements RoomService {
     private static final String HUMAN = "human";
     private static final String ACCEPTED = "accepted";
     private static final int MAX_PAGE_SIZE = 100;
+    private static final long MAX_ROOM_MEMBERS = 200;
 
     private final RoomInfoMapper roomInfoMapper;
     private final RoomMemberMapper roomMemberMapper;
@@ -115,9 +116,12 @@ public class RoomServiceImpl implements RoomService {
     public RoomResponses.MemberResponse join(CurrentAccount me, long roomId) {
         Account account = lockHuman(me);
         ensureNotFrozen(account.getId());
-        requireRoom(roomId);
+        lockRoom(roomId);
         if (isMember(roomId, account.getId())) {
             throw ApiException.conflict("这个账号已经在群里");
+        }
+        if (memberCount(roomId) >= MAX_ROOM_MEMBERS) {
+            throw ApiException.roomFull();
         }
 
         OffsetDateTime now = OffsetDateTime.now();
@@ -174,7 +178,7 @@ public class RoomServiceImpl implements RoomService {
         Account operator = locked.get(me.accountId());
         ensureHuman(me, operator);
         ensureNotFrozen(operator.getId());
-        RoomInfo room = requireRoom(roomId);
+        lockRoom(roomId);
         if (!isMember(roomId, operator.getId())) {
             throw ApiException.forbidden("你不是这个群的成员");
         }
@@ -184,6 +188,9 @@ public class RoomServiceImpl implements RoomService {
         RoomMember existing = findMember(roomId, accountId);
         if (existing != null && existing.getDeletedAt() == null) {
             throw ApiException.conflict("这个账号已经在群里");
+        }
+        if (memberCount(roomId) >= MAX_ROOM_MEMBERS) {
+            throw ApiException.roomFull();
         }
 
         OffsetDateTime now = OffsetDateTime.now();
@@ -286,6 +293,12 @@ public class RoomServiceImpl implements RoomService {
             throw ApiException.notFound("群不存在");
         }
         return room;
+    }
+
+    private void lockRoom(long roomId) {
+        if (roomInfoMapper.lockById(roomId) == null) {
+            throw ApiException.notFound("群不存在");
+        }
     }
 
     private void requireMember(long roomId, long accountId) {
