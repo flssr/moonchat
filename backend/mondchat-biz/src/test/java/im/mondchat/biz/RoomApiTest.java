@@ -82,6 +82,30 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 群人数接口返回当前有效成员且只对成员开放() throws Exception {
+        Caller owner = newCaller();
+        Caller member = newCaller();
+        Caller outsider = newCaller();
+        long roomId = createRoom(owner, "人数群");
+
+        mockMvc.perform(get("/api/rooms/" + roomId + "/member-count")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.member_count").value(1));
+
+        addMember(owner, roomId, member.accountId());
+        mockMvc.perform(get("/api/rooms/" + roomId + "/member-count")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.member_count").value(2));
+
+        mockMvc.perform(get("/api/rooms/" + roomId + "/member-count")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("not_room_member"));
+    }
+
+    @Test
     void 按群号搜索不需要是成员且搜不到是未找到() throws Exception {
         Caller owner = newCaller();
         Caller outsider = newCaller();

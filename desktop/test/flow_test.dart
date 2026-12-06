@@ -115,6 +115,7 @@ class _FakeBiz {
   final Map<String, List<_M>> threads = <String, List<_M>>{};
   final Map<String, int> readSeqs = <String, int>{};
   final List<String> historyCalls = <String>[];
+  final List<int> memberCountCalls = <int>[];
   final List<({String type, String ref, String text, String clientId})> sent =
       <({String type, String ref, String text, String clientId})>[];
   final List<int> readMarks = <int>[];
@@ -338,6 +339,11 @@ class _FakeBiz {
     if (method == 'GET' && path == '/api/rooms') {
       return _json(<String, Object?>{'items': rooms}, 200);
     }
+    if (method == 'GET' && path.endsWith('/member-count')) {
+      final int roomId = int.parse(path.split('/')[3]);
+      memberCountCalls.add(roomId);
+      return _json(<String, Object?>{'member_count': roomId == 7 ? 5 : 1}, 200);
+    }
     if (method == 'GET' && path == '/api/rooms/search') {
       final int no = int.parse(req.url.queryParameters['group_no']!);
       final bool joined = rooms.any((Map<String, Object?> r) => r['room_id'] == no);
@@ -540,6 +546,24 @@ void main() {
 
     expect(state.unreadFor('dm:2'), 1);
     expect(state.lastMessage('dm:2')?.text, '在吗');
+  });
+
+  test('打开群聊时拉取当前人数并更新会话标题', () async {
+    final _FakeBiz biz = _FakeBiz();
+    final AppState state = _stateOn(biz);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    expect(state.roomMemberCountOf(7), isNull);
+
+    state.selectConversation('room:7');
+    await Future<void>.delayed(Duration.zero);
+
+    expect(biz.memberCountCalls, contains(7));
+    expect(state.roomMemberCountOf(7), 5);
+    expect(
+      state.conversations.firstWhere((Conversation c) => c.isRoom).memberCount,
+      5,
+    );
   });
 
   test('群推送用 conversation_ref 归到 room:<room_id>，历史也按群号查', () async {

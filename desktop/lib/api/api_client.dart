@@ -51,6 +51,8 @@ class ApiException implements Exception {
         return '对方已拒收你的消息或申请';
       case 'blocklist_full':
         return '黑名单最多 100 人';
+      case 'room_full':
+        return '群最多 200 人';
       case 'not_room_member':
         return '你已不在这个群里';
       case 'not_found':
@@ -401,13 +403,20 @@ class ApiClient {
     return _items(json).map(Room.fromJson).toList();
   }
 
-  /// #14 群信息。
+  /// #14.1 群信息。
   Future<RoomDetail> room({required String token, required int roomId}) async {
     final json = await _send('GET', '/api/rooms/$roomId', token: token);
     return RoomDetail.fromJson(json);
   }
 
-  /// #14.1 按群号搜群：群号就是 `room_id`，不要求是成员。
+  /// #14.2 当前群人数：聊天页轻量刷新，不拉群详情或成员列表。
+  Future<int> roomMemberCount({required String token, required int roomId}) async {
+    final Map<String, dynamic> json =
+        await _send('GET', '/api/rooms/$roomId/member-count', token: token);
+    return (json['member_count'] as num?)?.toInt() ?? 0;
+  }
+
+  /// #14.3 按群号搜群：群号就是 `room_id`，不要求是成员。
   Future<RoomSearchResult> searchRoom({required String token, required int groupNo}) async {
     final json = await _send('GET', '/api/rooms/search', token: token, query: {
       'group_no': '$groupNo',

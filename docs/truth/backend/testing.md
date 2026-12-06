@@ -25,6 +25,7 @@
 - `visibility_start_seq > 1`、无可见历史、`latest_message` 为空时不产生虚假缺口。
 - 批量未读快照、`before_seq`/`after_seq` 历史、已读校验与只前进。
 - 群消息在发送事务内为全部成员批量建立 `account_conversation_state`。
+- 群人数接口要求有效成员，返回当前 `room_member` 有效行数。
 - 路由 hash 缺失的精确索引清理、账号/target 篡改阻断、按账号构造事件 payload。
 - 批量路由查询按账号返回，错误 connectionId 只从当前账号索引移除。
 

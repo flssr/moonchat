@@ -138,6 +138,13 @@ public class RoomServiceImpl implements RoomService {
     }
 
     @Override
+    public RoomResponses.MemberCountResponse memberCount(CurrentAccount me, long roomId) {
+        requireRoom(roomId);
+        requireMember(roomId, me.accountId());
+        return new RoomResponses.MemberCountResponse(memberCount(roomId));
+    }
+
+    @Override
     public RoomResponses.MembersResponse members(CurrentAccount me, long roomId, int page, int size) {
         if (page < 1) {
             throw ApiException.validationFailed("page", "page 从 1 开始");

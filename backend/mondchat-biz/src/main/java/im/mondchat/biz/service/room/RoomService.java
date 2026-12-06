@@ -25,6 +25,9 @@ public interface RoomService {
     /** #14 群信息：须是有效成员。 */
     RoomResponses.InfoResponse info(CurrentAccount me, long roomId);
 
+    /** #14.1 当前群人数：须是有效成员；聊天页轻量刷新用。 */
+    RoomResponses.MemberCountResponse memberCount(CurrentAccount me, long roomId);
+
     /** #15 群成员列表：唯一分页的接口。 */
     RoomResponses.MembersResponse members(CurrentAccount me, long roomId, int page, int size);
 
