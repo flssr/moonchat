@@ -131,8 +131,9 @@ try {
     await waitFor(() => rt.service.memory.recent(key).length === 4, '四条原话进记忆')
     await waitFor(() => host.state.prompts.length > 0, '消息触发唤醒')
     const firstPrompt = host.state.prompts.at(-1).content[0].text
-    assert.match(firstPrompt, /^<persona>/)
-    assert.match(firstPrompt, /<context>/)
+    assert.match(firstPrompt, /^<wake /)
+    assert.match(firstPrompt, /<task>/)
+    assert.doesNotMatch(firstPrompt, /<context>/)
 
     const compressed = await rt.service.compressNow(key)
     assert.equal(compressed.summary, '刚才在聊咖啡')
@@ -142,8 +143,8 @@ try {
     mock.emitMessage({ text: '再聊一句', messageId: 'm5', userId: '100000004' })
     await waitFor(() => host.state.prompts.length > 1, '压缩后再唤醒')
     const memoryPrompt = host.state.prompts.at(-1).content[0].text
-    assert.match(memoryPrompt, /<memory>/)
-    assert.match(memoryPrompt, /刚才在聊咖啡/)
+    assert.match(memoryPrompt, /mondchat_recall/)
+    assert.doesNotMatch(memoryPrompt, /<memory>/)
 
     const recall = host.state.tools.get('mondchat_recall')
     assert.ok(recall)

@@ -28,6 +28,7 @@
   ],
   "scripts": {
     "test": "node selftest.mjs && node mock-onebot.test.mjs && node ws-integration.test.mjs",
+    "test:real": "node real-backend.test.mjs",
     "mock": "node mock-onebot.mjs"
   },
   "dsh": {
