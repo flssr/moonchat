@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'i18n/moon_strings.dart';
@@ -11,6 +13,11 @@ import 'ui/login_screen.dart';
 import 'update_channel.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) {
+    // 浏览器原生右键菜单会压在自己的消息菜单上；关掉后文本域改弹 Flutter 的菜单。
+    BrowserContextMenu.disableContextMenu();
+  }
   final SettingsStore store = createSettingsStore();
   runApp(MondChatApp(settings: store.load(), store: store));
 }
