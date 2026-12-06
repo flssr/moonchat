@@ -6,12 +6,13 @@ import 'proto/ws.pb.dart' as pb;
 import 'transport.dart';
 import 'wire.dart';
 
-/// READY 之后的上行只有心跳；消息正文、历史与已读都走 Biz REST。
+/// READY 之后的上行是心跳与私聊输入状态；消息正文、历史与已读都走 Biz REST。
 class DispatchHandlers {
   const DispatchHandlers({
     required this.onReady,
     required this.onMessage,
     required this.onRead,
+    required this.onTyping,
     required this.onClosed,
     this.onProtocolError,
   });
@@ -19,6 +20,7 @@ class DispatchHandlers {
   final void Function(int heartbeatIntervalMs) onReady;
   final void Function(MessageRecord message) onMessage;
   final void Function(ConversationState state) onRead;
+  final void Function(TypingEvent event) onTyping;
 
   /// 连接失败或服务端关闭；调用方按退避换凭据重连。
   final void Function(Object? error) onClosed;
@@ -31,6 +33,9 @@ abstract class DispatchChannel {
     required DispatchCredential credential,
     required DispatchHandlers handlers,
   });
+
+  /// 私聊输入状态是纯提示：未 READY 或连接已关闭时直接丢弃。
+  void sendTyping(String peerAccountId);
 
   Future<void> disconnect();
 }
@@ -73,6 +78,14 @@ class DispatchClient implements DispatchChannel {
       rethrow;
     }
     _send(pb.ClientFrame(authenticate: pb.Authenticate(jwt: credential.credential)));
+  }
+
+  @override
+  void sendTyping(String peerAccountId) {
+    if (_terminated || !_ready || peerAccountId.isEmpty) {
+      return;
+    }
+    _send(pb.ClientFrame(typing: pb.TypingSignal(peerAccountId: peerAccountId)));
   }
 
   @override
@@ -127,6 +140,10 @@ class DispatchClient implements DispatchChannel {
     }
     if (frame.hasConversationRead()) {
       _handlers?.onRead(_state(frame.conversationRead.state));
+      return;
+    }
+    if (frame.hasTyping()) {
+      _handlers?.onTyping(_typing(frame.typing));
       return;
     }
     if (frame.hasProtocolError()) {
@@ -187,6 +204,12 @@ class DispatchClient implements DispatchChannel {
         conversationType: s.conversationType,
         conversationRef: s.conversationRef,
         latestMessage: s.hasLatestMessage() ? _record(s.latestMessage) : null,
+      );
+
+  static TypingEvent _typing(pb.Typing t) => TypingEvent(
+        senderId: _id(t.senderId),
+        sentAt: DateTime.tryParse(t.sentAt)?.toUtc(),
+        expiresInMs: t.expiresInMs,
       );
 
   static int _seq(String value) => int.tryParse(value) ?? 0;

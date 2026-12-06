@@ -4,7 +4,7 @@
 
 ## WS 与认证
 
-`10510` 除 `/im` WebSocket 外只提供只读 `GET /health`（固定返回 `OK`），供容器与 CD 探测；它不是业务接口，也不暴露 JWT 或消息数据。每条二进制 WebSocket 消息是一帧：Protobuf `varint32` 长度前缀 + `ClientFrame`/`ServerFrame` 序列化字节。`MessageCreated` 与 `ConversationState` 携带 `conversation_type`/`conversation_ref` 路由元数据；Dispatch 不解析业务字段。首帧只能是 `Authenticate { jwt }`。HMAC256 验签检查 `sub=account_id`、issuer `mondchat`、audience `mondchat-client` 与 `exp`；密钥无默认值。READY 后常规上行只有 `Heartbeat`。重复认证、非法帧、超大帧按协议关闭。
+`10510` 除 `/im` WebSocket 外只提供只读 `GET /health`（固定返回 `OK`），供容器与 CD 探测；它不是业务接口，也不暴露 JWT 或消息数据。每条二进制 WebSocket 消息是一帧：Protobuf `varint32` 长度前缀 + `ClientFrame`/`ServerFrame` 序列化字节。`MessageCreated` 与 `ConversationState` 携带 `conversation_type`/`conversation_ref` 路由元数据；Biz Push 的 `ServerFrame` 对 Dispatch 仍是 opaque bytes，只有客户端上行的 `TypingSignal` 会读取 `peer_account_id`。首帧只能是 `Authenticate { jwt }`。HMAC256 验签检查 `sub=account_id`、issuer `mondchat`、audience `mondchat-client` 与 `exp`；密钥无默认值。READY 后常规上行是 `Heartbeat` 与私聊 `TypingSignal`。重复认证、非法帧、超大帧按协议关闭。
 
 连接生命周期：`AUTHENTICATING → REGISTERING → READY → CLOSING → CLOSED`。`connectionId` 是单次连接不复用的 UUID。
 
@@ -36,8 +36,24 @@ Biz 发现 connection hash 缺失时只精确 `SREM` 当前错误索引；hash �
 
 deadline、write future failure 与 `MISSING` 均不重试。`GetConnectionState` 仅用于诊断/验收，返回 lifecycle、账号与节点，不作为 Push 前置条件，不返回 JWT 或正文。
 
+## 私聊输入状态
+
+`TypingSignal { peer_account_id }` 只出现在私聊。Dispatch 校验发送连接已 READY、目标账号格式合法且不是自己，按连接最多 1 秒一帧节流，然后构造：
+
+```text
+Typing {
+  sender_id = 发送者账号
+  sent_at = 服务端当前时间
+  expires_in_ms = 5000
+}
+```
+
+通过本地 `ConnectionRegistry.byAccount(peer)` 写给对端在本节点的 READY 连接；对端离线、在其他节点、连接不可写或写失败都直接丢弃，不重试，也不因输入状态关闭聊天连接。
+
+这条路径不访问 PG、Biz 或 Redis 路由，不校验好友、拉黑与已读。它是纯客户端提示：接收端只对好友显示，拉黑或非好友直接忽略。当前部署是单 Dispatch 节点，因此只在本节点生效；未来多节点需要新增节点间转发，不能假设输入状态会自动跨节点。
+
 ## 背压与 draining
 
-Netty 配置高低水位，并限制待写字节/帧数或最长不可写时间。不可写宽限期内不继续无界入队；超限进入 CLOSING。gRPC 不调用 `sync()`，写失败异步关闭。WS EventLoop 不执行阻塞 PG/Redis；Redis 异步或使用有界 offload。WS 写失败、心跳失败等失败路径日志经 Logback `AsyncAppender`（`neverBlock`）输出，不在 EventLoop 上同步等待 stdout IO。
+Netty 配置高低水位，并限制待写字节/帧数或最长不可写时间。不可写宽限期内不继续无界入队；超限进入 CLOSING。私聊输入状态在目标连接不可写时只丢弃，不触发关闭。gRPC 不调用 `sync()`，写失败异步关闭。WS EventLoop 不执行阻塞 PG/Redis；Redis 异步或使用有界 offload。WS 写失败、心跳失败等失败路径日志经 Logback `AsyncAppender`（`neverBlock`）输出，不在 EventLoop 上同步等待 stdout IO。
 
 draining 固定顺序：拒绝新认证与新 READY → 新 Push `UNAVAILABLE` → 关闭现有 WS → 有界等待本地关闭与路由清理 → 停止 gRPC → 停止 Reactor Netty、执行器与 Redis client。Redis 故障不能阻塞进程退出。

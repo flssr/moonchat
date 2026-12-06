@@ -42,6 +42,23 @@ class ConnectionRegistryTest {
     }
 
     @Test
+    void byAccountReturnsOnlyTheRequestedAccountsConnections() {
+        ConnectionRegistry registry = new ConnectionRegistry();
+        Connection first = connection(UUID.randomUUID(), "42");
+        Connection second = connection(UUID.randomUUID(), "42");
+        Connection other = connection(UUID.randomUUID(), "43");
+        registry.add(first);
+        registry.add(second);
+        registry.add(other);
+
+        assertEquals(2, registry.byAccount("42").size());
+        assertTrue(registry.byAccount("42").containsAll(List.of(first, second)));
+        assertEquals(List.of(other), registry.byAccount("43"));
+        assertTrue(registry.byAccount("44").isEmpty());
+        assertTrue(registry.byAccount(null).isEmpty());
+    }
+
+    @Test
     void snapshotRequiresMatchingAccount() {
         ConnectionRegistry registry = new ConnectionRegistry();
         UUID id = UUID.randomUUID();

@@ -93,6 +93,40 @@ class ConnectionTest {
     }
 
     @Test
+    void ephemeralPushSendsOpaquePayloadAndDropsWithoutClosingWhenUnwritable() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.finishReady();
+
+        byte[] opaque = new byte[]{9, 8, 7};
+        CompletableFuture<Boolean> accepted = fixture.connection.pushEphemeral("42", opaque);
+        fixture.executor.runAll();
+        assertTrue(accepted.get(1, TimeUnit.SECONDS));
+        assertArrayEquals(opaque, fixture.transport.serverFrames.get(0));
+
+        fixture.transport.writable = false;
+        CompletableFuture<Boolean> dropped = fixture.connection.pushEphemeral("42", new byte[]{1});
+        fixture.executor.runAll();
+        assertFalse(dropped.get(1, TimeUnit.SECONDS));
+        assertEquals(Connection.Lifecycle.READY, fixture.connection.lifecycle());
+
+        fixture.transport.writeResult = CompletableFuture.completedFuture(false);
+        fixture.transport.writable = true;
+        CompletableFuture<Boolean> failed = fixture.connection.pushEphemeral("42", new byte[]{2});
+        fixture.executor.runAll();
+        assertFalse(failed.get(1, TimeUnit.SECONDS));
+        assertEquals(Connection.Lifecycle.READY, fixture.connection.lifecycle());
+    }
+
+    @Test
+    void typingRateLimitAllowsOneFramePerInterval() {
+        Fixture fixture = new Fixture();
+        fixture.finishReady();
+
+        assertTrue(fixture.connection.allowTyping());
+        assertFalse(fixture.connection.allowTyping());
+    }
+
+    @Test
     void rejectedOutboundWriteClosesConnection() throws Exception {
         Fixture fixture = new Fixture();
         fixture.finishReady();

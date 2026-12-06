@@ -1,6 +1,6 @@
 # 系统架构
 
-PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-dispatch` 是接入与投递面。客户端经 REST 执行业务动作，经 `/im` WebSocket 接收消息与已读事件。
+PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-dispatch` 是接入与投递面。客户端经 REST 执行业务动作，经 `/im` WebSocket 接收消息与已读事件；私聊输入状态是唯一的 WS 上行瞬态信号，不写 PG、不进未读与快照。
 
 ## 分层与数据归属
 
@@ -29,7 +29,7 @@ PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-di
 - READY 前注册期间的 Push 返回 `MISSING`；READY 写成功后才发布允许 Push 的状态。READY 是连接第一条业务帧。
 - 一个内部 Push 条目只面向一个账号、一份已序列化 payload。发送者回声 `unread_delta=0`，其他接收人通常为 `1`，分别构造；已读事件不跨账号复用。`PushBatch` 只是传输信封，不合并账号 payload。
 - `ACCEPTED` 只表示 Netty 已接受写出，不表示客户端收到或已读。通知失败不重试、不改变已提交 REST 请求结果。
-- WS 不提供发消息、建群、历史或已读等业务入口。READY 后常规上行只有心跳。
+- WS 不提供发消息、建群、历史或已读等业务入口。READY 后常规上行只有心跳与私聊输入状态信号；输入状态只在本 Dispatch 节点转发，不持久化、不分配序号、不改变未读。
 
 ## 消息主线
 

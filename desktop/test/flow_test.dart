@@ -41,6 +41,11 @@ class _FakeDispatch implements DispatchChannel {
     handlers.onReady(10000);
   }
 
+  final List<String> typingPeers = <String>[];
+
+  @override
+  void sendTyping(String peerAccountId) => typingPeers.add(peerAccountId);
+
   @override
   Future<void> disconnect() async {
     connected = false;
@@ -49,6 +54,8 @@ class _FakeDispatch implements DispatchChannel {
   void emitMessage(MessageRecord message) => _handlers?.onMessage(message);
 
   void emitRead(ConversationState state) => _handlers?.onRead(state);
+
+  void emitTyping(TypingEvent event) => _handlers?.onTyping(event);
 
   void close() {
     connected = false;
@@ -422,6 +429,7 @@ MessageRecord _record({
   String? id,
   String? clientId,
   int? unreadDelta,
+  DateTime? sentAt,
 }) =>
     MessageRecord(
       messageId: id ?? '$type-$ref-$seq',
@@ -429,19 +437,21 @@ MessageRecord _record({
       convSeq: seq,
       senderId: sender,
       text: text,
-      sentAt: DateTime.now().toUtc(),
+      sentAt: sentAt ?? DateTime.now().toUtc(),
       conversationType: type,
       conversationRef: ref,
       clientMessageId: clientId,
       unreadDelta: unreadDelta ?? (sender == 1 ? 0 : 1),
     );
 
-AppState _stateOn(_FakeBiz biz, {_FakeDispatch? dispatch, SessionStore? session, MessageCacheStore? cache}) =>
+AppState _stateOn(_FakeBiz biz, {_FakeDispatch? dispatch, SessionStore? session, MessageCacheStore? cache,
+    DateTime Function()? now}) =>
     AppState(
       api: ApiClient(baseUrl: 'http://mock.local', client: biz.client),
       dispatch: dispatch ?? _FakeDispatch(),
       session: session,
       cache: cache,
+      now: now,
     );
 
 /// 等 READY 后的快照请求与缓冲归并跑完。
@@ -1106,6 +1116,71 @@ void main() {
       conversationRef: '2',
     ));
     expect(state.unreadFor('dm:2'), 0);
+  });
+
+  test('输入状态只在已读上报后的 2 秒内启动，启动后持续输入会续期', () async {
+    DateTime now = DateTime.utc(2026, 12, 6, 12);
+    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '在吗');
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch, now: () => now);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    final Conversation dm = state.conversations.first;
+    expect(state.unreadFor(dm.key), 1);
+
+    state.selectConversation(dm.key);
+    await state.loadHistory(dm);
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    expect(state.unreadFor(dm.key), 0);
+
+    now = now.add(const Duration(seconds: 1));
+    state.setDraft(dm.key, '你');
+    state.noteTyping(dm);
+    expect(dispatch.typingPeers, <String>['2']);
+
+    // 已经启动后，即使超过初始 2 秒窗口，持续输入仍会续期。
+    now = now.add(const Duration(seconds: 3));
+    state.setDraft(dm.key, '你好');
+    state.noteTyping(dm);
+    expect(dispatch.typingPeers, <String>['2', '2']);
+
+    // 清空后重新开始，但已超出已读后的启动窗口：不再发送。
+    now = now.add(const Duration(seconds: 1));
+    state.setDraft(dm.key, '');
+    state.noteTyping(dm);
+    state.setDraft(dm.key, '再');
+    state.noteTyping(dm);
+    expect(dispatch.typingPeers, <String>['2', '2']);
+  });
+
+  test('输入状态按 TTL 过期，消息到达后立即清除，迟到的旧事件被忽略', () async {
+    final DateTime base = DateTime.utc(2026, 12, 6, 12);
+    DateTime now = base;
+    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '在吗');
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch, now: () => now);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+
+    dispatch.emitTyping(TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000));
+    expect(state.isTyping('dm:2'), isTrue);
+
+    now = base.add(const Duration(seconds: 6));
+    expect(state.isTyping('dm:2'), isFalse, reason: '超过 TTL 不再显示');
+
+    now = base;
+    dispatch.emitTyping(TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000));
+    expect(state.isTyping('dm:2'), isTrue);
+
+    dispatch.emitMessage(
+      _record(seq: 2, sender: 2, text: '新消息', sentAt: base.add(const Duration(seconds: 1))),
+    );
+    expect(state.isTyping('dm:2'), isFalse, reason: '消息到达立即清除');
+
+    dispatch.emitTyping(TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000));
+    expect(state.isTyping('dm:2'), isFalse, reason: '消息之后迟到的旧输入事件');
   });
 
   test('断线后换凭据重连并重新 SYNC', () async {

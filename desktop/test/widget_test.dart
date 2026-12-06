@@ -263,6 +263,9 @@ class _SilentDispatch implements DispatchChannel {
   }) async {}
 
   @override
+  void sendTyping(String peerAccountId) {}
+
+  @override
   Future<void> disconnect() async {}
 }
 

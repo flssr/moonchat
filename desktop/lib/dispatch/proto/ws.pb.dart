@@ -17,17 +17,19 @@ import 'package:protobuf/protobuf.dart' as $pb;
 
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
 
-enum ClientFrame_Payload { authenticate, heartbeat, notSet }
+enum ClientFrame_Payload { authenticate, heartbeat, typing, notSet }
 
 /// IDs and conversation sequences are decimal strings at the Web boundary.
 class ClientFrame extends $pb.GeneratedMessage {
   factory ClientFrame({
     Authenticate? authenticate,
     Heartbeat? heartbeat,
+    TypingSignal? typing,
   }) {
     final result = ClientFrame._();
     if (authenticate != null) result.authenticate = authenticate;
     if (heartbeat != null) result.heartbeat = heartbeat;
+    if (typing != null) result.typing = typing;
     return result;
   }
 
@@ -44,17 +46,20 @@ class ClientFrame extends $pb.GeneratedMessage {
       _ClientFrame_PayloadByTag = {
     1: ClientFrame_Payload.authenticate,
     2: ClientFrame_Payload.heartbeat,
+    3: ClientFrame_Payload.typing,
     0: ClientFrame_Payload.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ClientFrame',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'mondchat.ws'),
       createEmptyInstance: ClientFrame.$_createMessage)
-    ..oo(0, [1, 2])
+    ..oo(0, [1, 2, 3])
     ..aOM<Authenticate>(1, _omitFieldNames ? '' : 'authenticate',
         subBuilder: Authenticate.$_createMessage)
     ..aOM<Heartbeat>(2, _omitFieldNames ? '' : 'heartbeat',
         subBuilder: Heartbeat.$_createMessage)
+    ..aOM<TypingSignal>(3, _omitFieldNames ? '' : 'typing',
+        subBuilder: TypingSignal.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -81,10 +86,12 @@ class ClientFrame extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
+  @$pb.TagNumber(3)
   ClientFrame_Payload whichPayload() =>
       _ClientFrame_PayloadByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
+  @$pb.TagNumber(3)
   void clearPayload() => $_clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
@@ -108,6 +115,17 @@ class ClientFrame extends $pb.GeneratedMessage {
   void clearHeartbeat() => $_clearField(2);
   @$pb.TagNumber(2)
   Heartbeat ensureHeartbeat() => $_ensure(1);
+
+  @$pb.TagNumber(3)
+  TypingSignal get typing => $_getN(2);
+  @$pb.TagNumber(3)
+  set typing(TypingSignal value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasTyping() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearTyping() => $_clearField(3);
+  @$pb.TagNumber(3)
+  TypingSignal ensureTyping() => $_ensure(2);
 }
 
 class Authenticate extends $pb.GeneratedMessage {
@@ -206,12 +224,70 @@ class Heartbeat extends $pb.GeneratedMessage {
   static Heartbeat? _defaultInstance;
 }
 
+class TypingSignal extends $pb.GeneratedMessage {
+  factory TypingSignal({
+    $core.String? peerAccountId,
+  }) {
+    final result = TypingSignal._();
+    if (peerAccountId != null) result.peerAccountId = peerAccountId;
+    return result;
+  }
+
+  TypingSignal._();
+
+  factory TypingSignal.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TypingSignal()..mergeFromBuffer(data, registry);
+  factory TypingSignal.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TypingSignal()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TypingSignal',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'mondchat.ws'),
+      createEmptyInstance: TypingSignal.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'peerAccountId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TypingSignal clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TypingSignal copyWith(void Function(TypingSignal) updates) =>
+      super.copyWith((message) => updates(message as TypingSignal))
+          as TypingSignal;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use TypingSignal() / TypingSignal.new instead')
+  static TypingSignal create() => TypingSignal._();
+  static $pb.GeneratedMessage $_createMessage() => TypingSignal._();
+  @$core.override
+  TypingSignal createEmptyInstance() => TypingSignal._();
+  @$core.pragma('dart2js:noInline')
+  static TypingSignal getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<TypingSignal>(
+          TypingSignal.$_createMessage);
+  static TypingSignal? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get peerAccountId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set peerAccountId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPeerAccountId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPeerAccountId() => $_clearField(1);
+}
+
 enum ServerFrame_Payload {
   ready,
   heartbeatAck,
   messageCreated,
   conversationRead,
   protocolError,
+  typing,
   notSet
 }
 
@@ -222,6 +298,7 @@ class ServerFrame extends $pb.GeneratedMessage {
     MessageCreated? messageCreated,
     ConversationRead? conversationRead,
     ProtocolError? protocolError,
+    Typing? typing,
   }) {
     final result = ServerFrame._();
     if (ready != null) result.ready = ready;
@@ -229,6 +306,7 @@ class ServerFrame extends $pb.GeneratedMessage {
     if (messageCreated != null) result.messageCreated = messageCreated;
     if (conversationRead != null) result.conversationRead = conversationRead;
     if (protocolError != null) result.protocolError = protocolError;
+    if (typing != null) result.typing = typing;
     return result;
   }
 
@@ -248,13 +326,14 @@ class ServerFrame extends $pb.GeneratedMessage {
     3: ServerFrame_Payload.messageCreated,
     4: ServerFrame_Payload.conversationRead,
     5: ServerFrame_Payload.protocolError,
+    6: ServerFrame_Payload.typing,
     0: ServerFrame_Payload.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ServerFrame',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'mondchat.ws'),
       createEmptyInstance: ServerFrame.$_createMessage)
-    ..oo(0, [1, 2, 3, 4, 5])
+    ..oo(0, [1, 2, 3, 4, 5, 6])
     ..aOM<Ready>(1, _omitFieldNames ? '' : 'ready',
         subBuilder: Ready.$_createMessage)
     ..aOM<HeartbeatAck>(2, _omitFieldNames ? '' : 'heartbeatAck',
@@ -265,6 +344,8 @@ class ServerFrame extends $pb.GeneratedMessage {
         subBuilder: ConversationRead.$_createMessage)
     ..aOM<ProtocolError>(5, _omitFieldNames ? '' : 'protocolError',
         subBuilder: ProtocolError.$_createMessage)
+    ..aOM<Typing>(6, _omitFieldNames ? '' : 'typing',
+        subBuilder: Typing.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -294,6 +375,7 @@ class ServerFrame extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   @$pb.TagNumber(4)
   @$pb.TagNumber(5)
+  @$pb.TagNumber(6)
   ServerFrame_Payload whichPayload() =>
       _ServerFrame_PayloadByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
@@ -301,6 +383,7 @@ class ServerFrame extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   @$pb.TagNumber(4)
   @$pb.TagNumber(5)
+  @$pb.TagNumber(6)
   void clearPayload() => $_clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
@@ -357,6 +440,17 @@ class ServerFrame extends $pb.GeneratedMessage {
   void clearProtocolError() => $_clearField(5);
   @$pb.TagNumber(5)
   ProtocolError ensureProtocolError() => $_ensure(4);
+
+  @$pb.TagNumber(6)
+  Typing get typing => $_getN(5);
+  @$pb.TagNumber(6)
+  set typing(Typing value) => $_setField(6, value);
+  @$pb.TagNumber(6)
+  $core.bool hasTyping() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearTyping() => $_clearField(6);
+  @$pb.TagNumber(6)
+  Typing ensureTyping() => $_ensure(5);
 }
 
 class Ready extends $pb.GeneratedMessage {
@@ -880,6 +974,85 @@ class ProtocolError extends $pb.GeneratedMessage {
   $core.bool hasCode() => $_has(0);
   @$pb.TagNumber(1)
   void clearCode() => $_clearField(1);
+}
+
+class Typing extends $pb.GeneratedMessage {
+  factory Typing({
+    $core.String? senderId,
+    $core.String? sentAt,
+    $core.int? expiresInMs,
+  }) {
+    final result = Typing._();
+    if (senderId != null) result.senderId = senderId;
+    if (sentAt != null) result.sentAt = sentAt;
+    if (expiresInMs != null) result.expiresInMs = expiresInMs;
+    return result;
+  }
+
+  Typing._();
+
+  factory Typing.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Typing()..mergeFromBuffer(data, registry);
+  factory Typing.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Typing()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Typing',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'mondchat.ws'),
+      createEmptyInstance: Typing.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'senderId')
+    ..aOS(2, _omitFieldNames ? '' : 'sentAt')
+    ..aI(3, _omitFieldNames ? '' : 'expiresInMs')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Typing clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Typing copyWith(void Function(Typing) updates) =>
+      super.copyWith((message) => updates(message as Typing)) as Typing;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Typing() / Typing.new instead')
+  static Typing create() => Typing._();
+  static $pb.GeneratedMessage $_createMessage() => Typing._();
+  @$core.override
+  Typing createEmptyInstance() => Typing._();
+  @$core.pragma('dart2js:noInline')
+  static Typing getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Typing>(Typing.$_createMessage);
+  static Typing? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get senderId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set senderId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSenderId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSenderId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get sentAt => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set sentAt($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSentAt() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSentAt() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get expiresInMs => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set expiresInMs($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasExpiresInMs() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearExpiresInMs() => $_clearField(3);
 }
 
 const $core.bool _omitFieldNames =

@@ -18,6 +18,10 @@
 
 事件 payload 按账号构造：发送者回声 `unread_delta=0`，其他接收人通常为 `1`。`conversation.read` 永远是单账号事件。Dispatch 对 opaque `ServerFrame` 不解析未读业务。
 
+## 私聊输入状态
+
+输入状态不经过本模块：客户端通过 Dispatch `/im` 的上行 `TypingSignal` 触发，由 Dispatch 在本节点直接转发；不写 `message`/`conversation`/`account_conversation_state`，不分配 `conv_seq`，也不改变未读。协议与单节点限制见 [Dispatch](./dispatch.md)。
+
 ## 历史
 
 `GET /api/conversations/{type}/{id}/messages`：

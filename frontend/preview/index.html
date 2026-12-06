@@ -488,7 +488,7 @@
             <div class="bubble bubble--them is-pending">这条消息还在发送<span>发送中…</span></div>
             <div class="bubble bubble--them is-failed">发送失败 <button type="button">重试</button></div>
           </div>
-          <p class="specCard__note">V1 没有已读回执，也没有“正在输入”。发送状态只有三档：发送中、已发送、失败。</p>
+          <p class="specCard__note">V1 不广播已读回执；私聊已读后的短窗口内显示“对方正在输入…”。发送状态只有三档：发送中、已发送、失败。</p>
         </div>
 
         <div class="specCard">
@@ -595,7 +595,7 @@ Authorization: Bearer &lt;login-jwt&gt;
         <div class="panel">
           <div class="panel__head"><h3>客户端不做的四件事</h3><span>BOUNDARY</span></div>
           <ul class="checks">
-            <li><b>不在 WS 上发业务写请求</b>：已读走 Biz REST，协议不提供“正在输入”。</li>
+            <li><b>不在 WS 上发业务写请求</b>：已读走 Biz REST；输入状态是唯一例外，只作瞬态提示。</li>
             <li><b>不搜索消息</b>：V1 没有搜索接口，只有会话列表筛选。</li>
             <li><b>不做附件、图片、音视频</b>：V1 内容层完全不做，连字段都不预留。</li>
             <li><b>不在界面标注 agent 来源</b>：来源由凭据决定，只进日志，不作权限，也不下发到客户端。</li>
@@ -652,7 +652,7 @@ Authorization: Bearer &lt;login-jwt&gt;
         <div class="handoff__col">
           <h3>本轮不做</h3>
           <ul class="checks">
-            <li>已读回执、正在输入、消息搜索、附件与音视频。</li>
+            <li>已读回执广播、消息搜索、附件与音视频。</li>
             <li>公开群、邀请链接、账号转让、群主解散。</li>
             <li>火箭插画重绘；现有插画保留，体积缩小，不加光晕。</li>
             <li>真实鉴权与后端；这一页只作还原基准。</li>

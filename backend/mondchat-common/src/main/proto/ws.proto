@@ -8,10 +8,12 @@ message ClientFrame {
   oneof payload {
     Authenticate authenticate = 1;
     Heartbeat heartbeat = 2;
+    TypingSignal typing = 3;
   }
 }
 message Authenticate { string jwt = 1; }
 message Heartbeat {}
+message TypingSignal { string peer_account_id = 1; }
 
 message ServerFrame {
   oneof payload {
@@ -20,6 +22,7 @@ message ServerFrame {
     MessageCreated message_created = 3;
     ConversationRead conversation_read = 4;
     ProtocolError protocol_error = 5;
+    Typing typing = 6;
   }
 }
 message Ready {
@@ -50,3 +53,8 @@ message ConversationState {
 }
 message ConversationRead { ConversationState state = 1; }
 message ProtocolError { string code = 1; }
+message Typing {
+  string sender_id = 1;
+  string sent_at = 2;
+  int32 expires_in_ms = 3;
+}

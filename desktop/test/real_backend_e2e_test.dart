@@ -13,7 +13,7 @@ void main() {
   final String base = (Platform.environment['MONDCHAT_E2E_API_BASE'] ?? '').trim();
   final Object skip = base.isEmpty ? '设置 MONDCHAT_E2E_API_BASE 后运行真实后端联调' : false;
 
-  test('客户端 REST 发送与 Dispatch WS 接收、快照和历史一致', () async {
+  test('客户端 REST 发送、Dispatch 输入状态与 WS 接收、快照和历史一致', () async {
     final ApiClient api = ApiClient(baseUrl: base);
     addTearDown(api.close);
 
@@ -51,10 +51,19 @@ void main() {
     final DispatchCredential credential = session.dispatch!;
     expect(credential.gatewayUrl, endsWith('/im'));
 
+    final AccountSession firstSession = await api.sessionForOwner(
+      token: firstLogin.token,
+      accountId: first.accountId,
+    );
+
     final Completer<int> ready = Completer<int>();
+    final Completer<int> firstReady = Completer<int>();
     final Completer<MessageRecord> received = Completer<MessageRecord>();
+    final Completer<TypingEvent> receivedTyping = Completer<TypingEvent>();
     final DispatchClient dispatch = DispatchClient();
+    final DispatchClient firstDispatch = DispatchClient();
     addTearDown(dispatch.disconnect);
+    addTearDown(firstDispatch.disconnect);
 
     await dispatch.connect(
       credential: credential,
@@ -70,6 +79,11 @@ void main() {
           }
         },
         onRead: (ConversationState state) {},
+        onTyping: (TypingEvent event) {
+          if (!receivedTyping.isCompleted) {
+            receivedTyping.complete(event);
+          }
+        },
         onClosed: (Object? error) {
           if (!received.isCompleted) {
             received.completeError(error ?? StateError('Dispatch 提前关闭'));
@@ -77,8 +91,33 @@ void main() {
         },
       ),
     );
+    await firstDispatch.connect(
+      credential: firstSession.dispatch!,
+      handlers: DispatchHandlers(
+        onReady: (int intervalMs) {
+          if (!firstReady.isCompleted) {
+            firstReady.complete(intervalMs);
+          }
+        },
+        onMessage: (MessageRecord message) {},
+        onRead: (ConversationState state) {},
+        onTyping: (TypingEvent event) {},
+        onClosed: (Object? error) {
+          if (!firstReady.isCompleted) {
+            firstReady.completeError(error ?? StateError('Dispatch 提前关闭'));
+          }
+        },
+      ),
+    );
 
     expect(await ready.future.timeout(const Duration(seconds: 10)), greaterThan(0));
+    expect(await firstReady.future.timeout(const Duration(seconds: 10)), greaterThan(0));
+
+    firstDispatch.sendTyping('${second.accountId}');
+    final TypingEvent typing = await receivedTyping.future.timeout(const Duration(seconds: 10));
+    expect(typing.senderId, first.accountId);
+    expect(typing.conversationKey, 'dm:${first.accountId}');
+    expect(typing.expiresInMs, greaterThan(0));
 
     final String text = '真实客户端消息 $suffix';
     await api.sendMessage(
