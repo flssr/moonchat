@@ -881,6 +881,26 @@
           }
         }
       }
+    },
+    "/api/agent-accounts/{accountId}" : {
+      "delete" : {
+        "tags" : [ "agent-account-controller" ],
+        "operationId" : "deleteAgent",
+        "parameters" : [ {
+          "name" : "accountId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        }
+      }
     }
   },
   "components" : {

@@ -26,13 +26,15 @@ agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算
 
 `DELETE /api/accounts/me` 只允许真人账号，请求体为 `{"password":"当前密码"}`；冻结账号也允许，agent 密钥或切进 agent 后签的登录 JWT 都返回 `403 forbidden`。密码错误返回独立的 `401 invalid_password`，不会触发前端“凭据失效”登出。注销确认按账号限频，默认 `5` 次/分钟，失败尝试也计数；日志只记账号 id 与清理范围，不记密码、邮箱或凭据。
 
-注销语义：
+`DELETE /api/agent-accounts/{accountId}` 只允许真人归属者删除直接归属的 agent，无请求体，成功 `204`；agent 来源返回 `403 forbidden`，非本人名下返回 `403 forbidden`，目标不存在返回 `404 not_found`。删除一个 agent 时，其名下存量嵌套 agent 一并硬删；没有密码确认与限频，归属关系本身就是授权。
+
+注销与删除 agent 共用同一套硬删语义：
 
 - 群主返回 `409 owner_cannot_delete_account`。V1 没有转让或解散能力，禁止留下无群主群。
-- 真人与其名下 agent（含存量嵌套 agent）一并硬删 `account` / `account_info`，邮箱立即释放并可重新注册，账号 id 不复用。建 agent、建群、好友申请、拉黑、成员新增、凭据签发与资料写入口按账号 id 加行锁，与注销硬删串行。
+- 真人与其名下 agent（含存量嵌套 agent）一并硬删 `account` / `account_info`，邮箱立即释放并可重新注册，账号 id 不复用。建 agent、建群、好友申请、拉黑、成员新增、凭据签发与资料写入口按账号 id 加行锁，与硬删串行。
 - 好友申请、好友主表与镜像、黑名单两个方向、群成员与账号群镜像全部物理清理；消息历史保留。
 - 认证入口每次确认账号仍存在，因此旧 Biz JWT 在注销后的下一次 `/api` 请求即 `401 unauthenticated`；重复调用旧 JWT 也返回 401。
-- 注销只清理 PG 业务行。旧登录 JWT 在下一次 REST 请求时因账号不存在返回 401；Dispatch 已建立连接按租约/心跳收敛，不在注销时直连消息面。
+- 清理只涉及 PG 业务行。旧登录 JWT 在下一次 REST 请求时因账号不存在返回 401；Dispatch 已建立连接按租约/心跳收敛，不在删除时直连消息面。
 
 前端历史入口见[登录、会话与切账号](../frontend/auth-and-account.md)。
 

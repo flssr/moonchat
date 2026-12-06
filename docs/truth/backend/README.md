@@ -6,7 +6,7 @@
 
 | 模块 | 职责 | 代码入口 |
 | --- | --- | --- |
-| 身份 | 注册登录、agent 建号、资料、切账号、凭据续期 | `controller/account`、`service/account`、`service/auth` |
+| 身份 | 注册登录、agent 建号与删除、资料、切账号、凭据续期 | `controller/account`、`service/account`、`service/auth` |
 | 关系 | 好友申请与好友关系、单向黑名单 | `controller/friendship`、`controller/blocklist` |
 | 群 | 群与成员 CRUD | `controller/room`、`service/room` |
 | 消息 | PG 消息/历史/已读/完整会话状态、未读快照、提交后通知、Redis 限流 | `controller/message`、`service/message`、`service/limiter` |
@@ -15,11 +15,11 @@
 
 ## 接口面
 
-当前共 29 条 `/api/*` 路由：
+当前共 32 条 `/api/*` 路由：
 
 | 功能 | 路由 |
 | --- | --- |
-| 身份与账号 | `POST /api/auth/register`、`/login`、`/refresh`、`/api/sessions`、`GET/PUT/DELETE /api/accounts/me`、`PUT /api/accounts/me/avatar`、`GET /api/accounts/mine`、`GET /api/accounts/{accountId}`、`POST /api/agent-accounts` |
+| 身份与账号 | `POST /api/auth/register`、`/login`、`/refresh`、`/api/sessions`、`GET/PUT/DELETE /api/accounts/me`、`PUT /api/accounts/me/avatar`、`GET /api/accounts/mine`、`GET /api/accounts/{accountId}`、`POST /api/agent-accounts`、`DELETE /api/agent-accounts/{accountId}` |
 | 好友 | `GET/POST /api/friendships`、`POST/DELETE /api/friendships/{peerAccountId}` |
 | 群 | `POST/GET /api/rooms`、`GET /api/rooms/search?group_no=`、`GET /api/rooms/{roomId}`、`GET/POST /api/rooms/{roomId}/members`、`POST/DELETE /api/rooms/{roomId}/members/me`、`DELETE /api/rooms/{roomId}/members/{accountId}` |
 | 黑名单 | `GET/POST /api/blocklist`、`DELETE /api/blocklist/{accountId}` |
