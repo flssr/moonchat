@@ -1,7 +1,7 @@
 name: mondchat
 description: "MondChat Windows 客户端：Biz REST 与 Dispatch 实时事件，本机文件存储与窗口壳"
 publish_to: 'none'
-version: 1.1.5+6
+version: 1.1.6+7
 
 environment:
   sdk: ^3.13.7
