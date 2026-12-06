@@ -29,7 +29,7 @@
 - 路由 hash 缺失的精确索引清理、账号/target 篡改阻断、按账号构造事件 payload。
 - 批量路由查询按账号返回，错误 connectionId 只从当前账号索引移除。
 
-客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标与 `conv_seq` 跳档收敛；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
+客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标、`conv_seq` 跳档收敛，以及重登后打开会话补到缓存尾部之后的离线消息；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
 
 ## 真实后端联调（opt-in）
 

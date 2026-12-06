@@ -1036,6 +1036,70 @@ void main() {
     expect(state.unreadFor(dm.key), 1, reason: '服务端没确认，角标不能清');
   });
 
+  test('重登后打开会话：缓存尾部之后的离线消息会补齐并清角标', () async {
+    final _FakeCache cache = _FakeCache();
+    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '离线前');
+    final AppState first = _stateOn(biz, cache: cache);
+    await first.login(email: 'a@b.c', password: 'password1');
+    await _settle(first);
+    final Conversation dm = first.conversations.first;
+    first.selectConversation(dm.key);
+    await first.loadHistory(dm, open: true);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(first.unreadFor(dm.key), 0);
+    first.flushCache();
+    first.dispose();
+    // 让第二次启动时没有选中的会话，专门验“打开会话”这一条路径。
+    cache.saved[1]!['active'] = null;
+
+    // 关掉软件后对端又发了一条：本地缓存只到上一条。
+    biz.seedMessage('dm', '2', sender: 2, text: '离线来的');
+    final AppState second = _stateOn(biz, cache: cache);
+    addTearDown(second.dispose);
+    await second.login(email: 'a@b.c', password: 'password1');
+    await _settle(second);
+    final Conversation dm2 = second.conversations.first;
+    expect(second.unreadFor(dm2.key), 1);
+    expect(second.messagesOf(dm2.key).last.text, '离线前');
+
+    second.selectConversation(dm2.key);
+    await second.loadHistory(dm2, open: true);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+
+    expect(
+      second.messagesOf(dm2.key).map((ChatMessage m) => m.text),
+      contains('离线来的'),
+    );
+    expect(second.unreadFor(dm2.key), 0);
+    expect(biz.readMarks.last, 2);
+  });
+
+  test('本地已是最新时打开会话不再发 after_seq 补拉', () async {
+    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '已读');
+    final AppState state = _stateOn(biz);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    final Conversation dm = state.conversations.first;
+
+    state.selectConversation(dm.key);
+    await state.loadHistory(dm, open: true);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(state.unreadFor(dm.key), 0);
+    final int catchUps = biz.historyCalls
+        .where((String call) => !call.endsWith(':null'))
+        .length;
+
+    state.selectConversation(dm.key);
+    await state.loadHistory(dm, open: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      biz.historyCalls.where((String call) => !call.endsWith(':null')).length,
+      catchUps,
+      reason: '本地已到 latest_seq，不该再补',
+    );
+  });
+
   test('双方同时发同一句话：对端消息不会被认领成本地待发气泡', () async {
     final _FakeBiz biz = _FakeBiz();
     final _FakeDispatch dispatch = _FakeDispatch();

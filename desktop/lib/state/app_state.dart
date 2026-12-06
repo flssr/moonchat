@@ -292,6 +292,8 @@ class AppState extends ChangeNotifier {
       if (unreadFor(key) > 0) {
         _scheduleReadReport(key);
       }
+      // 缓存可能停在离线前的尾部：先把缺口补到最新，再让上报逻辑找目标。
+      unawaited(_catchUpToLatest(key));
       if (key.startsWith('room:')) {
         final int? roomId = int.tryParse(key.substring('room:'.length));
         if (roomId != null) {
@@ -352,6 +354,7 @@ class AppState extends ChangeNotifier {
     windowFocused = value;
     final String? key = activeConversationKey;
     if (value && key != null && unreadFor(key) > 0) {
+      unawaited(_catchUpToLatest(key));
       _scheduleReadReport(key);
     }
     notifyListeners();
@@ -445,6 +448,14 @@ class AppState extends ChangeNotifier {
   final Set<String> _historyLoading = <String>{};
   final Set<String> _historyDone = <String>{};
   final Set<String> _historyFailed = <String>{};
+
+  /// 正在把本地会话补齐到最新：同一会话复用同一个 Future，避免选中、
+  /// 快照回填与历史加载各拉一遍。
+  final Map<String, Future<bool>> _catchUps = <String, Future<bool>>{};
+
+  /// 一次打开最多补的页数（每页 100 条）。极端积压分多次打开收敛，
+  /// 不因一条会话把打开动作放大成几十个请求。
+  static const int _catchUpPageLimit = 10;
 
   bool _disposed = false;
 
@@ -655,6 +666,7 @@ class AppState extends ChangeNotifier {
     _welcomeRetryTimer?.cancel();
     _welcomeRetryTimer = null;
     _pendingReadReports.clear();
+    _catchUps.clear();
     _stopSync();
     _states.clear();
     // 上一个账号的草稿、会话标题与黑名单不能带进新账号：缓存会按账号各自恢复。
@@ -1007,6 +1019,8 @@ class AppState extends ChangeNotifier {
     _syncBuffer.clear();
     final String? active = activeConversationKey;
     if (active != null && unreadFor(active) > 0) {
+      // 快照给了未读，但离线消息可能还没进本地列表：先按 after_seq 补齐。
+      unawaited(_catchUpToLatest(active));
       _scheduleReadReport(active);
     }
     notifyListeners();
@@ -1342,6 +1356,7 @@ class AppState extends ChangeNotifier {
         // 那一刻还没有状态可报，已读就漏过去了，这里补一次。
         final String? active = activeConversationKey;
         if (active != null && view == 'messages' && unreadFor(active) > 0) {
+          unawaited(_catchUpToLatest(active));
           _scheduleReadReport(active);
         }
       }
@@ -1412,27 +1427,136 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// 本地已加载消息的最大 `conv_seq`；本地待发或旧缓存没有序号时按 0 处理。
+  int _localMaxSeq(String key) {
+    int max = 0;
+    for (final ChatMessage message in _messages[key] ?? const <ChatMessage>[]) {
+      final int? seq = message.convSeq;
+      if (seq != null && seq > max) {
+        max = seq;
+      }
+    }
+    return max;
+  }
+
+  /// 同一会话只补一次；并发调用共享同一个 Future。
+  Future<bool> _catchUpToLatest(String key) {
+    final Future<bool>? running = _catchUps[key];
+    if (running != null) {
+      return running;
+    }
+    late final Future<bool> future;
+    future = _runCatchUp(key).whenComplete(() {
+      if (identical(_catchUps[key], future)) {
+        _catchUps.remove(key);
+      }
+    });
+    _catchUps[key] = future;
+    return future;
+  }
+
+  /// 从本地尾部用 `after_seq` 补到 `latest_seq`（本地为空时取最新一页）。
+  /// 返回是否处理了缺口；本地已是最新时一次请求都不发。
+  Future<bool> _runCatchUp(String key) async {
+    final ConversationState? state = _states[key];
+    final String? token = loginToken;
+    final int me = account?.accountId ?? 0;
+    if (state == null || token == null || _disposed) {
+      return false;
+    }
+    final int localMax = _localMaxSeq(key);
+    final bool empty = localMax == 0;
+    if (empty && state.latestSeq <= 0) {
+      return false;
+    }
+    // 从本地尾部开始补，列表才连续；本地完全没有消息时走下面的最新一页。
+    final int from = localMax;
+    if (!empty && from >= state.latestSeq) {
+      return false;
+    }
+    try {
+      if (empty) {
+        // 本地完全没有消息：直接拿最新一页，别从最老开始翻。
+        final List<MessageRecord> page = await api.history(
+          token: token,
+          conversationType: state.conversationType,
+          conversationRef: state.conversationRef,
+          limit: 100,
+        );
+        if (_disposed || account?.accountId != me || loginToken != token) {
+          return false;
+        }
+        for (final MessageRecord message in page) {
+          _upsertUi(message);
+        }
+        return true;
+      }
+      int cursor = from;
+      for (int pageIndex = 0; pageIndex < _catchUpPageLimit; pageIndex++) {
+        final int target = _states[key]?.latestSeq ?? state.latestSeq;
+        if (cursor >= target) {
+          break;
+        }
+        final List<MessageRecord> page = await api.history(
+          token: token,
+          conversationType: state.conversationType,
+          conversationRef: state.conversationRef,
+          afterSeq: cursor,
+          limit: 100,
+        );
+        if (_disposed || account?.accountId != me || loginToken != token) {
+          return false;
+        }
+        if (page.isEmpty) {
+          break;
+        }
+        for (final MessageRecord message in page) {
+          _upsertUi(message);
+        }
+        final int next = page.last.convSeq;
+        if (next <= cursor) {
+          break;
+        }
+        cursor = next;
+        if (page.length < 100) {
+          break;
+        }
+      }
+      return true;
+    } catch (_) {
+      // 补拉失败不改变未读；下次打开或快照再试。
+      return false;
+    }
+  }
+
   /// 打开会话时往回翻一页：游标取已加载消息的最小 `conv_seq`。
   /// 反复调用就是持续往前翻，翻到空页或没有新消息就认为到底了。
-  Future<void> loadHistory(Conversation conv) async {
+  /// [open] 为 true 时先把本地尾部之后的缺口补到最新；补到了就不再翻旧页。
+  Future<void> loadHistory(Conversation conv, {bool open = false}) async {
     final String? token = loginToken;
     if (token == null ||
         _disposed ||
         _historyLoading.contains(conv.key) ||
-        _historyDone.contains(conv.key) ||
+        (!open && _historyDone.contains(conv.key)) ||
         _historyFailed.contains(conv.key)) {
       return;
     }
     _historyLoading.add(conv.key);
-    final List<ChatMessage> existing = _messages[conv.key] ?? const <ChatMessage>[];
-    int? before;
-    for (final ChatMessage message in existing) {
-      final int? seq = message.convSeq;
-      if (seq != null && (before == null || seq < before)) {
-        before = seq;
-      }
-    }
     try {
+      if (open && await _catchUpToLatest(conv.key)) {
+        return;
+      }
+      if (_historyDone.contains(conv.key)) {
+        return;
+      }
+      final List<ChatMessage> existing = _messages[conv.key] ?? const <ChatMessage>[];
+      int? before;
+      for (final ChatMessage message in existing) {
+        final int? seq = message.convSeq;
+        if (seq != null && (before == null || seq < before)) {
+          before = seq;
+        }
+      }
       final List<MessageRecord> page = await api.history(
         token: token,
         conversationType: conv.type,
@@ -1474,6 +1598,7 @@ class AppState extends ChangeNotifier {
     _welcomeRetryTimer = null;
     _mentioned.clear();
     _pendingReadReports.clear();
+    _catchUps.clear();
     _stopSync();
     _stopPolling();
     _session.clear();
