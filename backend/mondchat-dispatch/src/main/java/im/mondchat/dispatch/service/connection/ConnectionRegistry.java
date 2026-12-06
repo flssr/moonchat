@@ -24,6 +24,15 @@ public final class ConnectionRegistry {
         return List.copyOf(connections.values());
     }
 
+    public List<Connection> byAccount(String accountId) {
+        if (accountId == null || accountId.isBlank()) {
+            return List.of();
+        }
+        return connections.values().stream()
+                .filter(connection -> accountId.equals(connection.accountId()))
+                .toList();
+    }
+
     public Optional<ConnectionSnapshot> snapshot(UUID connectionId, String expectedAccountId) {
         Connection connection = connections.get(connectionId);
         if (connection == null || expectedAccountId == null

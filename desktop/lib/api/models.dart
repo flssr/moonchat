@@ -247,6 +247,21 @@ class ConversationState {
   String get conversationKey => '$conversationType:$conversationRef';
 }
 
+/// WS 瞬时事件：只用于私聊的“对方正在输入”，不进入消息、未读或快照。
+class TypingEvent {
+  const TypingEvent({
+    required this.senderId,
+    required this.sentAt,
+    required this.expiresInMs,
+  });
+
+  final int senderId;
+  final DateTime? sentAt;
+  final int expiresInMs;
+
+  String get conversationKey => 'dm:$senderId';
+}
+
 /// #5 建 agent：明文密钥只在这个响应里出现一次。
 class CreatedAgent {
   const CreatedAgent({

@@ -1,14 +1,19 @@
 package im.mondchat.dispatch.access.ws;
 
 import im.mondchat.common.ws.ClientFrame;
+import im.mondchat.common.ws.ServerFrame;
+import im.mondchat.common.ws.Typing;
+import im.mondchat.common.ws.TypingSignal;
 import im.mondchat.dispatch.service.connection.Connection;
 import im.mondchat.dispatch.service.connection.ConnectionFactory;
 import im.mondchat.dispatch.service.connection.ConnectionRegistry;
+import im.mondchat.dispatch.service.typing.LocalTypingRelay;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.WriteBufferWaterMark;
 import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketFrame;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
 import reactor.core.publisher.Mono;
 import reactor.netty.DisposableServer;
@@ -17,6 +22,8 @@ import reactor.netty.http.server.WebsocketServerSpec;
 import reactor.netty.resources.LoopResources;
 
 public final class DispatchWebSocketServer {
+    private static final int TYPING_EXPIRES_IN_MS = 5000;
+
     private final String host;
     private final int port;
     private final int maxFrameBytes;
@@ -25,6 +32,7 @@ public final class DispatchWebSocketServer {
     private final Duration shutdownTimeout;
     private final ConnectionFactory connectionFactory;
     private final ConnectionRegistry registry;
+    private final LocalTypingRelay typingRelay;
     private final WebSocketFrameCodec codec;
 
     private volatile LoopResources loopResources;
@@ -32,7 +40,7 @@ public final class DispatchWebSocketServer {
 
     public DispatchWebSocketServer(String host, int port, int maxFrameBytes, int writeBufferLowBytes,
             int writeBufferHighBytes, Duration shutdownTimeout, ConnectionFactory connectionFactory,
-            ConnectionRegistry registry) {
+            ConnectionRegistry registry, LocalTypingRelay typingRelay) {
         this.host = host;
         this.port = port;
         this.maxFrameBytes = maxFrameBytes;
@@ -41,6 +49,7 @@ public final class DispatchWebSocketServer {
         this.shutdownTimeout = shutdownTimeout;
         this.connectionFactory = connectionFactory;
         this.registry = registry;
+        this.typingRelay = typingRelay;
         this.codec = new WebSocketFrameCodec(maxFrameBytes);
     }
 
@@ -123,7 +132,45 @@ public final class DispatchWebSocketServer {
         switch (clientFrame.getPayloadCase()) {
             case AUTHENTICATE -> connection.authenticate(clientFrame.getAuthenticate().getJwt());
             case HEARTBEAT -> connection.heartbeat();
+            case TYPING -> onTyping(connection, clientFrame.getTyping());
             default -> connection.close();
+        }
+    }
+
+    private void onTyping(Connection connection, TypingSignal signal) {
+        if (connection.lifecycle() != Connection.Lifecycle.READY) {
+            connection.close();
+            return;
+        }
+        String senderId = connection.accountId();
+        String peerId = signal.getPeerAccountId();
+        if (!validPeer(senderId, peerId) || !connection.allowTyping()) {
+            return;
+        }
+        byte[] payload = ServerFrame.newBuilder()
+                .setTyping(Typing.newBuilder()
+                        .setSenderId(senderId)
+                        .setSentAt(Instant.now().toString())
+                        .setExpiresInMs(TYPING_EXPIRES_IN_MS))
+                .build()
+                .toByteArray();
+        typingRelay.relay(peerId, payload);
+    }
+
+    private static boolean validPeer(String senderId, String peerId) {
+        if (senderId == null || peerId == null || peerId.isEmpty() || peerId.length() > 19
+                || senderId.equals(peerId)) {
+            return false;
+        }
+        for (int i = 0; i < peerId.length(); i++) {
+            if (!Character.isDigit(peerId.charAt(i))) {
+                return false;
+            }
+        }
+        try {
+            return Long.parseLong(peerId) > 0;
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 }

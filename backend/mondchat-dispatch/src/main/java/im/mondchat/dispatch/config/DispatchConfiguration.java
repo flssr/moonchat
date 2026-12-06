@@ -13,6 +13,7 @@ import im.mondchat.dispatch.service.connection.ConnectionPolicy;
 import im.mondchat.dispatch.service.connection.ConnectionRegistry;
 import im.mondchat.dispatch.service.push.LocalPushPolicy;
 import im.mondchat.dispatch.service.push.LocalPushService;
+import im.mondchat.dispatch.service.typing.LocalTypingRelay;
 import io.netty.util.concurrent.DefaultThreadFactory;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -68,6 +69,11 @@ public class DispatchConfiguration {
     }
 
     @Bean
+    LocalTypingRelay localTypingRelay(ConnectionRegistry registry) {
+        return new LocalTypingRelay(registry);
+    }
+
+    @Bean
     DispatchGrpcEndpoint dispatchGrpcEndpoint(@Lazy NodeState nodeState, LocalPushService localPush,
             ConnectionRegistry registry, DispatchProperties properties) {
         return new DispatchGrpcEndpoint(nodeState, localPush, registry,
@@ -82,10 +88,10 @@ public class DispatchConfiguration {
 
     @Bean
     DispatchWebSocketServer dispatchWebSocketServer(DispatchProperties properties,
-            ConnectionFactory factory, ConnectionRegistry registry) {
+            ConnectionFactory factory, ConnectionRegistry registry, LocalTypingRelay typingRelay) {
         return new DispatchWebSocketServer(properties.host(), properties.wsPort(), properties.maxFrameBytes(),
                 properties.writeBufferLowBytes(), properties.writeBufferHighBytes(),
-                properties.shutdownTimeout(), factory, registry);
+                properties.shutdownTimeout(), factory, registry, typingRelay);
     }
 
     @Bean(initMethod = "start", destroyMethod = "stop")

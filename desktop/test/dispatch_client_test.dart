@@ -61,6 +61,37 @@ void main() {
     );
   });
 
+  test('未 READY 时丢弃输入状态，READY 后才上行', () async {
+    final _FakeTransport transport = _FakeTransport();
+    final DispatchClient client = DispatchClient(transport: transport);
+    addTearDown(client.disconnect);
+    await client.connect(
+      credential: const DispatchCredential(
+        gatewayUrl: 'ws://dispatch.local/im',
+        credential: 'jwt-1',
+        expiresAt: null,
+      ),
+      handlers: DispatchHandlers(
+        onReady: (_) {},
+        onMessage: (_) {},
+        onRead: (_) {},
+        onTyping: (_) {},
+        onClosed: (_) {},
+      ),
+    );
+
+    client.sendTyping('2');
+    expect(transport.sent, hasLength(1), reason: 'READY 前只有认证帧');
+
+    transport.deliver(
+      pb.ServerFrame(ready: pb.Ready(connectionId: 'conn-1', heartbeatIntervalMs: 60)),
+    );
+    client.sendTyping('2');
+    final pb.ClientFrame frame = pb.ClientFrame.fromBuffer(transport.sent.last.sublist(1));
+    expect(frame.hasTyping(), isTrue);
+    expect(frame.typing.peerAccountId, '2');
+  });
+
   test('DispatchClient：认证、READY、心跳、下行事件与断开回调', () async {
     final _FakeTransport transport = _FakeTransport();
     final DispatchClient client = DispatchClient(transport: transport);
@@ -68,6 +99,7 @@ void main() {
 
     final List<MessageRecord> messages = <MessageRecord>[];
     final List<ConversationState> reads = <ConversationState>[];
+    final List<TypingEvent> typings = <TypingEvent>[];
     Object? closed;
     int? heartbeatMs;
     await client.connect(
@@ -80,6 +112,7 @@ void main() {
         onReady: (int interval) => heartbeatMs = interval,
         onMessage: messages.add,
         onRead: reads.add,
+        onTyping: typings.add,
         onClosed: (Object? error) => closed = error,
       ),
     );
@@ -131,6 +164,22 @@ void main() {
     ));
     expect(reads.single.readSeq, 3);
     expect(reads.single.unreadCount, 0);
+
+    client.sendTyping('2');
+    final pb.ClientFrame typing = pb.ClientFrame.fromBuffer(transport.sent.last.sublist(1));
+    expect(typing.hasTyping(), isTrue);
+    expect(typing.typing.peerAccountId, '2');
+
+    transport.deliver(pb.ServerFrame(
+      typing: pb.Typing(
+        senderId: '2',
+        sentAt: '2026-11-10T09:00:01Z',
+        expiresInMs: 5000,
+      ),
+    ));
+    expect(typings.single.senderId, 2);
+    expect(typings.single.conversationKey, 'dm:2');
+    expect(typings.single.expiresInMs, 5000);
 
     transport.drop();
     expect(closed, isNotNull);
