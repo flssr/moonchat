@@ -430,8 +430,10 @@ class _MessagesViewState extends State<MessagesView> {
                             final bool selected =
                                 c.key == widget.state.activeConversationKey;
                             return InkWell(
-                              onTap: () =>
-                                  widget.state.selectConversation(c.key),
+                              // 再点一次已经打开的会话行：收起它，中间回到问候页。
+                              onTap: () => widget.state.selectConversation(
+                                selected ? null : c.key,
+                              ),
                               child: _HoverBox(
                                 color: selected
                                     ? p.surface2

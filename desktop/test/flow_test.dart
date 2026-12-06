@@ -1379,6 +1379,29 @@ void main() {
     state.dispose();
   });
 
+  testWidgets('再点一次当前会话行：收起会话，回到问候页', (WidgetTester tester) async {
+    final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
+    final AppState state = await _loggedIn();
+    await tester.pumpWidget(_shell(state));
+    await tester.pumpAndSettle();
+    state.selectConversation('dm:2');
+    await tester.pumpAndSettle();
+    expect(find.text(greeting), findsNothing);
+
+    // 会话行标题在列表和标题栏各有一份，点列表里的那一份。
+    await tester.tap(find.text('小助手').first);
+    await tester.pumpAndSettle();
+    expect(state.activeConversationKey, isNull);
+    expect(state.view, 'messages');
+    expect(find.text(greeting), findsOneWidget);
+
+    // 再点一次又打开，不是单向的开关。
+    await tester.tap(find.text('小助手').first);
+    await tester.pumpAndSettle();
+    expect(state.activeConversationKey, 'dm:2');
+    state.dispose();
+  });
+
   testWidgets('右键气泡「全选」选中整场会话，不只当前消息', (WidgetTester tester) async {
     final _FakeBiz biz = _FakeBiz()
       ..seedMessage('dm', '2', sender: 2, text: '第一条')
