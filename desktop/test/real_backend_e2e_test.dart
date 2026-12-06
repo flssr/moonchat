@@ -118,4 +118,53 @@ void main() {
     );
     expect(read.readSeq, greaterThanOrEqualTo(message.convSeq));
   }, skip: skip, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('客户端创建并删除 agent：真实 Biz 硬删账号与密钥、保留消息历史', () async {
+    final ApiClient api = ApiClient(baseUrl: base);
+    addTearDown(api.close);
+
+    final String suffix = DateTime.now().microsecondsSinceEpoch.toString();
+    await api.register(
+      email: 'client-agent-e2e-$suffix@example.com',
+      password: 'password1',
+      displayName: 'agent-owner',
+    );
+    final LoginResult login = await api.login(
+      email: 'client-agent-e2e-$suffix@example.com',
+      password: 'password1',
+    );
+    final CreatedAgent created = await api.createAgent(
+      token: login.token,
+      displayName: 'client-agent',
+    );
+
+    List<Account> accounts = await api.mine(login.token);
+    expect(accounts.any((Account a) => a.accountId == created.accountId), isTrue);
+
+    final String text = '删除 agent 前的消息 $suffix';
+    await api.sendMessage(
+      token: login.token,
+      conversationType: 'dm',
+      conversationRef: '${created.accountId}',
+      text: text,
+      clientMessageId: 'client-agent-e2e-$suffix',
+    );
+
+    await api.deleteAgent(token: login.token, accountId: created.accountId);
+
+    accounts = await api.mine(login.token);
+    expect(accounts.any((Account a) => a.accountId == created.accountId), isFalse);
+    await expectLater(
+      api.sessionForAgentKey(created.accountKey),
+      throwsA(isA<ApiException>()
+          .having((ApiException e) => e.code, 'code', 'unauthenticated')),
+    );
+
+    final List<MessageRecord> history = await api.history(
+      token: login.token,
+      conversationType: 'dm',
+      conversationRef: '${created.accountId}',
+    );
+    expect(history.any((MessageRecord item) => item.text == text), isTrue);
+  }, skip: skip, timeout: const Timeout(Duration(seconds: 60)));
 }
