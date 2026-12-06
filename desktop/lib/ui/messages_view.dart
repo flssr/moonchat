@@ -151,8 +151,14 @@ class _MessagesViewState extends State<MessagesView> {
     final List<Conversation> list = widget.state.filter == 'room'
         ? all.where((Conversation c) => c.isRoom).toList()
         : all.where((Conversation c) => c.type == 'dm').toList();
-    // 有新消息的会话排到最前，按最后一条消息时间倒序；没有消息的留在后面。
+    // 有新消息的会话排到最前，按最后一条消息时间倒序；置顶的固定在前面，
+    // 置顶组内部仍按最后一条消息时间排。没有消息的留在后面。
     list.sort((Conversation a, Conversation b) {
+      final bool pa = widget.state.isPinned(a.key);
+      final bool pb = widget.state.isPinned(b.key);
+      if (pa != pb) {
+        return pa ? -1 : 1;
+      }
       final DateTime? ta = widget.state.lastMessage(a.key)?.sentAt;
       final DateTime? tb = widget.state.lastMessage(b.key)?.sentAt;
       if (ta == null && tb == null) {
@@ -167,6 +173,55 @@ class _MessagesViewState extends State<MessagesView> {
       return tb.compareTo(ta);
     });
     return list;
+  }
+
+  /// 会话行右键：置顶 / 取消置顶 / 删除。删除只在本机隐藏，来新消息自动回来。
+  Future<void> _conversationMenu(
+    BuildContext context,
+    Conversation c,
+    Offset at,
+  ) async {
+    final OverlayState? overlay = Overlay.maybeOf(context);
+    if (overlay == null) {
+      return;
+    }
+    final RenderBox box = overlay.context.findRenderObject() as RenderBox;
+    final bool pinned = widget.state.isPinned(c.key);
+    final String? choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        at & const Size(40, 40),
+        Offset.zero & box.size,
+      ),
+      // 和消息右键菜单同一套：面板同色、只靠阴影与描边分层。
+      color: context.moon.surface,
+      elevation: 6,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: context.moon.line),
+      ),
+      items: <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          value: 'pin',
+          child: Text(
+            context.tr(pinned ? '取消置顶' : '置顶'),
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'hide',
+          child: Text(context.tr('删除'), style: const TextStyle(fontSize: 12.5)),
+        ),
+      ],
+    );
+    if (!context.mounted || choice == null) {
+      return;
+    }
+    if (choice == 'pin') {
+      widget.state.togglePin(c.key);
+    } else {
+      widget.state.hideConversation(c.key);
+    }
   }
 
   /// 输入框里的 Enter：直接发送；Shift+Enter 交给默认行为换行（issue #24）。
@@ -434,6 +489,13 @@ class _MessagesViewState extends State<MessagesView> {
                               onTap: () => widget.state.selectConversation(
                                 selected ? null : c.key,
                               ),
+                              // 右键：置顶 / 取消置顶 / 删除（本机隐藏）。
+                              onSecondaryTapDown: (TapDownDetails detail) =>
+                                  _conversationMenu(
+                                    context,
+                                    c,
+                                    detail.globalPosition,
+                                  ),
                               child: _HoverBox(
                                 color: selected
                                     ? p.surface2

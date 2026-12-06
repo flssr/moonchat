@@ -101,6 +101,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群主不能退群（V1 没有转让）。': 'The owner cannot leave (no transfer in V1).',
     '群主不能退群：V1 没有群主转让，也没有解散群':
         'The owner cannot leave: V1 has no transfer or disband.',
+    '置顶': 'Pin',
+    '取消置顶': 'Unpin',
     '收起会话列表': 'Collapse conversations',
     '私聊': 'Direct message',
     '私聊只能从好友进入，群聊只能从自己已加入的群进入。':
@@ -407,6 +409,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群主': 'オーナー',
     '群主不能退群（V1 没有转让）。': 'オーナーは退出できません（V1に譲渡なし）。',
     '群主不能退群：V1 没有群主转让，也没有解散群': 'オーナーは退出できません。V1には譲渡も解散もありません。',
+    '置顶': 'ピン留め',
+    '取消置顶': 'ピン留めを解除',
     '收起会话列表': '会話一覧を閉じる',
     '私聊': 'ダイレクトメッセージ',
     '私聊只能从好友进入，群聊只能从自己已加入的群进入。': 'DMは友達から、グループは参加済みのグループからのみ。',
@@ -707,6 +711,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群主不能退群（V1 没有转让）。':
         'Der Inhaber kann nicht austreten (keine Übertragung in V1).',
     '群主不能退群：V1 没有群主转让，也没有解散群': 'Der Inhaber kann nicht austreten: V1 hat weder Übertragung noch Auflösung.',
+    '置顶': 'Anheften',
+    '取消置顶': 'Lösen',
     '收起会话列表': 'Unterhaltungen einklappen',
     '私聊': 'Direktnachricht',
     '私聊只能从好友进入，群聊只能从自己已加入的群进入。':
