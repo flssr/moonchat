@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 修复本地 Dispatch 网关默认与 OneBot 关闭路径
+
+2026-12-05 22:15 CST   [2026-12-05 14:15 UTC]
+
+决策：Biz 的本地 `mondchat.dispatch.gateway-url` 默认值从 `ws://localhost:10510` 改为 `ws://localhost:10510/im`，`DispatchProperties` 的兜底值同步修改；`SessionApiTest` 断言 `/api/sessions` 下发的网关地址以 `/im` 结尾。OneBot 的 `createDispatchConnection` 增加统一的 `closeSocket()`，在清理状态前保存当前 socket 并真正调用 `close()`；`fail()`、心跳超时、协议错误、READY 超时与主动 `stop()` 都走这一条路径。`selftest.mjs` 增加服务端收到 close 且显式 stop 不触发 `onClose` 的回归。
+
+原因：Dispatch 的 WS server 只接受 `/im`，本地默认地址没有路径会让客户端和 OneBot 在真实联调时握手 404；生产环境仍要求显式配置完整 `/im` 地址，不改变对外契约。OneBot 原先 `cleanup()` 先置空 socket，导致 stop/失败路径的 `socket?.close()` 实际为空操作，旧连接要等 JWT 过期才消失；统一关闭函数避免资源泄漏和重复 `onClose`。
+
 ## Dispatch 接入与投递分层重构
 
 2026-12-05 21:25 CST   [2026-12-05 13:25 UTC]

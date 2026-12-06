@@ -36,7 +36,7 @@ class SessionApiTest extends ApiTestSupport {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         assertThat(((Number) JsonPath.read(body, "$.account_id")).longValue()).isEqualTo(me.accountId());
-        assertThat(JsonPath.read(body, "$.dispatch.gateway_url").toString()).isNotBlank();
+        assertThat(JsonPath.read(body, "$.dispatch.gateway_url").toString()).endsWith("/im");
 
         JWTClaimsSet claims = loginClaims(JsonPath.read(body, "$.dispatch.credential"));
         assertThat(claims.getSubject()).isEqualTo(Long.toString(me.accountId()));

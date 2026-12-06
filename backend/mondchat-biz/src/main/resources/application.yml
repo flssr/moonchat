@@ -41,7 +41,7 @@ mondchat:
   dispatch:
     # 内部 gRPC 目标；客户端 WS 地址随 /api/sessions 返回。
     targets: ${MONDCHAT_DISPATCH_TARGETS:localhost:10511}
-    gateway-url: ${MONDCHAT_DISPATCH_GATEWAY_URL:ws://localhost:10510}
+    gateway-url: ${MONDCHAT_DISPATCH_GATEWAY_URL:ws://localhost:10510/im}
     pool-size: ${MONDCHAT_DISPATCH_POOL_SIZE:2}
     queue-capacity: ${MONDCHAT_DISPATCH_QUEUE_CAPACITY:256}
     timeout: ${MONDCHAT_DISPATCH_TIMEOUT:2s}
