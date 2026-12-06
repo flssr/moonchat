@@ -1,5 +1,6 @@
 import 'settings.dart';
 
+/// 桌面端由 `DesktopSettingsStore` 覆盖；测试与未注入场景只在本次进程内记住。
 class _MemorySettingsStore implements SettingsStore {
   MoonSettings _settings = MoonSettings.defaults;
   Map<int, String> _avatars = <int, String>{};

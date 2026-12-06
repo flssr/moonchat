@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### Windows 客户端收成单包，移除 Flutter Web
+
+2026-12-06 18:53 CST   [2026-12-06 10:53 UTC]
+
+决策：把 `frontend/app` 的 `lib/`、`test/` 与 `assets/` 迁入 `desktop/`，包名统一为 `mondchat`；Windows 入口保留 `desktop/lib/main.dart`，共享应用壳改到 `desktop/lib/app.dart`。删除 `frontend/app/web`、Web 条件导入与 `_web`/stub 文件，桌面存储与 Dispatch 传输直接走 `dart:io`。资源直接进仓库，`build.ps1` 与 CI 不再从其它工程复制。CI 的 `frontend` job 名字保留以兼容分支保护的 required check，但改为在 `desktop/` 跑 `flutter pub get`、`flutter analyze` 与 `flutter test`；Windows 构建仍只在 main/manual 的 `desktop` job 跑。`frontend/preview`、`baseline-source`、`mock_backend` 保留为视觉与历史资料。
+
+原因：Web 产物没有部署入口，实际发布的只有 Windows；拆分桌面壳最初是为了隔离 Web CI 与 Turms 子模块，Turms 移除后，路径依赖、两份 `pubspec.lock` 与构建前复制资源只剩维护成本。保留 `frontend/preview` 是因为它仍是 `docs/truth/frontend/` 引用的视觉基准，不能随客户端包一起删除。
+
 ### 再点「消息」页签收起会话
 
 2026-12-05 17:05 CET   [2026-12-05 16:05 UTC]

@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mondchat/main.dart';
+import 'package:mondchat/app.dart';
 import 'package:mondchat/settings/settings.dart';
 import 'package:mondchat/settings/settings_store.dart';
 import 'package:mondchat/state/app_state.dart';

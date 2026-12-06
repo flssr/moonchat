@@ -1,10 +1,8 @@
 import 'dart:typed_data';
 
-import 'transport_stub.dart'
-    if (dart.library.io) 'transport_io.dart'
-    if (dart.library.js_interop) 'transport_web.dart' as impl;
+import 'transport_io.dart' as impl;
 
-/// Dispatch `/im` 只收发二进制帧；平台差异（浏览器 WebSocket / `dart:io`）只在这一层出现。
+/// Dispatch `/im` 只收发二进制帧；桌面端统一走 `dart:io` WebSocket。
 abstract class DispatchTransport {
   Future<void> open(
     Uri url, {

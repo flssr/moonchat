@@ -1,20 +1,21 @@
 # 客户端总览
 
-Flutter Web 与 Windows 桌面壳共用同一套界面与状态层：业务动作走 Biz REST，实时收发走 Dispatch `/im`（二进制 Protobuf），发送/历史/已读仍走 Biz REST。接入契约见 [Dispatch 客户端接入](./dispatch-client.md)，状态归并见 [Dispatch 同步契约](./dispatch-sync.md)。
+MondChat 客户端只有 Windows 一个发布目标，代码与构建都在 `desktop/`：业务动作走 Biz REST，实时收发走 Dispatch `/im`（二进制 Protobuf），发送、历史与已读仍走 Biz REST。接入契约见 [Dispatch 客户端接入](./dispatch-client.md)，状态归并见 [Dispatch 同步契约](./dispatch-sync.md)。
 
 ## 模块
 
 | 模块 | 文件 |
 | --- | --- |
-| 应用壳与主题 | `lib/main.dart`、`lib/theme.dart` |
-| API 与模型 | `lib/api/` |
-| Dispatch 通道 | `lib/dispatch/`（Protobuf 帧、Web/桌面 WebSocket、心跳与 READY） |
-| 全局状态 | `lib/state/app_state.dart` |
-| 页面 | `lib/ui/` |
-| 多语言 | `lib/i18n/` |
-| 本地设置 | `lib/settings/` |
+| 应用壳与主题 | `desktop/lib/main.dart`、`desktop/lib/app.dart`、`desktop/lib/theme.dart` |
+| API 与模型 | `desktop/lib/api/` |
+| Dispatch 通道 | `desktop/lib/dispatch/`（Protobuf 帧、`dart:io` WebSocket、心跳与 READY） |
+| 全局状态 | `desktop/lib/state/app_state.dart` |
+| 页面 | `desktop/lib/ui/` |
+| 多语言 | `desktop/lib/i18n/` |
+| 本地设置与存储 | `desktop/lib/settings/`、`desktop/lib/storage.dart` |
+| 窗口壳与更新 | `desktop/lib/shell.dart`、`desktop/lib/title_bar.dart`、`desktop/lib/updater.dart` |
 | 产品官网 | `site/`（见 [site.md](./site.md)） |
-| Windows 桌面壳 | `desktop/`（本机文件存储、无边框自定义标题栏、退出直退/任务栏最小化与桌面通知，见其 README） |
+| 视觉样机 | `frontend/preview` |
 
 `AppState` 是客户端数据与导航状态的单一写入点。页面只渲染状态并发起动作，不各自保存一份业务真相。
 
@@ -26,6 +27,6 @@ Flutter Web 与 Windows 桌面壳共用同一套界面与状态层：业务动�
 - 未实现的能力不显示按钮，也不为未来功能预留状态。
 - 协议没有输入状态与撤回入口。
 
-精确视觉数值以 `frontend/preview` 与 `frontend/app/lib/theme.dart` 为准；当前页面行为见本目录其它文档。
+精确视觉数值以 `frontend/preview` 和 `desktop/lib/theme.dart` 为准；当前页面行为见本目录其它文档。
 
-桌面端产物是 `MondChat.exe`：本地构建需要 Visual Studio 2022 的 C++ 桌面负载；CI 的 `desktop` job 在 `windows-latest` 上构建并从 artifact 下载。
+客户端产物是 `MondChat.exe`：本地构建需要 Visual Studio 2022 的 C++ 桌面负载；CI 的 `desktop` job 在 `windows-latest` 上构建并上传 artifact。

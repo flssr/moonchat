@@ -1,8 +1,8 @@
-"""MondChat 临时 Mock Biz 后端。
+"""MondChat 临时 Mock Biz 后端（历史资料）。
 
-仅用于本地预览 Flutter Web。数据全在内存，进程退出后重置；不实现 Dispatch `/im` 实时通道。
+Flutter Web 客户端已移除；这份 Mock 只保留给接口实验或历史样机对照。
+数据全在内存，进程退出后重置；不实现 Dispatch `/im` 实时通道。
 启动：python frontend/mock_backend/mock_backend.py（默认 8081，8080 留给真 Biz）
-前端：flutter run -d chrome --dart-define=MONDCHAT_API_BASE=http://localhost:8081
 """
 from __future__ import annotations
 

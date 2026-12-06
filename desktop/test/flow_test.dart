@@ -11,7 +11,7 @@ import 'package:http/testing.dart';
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
 import 'package:mondchat/dispatch/client.dart';
-import 'package:mondchat/main.dart';
+import 'package:mondchat/app.dart';
 import 'package:mondchat/message_cache.dart';
 import 'package:mondchat/session/session_store.dart';
 import 'package:mondchat/state/app_state.dart';

@@ -8,7 +8,7 @@ import 'package:http/testing.dart';
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
 import 'package:mondchat/dispatch/client.dart';
-import 'package:mondchat/main.dart';
+import 'package:mondchat/app.dart';
 import 'package:mondchat/settings/settings.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/theme.dart';

@@ -1,10 +1,6 @@
-import 'session_store_stub.dart'
-    if (dart.library.js_interop) 'session_store_web.dart' as impl;
-
-/// 本机记住的登录态：归属者 JWT 与最后使用的账号 id（issue #24）。
+/// 本机记住的登录态：归属方 JWT 与最后使用的账号 id。
 ///
-/// 不给过期时间：刷新页面后直接用这份令牌换 `/api/sessions`，令牌失效由服务端 401 判定，
-/// 客户端不自己算。
+/// 桌面端由 `DesktopSessionStore` 覆盖；测试与未注入场景只在本次进程内记住。
 class StoredSession {
   const StoredSession({required this.token, required this.accountId, this.displayName});
 
@@ -40,4 +36,17 @@ abstract interface class SessionStore {
   void clear();
 }
 
-SessionStore createSessionStore() => impl.createSessionStore();
+class _MemorySessionStore implements SessionStore {
+  StoredSession? _session;
+
+  @override
+  StoredSession? load() => _session;
+
+  @override
+  void save(StoredSession session) => _session = session;
+
+  @override
+  void clear() => _session = null;
+}
+
+SessionStore createSessionStore() => _MemorySessionStore();

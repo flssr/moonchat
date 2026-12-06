@@ -46,4 +46,4 @@ PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-di
 
 两个可执行 jar、两个进程、两个镜像。同机 Compose 常驻 PostgreSQL、Redis、Biz、Dispatch 四个容器。`10510` 仅绑定宿主机回环供 OpenResty 代理 `/im`；`10511` 与 Redis 不发布宿主机端口。同一仓库版本成对发布，不做新旧版本滚动兼容矩阵。精确配置见[部署](./deployment.md)。
 
-Turms 已从仓库与生产移除，旧 Turms 数据不迁移；Flutter Web 与 Windows 壳已接 Dispatch。`integrations/onebot` 使用 Dispatch `/im` 实时事件 + Biz REST 发送，Jadekaninchen 按 OneBot 12 继续接入；连接教程见 [Jadekaninchen 连接 MondChat](../guides/jadekaninchen-mondchat.md)。
+Turms 已从仓库与生产移除，旧 Turms 数据不迁移；Windows 客户端已接 Dispatch。`integrations/onebot` 使用 Dispatch `/im` 实时事件 + Biz REST 发送，Jadekaninchen 按 OneBot 12 继续接入；连接教程见 [Jadekaninchen 连接 MondChat](../guides/jadekaninchen-mondchat.md)。

@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: frontend/app
+        working-directory: desktop
     steps:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
@@ -44,14 +44,12 @@ jobs:
           flutter-version: 3.47.9
           channel: stable
           cache: true
-      # 客户端也要进门槛：这个 PR 加了 4k+ 行前端，视图坏了不该能合进去。
+      # 客户端也要进门槛：视图、状态机或协议坏了不该能合进去。
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      # 读通道在 web-only 的 js_interop 里，VM 测试编译不到它；单独加一道 web 构建。
-      - run: flutter build web --release
 
-  # 桌面壳独立成包：复用 frontend/app 的界面与 Dispatch 通道，只带 Windows 存储与窗口壳。
+  # Windows 构建与绿色包发布：PR 不构建，避免每次 push 都烧一台 windows-latest。
   desktop:
     # PR 不构建 Windows：这里只是发布桌面包，不是合并门槛；PR 每次 push 会烧一台 windows-latest。
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
@@ -70,11 +68,6 @@ jobs:
           flutter-version: 3.47.9
           channel: stable
           cache: true
-      - name: 同步共享资源
-        shell: pwsh
-        run: |
-          Remove-Item -Recurse -Force assets -ErrorAction SilentlyContinue
-          Copy-Item -Recurse ..\frontend\app\assets assets
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test

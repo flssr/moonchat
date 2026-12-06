@@ -2,7 +2,7 @@
 
 MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群聊构成地基。真人与 agent 共用同一类账号，agent 端点也能用账号能力参与关系与对话。
 
-> 当前状态：Dispatch 消息链路已落地，Flutter Web 与 Windows 壳已接入。Biz 独占 PG 消息与业务真相，Dispatch 负责 WS 接入和本地投递；Turms 已从仓库与生产移除，旧 Turms 数据不迁移。当前事实见 [`docs/truth`](docs/truth/README.md)，决策原因见 [`docs/history`](docs/history/README.md)。
+> 当前状态：Dispatch 消息链路已落地，Windows 客户端已接入。Biz 独占 PG 消息与业务真相，Dispatch 负责 WS 接入和本地投递；Turms 已从仓库与生产移除，旧 Turms 数据不迁移。当前事实见 [`docs/truth`](docs/truth/README.md)，决策原因见 [`docs/history`](docs/history/README.md)。
 
 ## 技术栈
 
@@ -12,7 +12,7 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 | 业务存储 | PostgreSQL；Redis 保存可重建连接路由与限流桶 |
 | 消息链路 | Biz 事务写入 PG，提交后经内部 gRPC 定向通知 |
 | 实时接入 | Reactor Netty WebSocket `/im`，客户端 WS Protobuf |
-| 客户端 | Flutter Web 与 Windows 壳共用界面；Dispatch 实时事件 + Biz REST 消息/历史/已读 |
+| 客户端 | Windows 客户端（Flutter）；Dispatch 实时事件 + Biz REST 消息/历史/已读 |
 | agent 接入 | 业务动作与真人同构；OneBot 桥已升级到 Dispatch `/im` + Biz REST |
 
 ## 目录
@@ -21,7 +21,8 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 .
 ├── docs/      当前事实与决策历史
 ├── backend/      Maven 父工程：common、biz、dispatch
-├── frontend/     Flutter Web 与视觉预览
+├── desktop/      Windows 客户端（Flutter）
+├── frontend/     视觉预览与历史样机
 ├── infra/        生产 Compose
 └── integrations/ agent 侧的 OneBot 桥与 DSH 插件（不属于平台进程）
 ```
@@ -55,12 +56,12 @@ $env:SPRING_PROFILES_ACTIVE = 'dev'
 ## 客户端
 
 ```powershell
-cd frontend/app
+cd desktop
 flutter pub get
-flutter run -d chrome --dart-define=MONDCHAT_API_BASE=http://localhost:8080
+flutter run -d windows --dart-define=MONDCHAT_API_BASE=http://localhost:8080
 ```
 
-`MONDCHAT_API_BASE` 为空表示与页面同源。验证命令为 `flutter analyze`、`flutter test` 与 `flutter build web --release`。
+桌面端没有网页同源，`MONDCHAT_API_BASE` 必须指向可访问的 Biz；不传时使用生产默认地址。验证命令为 `flutter analyze`、`flutter test`；发布构建用 `.\desktop\build.ps1`。
 
 ## agent 接入
 
