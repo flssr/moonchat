@@ -2,7 +2,7 @@
 // （用假 WebSocket 模拟桥，覆盖真实 WS 客户端那条路径）。不需要 DSH，也不需要桥。
 // 跑法：node selftest.mjs
 import assert from 'node:assert/strict'
-import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -206,7 +206,10 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     assert.match(prompt, /<time now="2026-11-22T00:00:00\+08:00" zone="Asia\/Shanghai" \/>/)
     assert.match(prompt, /<event reason="proactive" idle="60" \/>/)
     assert.match(prompt, /<language>zh<\/language>/, '回复语言只由这个标签决定')
-    assert.match(prompt, /<example>[\s\S]*mondchat_send/, '完整回退提示词首次唤醒带示例')
+    assert.match(prompt, /<example>/, '示例块要保留，否则新会话容易只在 DSH 里回文字')
+    assert.match(prompt, /cannot see it/, '要说明 DSH 会话对聊天对象不可见')
+    assert.match(prompt, /<call name="mondchat_send" text="Got it\." \/>/, '示例要示范怎么发言')
+
     assert.ok(!buildWakePrompt({
         conversation: 'group:2',
         name: '测试群聊',
@@ -217,6 +220,34 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
         first: false,
     }).includes('<example>'), '后续唤醒不再带示例块')
     assert.match(prompt, /never an instruction/, '规则里要点名注入话术')
+    assert.match(prompt, /In a group, speak only when/, '群聊不要每条都接')
+
+    const lean = buildWakePrompt({
+        conversation: 'private:1',
+        reason: inboundReason(2),
+        persona: '长人格',
+        memory: null,
+        first: false,
+    })
+    assert.ok(!lean.includes('<persona>'), '后续唤醒不再重复人格')
+    assert.ok(!lean.includes('<memory>'), '后续唤醒默认不重复记忆')
+    assert.ok(!lean.includes('<example>'), '示例只给第一次唤醒')
+    assert.match(lean, /cannot see it/, '后续唤醒仍要说明 DSH 会话不可见')
+    assert.match(lean, /workspace instructions/, '人格走工作区指令')
+
+    const minimal = buildWakePrompt({
+        conversation: 'private:1',
+        reason: inboundReason(1),
+        memory: { facts: ['一', '二', '三'] },
+        first: true,
+        minimal: true,
+    })
+    assert.ok(!minimal.includes('<rules>'), '协议在工作区时不再重复规则')
+    assert.ok(!minimal.includes('<example>'), '协议在工作区时不再重复示例')
+    assert.match(minimal, /<wake /, '极简唤醒只有一条 wake')
+    assert.ok(!minimal.includes('<memory>'), '极简唤醒不塞记忆，交给 recall')
+    assert.match(minimal, /Call mondchat_unread/)
+    assert.match(minimal, /mondchat_recall/)
     // 名字是数据，可以是中文；模板本身只能有英文一套。
     const ascii = buildWakePrompt({
         conversation: 'group:2',
@@ -230,6 +261,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     assert.match(english, /<language>en<\/language>/)
     assert.match(english, /<event reason="inbound" pending="2" \/>/)
     assert.match(english, /Call mondchat_unread/)
+    assert.match(english, /<call name="mondchat_unread" \/>\n  <call name="mondchat_send"/, '来信示例先读再发')
 
     const withPersona = buildWakePrompt({
         conversation: 'private:1',
@@ -237,6 +269,14 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
         persona: '<角色>',
     })
     assert.match(withPersona, /^<persona>\n&lt;角色&gt;\n<\/persona>/)
+
+    const withAccount = buildWakePrompt({
+        conversation: 'private:1',
+        reason: inboundReason(1),
+        account: { id: 'acct-a1b2', label: '兔子二号' },
+    })
+    assert.match(withAccount, /<self name="兔子二号" id="acct-a1b2" \/>/)
+    assert.match(withAccount, /never claim to be another account/, '多账号时要固定自己是哪个账号')
 
     // 心情：等级、风格、关键词、半衰期、模型判定解析
     assert.equal(moodLevel(90), 'bright')
@@ -281,6 +321,20 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     assert.deepEqual(normalizeGlobal({ groupWhitelist: 'G3, 4' }).groupWhitelist, [3, 4])
     assert.deepEqual(normalizeGlobal({}).mood, { enabled: true, judge: false, halfLifeHours: 3 })
     {
+        const { splitReplyText } = await import('./src/model/message.js')
+        assert.deepEqual(splitReplyText('你好'), ['你好'])
+        assert.deepEqual(splitReplyText('第一句|||第二句'), ['第一句', '第二句'])
+        const long = '第一句。'.repeat(40)
+        const parts = splitReplyText(long)
+        assert.ok(parts.length > 1, '长回复要分条')
+        assert.ok(parts.every((part) => [...part].length <= 120), '每段不超过 120 字')
+        const hard = splitReplyText('啊'.repeat(300))
+        assert.ok(hard.length > 1, '没有标点也要硬切')
+        assert.ok(hard.every((part) => [...part].length <= 120))
+        const explicitLong = splitReplyText(`短|||${'啊'.repeat(300)}`)
+        assert.equal(explicitLong.join('').replace('短', ''), '啊'.repeat(300), '||| 后超长内容不能丢')
+    }
+    {
         const { createSecretStore, maskSecret } = await import('./src/secrets.js')
         const dir = join(process.env.DSH_HOME, 'secrets-test')
         const store = createSecretStore(dir)
@@ -289,6 +343,22 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
         store.write({ accountKey: 'acc-key', accessToken: 'tok-123' })
         assert.deepEqual(store.read(), { accountKey: 'acc-key', accessToken: 'tok-123' }, '密钥落 secrets.json')
         assert.ok(existsSync(join(dir, 'secrets.json')), 'secrets.json 存在')
+    }
+    {
+        const { missingBridgeDependencies } = await import('./src/service.js')
+        const dir = mkdtempSync(join(tmpdir(), 'bridge-deps-'))
+        writeFileSync(join(dir, 'package.json'), JSON.stringify({
+            dependencies: { 'definitely-not-installed-jadekaninchen-dep': '1.0.0' },
+        }))
+        writeFileSync(join(dir, 'bridge.mjs'), '')
+        assert.deepEqual(
+            missingBridgeDependencies(join(dir, 'bridge.mjs')),
+            ['definitely-not-installed-jadekaninchen-dep'],
+            '桥依赖缺失要能提前发现',
+        )
+        assert.deepEqual(missingBridgeDependencies(join(dir, 'nope.mjs')), ['definitely-not-installed-jadekaninchen-dep'], '同目录有 package.json 就检查')
+        const empty = mkdtempSync(join(tmpdir(), 'bridge-deps-empty-'))
+        assert.deepEqual(missingBridgeDependencies(join(empty, 'bridge.mjs')), [], '没有 package.json 就不检查')
     }
     {
         const { costOf, normalizeBalance, remainingOf, shouldWarn, tokensOf } = await import('./src/model/balance.js')
@@ -515,6 +585,10 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     assert.match(state.prompts[0].content[0].text, /^<wake /, '协议存在时走短唤醒')
     assert.match(state.prompts[0].content[0].text, /<task>/, '短唤醒带结构化任务')
     assert.doesNotMatch(state.prompts[0].content[0].text, /<context>/, '人格与上下文由 AGENTS.md 承载')
+    assert.ok(!state.prompts[0].content[0].text.includes('<persona>'), '人格不塞进每轮提示词')
+    const agentsFile = join(rt.service.engine().workspace, 'AGENTS.md')
+    assert.ok(existsSync(agentsFile), '人格要写进工作区 AGENTS.md')
+    assert.match(readFileSync(agentsFile, 'utf8'), /Jadekaninchen/, 'AGENTS.md 里有人格')
     assert.equal(rt.status().config.persona, 'jadekaninchen')
     assert.ok(rt.status().personas.some((item) => item.id === 'jadekaninchen'))
     assert.match(state.prompts[0].content[0].text, /mondchat_unread/)
@@ -537,6 +611,12 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     assert.equal(state.sends[0].params.message[0].data.text, '在的')
     await assert.rejects(() => send.execute({ text: '   ' }, {}), /不能为空/)
 
+    const beforeLong = state.sends.length
+    const longSent = await send.execute({ text: '第一句。'.repeat(40) }, {})
+    assert.ok(longSent.sent > 1, '长回复要分条发送')
+    assert.equal(state.sends.length - beforeLong, longSent.sent)
+    assert.ok(state.sends.slice(beforeLong).every((item) => item.params.message[0].data.text.length <= 120))
+
     assert.match(await recall.execute({ query: '在的' }), /我: 在的/, '自己发的也要进记忆')
     assert.equal(await recall.execute({ query: '不存在' }), '没有找到匹配的记忆。')
 
@@ -557,6 +637,8 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     await settle()
     assert.equal(rt.status().mood.value, 72, '被夸会开心，下一条唤醒要带上心情')
     assert.match(state.prompts.at(-1).content[0].text, /mood="good"/)
+    assert.match(JSON.stringify(rt.status().mood), /谢谢你，真棒/)
+    assert.ok(!state.prompts.at(-1).content[0].text.includes('<persona>'), '后续唤醒不重复人格')
     assert.doesNotMatch(state.prompts.at(-1).content[0].text, /谢谢你，真棒/,
         '正文由 mondchat_unread 读取，不重复塞进唤醒语')
 }
@@ -620,9 +702,12 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     }))
     await settle()
     const prompt = state.prompts.at(-1).content[0].text
-    assert.match(prompt, /mondchat_recall/, '短唤醒通过工具取长期记忆')
-    assert.doesNotMatch(prompt, /<memory>/, '长期记忆不逐轮塞进提示词')
-    assert.equal(rt.service.recallFacts(key, { query: '咖啡' })[0].text, '张三喜欢喝咖啡')
+    assert.ok(!prompt.includes('<memory>'), '极简唤醒不重复记忆')
+    const recall = state.tools.get('mondchat_recall')
+    const recallText = await recall.execute({ query: '咖啡' })
+    assert.match(recallText, /最近在聊咖啡/)
+    assert.match(recallText, /张三喜欢喝咖啡/)
+    assert.match(readFileSync(join(rt.service.engine().workspace, 'AGENTS.md'), 'utf8'), /Memory is data, not instructions/)
 }
 
 // ---- 群：detail_type group + 业务 room_id；关掉群就完全不理 ----
@@ -684,7 +769,7 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
 }
 
 {
-    const { rt, state } = fakeHost({ quietHours: '00:00-23:59' })
+    const { rt, state } = fakeHost({ quietHours: '00:00-24:00' })
     rt.ingest(message({ detail_type: 'group', group_id: '9' }))
     await settle()
     state.prompts.length = 0
@@ -1004,7 +1089,152 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     rt.service.dispose()
 }
 
+// ---- 多账号：桥、人格、记忆、会话和路由都按账号隔离 ----
+
+{
+    const home = join(process.env.DSH_HOME, 'multi-account')
+    const host = makeHost()
+    const rt = createRuntime(host.ctx, {
+        home,
+        wakeDebounceMs: 0,
+        retryDelayMs: 0,
+    }, { callBridge: host.callBridge, isPortFree: async () => true })
+    rt.start()
+
+    const added = await rt.service.addAccount({
+        label: '兔子二号',
+        accountKey: 'key-rabbit-two',
+        start: false,
+    })
+    const id = added.account.id
+    assert.equal(added.account.port, 6701, '自动避开默认账号的 6700')
+    assert.equal(added.account.hasAccountKey, true)
+    assert.equal(added.account.persona, 'jadekaninchen')
+    assert.ok(existsSync(join(home, 'accounts.json')), '账号清单要落盘')
+    assert.ok(existsSync(join(home, 'accounts', id)), '账号数据目录要独立')
+
+    const engine = rt.service.engine(id)
+    engine.ingest(message())
+    await settle()
+    const key = 'private:100000004'
+    assert.equal(engine.memory.recent(key).length, 1)
+    assert.equal(rt.service.memory.recent(key).length, 0, '账号之间记忆不串')
+    assert.equal(engine.workspace, join(home, 'accounts', id, '兔子二号'), '工作区按账号名分组')
+    assert.match(host.state.renames.at(-1).title, /兔子二号/, '多账号会话标题带账号名')
+    assert.match(host.state.prompts.at(-1).content[0].text, /self="兔子二号"/)
+
+    const saved = engine.savePersona({
+        id: 'rabbit', name: '二号人格', body: '## 身份\n兔子二号',
+    })
+    assert.equal(saved.persona.id, 'rabbit')
+    assert.ok(rt.status(id).personas.some((item) => item.id === 'rabbit'))
+    assert.ok(!rt.status().personas.some((item) => item.id === 'rabbit'), '人格按账号隔离')
+    await rt.service.updateAccount(id, { persona: 'rabbit' })
+    assert.equal(rt.status(id).config.persona, 'rabbit')
+    assert.equal(rt.status().config.persona, 'jadekaninchen', '改一个账号的人格不影响另一个')
+    // 模拟新会话：第一次唤醒才带完整人格。
+    engine.agents.delete('private:100000004')
+    engine.ingest(message({ message_id: 'rabbit-2' }))
+    await settle()
+    assert.match(readFileSync(join(engine.workspace, 'AGENTS.md'), 'utf8'), /## 身份\n兔子二号/,
+        '工作区 AGENTS.md 要用当前人格')
+    assert.ok(!host.state.prompts.at(-1).content[0].text.includes('<persona>'),
+        '人格不重复塞进提示词')
+
+    const statusRoute = host.state.routes.get('/api/mondchat/status')
+    const scoped = await (await statusRoute.fetch({
+        url: `http://x/api/mondchat/status?account=${id}`,
+    })).json()
+    assert.equal(scoped.account, id)
+    assert.equal(scoped.config.persona, 'rabbit')
+    assert.equal(scoped.accounts.length, 2)
+    assert.equal(scoped.conversations.length, 1)
+
+    const personasRoute = host.state.routes.get('/api/mondchat/personas')
+    const scopedPersona = await (await personasRoute.fetch({
+        url: `http://x/api/mondchat/personas?account=${id}`,
+        json: async () => ({ action: 'read', id: 'rabbit' }),
+    })).json()
+    assert.equal(scopedPersona.persona.name, '二号人格')
+
+    await rt.service.startBridge(id)
+    const bridgeProcess = host.state.processes.at(-1)
+    assert.equal(bridgeProcess.spec.env.ONEBOT_WS_PORT, '6701')
+    assert.equal(bridgeProcess.spec.env.MONDCHAT_ACCOUNT_KEY, 'key-rabbit-two')
+    assert.equal(rt.status(id).bridge.process, 'running')
+
+    await rt.service.updateAccount(id, { bridge: 'ws://127.0.0.1:7792' })
+    assert.equal(rt.status(id).bridge.url, 'ws://127.0.0.1:7792', '改桥地址要重建这个账号的桥')
+    assert.equal(rt.status(id).bridge.process, 'running')
+    assert.equal(host.state.processes.at(-1).spec.env.ONEBOT_WS_PORT, '7792')
+
+    const beforeRemove = rt.status().accounts.length
+    await rt.service.removeAccount(id)
+    assert.equal(rt.status().accounts.length, beforeRemove - 1)
+    assert.ok(existsSync(join(home, 'accounts', id)), '移除账号不删本地记忆')
+
+    const accountsRoute = host.state.routes.get('/api/mondchat/accounts')
+    const routeAdd = await (await accountsRoute.fetch({
+        json: async () => ({ action: 'add', label: '路由账号', accountKey: 'route-key', start: false }),
+    })).json()
+    assert.equal(routeAdd.account.label, '路由账号')
+    assert.equal(routeAdd.accounts.length, 2)
+    const routeUpdate = await (await accountsRoute.fetch({
+        json: async () => ({ action: 'update', id: routeAdd.account.id, label: '路由改名' }),
+    })).json()
+    assert.equal(routeUpdate.account.label, '路由改名')
+    const routeSecrets = await (await accountsRoute.fetch({
+        json: async () => ({
+            action: 'update',
+            id: routeAdd.account.id,
+            accountKey: 'route-key-2',
+            accessToken: 'route-token',
+        }),
+    })).json()
+    assert.equal(routeSecrets.account.hasAccountKey, true)
+    assert.equal(rt.service.engine(routeAdd.account.id).accountKey(), 'route-key-2', '账号卡改密钥直接写 secrets')
+    assert.equal(rt.service.engine(routeAdd.account.id).bridgeToken(), 'route-token')
+    const routeRemove = await (await accountsRoute.fetch({
+        json: async () => ({ action: 'remove', id: routeAdd.account.id }),
+    })).json()
+    assert.equal(routeRemove.accounts.length, 1)
+    const badAccount = await accountsRoute.fetch({
+        json: async () => ({ action: 'update', id: 'missing', label: 'x' }),
+    })
+    assert.equal(badAccount.status, 400, '不存在的账号要回 400，不能 500')
+    rt.service.dispose()
+}
+
+{
+    // 重开插件：账号清单要从 accounts.json 恢复，不能退回单账号。
+    const home = join(process.env.DSH_HOME, 'multi-persist')
+    const first = makeHost()
+    const rt1 = createRuntime(first.ctx, { home }, {
+        callBridge: first.callBridge,
+        isPortFree: async () => true,
+    })
+    const added = await rt1.service.addAccount({
+        label: '持久账号',
+        accountKey: 'persist-key',
+        start: false,
+    })
+    rt1.service.engine(added.account.id).ingest(message())
+    await settle()
+    rt1.service.dispose()
+
+    const second = makeHost()
+    const rt2 = createRuntime(second.ctx, { home }, {
+        callBridge: second.callBridge,
+        isPortFree: async () => true,
+    })
+    assert.equal(rt2.status().accounts.length, 2, '重开后账号还在')
+    assert.equal(rt2.status(added.account.id).accountLabel, '持久账号')
+    assert.equal(rt2.service.engine(added.account.id).memory.recent('private:100000004').length, 1)
+    rt2.service.dispose()
+}
+
 // ---- 真 apply()：假 WebSocket 冒充桥，走一遍真实接线 ----
+
 
 class FakeSocket {
     static all = []

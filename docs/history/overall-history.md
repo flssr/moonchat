@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 合并本地 Jadekaninchen 多账号与 Windows 安装器
+
+2026-12-06 19:52 CET   [2026-12-06 18:52 UTC]
+
+决策：把本地跑通的 Jadekaninchen 多账号改造（`src/manager.js`、账号清单、账号级人格/记忆/桥、面板添加/切换/移除）与 `desktop/installer/` 安装器一起并进 main。安装器用 Inno Setup 6 打 CI 的 Release 产物（`build.ps1 -PayloadDir ... -Version ... -Build ...`），卸载器是自绘的 `uninstaller/uninstall.exe`。日常升级通道不变：仍走 `{app}\updater\update-mondchat.ps1` + preview 的 `latest.json`，客户端内「检查更新 / 立即更新」和桌面「更新 MondChat」是同一个脚本；安装包只负责全新安装与旧更新器迁移。
+
+原因：多账号只在本地跑，长期不合并会让 main 与用户机器上的插件行为分叉；安装器进仓库后新用户不必手动解压绿色包、卸载也有正规入口，同时不引入第二套更新逻辑。
+
 ## 私聊输入状态改为 WS 本节点瞬态转发
 
 2026-12-06 22:31 CST   [2026-12-06 14:31 UTC]
@@ -97,6 +105,14 @@
 决策：`mondchat-dispatch` 主源码改为 `access/{ws,grpc}`、`service/{connection,push}`、`repository/route`、`auth`、`runtime`、`config`。`ConnectionRegistry` 只做本地连接的 add/remove/find/all/snapshot；`ConnectionFactory` 构造连接；WS access 建 Transport/Executor 后经 Factory 创建并注册；Runtime 只决定节点启停与按 Registry 关闭连接。`ConnectionTransport` 与 `ConnectionExecutor` 分离，Netty 帧编解码留在 access；gRPC 的批量推送编排抽到 `LocalPushService`，诊断查询改读 Registry `ConnectionSnapshot`。Push 契约把 `expected_account_id` 从 `Target` 提升为 `PushRequest` 请求级字段，Biz 同步只填 `connection_id`；旧 Target 字段号与名称保留 reservation。Dispatch 控制台日志改为 Logback `AsyncAppender`（`neverBlock`），避免 WS 失败路径日志在 EventLoop 上同步等待 stdout。新增 ArchUnit 主源码依赖约束测试。
 
 原因：原扁平结构让 Runtime、Connection 与 gRPC access 同时承担装配、协议和生命周期，Redis 路由适配也与连接状态机混在一起，后续改动容易绕过 READY/账号校验或引入 service locator。显式端口与 Registry/Factory 分离让状态机保持 plain Java，Netty/gRPC/Redis 细节集中在对应 adapter；请求级账号让“单请求单账号”由 schema 表达，避免每个 target 重复携带并消除混合账号的运行时分支。失败路径日志若同步写 stdout，stdout 背压会反压 Netty EventLoop；异步 appender 把日志 IO 从连接线程移走。Biz 与 Dispatch 继续同版本成对发布，不做旧 Target 账号字段兼容。
+
+## Jadekaninchen 支持多 agent 账号与账号级人格/记忆
+
+2026-12-04 23:51 CET   [2026-12-04 22:51 UTC]
+
+决策：在 `integrations/jadekaninchen` 增加 `src/manager.js` 管理多个 MondChat agent 账号，账号清单写 `$DSH_HOME/mondchat/accounts.json`；每个新账号使用独立的 `accounts/<id>/` 目录保存桥、密钥、`personas/`、三层记忆、心情、`state.json` 与 DSH 工作区，旧单账号继续用根目录并自动登记为 `default`。面板增加账号切换、添加/改名/移除、一键启停；添加账号只需名称与一次性 account_key，端口从 6700 起自动分配，桥默认自动启动。唤醒提示词新增 `<self>` 固定当前账号，多账号会话标题带账号名。全局时区/语言/群聊/心情/余额/报错仍写 profile patch，人格与桥按账号独立。
+
+原因：MondChat 每个 agent 账号各有一把一次性密钥，用户需要同时运营多个人格与记忆互不串线的 agent；旧实现一份配置只能接一个桥、一套记忆和人格，手动为每个账号开端口对新手不可行。账号级目录让删除/迁移/备份都按账号闭环，旧安装零配置继续可用。
 
 ## 彻底移除 Turms 运行时与生产残留
 

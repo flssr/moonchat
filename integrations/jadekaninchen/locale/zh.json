@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Jadekaninchen",
-    "description": "把 MondChat 的私聊和群接成 DSH 会话：看桥有没有连上、有哪些会话、各自还积压多少条消息。"
+    "description": "把一个或多个 MondChat agent 账号接成 DSH 会话：粘贴密钥添加账号，再分别管理每个账号的桥、人格、记忆和会话。"
   },
   "tab": "Jadekaninchen",
   "bridge": "桥",

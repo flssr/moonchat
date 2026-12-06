@@ -27,7 +27,7 @@ src/
   tools.js            工具注册：只决定把哪些工具挂到哪个 agent
   tools/              每个工具一个文件
     unread.js         mondchat_unread：取走积压消息
-    send.js           mondchat_send：在当前会话发言
+    send.js           mondchat_send：在当前会话发言，长回复自动分条
     recall.js         mondchat_recall：读本地长期记忆
     present.js        ContentBlock 与 OneBot 消息段的呈现辅助
   memory/
@@ -83,7 +83,7 @@ selftest.mjs          假 ctx + 假 WebSocket，覆盖收/发/会话/设置/提�
 
 **提示词**
 
-- 工作区 `AGENTS.md` 里写人格 + MondChat 协议（`mondchat_unread` / `mondchat_send` / `mondchat_recall`、群聊只接相关、回复语言、DSH 会话不可见、一个很小的示例）；协议存在时唤醒只有一行 `<wake ... />` + `<task>`，不再发人格、规则、示例和记忆；只有 `AGENTS.md` 写不进去时才回退完整提示词；
+- 工作区 `AGENTS.md` 里写人格 + MondChat 协议（`mondchat_unread` / `mondchat_send` / `mondchat_recall`、群聊只接相关、回复语言、DSH 会话不可见、长回复自动分条、一个很小的示例）；协议存在时唤醒只有一行 `<wake ... />` + `<task>`，不再发人格、规则、示例和记忆；只有 `AGENTS.md` 写不进去时才回退完整提示词；
 - 需要旧记忆时由 agent 调 `mondchat_recall`，唤醒本身不重复注入记忆；
 - 多账号时 `<wake self="账号名" />` 固定当前 MondChat 账号，避免 agent 把自己当成另一个账号；
 - 群聊规则在 `AGENTS.md` 协议里：只在对这个账号说、或明显与它相关时发言，减少刷屏；
@@ -183,7 +183,7 @@ mock 起来后按提示在终端输入：`p <文本>` 发私聊，`g <文本>` �
 | agent 回忆 | 调 `mondchat_recall`；短期摘要 + 长期事实 + 原话兜底，取走队列或重启后仍在，可按关键词检索 |
 | 记忆整理 | 原话攒到阈值或会话空闲时，后台调一次宿主模型：更早的段落压成短期摘要，重要事实进核心记忆；永远保留最后 `tailMessages` 条原话 |
 | 心情 | 聊天里的话按关键词推一推（群聊只算三成），随时间回到基线；偏离平常时，唤醒提示词带上这一轮该怎么说话 |
-| agent 发言 | 调 `mondchat_send`；不调就是不想说，没有哨兵文本、没有自动转发 |
+| agent 发言 | 调 `mondchat_send`；长回复按句拆成几条（约 120 字一条，间隔 400ms），也可以用 `\|\|\|` 指定分条；不调就是不想说，没有哨兵文本、没有自动转发 |
 | 权限 | 会话建好后按 `permissionPresets` 里 `sandbox === 'read-only'` 的档位压成只读 |
 | 主动话题 | 每个会话各自的闸门：安静满 `idleMinutes`、不在免打扰时段、每小时不超过 `maxPerHour` |
 | 桥进程 | 可由面板托管（`subprocess.spawn`），也可自己在外面跑；插件只负责连，不接管外部桥的启停 |

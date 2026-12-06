@@ -1,6 +1,6 @@
 {
   "name": "jadekaninchen",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Jadekaninchen：把 MondChat 的私聊/群接成 DSH 会话的 OneBot 12 应用端",
