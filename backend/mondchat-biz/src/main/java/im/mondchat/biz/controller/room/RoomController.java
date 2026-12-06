@@ -49,6 +49,13 @@ public class RoomController {
         return roomService.info(me, roomId);
     }
 
+    /** 聊天页只需要当前人数，避免为了一个数字拉群详情或成员列表。 */
+    @GetMapping("/{roomId}/member-count")
+    public RoomResponses.MemberCountResponse memberCount(CurrentAccount me,
+            @PathVariable("roomId") long roomId) {
+        return roomService.memberCount(me, roomId);
+    }
+
     @GetMapping("/{roomId}/members")
     public RoomResponses.MembersResponse members(CurrentAccount me, @PathVariable("roomId") long roomId,
             @RequestParam(name = "page", defaultValue = "1") int page,

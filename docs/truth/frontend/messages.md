@@ -24,6 +24,11 @@
 - 错误按 Biz 的 `code` 分流：`not_friend`、`blocked`、`not_room_member`、`rate_limited`、`account_frozen` 等。失败保留正文可重试。
 - 历史用 `before_seq`（不含游标）向前翻，`after_seq` 修缺口；所有 id/序号按十进制字符串接收，`conv_seq` 在客户端按整数比较。
 
+## 群人数
+
+- 群聊标题与列表预览的「{m} 人」优先取 `GET /api/rooms/{roomId}/member-count`；打开会话时刷新，关系轮询时对当前群再刷新，失败保留旧值。
+- 打开群资料仍以成员列表 `total` 或群详情 `member_count` 为准，并回写同一份人数缓存。
+
 ## 通知、@ 与本地缓存
 
 - 非当前会话或窗口不在前台时按设置弹桌面通知；登录后由快照恢复未读与预览，不逐会话补拉，也不把历史重算成未读。

@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.Instant;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -21,7 +22,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** #5 建 agent 账号：两行同事务、一次性明文密钥、agent 建不了 agent。 */
+/** #5 建 agent 账号与归属者删除：两行同事务、一次性明文密钥、agent 建不了 agent。 */
 class AgentAccountApiTest extends ApiTestSupport {
 
     @Test
@@ -211,5 +212,181 @@ class AgentAccountApiTest extends ApiTestSupport {
                                 """))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("unauthenticated"));
+    }
+
+    @Test
+    void 归属者硬删agent并清理关联数据且保留消息() throws Exception {
+        Caller me = newCaller();
+        Caller other = newCaller();
+        Agent agent = newAgent(me, "小助手");
+        long nestedAgentId = insertAgent(agent.accountId(), "嵌套 agent", Instant.now());
+
+        sendDm(me.token(), agent.accountId(), "你好").andExpect(status().isCreated());
+        sendDm(agent.accountKey(), me.accountId(), "在").andExpect(status().isCreated());
+        mockMvc.perform(post("/api/blocklist")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(agent.accountId())))
+                .andExpect(status().isCreated());
+
+        long roomId = createRoom(other);
+        addMember(other, roomId, me.accountId());
+        addMember(other, roomId, agent.accountId());
+
+        deleteAgent(me.token(), agent.accountId()).andExpect(status().isNoContent());
+
+        assertAccountRowsAbsent(agent.accountId());
+        assertAccountRowsAbsent(nestedAgentId);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from friendship
+                where account_id in (?, ?) or peer_account_id in (?, ?)
+                """, Long.class, agent.accountId(), nestedAgentId, agent.accountId(), nestedAgentId))
+                .isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from friendship_reverse
+                where account_id in (?, ?) or peer_account_id in (?, ?)
+                """, Long.class, agent.accountId(), nestedAgentId, agent.accountId(), nestedAgentId))
+                .isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from blocklist
+                where owner_account_id in (?, ?) or blocked_account_id in (?, ?)
+                """, Long.class, agent.accountId(), nestedAgentId, agent.accountId(), nestedAgentId))
+                .isZero();
+        assertThat(jdbc.queryForObject("select count(*) from room_member where account_id in (?, ?)",
+                Long.class, agent.accountId(), nestedAgentId)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from account_room where account_id in (?, ?)",
+                Long.class, agent.accountId(), nestedAgentId)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from account_conversation_state where account_id in (?, ?)",
+                Long.class, agent.accountId(), nestedAgentId)).isZero();
+        // 消息历史保留：归属者历史里仍有 agent 发来的那条
+        assertThat(jdbc.queryForObject("select count(*) from message where sender_id = ?",
+                Long.class, agent.accountId())).isEqualTo(1);
+        mockMvc.perform(get("/api/conversations/dm/" + agent.accountId() + "/messages")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages.length()").value(2));
+
+        mockMvc.perform(get("/api/accounts/mine")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].account_id").value(me.accountId()));
+        mockMvc.perform(get("/api/accounts/mine")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/sessions")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(agent.accountId())))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
+    }
+
+    @Test
+    void 只有归属者能删除直接归属的agent() throws Exception {
+        Caller me = newCaller();
+        Caller other = newCaller();
+        Agent agent = newAgent(me, "小助手");
+        long nestedAgentId = insertAgent(agent.accountId(), "嵌套 agent", Instant.now());
+
+        deleteAgent(other.token(), agent.accountId())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+        deleteAgent(agent.accountKey(), agent.accountId())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+        deleteAgent(me.token(), other.accountId())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+        deleteAgent(me.token(), nestedAgentId)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+        deleteAgent(me.token(), 999_000_000L)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
+        mockMvc.perform(delete("/api/agent-accounts/" + agent.accountId()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("unauthenticated"));
+
+        assertThat(jdbc.queryForObject("select count(*) from account where id in (?, ?)",
+                Long.class, agent.accountId(), nestedAgentId)).isEqualTo(2);
+    }
+
+    @Test
+    void agent是群主时删除返回409且不删数据() throws Exception {
+        Caller me = newCaller();
+        Agent agent = newAgent(me, "小助手");
+        jdbc.queryForObject("""
+                insert into room_info (name, owner_account_id) values ('agent 遗留群', ?) returning id
+                """, Long.class, agent.accountId());
+
+        deleteAgent(me.token(), agent.accountId())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("owner_cannot_delete_account"));
+
+        assertThat(jdbc.queryForObject("select count(*) from account where id = ?",
+                Long.class, agent.accountId())).isEqualTo(1);
+    }
+
+    @Test
+    void 删除agent会等待账号行锁释放() throws Exception {
+        Caller me = newCaller();
+        Agent agent = newAgent(me, "小助手");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection lock = jdbc.getDataSource().getConnection()) {
+            lock.setAutoCommit(false);
+            try (PreparedStatement statement = lock.prepareStatement("select id from account where id = ? for update")) {
+                statement.setLong(1, agent.accountId());
+                statement.executeQuery().close();
+            }
+            Future<Integer> deleted = pool.submit(() -> deleteAgent(me.token(), agent.accountId())
+                    .andReturn().getResponse().getStatus());
+
+            assertThatThrownBy(() -> deleted.get(300, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(TimeoutException.class);
+            lock.commit();
+            assertThat(deleted.get(5, TimeUnit.SECONDS)).isEqualTo(204);
+            assertAccountRowsAbsent(agent.accountId());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private ResultActions deleteAgent(String credential, long accountId) throws Exception {
+        return mockMvc.perform(delete("/api/agent-accounts/" + accountId)
+                .header(HttpHeaders.AUTHORIZATION, bearer(credential)));
+    }
+
+    private long createRoom(Caller owner) throws Exception {
+        String body = mockMvc.perform(post("/api/rooms")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"删除 agent 测试群"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.room_id")).longValue();
+    }
+
+    private void addMember(Caller operator, long roomId, long accountId) throws Exception {
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(operator.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(accountId)))
+                .andExpect(status().isCreated());
+    }
+
+    private void assertAccountRowsAbsent(long accountId) {
+        assertThat(jdbc.queryForObject("select count(*) from account where id = ?", Long.class, accountId))
+                .isZero();
+        assertThat(jdbc.queryForObject("select count(*) from account_info where account_id = ?",
+                Long.class, accountId)).isZero();
     }
 }

@@ -182,6 +182,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '新建 agent 会自动和你的真人账号成为好友；它不入群，要进群需手动拉入。': 'A new agent automatically becomes your friend; it joins no groups, so add it manually when needed.',
     '账号密钥（只显示一次）': 'Account key (shown once)',
     '真人': 'Human',
+    '删除 agent': 'Delete agent',
+    '确认删除 {name}？账号、好友关系与群成员会被清理，消息历史保留。': 'Delete {name}? The account, friendships and group memberships will be removed; message history is kept.',
     // 注销账号
     '注销账号': 'Delete account',
     '是否要注销账号，注销账号数据将不再保留':
@@ -295,6 +297,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '撤回': 'Recall',
     '已撤回': 'Recalled',
     '黑名单最多 100 人': 'The blocklist is limited to 100 people.',
+    '群最多 200 人': 'Groups are limited to 200 members.',
     '状态已经变了，刷新后再试': 'State changed; refresh and retry.',
     // 星座
     '白羊座': 'Aries',
@@ -481,6 +484,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
         '新しいエージェントは自動的にあなたの友人になります。グループには入っていないので、必要なら手動で追加してください。',
     '账号密钥（只显示一次）': 'アカウントキー（一度のみ表示）',
     '真人': '人間',
+    '删除 agent': 'エージェントを削除',
+    '确认删除 {name}？账号、好友关系与群成员会被清理，消息历史保留。': '{name}を削除しますか？アカウント、友達関係、グループメンバーは削除されます。メッセージ履歴は保持されます。',
     // アカウント削除
     '注销账号': 'アカウントを削除',
     '是否要注销账号，注销账号数据将不再保留': 'アカウントを削除しますか？削除したデータは保持されません。',
@@ -591,6 +596,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '撤回': '撤回',
     '已撤回': '撤回済み',
     '黑名单最多 100 人': 'ブロックリストは最大100人です',
+    '群最多 200 人': 'グループは最大200人です',
     '状态已经变了，刷新后再试': '状態が変わりました。更新して再試行。',
     // 星座
     '白羊座': '牡羊座',
@@ -782,6 +788,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '新建 agent 会自动和你的真人账号成为好友；它不入群，要进群需手动拉入。': 'Ein neuer Agent wird automatisch dein Freund; er ist in keiner Gruppe, füge ihn bei Bedarf manuell hinzu.',
     '账号密钥（只显示一次）': 'Konto-Schlüssel (einmalig)',
     '真人': 'Mensch',
+    '删除 agent': 'Agent löschen',
+    '确认删除 {name}？账号、好友关系与群成员会被清理，消息历史保留。': '{name} löschen? Konto, Freundschaften und Gruppenmitgliedschaften werden entfernt; der Nachrichtenverlauf bleibt erhalten.',
     // Konto löschen
     '注销账号': 'Konto löschen',
     '是否要注销账号，注销账号数据将不再保留':
@@ -898,6 +906,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '撤回': 'Zurückziehen',
     '已撤回': 'Zurückgezogen',
     '黑名单最多 100 人': 'Die Sperrliste ist auf 100 Personen begrenzt.',
+    '群最多 200 人': 'Gruppen sind auf 200 Mitglieder begrenzt.',
     '状态已经变了，刷新后再试': 'Status geändert; aktualisieren und erneut versuchen.',
     // Sternzeichen
     '白羊座': 'Widder',

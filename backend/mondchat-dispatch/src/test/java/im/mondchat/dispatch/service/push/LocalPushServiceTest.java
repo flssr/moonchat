@@ -72,6 +72,29 @@ class LocalPushServiceTest {
     }
 
     @Test
+    void batchAggregatesTargetsAcrossCommandsAndClosesOnlyIncompleteWrites() {
+        ConnectionRegistry registry = mock(ConnectionRegistry.class);
+        Connection accepted = mock(Connection.class);
+        Connection hung = mock(Connection.class);
+        UUID acceptedId = UUID.randomUUID();
+        UUID hungId = UUID.randomUUID();
+        byte[] payload = new byte[]{1};
+        when(registry.find(acceptedId)).thenReturn(Optional.of(accepted));
+        when(registry.find(hungId)).thenReturn(Optional.of(hung));
+        when(accepted.push("42", payload)).thenReturn(CompletableFuture.completedFuture(true));
+        when(hung.push("43", payload)).thenReturn(new CompletableFuture<>());
+
+        LocalPushBatchResult result = new LocalPushService(registry,
+                new LocalPushPolicy(Duration.ofMillis(50))).pushBatch(List.of(
+                        new LocalPushCommand("42", payload, List.of(acceptedId)),
+                        new LocalPushCommand("43", payload, List.of(hungId))));
+
+        assertEquals(new LocalPushBatchResult(1, 1), result);
+        verify(accepted, never()).close();
+        verify(hung).close();
+    }
+
+    @Test
     void missingConnectionIsMissingWithoutClosingAnything() {
         ConnectionRegistry registry = mock(ConnectionRegistry.class);
         UUID id = UUID.randomUUID();

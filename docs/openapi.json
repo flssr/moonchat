@@ -744,6 +744,33 @@
         }
       }
     },
+    "/api/rooms/{roomId}/member-count" : {
+      "get" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "memberCount",
+        "parameters" : [ {
+          "name" : "roomId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RoomMemberCountResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/rooms/search" : {
       "get" : {
         "tags" : [ "room-controller" ],
@@ -866,6 +893,26 @@
       "delete" : {
         "tags" : [ "blocklist-controller" ],
         "operationId" : "unblock",
+        "parameters" : [ {
+          "name" : "accountId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        }
+      }
+    },
+    "/api/agent-accounts/{accountId}" : {
+      "delete" : {
+        "tags" : [ "agent-account-controller" ],
+        "operationId" : "deleteAgent",
         "parameters" : [ {
           "name" : "accountId",
           "in" : "path",
@@ -1489,6 +1536,15 @@
             "format" : "int32"
           },
           "total" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "RoomMemberCountResponse" : {
+        "type" : "object",
+        "properties" : {
+          "member_count" : {
             "type" : "integer",
             "format" : "int64"
           }

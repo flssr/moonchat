@@ -44,6 +44,7 @@ public class MessageServiceImpl implements MessageService {
     private static final String DM = "dm";
     private static final String FROZEN = "frozen";
     private static final String DEDUPE_PREFIX = "mondchat:message:dedupe:";
+    private static final int STATE_BATCH_SIZE = 200;
 
     private final RoomInfoMapper roomInfoMapper;
     private final RoomMemberMapper roomMemberMapper;
@@ -104,8 +105,7 @@ public class MessageServiceImpl implements MessageService {
                 Conversation conversation = ensureConversation(me.accountId(), group, conversationId);
                 List<Long> recipients = recipients(conversation, me.accountId(), group);
                 long visibilityStart = group ? conversation.getLastSeq() + 1 : 1;
-                recipients.forEach(accountId -> conversationMapper.ensureState(accountId, conversation.getId(),
-                        visibilityStart));
+                ensureStates(recipients, conversation.getId(), visibilityStart);
 
                 Long seq = conversationMapper.nextSeq(conversation.getId());
                 if (seq == null) {
@@ -286,6 +286,13 @@ public class MessageServiceImpl implements MessageService {
             ids.add(Long.parseLong(peers[1]));
         }
         return List.copyOf(ids);
+    }
+
+    private void ensureStates(List<Long> recipients, long conversationId, long visibilityStart) {
+        for (int from = 0; from < recipients.size(); from += STATE_BATCH_SIZE) {
+            int to = Math.min(recipients.size(), from + STATE_BATCH_SIZE);
+            conversationMapper.ensureStates(recipients.subList(from, to), conversationId, visibilityStart);
+        }
     }
 
     private ChatMessage latestVisible(long conversationId, long visibility) {

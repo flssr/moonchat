@@ -137,45 +137,32 @@ public class AccountServiceImpl implements AccountService {
         if (info == null || !hasher.matchesPassword(request.password(), info.getCredentialHash())) {
             throw ApiException.invalidPassword();
         }
-        Set<Long> accountIdSet = new LinkedHashSet<>();
-        accountIdSet.add(me.accountId());
-        List<Long> accountIds = new ArrayList<>(accountIdSet);
-        for (int i = 0; i < accountIds.size(); i++) {
-            long parentId = accountIds.get(i);
-            accountLocks.require(parentId);
-            List<Account> children = accountMapper.selectList(new LambdaQueryWrapper<Account>()
-                    .eq(Account::getOwnerAccountId, parentId));
-            for (Account child : children) {
-                accountLocks.require(child.getId());
-                if (accountIdSet.add(child.getId())) {
-                    accountIds.add(child.getId());
-                }
-            }
-        }
-        if (roomInfoMapper.selectCount(new LambdaQueryWrapper<RoomInfo>()
-                .in(RoomInfo::getOwnerAccountId, accountIds)) > 0) {
-            throw ApiException.ownerCannotDeleteAccount();
-        }
-
-        friendshipMapper.delete(new LambdaQueryWrapper<Friendship>()
-                .in(Friendship::getAccountId, accountIds)
-                .or().in(Friendship::getPeerAccountId, accountIds));
-        friendshipReverseMapper.delete(new LambdaQueryWrapper<FriendshipReverse>()
-                .in(FriendshipReverse::getAccountId, accountIds)
-                .or().in(FriendshipReverse::getPeerAccountId, accountIds));
-        blocklistMapper.delete(new LambdaQueryWrapper<Blocklist>()
-                .in(Blocklist::getOwnerAccountId, accountIds)
-                .or().in(Blocklist::getBlockedAccountId, accountIds));
-        roomMemberMapper.delete(new LambdaQueryWrapper<RoomMember>()
-                .in(RoomMember::getAccountId, accountIds));
-        accountRoomMapper.delete(new LambdaQueryWrapper<AccountRoom>()
-                .in(AccountRoom::getAccountId, accountIds));
-        conversationStateMapper.delete(new LambdaQueryWrapper<AccountConversationState>()
-                .in(AccountConversationState::getAccountId, accountIds));
-        accountInfoMapper.delete(new LambdaQueryWrapper<AccountInfo>()
-                .in(AccountInfo::getAccountId, accountIds));
-        accountMapper.delete(new LambdaQueryWrapper<Account>().in(Account::getId, accountIds));
+        List<Long> accountIds = lockAccountTree(me.accountId());
+        deleteAccountRows(accountIds);
         log.info("账号注销：accountId={} deletedAccountIds={}", me.accountId(), accountIds);
+    }
+
+    /**
+     * 归属者删除名下 agent：目标必须是直接归属的 agent；存量嵌套 agent 一并硬删。
+     * 没有密码确认和限频——归属关系本身就是授权（docs/truth/backend/identity.md）。
+     */
+    @Override
+    @Transactional
+    public void deleteAgent(CurrentAccount me, long accountId) {
+        Account owner = accountLocks.require(me.accountId());
+        if (me.source() == CurrentAccount.Source.AGENT || !HUMAN.equals(owner.getType())) {
+            throw ApiException.forbidden("agent 账号不能删除账号");
+        }
+        Account agent = accountMapper.selectById(accountId);
+        if (agent == null) {
+            throw ApiException.notFound("账号不存在");
+        }
+        if (!AGENT.equals(agent.getType()) || !Objects.equals(agent.getOwnerAccountId(), owner.getId())) {
+            throw ApiException.forbidden("这个账号不在你名下");
+        }
+        List<Long> accountIds = lockAccountTree(accountId);
+        deleteAccountRows(accountIds);
+        log.info("删除 agent：accountId={} deletedAccountIds={}", me.accountId(), accountIds);
     }
 
     /** 账号不存在与密码错误返回同一个码，不给账号枚举留信号。 */
@@ -381,6 +368,52 @@ public class AccountServiceImpl implements AccountService {
         if (accountMapper.selectById(accountId) == null) {
             throw ApiException.unauthenticated();
         }
+    }
+
+    /** 收集并锁住以 `rootId` 为根的整棵账号树：父账号先锁，再查并立即锁住子账号。 */
+    private List<Long> lockAccountTree(long rootId) {
+        Set<Long> accountIdSet = new LinkedHashSet<>();
+        accountIdSet.add(rootId);
+        List<Long> accountIds = new ArrayList<>(accountIdSet);
+        for (int i = 0; i < accountIds.size(); i++) {
+            long parentId = accountIds.get(i);
+            accountLocks.require(parentId);
+            List<Account> children = accountMapper.selectList(new LambdaQueryWrapper<Account>()
+                    .eq(Account::getOwnerAccountId, parentId));
+            for (Account child : children) {
+                accountLocks.require(child.getId());
+                if (accountIdSet.add(child.getId())) {
+                    accountIds.add(child.getId());
+                }
+            }
+        }
+        return accountIds;
+    }
+
+    /** 硬删账号树与 PG 关联数据；消息历史保留。只要有账号仍是群主就整体拒绝。 */
+    private void deleteAccountRows(List<Long> accountIds) {
+        if (roomInfoMapper.selectCount(new LambdaQueryWrapper<RoomInfo>()
+                .in(RoomInfo::getOwnerAccountId, accountIds)) > 0) {
+            throw ApiException.ownerCannotDeleteAccount();
+        }
+        friendshipMapper.delete(new LambdaQueryWrapper<Friendship>()
+                .in(Friendship::getAccountId, accountIds)
+                .or().in(Friendship::getPeerAccountId, accountIds));
+        friendshipReverseMapper.delete(new LambdaQueryWrapper<FriendshipReverse>()
+                .in(FriendshipReverse::getAccountId, accountIds)
+                .or().in(FriendshipReverse::getPeerAccountId, accountIds));
+        blocklistMapper.delete(new LambdaQueryWrapper<Blocklist>()
+                .in(Blocklist::getOwnerAccountId, accountIds)
+                .or().in(Blocklist::getBlockedAccountId, accountIds));
+        roomMemberMapper.delete(new LambdaQueryWrapper<RoomMember>()
+                .in(RoomMember::getAccountId, accountIds));
+        accountRoomMapper.delete(new LambdaQueryWrapper<AccountRoom>()
+                .in(AccountRoom::getAccountId, accountIds));
+        conversationStateMapper.delete(new LambdaQueryWrapper<AccountConversationState>()
+                .in(AccountConversationState::getAccountId, accountIds));
+        accountInfoMapper.delete(new LambdaQueryWrapper<AccountInfo>()
+                .in(AccountInfo::getAccountId, accountIds));
+        accountMapper.delete(new LambdaQueryWrapper<Account>().in(Account::getId, accountIds));
     }
 
     /** 注册与建 agent 共用的一次建号：身份行 + 资料行，全部在调用方的事务里完成。 */
