@@ -7,6 +7,7 @@
 - READY 顺序：REGISTERING 返回 `MISSING`，READY 是第一条业务帧。
 - 注册/关闭竞态：认证、注册、READY 各时点关闭或 draining，不出现关闭后 READY，也不让旧清理影响新连接。
 - 租约：续期返回 0、Redis 故障、offload 拒绝均在 `lease_deadline` 前关闭；续期不重建路由。
+- 空闲回收：连接超过 `3 × heartbeat-interval` 没有成功解码的入站帧时关闭；任意认证或心跳帧都会重置计时。
 - 跨账号隔离：篡改 route/account/target 时 Biz 与 Dispatch 两层都阻断。
 - 账号级 payload：发送者 delta=0，其他接收人 delta=1；已读事件不跨账号。
 - 提交边界：队列满、执行器关闭、Redis/gRPC 超时时已提交 REST 仍成功，PG 数据正确。

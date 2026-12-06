@@ -18,7 +18,7 @@ Lua 成功后回到 EventLoop，重查关闭状态、draining 与 JWT 过期；�
 
 ## 租约与关闭
 
-本地用 monotonic clock 保存 `lease_deadline = 最后成功注册/续期 + TTL`，并额外安排一个到该时刻的强制关闭任务。单连接最多一个未完成续期。续期 Lua 只在 key 存在、账号匹配、账号索引成员仍存在时 `EXPIRE`，绝不重建 key 或索引；返回 0 关闭连接。Redis 异常或 offload 拒绝必须消耗租约容忍时间，最迟在 `lease_deadline` 前关闭。READY 后心跳与续期继续检查 JWT `exp`，过期即关闭。
+本地用 monotonic clock 保存 `lease_deadline = 最后成功注册/续期 + TTL`，并额外安排一个到该时刻的强制关闭任务。单连接最多一个未完成续期。续期 Lua 只在 key 存在、账号匹配、账号索引成员仍存在时 `EXPIRE`，绝不重建 key 或索引；返回 0 关闭连接。Redis 异常或 offload 拒绝必须消耗租约容忍时间，最迟在 `lease_deadline` 前关闭。READY 后心跳与续期继续检查 JWT `exp`，过期即关闭。每个连接另有 `3 × heartbeat-interval` 的入站 idle deadline；到期未收到任何成功解码的帧即关闭，避免半开连接长期占用路由并持续续租。
 
 关闭 CAS 进入 CLOSING、停止接受 Push、移出 Registry、有界等待在途注册 settle、按精确 connectionId 清理路由与索引，再进入 CLOSED。EventLoop 拒绝回调时也走同一关闭与清理流程，不能直接跳到 CLOSED。清理超时或 Redis 不可用由 TTL 兜底。旧连接清理不得影响新连接。
 

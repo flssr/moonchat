@@ -15,4 +15,8 @@ public record ConnectionPolicy(
     public int leaseTtlSeconds() {
         return (int) Math.ceil(leaseTtl.toMillis() / 1000.0);
     }
+
+    public Duration idleTimeout() {
+        return heartbeatInterval.multipliedBy(3);
+    }
 }
