@@ -138,7 +138,7 @@ class _MessagesViewState extends State<MessagesView> {
     if (conv == null) {
       return;
     }
-    widget.state.loadHistory(conv);
+    widget.state.loadHistory(conv, open: true);
     if (conv.isRoom && _membersRequested.add(conv.targetId)) {
       // 失败就静默：没有成员名字时，消息里退回账号 id，头像退回首字头像。
       widget.state.loadMembers(conv.targetId).ignore();
