@@ -87,7 +87,7 @@ npm test
 - 更新器：安装包内附带「更新 MondChat」，从 GitHub Release `preview` 拉最新 `MondChat-Setup-*.exe` 覆盖安装。
 - 已上传 Release `preview`：
   - `MondChat-Setup-1.1.0.exe`：https://github.com/flssr/moonchat/releases/download/preview/MondChat-Setup-1.1.0.exe
-  - `jadekaninchen-mondchat-kit-1.1.0.zip`：https://github.com/flssr/moonchat/releases/download/preview/jadekaninchen-mondchat-kit-1.1.0.zip
+  - `jadekaninchen-mondchat-kit-1.1.2.zip`（当时的 1.1.0 套件已由多账号版取代）：https://github.com/flssr/moonchat/releases/download/preview/jadekaninchen-mondchat-kit-1.1.2.zip
 - 官网 `site/` 已把下载链接切到 1.1.0，并在下载弹窗加入套件入口；已用 `workflow_dispatch` 指定 `feat/onebot-dispatch` 部署过一次，<https://mondchat.com> 已生效。合并后 `site.yml` 会自动部署同一份文件。
 
 ## 5. 生产实时通知 hotfix #94（已合并）

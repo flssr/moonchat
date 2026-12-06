@@ -2,7 +2,7 @@
 // 不连 DSH，也不连真 IM；用假宿主提供会话、工具和一次假模型调用。
 // 跑法：node ws-integration.test.mjs
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -134,6 +134,8 @@ try {
     assert.match(firstPrompt, /^<wake /)
     assert.match(firstPrompt, /<task>/)
     assert.doesNotMatch(firstPrompt, /<context>/)
+    assert.ok(!firstPrompt.includes('<persona>'), '人格走工作区 AGENTS.md')
+    assert.match(readFileSync(join(rt.service.engine().workspace, 'AGENTS.md'), 'utf8'), /Jadekaninchen/)
 
     const compressed = await rt.service.compressNow(key)
     assert.equal(compressed.summary, '刚才在聊咖啡')
@@ -144,7 +146,7 @@ try {
     await waitFor(() => host.state.prompts.length > 1, '压缩后再唤醒')
     const memoryPrompt = host.state.prompts.at(-1).content[0].text
     assert.match(memoryPrompt, /mondchat_recall/)
-    assert.doesNotMatch(memoryPrompt, /<memory>/)
+    assert.ok(!memoryPrompt.includes('<memory>'), '极简唤醒不重复记忆')
 
     const recall = host.state.tools.get('mondchat_recall')
     assert.ok(recall)
@@ -181,4 +183,58 @@ try {
 } finally {
     rt.service.dispose()
     await mock.close()
+}
+
+// ---- 多账号：两个 mock 桥各连一个账号，消息和唤醒不串线 ----
+
+{
+    const multiHome = mkdtempSync(join(tmpdir(), 'jadekaninchen-ws-multi-'))
+    const mockA = await createMockServer({ port: 0, log: () => {} })
+    const mockB = await createMockServer({ port: 0, log: () => {} })
+    const multiHost = makeHost()
+    const multi = createRuntime(multiHost.ctx, {
+        home: multiHome,
+        bridge: `ws://127.0.0.1:${mockA.port}`,
+        wakeDebounceMs: 0,
+        persona: 'jadekaninchen',
+    }, { isPortFree: async () => true })
+    const added = await multi.service.addAccount({
+        label: '二号',
+        accountKey: 'multi-key',
+        bridge: `ws://127.0.0.1:${mockB.port}`,
+        start: false,
+    })
+    const second = added.account.id
+    multi.start()
+
+    try {
+        await waitFor(() => mockA.clientCount() === 1 && mockB.clientCount() === 1, '两个桥都连上')
+        await waitFor(() => multi.status().bridge.connection === 'connected'
+            && multi.status(second).bridge.connection === 'connected', '两个账号都在线')
+
+        mockB.emitMessage({ text: '只在二号', messageId: 'b1', userId: '100000004' })
+        await waitFor(() => multi.status(second).conversations.length === 1, '二号有会话')
+        assert.equal(multi.status().conversations.length, 0, '默认账号不串二号的消息')
+        assert.equal(multi.service.engine(second).memory.recent('private:100000004').length, 1)
+        await waitFor(() => multiHost.state.prompts.length > 0, '二号被唤醒')
+        assert.match(multiHost.state.prompts.at(-1).content[0].text, /self="二号"/)
+
+        const sent = await multi.service.engine(second).send('private:100000004', [
+            { type: 'text', data: { text: '收到' } },
+        ])
+        assert.equal(typeof sent.message_id, 'string')
+        assert.equal(multi.service.engine(second).memory.recent('private:100000004').at(-1).text, '收到')
+
+        const scoped = await (await multiHost.state.routes.get('/api/mondchat/status').fetch({
+            url: `http://x/api/mondchat/status?account=${second}`,
+        })).json()
+        assert.equal(scoped.account, second)
+        assert.equal(scoped.accounts.length, 2)
+
+        console.log('[jadekaninchen] ws-integration multi-account ok')
+    } finally {
+        multi.service.dispose()
+        await mockA.close()
+        await mockB.close()
+    }
 }

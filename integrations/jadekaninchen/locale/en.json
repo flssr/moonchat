@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Jadekaninchen",
-    "description": "Bridges MondChat direct chats and groups into DSH sessions: see whether the bridge is connected, which conversations exist, and how many messages each still holds."
+    "description": "Bridges one or more MondChat agent accounts into DSH sessions: add accounts with their keys, then manage each account's bridge, persona, memory and conversations."
   },
   "tab": "Jadekaninchen",
   "bridge": "Bridge",

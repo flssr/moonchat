@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
     const MEMORY = '/api/mondchat/memory'
     const MOOD = '/api/mondchat/mood'
 const LOG = '/api/mondchat/log'
-const SECRETS = '/api/mondchat/secrets'
+const ACCOUNTS = '/api/mondchat/accounts'
     const PANEL_ID = 'jadekaninchen'
 
     const DICTS = {
@@ -21,6 +21,45 @@ const SECRETS = '/api/mondchat/secrets'
         panel: 'Jadekaninchen',
         title: 'Jadekaninchen',
         subtitle: 'MondChat direct chats and groups bridged into DSH sessions.',
+        accountsTitle: 'Agent accounts',
+        accountsDesc: 'Each account has its own MondChat key, bridge port, persona and memory. Switch accounts here.',
+        accountAdd: 'Add account',
+        accountCancel: 'Cancel',
+        accountName: 'Account name',
+        accountNamePlaceholder: 'e.g. Rabbit Two',
+        accountKeyHint: 'Paste the one-time account_key from MondChat. It is stored only on this machine.',
+        accountAddHint: 'The plugin picks a free port and starts the bridge for you.',
+        accountAddStart: 'Add and start',
+        accountAdded: 'Account added. The bridge is starting.',
+        accountCurrent: 'Current',
+        accountSwitch: 'Switch',
+        accountRemove: 'Remove',
+        accountRemoveLast: 'Keep at least one account.',
+        accountRemoveConfirm: 'Remove this account from the list? Its local persona and memory stay on disk.',
+        accountRemoved: 'Account removed from the list; local data is kept.',
+        accountSave: 'Save account',
+        accountSaved: 'Account saved.',
+        accountPersona: 'Persona for this account',
+        accountPersonaHint: 'Each account keeps its own persona files.',
+        accountBridge: 'Bridge address',
+        accountBridgeHint: 'ws://host:port. Changing it restarts this account’s bridge; keep the automatic value if unsure.',
+        accountKeyEditHint: 'Leave blank to keep the saved key. Saving a new key takes effect after the bridge restarts.',
+        accessTokenEditHint: 'Only needed when the bridge was started with ONEBOT_ACCESS_TOKEN. Leave blank to keep it.',
+        accountPort: 'Port',
+        accountNoKey: 'No key yet',
+        accountBridgeFailed: 'Bridge failed',
+        accountStartAll: 'Start all bridges',
+        accountStopAll: 'Stop all bridges',
+        accountAllStarted: 'Bridges started.',
+        accountAllStopped: 'Bridges stopped.',
+        accountCurrentLabel: 'Current account',
+        accountDefaultName: 'Default account',
+        onboardingTitle: 'First time here?',
+        onboardingStep1: 'In MondChat, open Accounts → Create agent.',
+        onboardingStep2: 'Copy the account_key shown once.',
+        onboardingStep3: 'Click "Add account", paste the key, and the bridge starts automatically.',
+        onboardingNoHost: 'This host cannot spawn processes; start the bridge manually (see the guide).',
+        settingsScope: 'These defaults apply to every account. Persona and bridge are per account.',
         bridge: 'Bridge',
         connected: 'Connected',
         disconnected: 'Disconnected',
@@ -37,13 +76,9 @@ const SECRETS = '/api/mondchat/secrets'
         unmanaged: 'This host cannot start processes; run the bridge yourself.',
         external: 'A bridge is already answering on this port (started outside the plugin), so starting another is disabled.',
         settings: 'Settings',
-        settingsHint: 'Saving global settings reloads the plugin once; the bridge reconnects.',
         save: 'Save',
         savedReload: 'Saved. The plugin reloads and the bridge reconnects once.',
-        bridgeUrl: 'Bridge address',
-        bridgeHint: 'A spawned bridge binds this address. Effective now:',
         persona: 'Persona',
-        personaHint: 'Markdown cards live in the plugin data folder under personas/.',
         personaEditor: 'Persona editor',
         personaExpand: 'Edit',
         personaCollapse: 'Close',
@@ -104,12 +139,8 @@ const SECRETS = '/api/mondchat/secrets'
     balanceLowHint: 'Send a direct message once the estimate drops under this.',
     balancePrice: 'Price per million tokens',
     balancePriceHint: 'Used to turn usage into money; leave 0 to skip cost tracking.',
-    secretsTitle: 'Keys',
-    secretsDesc: 'The bridge token and account key live in a local file, never in the profile patch.',
     accountKey: 'Account key',
     accessToken: 'Bridge access token',
-    secretsSave: 'Save keys',
-    secretsSet: 'set',
     secretsUnset: 'not set',
         moodReason: 'because {reason}',
         moodValue: '{value} / 100',
@@ -150,6 +181,45 @@ const SECRETS = '/api/mondchat/secrets'
         panel: 'Jadekaninchen',
         title: 'Jadekaninchen',
         subtitle: '把 MondChat 的私聊和群接进 DSH 会话。',
+        accountsTitle: 'Agent 账号',
+        accountsDesc: '每个账号有自己的 MondChat 密钥、桥端口、人格和记忆。在这里切换和管理。',
+        accountAdd: '添加账号',
+        accountCancel: '取消',
+        accountName: '账号名称',
+        accountNamePlaceholder: '例如 兔子二号',
+        accountKeyHint: '粘贴 MondChat 创建 agent 时只显示一次的 account_key；只保存在本机。',
+        accountAddHint: '插件会自动分配空闲端口并启动桥。',
+        accountAddStart: '添加并启动',
+        accountAdded: '账号已添加，桥正在启动。',
+        accountCurrent: '当前',
+        accountSwitch: '切换',
+        accountRemove: '移除',
+        accountRemoveLast: '至少保留一个账号。',
+        accountRemoveConfirm: '从列表移除这个账号？本地人格和记忆会保留在磁盘上。',
+        accountRemoved: '账号已从列表移除，本地数据保留。',
+        accountSave: '保存账号',
+        accountSaved: '账号已保存。',
+        accountPersona: '此账号的人格',
+        accountPersonaHint: '每个账号有自己的人格文件。',
+        accountBridge: '桥地址',
+        accountBridgeHint: 'ws://主机:端口；改了会重启这个账号的桥。不确定就保留自动分配的地址。',
+        accountKeyEditHint: '留空不修改；保存新密钥后，重启桥生效。',
+        accessTokenEditHint: '只有桥设了 ONEBOT_ACCESS_TOKEN 才需要；留空不修改。',
+        accountPort: '端口',
+        accountNoKey: '还没有密钥',
+        accountBridgeFailed: '桥启动失败',
+        accountStartAll: '启动全部桥',
+        accountStopAll: '停止全部桥',
+        accountAllStarted: '已启动所有可启动的桥。',
+        accountAllStopped: '已停止所有桥。',
+        accountCurrentLabel: '当前账号',
+        accountDefaultName: '默认账号',
+        onboardingTitle: '第一次使用？',
+        onboardingStep1: '在 MondChat 打开「账号」→「创建 agent」。',
+        onboardingStep2: '复制只显示一次的 account_key。',
+        onboardingStep3: '点「添加账号」粘贴密钥，桥会自动启动。',
+        onboardingNoHost: '当前宿主不能托起进程，需要按教程手动启动桥。',
+        settingsScope: '这些默认值对所有账号生效；人格和桥按账号单独设置。',
         bridge: '桥',
         connected: '已连接',
         disconnected: '未连接',
@@ -166,13 +236,9 @@ const SECRETS = '/api/mondchat/secrets'
         unmanaged: '这个宿主不能启动进程，桥需要你自己跑。',
         external: '这个端口上已经有桥在应答（插件之外启动的），所以不再允许重复启动。',
         settings: '设置',
-        settingsHint: '改全局项会重装一次插件，桥跟着重连。',
         save: '保存',
         savedReload: '已保存。插件会重装一次，桥跟着重连。',
-        bridgeUrl: '桥地址',
-        bridgeHint: '托管的桥会绑到这个地址。当前生效：',
         persona: '人格',
-        personaHint: '人格卡是 personas/ 下的 Markdown 文件，改完点保存。',
         personaEditor: '人格编辑器',
         personaExpand: '编辑',
         personaCollapse: '收起',
@@ -233,12 +299,8 @@ const SECRETS = '/api/mondchat/secrets'
     balanceLowHint: '估算余额低于这个数时私聊提醒一次。',
     balancePrice: '每百万 token 单价',
     balancePriceHint: '用来把用量折算成钱；填 0 就不算花费。',
-    secretsTitle: '密钥',
-    secretsDesc: '桥的 accessToken 与账号密钥存在本机文件里，不写进 profile patch。',
     accountKey: '账号密钥',
     accessToken: '桥 accessToken',
-    secretsSave: '保存密钥',
-    secretsSet: '已设置',
     secretsUnset: '未设置',
         moodReason: '因为{reason}',
         moodValue: '{value} / 100',
@@ -386,6 +448,19 @@ const SECRETS = '/api/mondchat/secrets'
 .jk-chat-summary{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;
   background:var(--dsw-alias-bg-layer-2,#f6f8fa);border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));
   color:var(--dsw-alias-label-secondary,#57606a);font-size:12px}
+.jk-onboard{display:grid;gap:8px;padding:14px 16px;border-radius:14px;
+  border:1px solid rgba(91,124,250,.32);background:linear-gradient(120deg,rgba(91,124,250,.12),rgba(167,139,250,.06));
+  font-size:12px}
+.jk-onboard b{font-size:13px}
+.jk-onboard ol{margin:0;padding-left:20px;display:grid;gap:3px;color:var(--dsw-alias-label-secondary,#57606a)}
+.jk-account-list{display:grid;gap:8px}
+.jk-account{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;
+  border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));background:var(--dsw-alias-bg-base,#fff)}
+.jk-account.current{border-color:#5b7cfa;background:rgba(91,124,250,.06)}
+.jk-account-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1;flex-wrap:wrap}
+.jk-account-name{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jk-account-meta{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8b949e);white-space:nowrap}
+.jk-account-form{border-top:1px dashed var(--dsw-alias-border-l1,rgba(0,0,0,.08));padding-top:12px;margin-top:2px}
 @media (max-width:840px){.jk-grid{grid-template-columns:1fr}.jk-span2{grid-column:auto}.jk-stats{grid-template-columns:repeat(2,1fr)}
   .jk-form{grid-template-columns:1fr}.jk-gate{grid-template-columns:1fr}.jk-wrap{padding:0 16px}}
 `
@@ -440,8 +515,9 @@ const SECRETS = '/api/mondchat/secrets'
       return Number.isNaN(date.getTime()) ? '—' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
 
-    async function post(path, body) {
-      const response = await fetch(path, {
+    async function request(path, body, account = '') {
+      const target = account ? `${path}${path.includes('?') ? '&' : '?'}account=${encodeURIComponent(account)}` : path
+      const response = await fetch(target, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
@@ -546,35 +622,70 @@ const SECRETS = '/api/mondchat/secrets'
       const [memoryError, setMemoryError] = React.useState('')
       const [moodBusy, setMoodBusy] = React.useState(false)
       const [moodError, setMoodError] = React.useState('')
-      const [secretDraft, setSecretDraft] = React.useState({ accountKey: '', accessToken: '' })
+      const [accountId, setAccountId] = React.useState(() => {
+        try {
+          return window.localStorage.getItem('jadekaninchen.account') || ''
+        } catch {
+          return ''
+        }
+      })
+      const [accounts, setAccounts] = React.useState([])
+      const [accountOpen, setAccountOpen] = React.useState(false)
+      const [accountBusy, setAccountBusy] = React.useState('')
+      const [accountNotice, setAccountNotice] = React.useState('')
+      const [accountError, setAccountError] = React.useState('')
+      const [accountDraft, setAccountDraft] = React.useState({ label: '', persona: '', bridge: '', accountKey: '', accessToken: '' })
+      const [newAccount, setNewAccount] = React.useState({ label: '', accountKey: '' })
+      const [reloadTick, setReloadTick] = React.useState(0)
       const memoryInput = React.useRef(null)
       const loadedPersona = React.useRef('')
+
+      // 所有面板请求都自动带上当前账号；账号管理本身用 noAccount。
+      const post = (path, body, options = {}) => {
+        if (options.noAccount) return request(path, body)
+        return request(path, accountId ? { ...body, account: accountId } : body, accountId)
+      }
+      const refresh = () => setReloadTick((value) => value + 1)
+
+      // 记住当前账号：改完全局设置插件重装后，面板还停在原来那个账号。
+      React.useEffect(() => {
+        try {
+          if (accountId) window.localStorage.setItem('jadekaninchen.account', accountId)
+        } catch {
+          // 隐私模式/禁用存储时只是不记忆。
+        }
+      }, [accountId])
 
       React.useEffect(() => {
         let alive = true
         async function load() {
           try {
-            const response = await fetch(STATUS, { cache: 'no-store' })
+            const target = accountId ? `${STATUS}?account=${encodeURIComponent(accountId)}` : STATUS
+            const response = await fetch(target, { cache: 'no-store' })
             if (!response.ok) throw new Error('HTTP ' + response.status)
             const next = await response.json()
             if (!alive) return
             setData(next)
+            setAccounts(Array.isArray(next.accounts) ? next.accounts : [])
             setError('')
-            setDraft((current) => current ?? {
-              bridge: next.bridge?.url ?? '',
-              persona: next.config?.persona ?? 'jadekaninchen',
-              timezone: next.config?.timezone ?? '',
-              language: next.config?.language ?? 'zh',
-              groups: next.config?.groups !== false,
-              groupWhitelist: (Array.isArray(next.config?.groupWhitelist)
-                ? next.config.groupWhitelist
-                : []).join(', '),
-              moodEnabled: next.config?.mood?.enabled !== false,
-              moodJudge: next.config?.mood?.judge === true,
-              errorsMode: next.config?.errors?.mode ?? 'full',
-              balanceAmount: next.config?.balance?.amount ?? 0,
-              balanceLow: next.config?.balance?.low ?? 5,
-              balancePrice: next.config?.balance?.pricePerMillion ?? 0,
+            if (next.account && next.account !== accountId) setAccountId(next.account)
+            setDraft((current) => {
+              if (current && current.account === next.account) return current
+              return {
+                account: next.account,
+                timezone: next.config?.timezone ?? '',
+                language: next.config?.language ?? 'zh',
+                groups: next.config?.groups !== false,
+                groupWhitelist: (Array.isArray(next.config?.groupWhitelist)
+                  ? next.config.groupWhitelist
+                  : []).join(', '),
+                moodEnabled: next.config?.mood?.enabled !== false,
+                moodJudge: next.config?.mood?.judge === true,
+                errorsMode: next.config?.errors?.mode ?? 'full',
+                balanceAmount: next.config?.balance?.amount ?? 0,
+                balanceLow: next.config?.balance?.low ?? 5,
+                balancePrice: next.config?.balance?.pricePerMillion ?? 0,
+              }
             })
           } catch (failure) {
             if (alive) setError(String((failure && failure.message) || failure))
@@ -586,12 +697,33 @@ const SECRETS = '/api/mondchat/secrets'
           alive = false
           clearInterval(timer)
         }
-      }, [])
+      }, [accountId, reloadTick])
+
+      React.useEffect(() => {
+        setEditing('')
+        setGateDraft({})
+        setPersonaDraft(null)
+        setPersonaNotice('')
+        setPersonaError('')
+        loadedPersona.current = ''
+      }, [accountId])
+
+      React.useEffect(() => {
+        const current = accounts.find((item) => item.id === data?.account)
+        setAccountDraft({
+          label: current?.label ?? '',
+          persona: data?.config?.persona ?? '',
+          bridge: current?.bridge?.url ?? '',
+          accountKey: '',
+          accessToken: '',
+        })
+      }, [data?.account])
 
       React.useEffect(() => {
         const id = data?.config?.persona
-        if (!id || loadedPersona.current === id) return undefined
-        loadedPersona.current = id
+        const key = `${data?.account ?? ''}:${id ?? ''}`
+        if (!id || loadedPersona.current === key) return undefined
+        loadedPersona.current = key
         let alive = true
         post(PERSONAS, { action: 'read', id })
           .then((result) => {
@@ -606,7 +738,7 @@ const SECRETS = '/api/mondchat/secrets'
             if (alive) setPersonaError(String((failure && failure.message) || failure))
           })
         return () => { alive = false }
-      }, [data?.config?.persona])
+      }, [data?.config?.persona, data?.account, accountId])
 
       const run = async (label, task) => {
         setBusy(label)
@@ -630,6 +762,115 @@ const SECRETS = '/api/mondchat/secrets'
           errors: { mode: draft?.errorsMode ?? 'full' },
         },
       }))
+
+      const switchAccount = (id) => {
+        if (!id || id === accountId) return
+        setAccountId(id)
+        setDraft(null)
+        setData(null)
+        setNotice('')
+        setError('')
+        setAccountNotice('')
+        setAccountError('')
+      }
+
+      const saveAccount = async () => {
+        if (!data?.account) return
+        if (!String(accountDraft.bridge || '').trim()) {
+          setAccountError(t('accountBridgeHint'))
+          return
+        }
+        setAccountBusy('save')
+        setAccountNotice('')
+        setAccountError('')
+        try {
+          await post(ACCOUNTS, {
+            action: 'update',
+            id: data.account,
+            label: accountDraft.label,
+            persona: accountDraft.persona,
+            bridge: accountDraft.bridge || undefined,
+            accountKey: accountDraft.accountKey || undefined,
+            accessToken: accountDraft.accessToken || undefined,
+          }, { noAccount: true })
+          setAccountDraft((current) => ({ ...current, accountKey: '', accessToken: '' }))
+          setAccountNotice(t('accountSaved'))
+          refresh()
+        } catch (failure) {
+          setAccountError(String((failure && failure.message) || failure))
+        } finally {
+          setAccountBusy('')
+        }
+      }
+
+      const addAccount = async () => {
+        if (!newAccount.accountKey.trim()) {
+          setAccountError(t('accountKeyHint'))
+          return
+        }
+        setAccountBusy('add')
+        setAccountNotice('')
+        setAccountError('')
+        try {
+          const result = await post(ACCOUNTS, {
+            action: 'add',
+            label: newAccount.label,
+            accountKey: newAccount.accountKey,
+          }, { noAccount: true })
+          setAccountId(result.account.id)
+          setAccountOpen(false)
+          setNewAccount({ label: '', accountKey: '' })
+          setDraft(null)
+          setData(null)
+          setAccountNotice(t('accountAdded'))
+          if (result.startError) {
+            setAccountError(fill(t('actionFailed'), { message: result.startError }))
+          }
+          refresh()
+        } catch (failure) {
+          setAccountError(String((failure && failure.message) || failure))
+        } finally {
+          setAccountBusy('')
+        }
+      }
+
+      const removeAccount = async () => {
+        if (!data?.account) return
+        if (typeof window !== 'undefined' && !window.confirm(t('accountRemoveConfirm'))) return
+        setAccountBusy('remove')
+        setAccountNotice('')
+        setAccountError('')
+        try {
+          const result = await post(ACCOUNTS, { action: 'remove', id: data.account }, { noAccount: true })
+          setAccountId(result.account)
+          setDraft(null)
+          setData(null)
+          setAccountNotice(t('accountRemoved'))
+          refresh()
+        } catch (failure) {
+          setAccountError(String((failure && failure.message) || failure))
+        } finally {
+          setAccountBusy('')
+        }
+      }
+
+      const runAllBridges = async (action) => {
+        setAccountBusy(action)
+        setAccountNotice('')
+        setAccountError('')
+        try {
+          const result = await post(ACCOUNTS, { action }, { noAccount: true })
+          setAccountNotice(action === 'start-all' ? t('accountAllStarted') : t('accountAllStopped'))
+          if (Array.isArray(result.errors) && result.errors.length > 0) {
+            setAccountError(result.errors.map((item) => `${item.account}: ${item.message}`).join('; '))
+          }
+          refresh()
+        } catch (failure) {
+          setAccountError(String((failure && failure.message) || failure))
+        } finally {
+          setAccountBusy('')
+        }
+      }
 
       const openPersona = async (id) => {
         if (!id) return
@@ -763,6 +1004,9 @@ const SECRETS = '/api/mondchat/secrets'
           h('p', null, t('subtitle')),
           data ? h('div', { className: 'jk-pills' },
             h('span', { className: 'jk-pill' },
+              h('span', null, '🤖 '),
+              data.accountLabel || t('accountDefaultName')),
+            h('span', { className: 'jk-pill' },
               h('span', { className: cx('jk-dot', data.bridge?.connection === 'connected' ? 'ok' : 'warn') }),
               data.bridge?.connection === 'connected' ? t('connected') : t('disconnected')),
             h('span', { className: 'jk-pill' },
@@ -798,6 +1042,161 @@ const SECRETS = '/api/mondchat/secrets'
         h('div', { className: 'jk-stat' }, h('b', null, unreadTotal), h('span', null, t('statsUnread'))),
         h('div', { className: 'jk-stat' }, h('b', null, memory.rawRecords ?? 0), h('span', null, t('statsRaw'))),
         h('div', { className: 'jk-stat' }, h('b', null, memory.activeFacts ?? 0), h('span', null, t('statsFacts'))))
+
+      const currentAccount = accounts.find((item) => item.id === data.account) || null
+      const accountPersonaOptions = Array.isArray(data.personas) ? data.personas : []
+      const noKey = accounts.length > 0 && accounts.every((item) => !item.hasAccountKey)
+      const onboarding = noKey
+        ? h('div', { className: 'jk-onboard' },
+          h('b', null, t('onboardingTitle')),
+          h('ol', null,
+            h('li', null, t('onboardingStep1')),
+            h('li', null, t('onboardingStep2')),
+            h('li', null, t('onboardingStep3'))),
+          controls.bridge ? null : h('p', { className: 'jk-note' }, t('onboardingNoHost')))
+        : null
+
+      const accountRows = accounts.map((item) => {
+        const itemConnected = item.bridge?.connection === 'connected'
+        return h('div', {
+          key: item.id,
+          className: cx('jk-account', item.id === data.account && 'current'),
+        },
+          h('span', { className: cx('jk-dot', itemConnected ? 'ok' : (item.hasAccountKey ? 'warn' : 'err')) }),
+          h('div', { className: 'jk-account-main' },
+            h('span', { className: 'jk-account-name' }, item.label || item.id),
+            item.id === data.account ? h('span', { className: 'jk-badge ok' }, t('accountCurrent')) : null,
+            item.legacy ? h('span', { className: 'jk-badge' }, t('accountDefaultName')) : null,
+            h('span', { className: 'jk-account-meta' }, `${t('accountPort')} ${item.port ?? '—'}`),
+            h('span', { className: 'jk-account-meta' }, `🐰 ${item.personaName || item.persona || '—'}`),
+            item.unread > 0 ? h('span', { className: 'jk-badge' }, fill(t('unread'), { count: item.unread })) : null,
+            item.bridge?.process === 'failed'
+              ? h('span', { className: 'jk-badge err' }, t('accountBridgeFailed'))
+              : null,
+            item.hasAccountKey ? null : h('span', { className: 'jk-badge err' }, t('accountNoKey'))),
+          item.id === data.account
+            ? null
+            : h(Btn, { small: true, onClick: () => switchAccount(item.id) }, t('accountSwitch')))
+      })
+
+      const accountsCard = h(Card, {
+        title: t('accountsTitle'),
+        desc: t('accountsDesc'),
+        className: 'jk-span2',
+        right: h('div', { className: 'jk-actions' },
+          h(Btn, {
+            small: true,
+            disabled: accountBusy !== '',
+            onClick: () => runAllBridges('start-all'),
+          }, accountBusy === 'start-all' ? t('busy') : t('accountStartAll')),
+          h(Btn, {
+            small: true,
+            disabled: accountBusy !== '',
+            onClick: () => runAllBridges('stop-all'),
+          }, accountBusy === 'stop-all' ? t('busy') : t('accountStopAll')),
+          h(Btn, {
+            kind: 'primary',
+            small: true,
+            onClick: () => {
+              setAccountOpen((open) => !open)
+              setAccountError('')
+            },
+          }, accountOpen ? t('accountCancel') : t('accountAdd'))),
+      },
+        h('div', { className: 'jk-account-list' }, accountRows),
+        accountOpen ? h('div', { className: 'jk-account-form jk-form' },
+          h(Field, { label: t('accountName') },
+            h('input', {
+              className: 'jk-input',
+              type: 'text',
+              value: newAccount.label,
+              placeholder: t('accountNamePlaceholder'),
+              onChange: (event) => setNewAccount({ ...newAccount, label: event.target.value }),
+            })),
+          h(Field, { label: t('accountKey'), hint: t('accountKeyHint') },
+            h('input', {
+              className: 'jk-input',
+              type: 'password',
+              value: newAccount.accountKey,
+              onChange: (event) => setNewAccount({ ...newAccount, accountKey: event.target.value }),
+            })),
+          h('div', { className: 'jk-field wide' },
+            h('p', { className: 'jk-note' }, t('accountAddHint'))),
+          h('div', { className: 'jk-field wide jk-actions' },
+            h(Btn, {
+              kind: 'primary',
+              disabled: accountBusy !== '',
+              onClick: addAccount,
+            }, accountBusy === 'add' ? t('busy') : t('accountAddStart')),
+            h(Btn, {
+              disabled: accountBusy !== '',
+              onClick: () => setAccountOpen(false),
+            }, t('accountCancel'))))
+          : null,
+        currentAccount ? h('div', { className: 'jk-account-form jk-form' },
+          h(Field, { label: t('accountName') },
+            h('input', {
+              className: 'jk-input',
+              type: 'text',
+              value: accountDraft.label,
+              onChange: (event) => setAccountDraft({ ...accountDraft, label: event.target.value }),
+            })),
+          h(Field, { label: t('accountPersona'), hint: t('accountPersonaHint') },
+            h('select', {
+              className: 'jk-select',
+              value: accountDraft.persona,
+              onChange: (event) => setAccountDraft({ ...accountDraft, persona: event.target.value }),
+            },
+            ...accountPersonaOptions.map((persona) => h('option', {
+              key: persona.id,
+              value: persona.id,
+            }, persona.name || persona.id)),
+            accountPersonaOptions.some((persona) => persona.id === accountDraft.persona)
+              ? null
+              : h('option', { key: 'account-persona-current', value: accountDraft.persona },
+                accountDraft.persona || '—'))),
+          h(Field, { label: t('accountBridge'), wide: true, hint: t('accountBridgeHint') },
+            h('input', {
+              className: 'jk-input',
+              type: 'text',
+              value: accountDraft.bridge,
+              placeholder: 'ws://127.0.0.1:6700',
+              onChange: (event) => setAccountDraft({ ...accountDraft, bridge: event.target.value }),
+            })),
+          h(Field, {
+            label: t('accountKey'),
+            hint: `${data.secrets?.accountKey || t('secretsUnset')} · ${t('accountKeyEditHint')}`,
+          },
+            h('input', {
+              className: 'jk-input',
+              type: 'password',
+              value: accountDraft.accountKey,
+              onChange: (event) => setAccountDraft({ ...accountDraft, accountKey: event.target.value }),
+            })),
+          h(Field, {
+            label: t('accessToken'),
+            hint: `${data.secrets?.accessToken || t('secretsUnset')} · ${t('accessTokenEditHint')}`,
+          },
+            h('input', {
+              className: 'jk-input',
+              type: 'password',
+              value: accountDraft.accessToken,
+              onChange: (event) => setAccountDraft({ ...accountDraft, accessToken: event.target.value }),
+            })),
+          h('div', { className: 'jk-field wide jk-actions' },
+            h(Btn, {
+              kind: 'primary',
+              disabled: accountBusy !== '',
+              onClick: saveAccount,
+            }, accountBusy === 'save' ? t('busy') : t('accountSave')),
+            h(Btn, {
+              disabled: accountBusy !== '' || accounts.length <= 1,
+              title: accounts.length <= 1 ? t('accountRemoveLast') : '',
+              onClick: removeAccount,
+            }, accountBusy === 'remove' ? t('busy') : t('accountRemove'))))
+          : null,
+        accountNotice ? h('p', { className: 'jk-notice' }, accountNotice) : null,
+        accountError ? h('p', { className: 'jk-error' }, accountError) : null)
 
       const groupsOn = (draft?.groups ?? config.groups) !== false
       const whitelistNumbers = parseGroupNumbers(
@@ -856,43 +1255,6 @@ const SECRETS = '/api/mondchat/secrets'
             download: 'jadekaninchen.log',
           }, t('logExport'))))
 
-      const secretsCard = h(Card, {
-        title: t('secretsTitle'),
-        desc: t('secretsDesc'),
-        right: h('span', { className: cx('jk-badge', data.secrets?.hasAccountKey ? 'ok' : '') },
-          data.secrets?.hasAccountKey ? t('secretsSet') : t('secretsUnset')),
-      },
-        h('div', { className: 'jk-form' },
-          h(Field, { label: t('accountKey'), hint: data.secrets?.accountKey || t('secretsUnset') },
-            h('input', {
-              className: 'jk-input',
-              type: 'password',
-              value: secretDraft.accountKey,
-              onChange: (event) => setSecretDraft({ ...secretDraft, accountKey: event.target.value }),
-            })),
-          h(Field, { label: t('accessToken'), hint: data.secrets?.accessToken || t('secretsUnset') },
-            h('input', {
-              className: 'jk-input',
-              type: 'password',
-              value: secretDraft.accessToken,
-              onChange: (event) => setSecretDraft({ ...secretDraft, accessToken: event.target.value }),
-            }))),
-        h('div', { className: 'jk-actions' },
-          h(Btn, {
-            kind: 'primary',
-            disabled: busy !== '' || (!secretDraft.accountKey && !secretDraft.accessToken),
-            onClick: () => run('secrets', async () => {
-              const saved = await post(SECRETS, {
-                accountKey: secretDraft.accountKey,
-                accessToken: secretDraft.accessToken,
-              })
-              setSecretDraft({ accountKey: '', accessToken: '' })
-              return saved
-            }),
-          }, busy === 'secrets' ? t('busy') : t('secretsSave')),
-          h('span', { className: 'jk-note' }, data.secrets?.file || '')),
-      )
-
       const bridgeCard = h(Card, {
         title: t('bridge'),
         right: h('span', { className: cx('jk-badge', connected ? 'ok' : 'err') },
@@ -905,7 +1267,7 @@ const SECRETS = '/api/mondchat/secrets'
         controls.bridgeScript ? h('div', { className: 'jk-kv' },
           h('span', null, t('bridgeScript')),
           h('code', { className: 'jk-mono' }, controls.bridgeScript)) : null,
-        controls.accountKeyFile ? h('div', { className: 'jk-kv' },
+        data.accountLegacy && controls.accountKeyFile ? h('div', { className: 'jk-kv' },
           h('span', null, t('accountKeyFile')),
           h('code', { className: 'jk-mono' }, controls.accountKeyFile)) : null,
         bridge.lastError ? h('div', { className: 'jk-kv' },
@@ -974,27 +1336,10 @@ const SECRETS = '/api/mondchat/secrets'
 
       const settingsCard = h(Card, {
         title: t('settings'),
-        desc: t('settingsHint'),
+        desc: t('settingsScope'),
         className: 'jk-span2',
       },
         h('div', { className: 'jk-form' },
-          h(Field, { label: t('bridgeUrl'), wide: true, hint: `${t('bridgeHint')} ${controls.host}:${controls.port}` },
-            h('input', {
-              className: 'jk-input',
-              type: 'text',
-              value: draft?.bridge ?? '',
-              placeholder: 'ws://127.0.0.1:6700',
-              onChange: (event) => setDraft({ ...draft, bridge: event.target.value }),
-            })),
-          h(Field, { label: t('persona'), hint: t('personaHint') },
-            h('select', {
-              className: 'jk-select',
-              value: draft?.persona ?? '',
-              onChange: (event) => setDraft({ ...draft, persona: event.target.value }),
-            },
-            ...(Array.isArray(data.personas) && data.personas.length > 0
-              ? data.personas.map((persona) => h('option', { key: persona.id, value: persona.id }, persona.name || persona.id))
-              : [h('option', { key: 'current', value: draft?.persona ?? '' }, draft?.persona ?? '')]))),
           h(Field, { label: t('timezone'), hint: t('timezoneHint') },
             h('input', {
               className: 'jk-input',
@@ -1061,8 +1406,6 @@ const SECRETS = '/api/mondchat/secrets'
             disabled: busy !== '' || !draft,
             onClick: () => run('save', () => post(SETTINGS, {
               global: {
-                bridge: draft.bridge,
-                persona: draft.persona,
                 timezone: draft.timezone,
                 language: draft.language,
                 mood: { enabled: draft.moodEnabled, judge: draft.moodJudge },
@@ -1075,7 +1418,7 @@ const SECRETS = '/api/mondchat/secrets'
               },
             })),
           }, busy === 'save' ? t('busy') : t('save')),
-          h('span', { className: 'jk-note' }, `${t('process')}: ${config.persona || '—'} / ${config.timezone || 'system'} / ${config.language}`))))
+          h('span', { className: 'jk-note' }, `${t('process')}: ${config.timezone || 'system'} / ${config.language}`))))
 
       const personaOptions = Array.isArray(data.personas) ? data.personas : []
       const knownPersona = personaDraft?.id && personaOptions.some((item) => item.id === personaDraft.id)
@@ -1279,12 +1622,13 @@ const SECRETS = '/api/mondchat/secrets'
           header,
           error ? h('div', { className: 'jk-error' }, error) : null,
           notice ? h('div', { className: 'jk-notice' }, notice) : null,
+          onboarding,
+          accountsCard,
           stats,
           chatCard,
           memoryCard,
           h('div', { className: 'jk-grid' },
             bridgeCard,
-            secretsCard,
             moodCard,
             logCard,
             settingsCard,

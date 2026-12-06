@@ -1,14 +1,15 @@
 // Jadekaninchen：MondChat ⇄ DSH 的装配层，只做三件事——建服务、提供给别的插件、挂路由。
-// 业务在 src/service.js，协议在 src/bridge/，视图在 client.js。
+// 业务在 src/service.js（单账号）与 src/manager.js（多账号），协议在 src/bridge/，视图在 client.js。
 //
 // 设计前提（与本仓库 docs 一致）：
 //   · 平台不替你筛消息，agent 收该账号能看到的全部会话；筛选在应用侧（这里）。
 //   · 桥是 OneBot 12 实现（integrations/onebot），插件只是它的一个应用端。
 //   · 每个 MondChat 私聊/群对应一个 DSH 会话；会话的权限预设统一压到只读。
+//   · 一个插件可管多个 agent 账号；每个账号有独立的桥、人格、记忆与会话。
 //   · 不回复 = 不调 mondchat_send，不用哨兵文本，也没有自动转发。
 
 import { registerRoutes } from './src/routes.js'
-import { MondChatService } from './src/service.js'
+import { JadekaninchenManager } from './src/manager.js'
 
 export { inQuietHours } from './src/model/settings.js'
 
@@ -28,7 +29,7 @@ export function apply(ctx, config = {}) {
 
 export function createRuntime(ctx, config = {}, deps = {}) {
   // 服务自己按 home 建日志文件；这里只在路由出错时补一行到同一个文件。
-  const service = new MondChatService({ ctx, config, deps })
+  const service = new JadekaninchenManager({ ctx, config, deps })
 
   return {
     service,
@@ -42,7 +43,7 @@ export function createRuntime(ctx, config = {}, deps = {}) {
     ingest: (event) => service.ingest(event),
     tick: (now) => service.tick(now),
     ensureSession: (conversation) => service.ensureSession(conversation),
-    status: () => service.status(),
+    status: (id) => service.status(id),
     get conversations() {
       return service.conversations
     },
