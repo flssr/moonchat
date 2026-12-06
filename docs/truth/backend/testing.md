@@ -23,6 +23,7 @@
 - 完整 `ConversationState` 来自同一 SQL/快照，`read_seq <= latest_seq`。
 - `visibility_start_seq > 1`、无可见历史、`latest_message` 为空时不产生虚假缺口。
 - 批量未读快照、`before_seq`/`after_seq` 历史、已读校验与只前进。
+- 群消息在发送事务内为全部成员批量建立 `account_conversation_state`。
 - 路由 hash 缺失的精确索引清理、账号/target 篡改阻断、按账号构造事件 payload。
 
 客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标与 `conv_seq` 跳档收敛；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
