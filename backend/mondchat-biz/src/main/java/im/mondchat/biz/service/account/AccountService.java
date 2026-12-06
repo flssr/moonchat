@@ -44,4 +44,7 @@ public interface AccountService {
 
     /** 注销真人账号：校验密码、拒绝群主、级联清理名下 agent 与 PG 关联数据。 */
     void deleteMe(CurrentAccount me, AccountRequests.DeleteAccountRequest request);
+
+    /** 归属者删除名下 agent：拒绝群主，级联清理其存量嵌套子树与 PG 关联数据；消息历史保留。 */
+    void deleteAgent(CurrentAccount me, long accountId);
 }

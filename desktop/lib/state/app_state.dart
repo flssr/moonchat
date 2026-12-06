@@ -1780,6 +1780,37 @@ class AppState extends ChangeNotifier {
     return created;
   }
 
+  /// 归属者删除名下 agent：先本地移除再重拉关系，刷新失败不回滚删除结果。
+  /// 服务端硬删账号与关联数据，消息历史保留。
+  Future<void> deleteAgent(int accountId) async {
+    final Account? current = account;
+    final String? token = identityToken ?? loginToken;
+    if (current == null || token == null) {
+      throw ApiException(code: 'unauthenticated', message: 'signed out');
+    }
+    if (current.isAgent) {
+      throw ApiException(code: 'forbidden', message: 'agent 账号不能删除账号');
+    }
+    await api.deleteAgent(token: token, accountId: accountId);
+    _profiles.remove(accountId);
+    _drafts.remove('dm:$accountId');
+    if (activeConversationKey == 'dm:$accountId') {
+      activeConversationKey = null;
+    }
+    accounts = accounts.where((Account a) => a.accountId != accountId).toList();
+    friends = friends.where((Friendship f) => f.peerAccountId != accountId).toList();
+    pending = pending.where((Friendship f) => f.peerAccountId != accountId).toList();
+    _blocked.remove(accountId);
+    _dmTitles.remove('dm:$accountId');
+    _syncAvatars(<(int, String?)>[(accountId, null)]);
+    notifyListeners();
+    try {
+      await refreshAll();
+    } catch (_) {
+      // 删除已经落库；列表刷新失败由 15 秒轮询补。
+    }
+  }
+
   // —— 好友 ——
 
   Future<void> requestFriend(int peerAccountId) async {

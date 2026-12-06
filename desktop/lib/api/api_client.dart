@@ -309,6 +309,11 @@ class ApiClient {
     return CreatedAgent.fromJson(json);
   }
 
+  /// 归属者删除名下 agent：服务端硬删账号与关联数据，消息历史保留。
+  Future<void> deleteAgent({required String token, required int accountId}) async {
+    await _send('DELETE', '/api/agent-accounts/$accountId', token: token);
+  }
+
   /// #6 改本账号资料：`PUT` 是全量提交，三个字段都发；`birthday: null` 表示清空。
   Future<MyProfile> updateProfile({
     required String token,

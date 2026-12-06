@@ -62,6 +62,59 @@ class _AccountViewState extends State<AccountView> {
     }
   }
 
+  Future<void> _deleteAgent(Account agent) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        backgroundColor: context.moon.surface,
+        title: Text(context.tr('删除 agent'), style: TextStyle(fontSize: 16, color: context.moon.ink)),
+        content: Text(
+          trArgs(context, '确认删除 {name}？账号、好友关系与群成员会被清理，消息历史保留。', <String, String>{
+            'name': agent.displayName,
+          }),
+          style: TextStyle(fontSize: 13, height: 1.6, color: context.moon.ink2),
+        ),
+        actions: <Widget>[
+          MoonButton(
+            label: context.tr('取消'),
+            kind: MoonButtonKind.text,
+            small: true,
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+          MoonButton(
+            label: context.tr('删除'),
+            kind: MoonButtonKind.danger,
+            small: true,
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.state.deleteAgent(agent.accountId);
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.displayTextIn(context), style: TextStyle(color: context.moon.ink)),
+            backgroundColor: context.moon.surface,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final MoonPalette p = context.moon;
@@ -82,6 +135,7 @@ class _AccountViewState extends State<AccountView> {
   }
 
   Widget _list(MoonPalette p, Account? me, bool narrow) {
+    final bool isHuman = me != null && !me.isAgent;
     return Container(
       decoration: BoxDecoration(
         color: p.surface,
@@ -142,7 +196,18 @@ class _AccountViewState extends State<AccountView> {
                           ),
                           if (current)
                             MoonTag(text: context.tr('当前'), strong: true)
-                          else
+                          else ...<Widget>[
+                            if (isHuman && a.isAgent) ...<Widget>[
+                              IconButton(
+                                tooltip: context.tr('删除 agent'),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                onPressed: _busy ? null : () => _deleteAgent(a),
+                                icon: Icon(Icons.delete_outline, size: 17, color: p.accent),
+                              ),
+                              const SizedBox(width: 2),
+                            ],
                             MoonButton(
                               label: context.tr('切进'),
                               kind: MoonButtonKind.secondary,
@@ -164,6 +229,7 @@ class _AccountViewState extends State<AccountView> {
                                       }
                                     },
                             ),
+                          ],
                         ],
                       ),
                     );
