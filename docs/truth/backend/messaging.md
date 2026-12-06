@@ -14,7 +14,7 @@
 - `message_id` 是数据库身份；`conv_seq` 是会话内严格可见顺序。
 - 成功 `201` 返回完整消息、`conversation` 路由对象与 `conversation_type`/`conversation_ref`；只表示 PG 已提交，不表示对端收到或已读。
 
-提交后通知由独立、小型、有界执行器完成：Redis deadline 内查路由 → 校验 `route.account_id` 与 `grpc_target` → 按 target、账号与序列化 payload 分组 → gRPC Push。禁 `CallerRunsPolicy`，不重试、不建立离线通知队列。队列拒绝、执行器关闭、Redis/gRPC 失败只记录日志，不把已提交请求变成 500。
+提交后通知由独立、小型、有界执行器完成：Redis deadline 内按账号批量查路由 → 校验 `route.account_id` 与 `grpc_target` → 按 target、账号与序列化 payload 分组 → gRPC Push。禁 `CallerRunsPolicy`，不重试、不建立离线通知队列。队列拒绝、执行器关闭、Redis/gRPC 失败只记录日志，不把已提交请求变成 500。
 
 事件 payload 按账号构造：发送者回声 `unread_delta=0`，其他接收人通常为 `1`。`conversation.read` 永远是单账号事件。Dispatch 对 opaque `ServerFrame` 不解析未读业务。
 

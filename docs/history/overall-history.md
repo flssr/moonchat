@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 批量查询 Dispatch 路由
+
+2026-12-06 20:41 CST   [2026-12-06 12:41 UTC]
+
+决策：Biz 路由查询改为按账号批量：先 pipeline `SMEMBERS` 所有账号索引，再 pipeline `HGETALL` 所有 connection 路由；无效索引仍精确 `SREM`。
+
+原因：100 人群消息原先每账号一次 `SMEMBERS`、每连接一次 `HGETALL`，串行往返约 200 次；pipeline 把网络 RTT 降到 2 次，命令数仍是 O(N)。账号级校验与“只清当前错误 connectionId”的边界不变。
+
 ## 批量写入成员会话状态
 
 2026-12-06 20:34 CST   [2026-12-06 12:34 UTC]

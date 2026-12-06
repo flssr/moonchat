@@ -60,6 +60,14 @@ public class DispatchPublisher {
         List<Long> snapshot = List.copyOf(recipients);
         long senderId = Long.parseLong(message.senderId());
         afterCommit(() -> {
+            DispatchRouteStore.Deadline deadline = DispatchRouteStore.Deadline.after(properties.timeout());
+            Map<Long, List<DispatchRouteStore.Route>> foundByAccount;
+            try {
+                foundByAccount = routes.routes(snapshot, deadline);
+            } catch (RuntimeException e) {
+                log.warn("消息提交后路由查询失败：messageId={}", message.messageId(), e);
+                return;
+            }
             Map<PayloadKey, byte[]> payloads = new LinkedHashMap<>();
             for (long accountId : snapshot) {
                 try {
@@ -70,7 +78,11 @@ public class DispatchPublisher {
                     PayloadKey key = new PayloadKey(ref, unreadDelta);
                     byte[] payload = payloads.computeIfAbsent(key, ignored ->
                             frames.message(message.withConversation(conversationType, ref), unreadDelta));
-                    deliver(payload, accountId);
+                    List<DispatchRouteStore.Route> found = foundByAccount.getOrDefault(accountId, List.of());
+                    if (found.isEmpty()) {
+                        continue;
+                    }
+                    deliver(payload, accountId, found, deadline);
                 } catch (RuntimeException e) {
                     log.warn("消息提交后通知失败：accountId={} messageId={}", accountId, message.messageId(), e);
                 }
@@ -82,7 +94,8 @@ public class DispatchPublisher {
         byte[] payload = frames.read(state);
         afterCommit(() -> {
             try {
-                deliver(payload, accountId);
+                DispatchRouteStore.Deadline deadline = DispatchRouteStore.Deadline.after(properties.timeout());
+                deliver(payload, accountId, routes.routes(accountId, deadline), deadline);
             } catch (RuntimeException e) {
                 log.warn("已读提交后通知失败：accountId={} conversationId={}", accountId,
                         state.conversationId(), e);
@@ -90,9 +103,8 @@ public class DispatchPublisher {
         });
     }
 
-    private void deliver(byte[] payload, long accountId) {
-        DispatchRouteStore.Deadline deadline = DispatchRouteStore.Deadline.after(properties.timeout());
-        List<DispatchRouteStore.Route> found = routes.routes(accountId, deadline);
+    private void deliver(byte[] payload, long accountId, List<DispatchRouteStore.Route> found,
+            DispatchRouteStore.Deadline deadline) {
         Map<String, List<Target>> targetsByNode = new LinkedHashMap<>();
         for (DispatchRouteStore.Route route : found) {
             deadline.check();

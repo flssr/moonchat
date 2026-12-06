@@ -4,8 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
@@ -86,7 +86,7 @@ class DispatchPublisherTest {
         DispatchRouteStore routes = mock(DispatchRouteStore.class);
         DispatchFrames frames = mock(DispatchFrames.class);
         when(frames.message(any(), anyInt())).thenReturn(new byte[]{1});
-        when(routes.routes(anyLong(), any())).thenReturn(List.of());
+        when(routes.routes(anyCollection(), any())).thenReturn(Map.of());
         DispatchPublisher publisher = new DispatchPublisher(new DispatchProperties(List.of("localhost:1"), null, 2, 4,
                 Duration.ofSeconds(2), 4), routes, frames);
         try {
@@ -105,7 +105,7 @@ class DispatchPublisherTest {
         DispatchRouteStore routes = mock(DispatchRouteStore.class);
         DispatchFrames frames = mock(DispatchFrames.class);
         when(frames.message(any(), anyInt())).thenReturn(new byte[]{1});
-        when(routes.routes(anyLong(), any())).thenReturn(List.of());
+        when(routes.routes(anyCollection(), any())).thenReturn(Map.of());
         DispatchPublisher publisher = new DispatchPublisher(new DispatchProperties(List.of("localhost:1"), null, 2, 4,
                 Duration.ofSeconds(2), 4), routes, frames);
         try {
