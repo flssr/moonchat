@@ -119,6 +119,7 @@ public final class DispatchWebSocketServer {
             connection.close();
             return;
         }
+        connection.onInboundFrame();
         switch (clientFrame.getPayloadCase()) {
             case AUTHENTICATE -> connection.authenticate(clientFrame.getAuthenticate().getJwt());
             case HEARTBEAT -> connection.heartbeat();

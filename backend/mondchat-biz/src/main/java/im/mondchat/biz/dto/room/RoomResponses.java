@@ -37,11 +37,16 @@ public final class RoomResponses {
             long memberCount, Instant createdAt) {
     }
 
+    /** 轻量人数：聊天页只需要当前有效成员数，不拉群详情或成员列表。 */
+    @Schema(name = "RoomMemberCountResponse")
+    public record MemberCountResponse(long memberCount) {
+    }
+
     public record MemberItem(long accountId, String displayName, String avatar, boolean isFriend,
             Instant joinedAt) {
     }
 
-    /** 唯一分页的接口：群规模没有上限，其余列表 V1 一次返回全量。 */
+    /** 唯一分页的接口：群规模上限 200，其余列表 V1 一次返回全量。 */
     public record MembersResponse(List<MemberItem> items, int page, int size, long total) {
     }
 

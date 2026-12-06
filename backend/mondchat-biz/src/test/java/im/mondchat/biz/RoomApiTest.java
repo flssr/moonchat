@@ -82,6 +82,30 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 群人数接口返回当前有效成员且只对成员开放() throws Exception {
+        Caller owner = newCaller();
+        Caller member = newCaller();
+        Caller outsider = newCaller();
+        long roomId = createRoom(owner, "人数群");
+
+        mockMvc.perform(get("/api/rooms/" + roomId + "/member-count")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.member_count").value(1));
+
+        addMember(owner, roomId, member.accountId());
+        mockMvc.perform(get("/api/rooms/" + roomId + "/member-count")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.member_count").value(2));
+
+        mockMvc.perform(get("/api/rooms/" + roomId + "/member-count")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("not_room_member"));
+    }
+
+    @Test
     void 按群号搜索不需要是成员且搜不到是未找到() throws Exception {
         Caller owner = newCaller();
         Caller outsider = newCaller();
@@ -523,6 +547,43 @@ class RoomApiTest extends ApiTestSupport {
                 .isInstanceOf(DuplicateKeyException.class);
     }
 
+    @Test
+    void 群满200人后加群和拉人都返回room_full() throws Exception {
+        Caller owner = newCaller();
+        Caller lastAllowed = newCaller();
+        Caller extra = newCaller();
+        Caller joiner = newCaller();
+        long roomId = createRoom(owner, "满员群");
+        fillRoomTo(roomId, 199);
+
+        addMember(owner, roomId, lastAllowed.accountId());
+        assertThat(jdbc.queryForObject("""
+                select count(*) from room_member where room_id = ? and deleted_at is null
+                """, Long.class, roomId)).isEqualTo(200);
+
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(extra.accountId())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("room_full"));
+
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("room_full"));
+
+        assertThat(jdbc.queryForObject("""
+                select count(*) from room_member where room_id = ? and deleted_at is null
+                """, Long.class, roomId)).isEqualTo(200);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from room_member
+                 where room_id = ? and account_id in (?, ?) and deleted_at is null
+                """, Long.class, roomId, extra.accountId(), joiner.accountId())).isZero();
+    }
+
     private long createRoom(Caller owner, String name) throws Exception {
         String body = mockMvc.perform(post("/api/rooms")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
@@ -544,6 +605,21 @@ class RoomApiTest extends ApiTestSupport {
                                 {"account_id":%d}
                                 """.formatted(accountId)))
                 .andExpect(status().isCreated());
+    }
+
+    private void fillRoomTo(long roomId, int total) {
+        long current = jdbc.queryForObject("""
+                select count(*) from room_member where room_id = ? and deleted_at is null
+                """, Long.class, roomId);
+        int missing = (int) (total - current);
+        assertThat(missing).isGreaterThanOrEqualTo(0);
+        if (missing == 0) {
+            return;
+        }
+        jdbc.update("""
+                insert into room_member (room_id, account_id, joined_at)
+                select ?, 8000000000 + g, now() from generate_series(1, ?) g
+                """, roomId, missing);
     }
 
     private void requestFriend(Caller from, long peerAccountId) throws Exception {

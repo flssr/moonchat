@@ -40,9 +40,11 @@ public final class Connection {
     private volatile boolean registering;
     private volatile Instant jwtExpiresAt;
     private volatile long leaseDeadlineNanos;
+    private volatile long lastInboundNanos;
     private volatile ConnectionExecutor.ScheduledTask renewalTask;
     private volatile ConnectionExecutor.ScheduledTask leaseDeadlineTask;
     private volatile ConnectionExecutor.ScheduledTask unwritableTask;
+    private volatile ConnectionExecutor.ScheduledTask idleTask;
 
     Connection(UUID connectionId, ConnectionPolicy policy, JwtAuthenticator jwt,
             ConnectionRouteRepository routes, NodeState nodeState, ConnectionTransport transport,
@@ -59,6 +61,7 @@ public final class Connection {
         if (!transport.isWritable()) {
             startUnwritableTimer();
         }
+        lastInboundNanos = System.nanoTime();
     }
 
     public UUID connectionId() {
@@ -162,6 +165,10 @@ public final class Connection {
         }
     }
 
+    public void onInboundFrame() {
+        lastInboundNanos = System.nanoTime();
+    }
+
     public void close() {
         if (executor.isShuttingDown()) {
             beginClose();
@@ -201,6 +208,7 @@ public final class Connection {
         if (lifecycle.get() == Lifecycle.READY) {
             scheduleLeaseDeadline();
             scheduleRenewal();
+            scheduleIdleCheck();
         }
     }
 
@@ -223,6 +231,24 @@ public final class Connection {
         cancelTask(leaseDeadlineTask);
         long delay = Math.max(1, leaseDeadlineNanos - System.nanoTime());
         leaseDeadlineTask = executor.schedule(this::enforceLeaseDeadline, delay);
+    }
+
+    private void scheduleIdleCheck() {
+        idleTask = executor.schedule(this::enforceIdleDeadline, policy.idleTimeout().toNanos());
+    }
+
+    private void enforceIdleDeadline() {
+        Lifecycle current = lifecycle.get();
+        if (current == Lifecycle.CLOSING || current == Lifecycle.CLOSED) {
+            return;
+        }
+        long remaining = policy.idleTimeout().toNanos() - (System.nanoTime() - lastInboundNanos);
+        if (remaining <= 0) {
+            log.info("WS idle timeout, closing connection {} account={}", connectionId, accountId);
+            close();
+            return;
+        }
+        idleTask = executor.schedule(this::enforceIdleDeadline, remaining);
     }
 
     private void enforceLeaseDeadline() {
@@ -270,6 +296,7 @@ public final class Connection {
         cancelTask(renewalTask);
         cancelTask(leaseDeadlineTask);
         cancelTask(unwritableTask);
+        cancelTask(idleTask);
         removed.accept(this);
         transport.close();
         if (!registering) {

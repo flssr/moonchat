@@ -27,7 +27,7 @@ PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-di
 - 未读快照、已读 REST 响应与 `conversation.read` 事件共用完整 `ConversationState`。除内部 `conversation_id` 外，携带 `conversation_type` 与 `conversation_ref`，让客户端能调用对应 REST 路径。`latest_seq` 是会话全局高水位；`latest_message` 是当前用户最新可见消息，可为空；所有字段来自同一 SQL/快照。
 - `read_seq` 只前进。未读固定为 `conv_seq > read_seq AND conv_seq >= visibility_start_seq AND sender_id != 当前账号 AND 消息仍可见`。
 - READY 前注册期间的 Push 返回 `MISSING`；READY 写成功后才发布允许 Push 的状态。READY 是连接第一条业务帧。
-- 一个内部 Push 只面向一个账号、一份已序列化 payload。发送者回声 `unread_delta=0`，其他接收人通常为 `1`，分别构造；已读事件不跨账号复用。
+- 一个内部 Push 条目只面向一个账号、一份已序列化 payload。发送者回声 `unread_delta=0`，其他接收人通常为 `1`，分别构造；已读事件不跨账号复用。`PushBatch` 只是传输信封，不合并账号 payload。
 - `ACCEPTED` 只表示 Netty 已接受写出，不表示客户端收到或已读。通知失败不重试、不改变已提交 REST 请求结果。
 - WS 不提供发消息、建群、历史或已读等业务入口。READY 后常规上行只有心跳。
 
@@ -36,7 +36,7 @@ PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-di
 1. 客户端 `POST /api/conversations/{type}/{id}/messages`。
 2. Biz 校验账号状态、会话、好友/黑名单或群成员，并执行限流。
 3. Biz 在同一 PG 事务内推进 `conversation.last_seq`、插入消息并提交，返回 `201`。
-4. 有界 after-commit 执行器读取 Redis 路由，校验账号与 `grpc_target`，按 target、账号和 payload 分组调用 gRPC。
+4. 有界 after-commit 执行器读取 Redis 路由，校验账号与 `grpc_target`，按 target 分组后分块调用 gRPC `PushBatch`；每个条目仍单账号、单 payload。
 5. Dispatch 只查本地 Registry，校验 READY 与请求级 `expected_account_id` 后异步 `writeAndFlush`。
 6. 客户端在 READY 回调中先进入 SYNCING 并缓冲事件，再请求 `/api/conversations/unread-snapshot`；完整快照与缓冲按版本规则归并，详见[客户端同步契约](./frontend/dispatch-sync.md)。
 

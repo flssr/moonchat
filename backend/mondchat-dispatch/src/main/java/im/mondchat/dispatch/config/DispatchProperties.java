@@ -22,7 +22,10 @@ public record DispatchProperties(
         int maxPendingBytes,
         int maxTargets,
         int writeBufferLowBytes,
-        int writeBufferHighBytes) {
+        int writeBufferHighBytes,
+        int maxBatchRequests,
+        int maxBatchBytes,
+        int maxBatchTargets) {
 
     public DispatchProperties {
         if (auth == null || auth.jwtSecret() == null || auth.jwtSecret().isBlank()) {
@@ -44,7 +47,8 @@ public record DispatchProperties(
             throw new IllegalArgumentException("lease-ttl must be at least three positive heartbeat intervals");
         }
         if (maxFrameBytes < 1 || maxPushBytes < 1 || maxPushBytes > maxFrameBytes || maxPendingBytes < 1
-                || maxTargets < 1 || writeBufferLowBytes < 1 || writeBufferHighBytes <= writeBufferLowBytes) {
+                || maxTargets < 1 || writeBufferLowBytes < 1 || writeBufferHighBytes <= writeBufferLowBytes
+                || maxBatchRequests < 1 || maxBatchBytes < 1 || maxBatchTargets < 1) {
             throw new IllegalArgumentException("invalid size or watermark configuration");
         }
         if (registrationTimeout == null || cleanupTimeout == null || unwritableTimeout == null
