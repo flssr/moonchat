@@ -44,7 +44,7 @@ public class MessageServiceImpl implements MessageService {
     private static final String DM = "dm";
     private static final String FROZEN = "frozen";
     private static final String DEDUPE_PREFIX = "mondchat:message:dedupe:";
-    private static final int STATE_BATCH_SIZE = 500;
+    private static final int STATE_BATCH_SIZE = 200;
 
     private final RoomInfoMapper roomInfoMapper;
     private final RoomMemberMapper roomMemberMapper;

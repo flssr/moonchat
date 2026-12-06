@@ -46,9 +46,9 @@
 
 2026-12-06 20:34 CST   [2026-12-06 12:34 UTC]
 
-决策：群消息发送事务内的 `ensureState` 从每个收件人一次改为 `ensureStates` 多值 upsert，按 500 行分块。
+决策：群消息发送事务内的 `ensureState` 从每个收件人一次改为 `ensureStates` 多值 upsert，按 200 行分块（与群成员上限一致）。
 
-原因：100 人群消息原先在发送事务内产生 100 次 PG 往返，事务时间被成员数放大；多值 upsert 把往返降到 1 次（超大群按 500 行分块），保持 `on conflict do nothing` 的幂等语义不变。
+原因：100 人群消息原先在发送事务内产生 100 次 PG 往返，事务时间被成员数放大；多值 upsert 把往返降到 1 次（200 人上限下一批即可覆盖），保持 `on conflict do nothing` 的幂等语义不变。
 
 ## 复用 Dispatch 消息通知 payload
 
