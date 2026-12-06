@@ -11,7 +11,7 @@ public record DispatchProperties(List<String> targets, String gatewayUrl, int po
 
     public DispatchProperties {
         targets = targets == null ? List.of() : List.copyOf(targets);
-        gatewayUrl = gatewayUrl == null || gatewayUrl.isBlank() ? "ws://localhost:10510" : gatewayUrl;
+        gatewayUrl = gatewayUrl == null || gatewayUrl.isBlank() ? "ws://localhost:10510/im" : gatewayUrl;
         poolSize = poolSize > 0 ? poolSize : 2;
         queueCapacity = queueCapacity > 0 ? queueCapacity : 256;
         timeout = timeout == null || timeout.isNegative() || timeout.isZero() ? Duration.ofSeconds(2) : timeout;

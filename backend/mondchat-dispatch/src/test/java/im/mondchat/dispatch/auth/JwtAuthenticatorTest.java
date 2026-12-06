@@ -1,8 +1,9 @@
-package im.mondchat.dispatch;
+package im.mondchat.dispatch.auth;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import im.mondchat.dispatch.DispatchTestSupport;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -11,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class JwtAuthenticatorTest {
     private final Instant now = Instant.parse("2026-12-03T00:00:00Z");
     private final JwtAuthenticator authenticator = new JwtAuthenticator(DispatchTestSupport.SECRET,
-            Clock.fixed(now, ZoneOffset.UTC));
+            DispatchTestSupport.ISSUER, DispatchTestSupport.AUDIENCE, Clock.fixed(now, ZoneOffset.UTC));
 
     @Test
     void acceptsOnlyMatchingClaimsAndFreshExpiration() {

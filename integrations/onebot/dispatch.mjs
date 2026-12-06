@@ -139,10 +139,21 @@ export function createDispatchConnection({
         socket = null
     }
 
+    /** 先保留当前 socket 再清理状态，确保底层连接真的关闭。 */
+    function closeSocket() {
+        const current = socket
+        cleanup()
+        try {
+            current?.close()
+        } catch {
+            // 已经关闭。
+        }
+    }
+
     function fail(error) {
         if (stopped) return
         stopped = true
-        cleanup()
+        closeSocket()
         if (!ready) {
             settleReady(error instanceof Error ? error : new Error(String(error)))
             return
@@ -156,7 +167,6 @@ export function createDispatchConnection({
         if (stopped || !ready) return
         if (Date.now() - lastInbound > heartbeatMs * 2) {
             fail(new Error('Dispatch 心跳超时'))
-            socket?.close()
             return
         }
         socket?.send(encodeClientFrame({ heartbeat: {} }))
@@ -170,7 +180,6 @@ export function createDispatchConnection({
             frame = decodeServerFrame(raw)
         } catch (error) {
             fail(error)
-            socket?.close()
             return
         }
         if (frame.ready) {
@@ -202,7 +211,6 @@ export function createDispatchConnection({
         }
         if (frame.protocolError) {
             fail(new Error(`Dispatch 协议错误：${frame.protocolError.code}`))
-            socket?.close()
         }
     }
 
@@ -232,7 +240,6 @@ export function createDispatchConnection({
             socket.send(encodeClientFrame({ authenticate: { jwt: credential } }))
             authTimer = setTimeout(() => {
                 fail(new Error('Dispatch 在 10 秒内没有 READY'))
-                socket?.close()
             }, 10_000)
             authTimer.unref?.()
             await readyPromise
@@ -246,13 +253,8 @@ export function createDispatchConnection({
 
     function stop() {
         stopped = true
-        cleanup()
+        closeSocket()
         settleReady(new Error('Dispatch 连接已停止'))
-        try {
-            socket?.close()
-        } catch {
-            // 已经关闭。
-        }
     }
 
     return {

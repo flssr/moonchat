@@ -12,6 +12,7 @@
 - 提交边界：队列满、执行器关闭、Redis/gRPC 超时时已提交 REST 仍成功，PG 数据正确。
 - 慢连接：无无界出站增长、无 `.sync()`，超限关闭。
 - 安全与关闭：非法 JWT、超大帧、重复认证按协议关闭；draining 全过程有超时界。
+- 依赖约束：ArchUnit 约束主源码分层，`service` 不依赖 access/runtime/config、Netty/gRPC/Reactor/Protobuf/Spring Data Redis 或生成 proto；生成类型只在 `access..`；Runtime 不被下层注入。
 
 ## Biz 数据与一致性
 
@@ -24,6 +25,27 @@
 - 路由 hash 缺失的精确索引清理、账号/target 篡改阻断、按账号构造事件 payload。
 
 客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。Flutter `test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标与 `conv_seq` 跳档收敛；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
+
+## 真实后端联调（opt-in）
+
+默认测试不依赖外部后端。以下联调测试只在显式设置 `MONDCHAT_E2E_API_BASE` 后执行；普通 CI 不设置，因此不会依赖外部环境。前置是真实 Biz + Dispatch + PostgreSQL + Redis，建议使用可丢弃的联调库。
+
+- Flutter 客户端：`frontend/app/test/real_backend_e2e_test.dart`，使用真实 `ApiClient` 与 `DispatchClient` 覆盖登录、好友、REST 发送、WS READY/`MessageCreated`、未读快照、历史与已读。未设置变量时测试显示 skip。
+- Jadekaninchen 插件：`integrations/jadekaninchen/real-backend.test.mjs`，从插件 OneBot 客户端连真实桥，再经 Biz/Dispatch 验证入站事件与 `send_message` 出站。通过 `npm run test:real` 执行；未设置变量时直接跳过。
+
+```powershell
+$env:MONDCHAT_E2E_API_BASE = 'http://127.0.0.1:28080'
+
+# Flutter
+cd frontend/app
+flutter test test/real_backend_e2e_test.dart
+
+# Jadekaninchen
+cd integrations/jadekaninchen
+npm run test:real
+```
+
+`MONDCHAT_E2E_API_BASE` 指向 Biz，Dispatch 网关由 `/api/sessions` 返回。普通 `flutter test` 与 `npm test` 仍只跑无外部依赖的测试。
 
 ## OpenAPI 与前端
 

@@ -97,8 +97,7 @@ public class DispatchPublisher {
             String payloadKey = Base64.getEncoder().encodeToString(payload);
             GroupKey key = new GroupKey(route.grpcTarget(), accountId, payloadKey);
             groups.computeIfAbsent(key, ignored -> new Group(key, payload)).targets
-                    .add(Target.newBuilder().setConnectionId(route.connectionId())
-                            .setExpectedAccountId(Long.toString(accountId)).build());
+                    .add(Target.newBuilder().setConnectionId(route.connectionId()).build());
         }
         for (Group group : groups.values()) {
             push(group.key().target(), accountId, group.payload(), group.targets());
@@ -111,6 +110,7 @@ public class DispatchPublisher {
             PushRequest request = PushRequest.newBuilder()
                     .setServerFrame(com.google.protobuf.ByteString.copyFrom(payload))
                     .addAllTargets(targets)
+                    .setExpectedAccountId(Long.toString(accountId))
                     .build();
             DispatchGrpc.DispatchBlockingStub stub = DispatchGrpc.newBlockingStub(channel)
                     .withDeadlineAfter(properties.timeout().toMillis(), TimeUnit.MILLISECONDS);

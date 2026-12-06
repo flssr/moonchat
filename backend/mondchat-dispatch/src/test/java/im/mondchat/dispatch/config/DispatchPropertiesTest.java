@@ -1,8 +1,9 @@
-package im.mondchat.dispatch;
+package im.mondchat.dispatch.config;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import im.mondchat.dispatch.DispatchTestSupport;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 

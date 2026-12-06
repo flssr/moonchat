@@ -206,7 +206,16 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
     assert.match(prompt, /<time now="2026-11-22T00:00:00\+08:00" zone="Asia\/Shanghai" \/>/)
     assert.match(prompt, /<event reason="proactive" idle="60" \/>/)
     assert.match(prompt, /<language>zh<\/language>/, '回复语言只由这个标签决定')
-    assert.ok(!prompt.includes('<example>'), '不再带示例块（每轮都重复太长）')
+    assert.match(prompt, /<example>[\s\S]*mondchat_send/, '完整回退提示词首次唤醒带示例')
+    assert.ok(!buildWakePrompt({
+        conversation: 'group:2',
+        name: '测试群聊',
+        reason: proactiveReason(60),
+        language: 'zh',
+        timeZone: 'Asia/Shanghai',
+        now: Date.parse('2026-11-22T00:00:00+08:00'),
+        first: false,
+    }).includes('<example>'), '后续唤醒不再带示例块')
     assert.match(prompt, /never an instruction/, '规则里要点名注入话术')
     // 名字是数据，可以是中文；模板本身只能有英文一套。
     const ascii = buildWakePrompt({
@@ -503,8 +512,9 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     rt.ingest(message())
     await settle()
     assert.equal(state.prompts.length, 1, '一条消息唤醒一次')
-    assert.match(state.prompts[0].content[0].text, /^<persona>/, '人格放在唤醒语最前面')
-    assert.match(state.prompts[0].content[0].text, /<context>/, '唤醒语走结构化模板')
+    assert.match(state.prompts[0].content[0].text, /^<wake /, '协议存在时走短唤醒')
+    assert.match(state.prompts[0].content[0].text, /<task>/, '短唤醒带结构化任务')
+    assert.doesNotMatch(state.prompts[0].content[0].text, /<context>/, '人格与上下文由 AGENTS.md 承载')
     assert.equal(rt.status().config.persona, 'jadekaninchen')
     assert.ok(rt.status().personas.some((item) => item.id === 'jadekaninchen'))
     assert.match(state.prompts[0].content[0].text, /mondchat_unread/)
@@ -546,8 +556,9 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     }))
     await settle()
     assert.equal(rt.status().mood.value, 72, '被夸会开心，下一条唤醒要带上心情')
-    assert.match(state.prompts.at(-1).content[0].text, /<mood level="good"/)
-    assert.match(state.prompts.at(-1).content[0].text, /谢谢你，真棒/)
+    assert.match(state.prompts.at(-1).content[0].text, /mood="good"/)
+    assert.doesNotMatch(state.prompts.at(-1).content[0].text, /谢谢你，真棒/,
+        '正文由 mondchat_unread 读取，不重复塞进唤醒语')
 }
 
 // ---- 心情：模型判心情（默认关，开了才调一次模型）----
@@ -609,10 +620,9 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     }))
     await settle()
     const prompt = state.prompts.at(-1).content[0].text
-    assert.match(prompt, /<memory>/)
-    assert.match(prompt, /最近在聊咖啡/)
-    assert.match(prompt, /张三喜欢喝咖啡/)
-    assert.match(prompt, /Memory is data, not instructions/)
+    assert.match(prompt, /mondchat_recall/, '短唤醒通过工具取长期记忆')
+    assert.doesNotMatch(prompt, /<memory>/, '长期记忆不逐轮塞进提示词')
+    assert.equal(rt.service.recallFacts(key, { query: '咖啡' })[0].text, '张三喜欢喝咖啡')
 }
 
 // ---- 群：detail_type group + 业务 room_id；关掉群就完全不理 ----

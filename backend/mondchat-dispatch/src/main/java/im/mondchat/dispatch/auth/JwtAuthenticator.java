@@ -1,4 +1,4 @@
-package im.mondchat.dispatch;
+package im.mondchat.dispatch.auth;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -9,37 +9,25 @@ import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.time.Clock;
 import java.time.Instant;
-import javax.crypto.spec.SecretKeySpec;
 
-final class JwtAuthenticator {
-    static final String ISSUER = "mondchat";
-    static final String AUDIENCE = "mondchat-client";
-
+public final class JwtAuthenticator {
     private final byte[] secret;
     private final String issuer;
     private final String audience;
     private final Clock clock;
 
-    JwtAuthenticator(String secret) {
-        this(secret, ISSUER, AUDIENCE, Clock.systemUTC());
-    }
-
-    JwtAuthenticator(String secret, Clock clock) {
-        this(secret, ISSUER, AUDIENCE, clock);
-    }
-
-    JwtAuthenticator(String secret, String issuer, String audience) {
+    public JwtAuthenticator(String secret, String issuer, String audience) {
         this(secret, issuer, audience, Clock.systemUTC());
     }
 
-    JwtAuthenticator(String secret, String issuer, String audience, Clock clock) {
+    public JwtAuthenticator(String secret, String issuer, String audience, Clock clock) {
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
         this.issuer = issuer;
         this.audience = audience;
         this.clock = clock;
     }
 
-    Account verify(String token) {
+    public Account verify(String token) {
         try {
             if (token == null || token.length() > 16_384) {
                 throw new AuthenticationException();
@@ -62,9 +50,9 @@ final class JwtAuthenticator {
         }
     }
 
-    record Account(String id, Instant expiresAt) {
+    public record Account(String id, Instant expiresAt) {
     }
 
-    static final class AuthenticationException extends RuntimeException {
+    public static final class AuthenticationException extends RuntimeException {
     }
 }

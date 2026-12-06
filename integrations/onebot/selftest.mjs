@@ -59,7 +59,9 @@ await once(wss, 'listening')
 const { port } = wss.address()
 let seenJwt = null
 let heartbeats = 0
+let serverSocketClosed = false
 wss.on('connection', (socket) => {
+    socket.on('close', () => { serverSocketClosed = true })
     socket.on('message', (raw) => {
         const frame = decodeClientFrame(raw)
         if (frame.authenticate) {
@@ -87,12 +89,13 @@ wss.on('connection', (socket) => {
 
 const received = []
 let readyInfo = null
+let closeNotified = 0
 const connection = createDispatchConnection({
     gatewayUrl: `ws://127.0.0.1:${port}`,
     credential: 'jwt-test',
     onMessage: (message) => received.push(message),
     onReady: (info) => { readyInfo = info },
-    onClose: () => {},
+    onClose: () => { closeNotified += 1 },
 })
 await connection.start()
 assert.equal(seenJwt, 'jwt-test')
@@ -106,6 +109,11 @@ assert.equal(typeof received[0].senderId, 'string')
 await new Promise((resolve) => setTimeout(resolve, 1150))
 assert.ok(heartbeats >= 1, 'READY 后按间隔发心跳')
 connection.stop()
+for (let i = 0; i < 50 && !serverSocketClosed; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+}
+assert.equal(serverSocketClosed, true, 'stop() 必须关闭底层 socket')
+assert.equal(closeNotified, 0, '显式 stop 不应触发 onClose')
 wss.close()
 
 // REST 发送切段：每段各自一块，最后一条响应作为结果

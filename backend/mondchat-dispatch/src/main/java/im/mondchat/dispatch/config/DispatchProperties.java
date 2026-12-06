@@ -1,4 +1,4 @@
-package im.mondchat.dispatch;
+package im.mondchat.dispatch.config;
 
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
