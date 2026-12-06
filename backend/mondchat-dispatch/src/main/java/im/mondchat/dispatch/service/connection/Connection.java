@@ -4,6 +4,7 @@ import im.mondchat.dispatch.auth.JwtAuthenticator;
 import im.mondchat.dispatch.repository.route.ConnectionRoute;
 import im.mondchat.dispatch.repository.route.ConnectionRouteRepository;
 import im.mondchat.dispatch.service.NodeState;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -17,6 +18,7 @@ import org.slf4j.LoggerFactory;
 
 public final class Connection {
     private static final Logger log = LoggerFactory.getLogger(Connection.class);
+    private static final long TYPING_INTERVAL_NANOS = Duration.ofSeconds(1).toNanos();
 
     public enum Lifecycle {
         AUTHENTICATING, REGISTERING, READY, CLOSING, CLOSED
@@ -45,6 +47,7 @@ public final class Connection {
     private volatile ConnectionExecutor.ScheduledTask leaseDeadlineTask;
     private volatile ConnectionExecutor.ScheduledTask unwritableTask;
     private volatile ConnectionExecutor.ScheduledTask idleTask;
+    private volatile long lastTypingNanos = System.nanoTime() - TYPING_INTERVAL_NANOS;
 
     Connection(UUID connectionId, ConnectionPolicy policy, JwtAuthenticator jwt,
             ConnectionRouteRepository routes, NodeState nodeState, ConnectionTransport transport,
@@ -112,6 +115,44 @@ public final class Connection {
                 policy.grpcTarget());
         routes.register(route, policy.leaseTtlSeconds(), policy.registrationTimeout())
                 .whenComplete((registered, error) -> onExecutor(() -> registrationFinished(registered, error)));
+    }
+
+    /** 输入状态是纯提示：不可写、执行器拒绝或写失败都只丢弃，不因此关闭聊天连接。 */
+    public CompletableFuture<Boolean> pushEphemeral(String expectedAccountId, byte[] serverFrame) {
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        if (executor.isShuttingDown()) {
+            result.complete(false);
+            return result;
+        }
+        try {
+            executor.execute(() -> {
+                if (!isReadyFor(expectedAccountId) || !transport.isWritable()) {
+                    result.complete(false);
+                    return;
+                }
+                try {
+                    transport.sendServerFrame(serverFrame).whenComplete((sent, error) ->
+                            onExecutor(() -> ephemeralFinished(result, sent, error)));
+                } catch (RuntimeException e) {
+                    result.complete(false);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            result.complete(false);
+        }
+        return result;
+    }
+
+    public boolean allowTyping() {
+        if (lifecycle.get() != Lifecycle.READY) {
+            return false;
+        }
+        long now = System.nanoTime();
+        if (now - lastTypingNanos < TYPING_INTERVAL_NANOS) {
+            return false;
+        }
+        lastTypingNanos = now;
+        return true;
     }
 
     public CompletableFuture<Boolean> push(String expectedAccountId, byte[] serverFrame) {
@@ -210,6 +251,13 @@ public final class Connection {
             scheduleRenewal();
             scheduleIdleCheck();
         }
+    }
+
+    private void ephemeralFinished(CompletableFuture<Boolean> result, Boolean sent, Throwable error) {
+        if (error != null || !Boolean.TRUE.equals(sent)) {
+            log.debug("WS typing write dropped, connection {}: {}", connectionId, error);
+        }
+        result.complete(error == null && Boolean.TRUE.equals(sent));
     }
 
     private void pushFinished(CompletableFuture<Boolean> result, Boolean sent, Throwable error) {

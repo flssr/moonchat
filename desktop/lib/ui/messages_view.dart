@@ -246,6 +246,7 @@ class _MessagesViewState extends State<MessagesView> {
   /// 输入框变化：更新草稿、群聊里的 @ 候选。
   void _onComposerChanged(Conversation conv, String value) {
     widget.state.setDraft(conv.key, value);
+    widget.state.noteTyping(conv);
     setState(() {
       _mentionQuery = conv.isRoom ? _mentionPrefix(_draftFor(conv.key)) : null;
     });
@@ -352,6 +353,8 @@ class _MessagesViewState extends State<MessagesView> {
     final Conversation? active = widget.state.activeConversationKey == null
         ? null
         : widget.state.conversationOf(widget.state.activeConversationKey!);
+    final bool typing =
+        active != null && !active.isRoom && widget.state.isTyping(active.key);
 
     return Row(
       children: <Widget>[
@@ -790,7 +793,9 @@ class _MessagesViewState extends State<MessagesView> {
                                 ),
                               ),
                               Text(
-                                active.isRoom
+                                typing
+                                    ? context.tr('对方正在输入…')
+                                    : active.isRoom
                                     ? (active.memberCount == null
                                           ? context.tr('群聊')
                                           : trArgs(
@@ -801,7 +806,10 @@ class _MessagesViewState extends State<MessagesView> {
                                               },
                                             ))
                                     : context.tr('私聊'),
-                                style: TextStyle(fontSize: 11, color: p.ink3),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: typing ? p.accent : p.ink3,
+                                ),
                               ),
                             ],
                           ),

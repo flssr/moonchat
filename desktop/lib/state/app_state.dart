@@ -102,12 +102,14 @@ class AppState extends ChangeNotifier {
     SessionStore? session,
     MessageNotifier? notifier,
     MessageCacheStore? cache,
+    DateTime Function()? now,
   })  : api = api ?? ApiClient(),
         dispatch = dispatch ?? createDispatchChannel(),
         _store = store ?? createSettingsStore(),
         _session = session ?? createSessionStore(),
         _notifier = notifier ?? const NoopNotifier(),
-        _cache = cache ?? const NoopMessageCacheStore() {
+        _cache = cache ?? const NoopMessageCacheStore(),
+        _now = now ?? DateTime.now {
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
     this.api.onUnauthenticated = logout;
     avatars = _store.loadAvatars();
@@ -117,6 +119,7 @@ class AppState extends ChangeNotifier {
   final DispatchChannel dispatch;
   final MessageNotifier _notifier;
   final MessageCacheStore _cache;
+  final DateTime Function() _now;
   Timer? _cacheTimer;
 
   /// 收到消息时的通知开关（设置页）；未读与列表预览不受它影响。
@@ -136,6 +139,20 @@ class AppState extends ChangeNotifier {
 
   final Set<String> _pendingReadReports = <String>{};
   Timer? _readTimer;
+
+  // —— 对方正在输入（仅私聊） ——
+  /// 已读上报成功后只有 2 秒能启动；启动后持续输入按 [_typingSendInterval] 续期。
+  static const Duration _typingStartWindow = Duration(seconds: 2);
+  static const Duration _typingSendInterval = Duration(seconds: 2);
+  static const Duration _typingIdle = Duration(seconds: 5);
+  static const Duration _typingDefaultTtl = Duration(seconds: 5);
+
+  final Map<String, DateTime> _typingWindowUntil = <String, DateTime>{};
+  final Set<String> _typingSessions = <String>{};
+  final Map<String, DateTime> _typingLastSent = <String, DateTime>{};
+  final Map<String, Timer> _typingSessionTimers = <String, Timer>{};
+  final Map<String, DateTime> _incomingTypingUntil = <String, DateTime>{};
+  final Map<String, Timer> _incomingTypingTimers = <String, Timer>{};
 
   /// READY 后先缓冲事件，快照落地后再归并；溢出就关连接、重连重新同步。
   final List<_SyncEvent> _syncBuffer = <_SyncEvent>[];
@@ -282,6 +299,10 @@ class AppState extends ChangeNotifier {
   }
 
   void selectConversation(String? key) {
+    final String? previous = activeConversationKey;
+    if (previous != null && previous != key) {
+      _endTypingSession(previous);
+    }
     view = 'messages';
     activeConversationKey = key;
     if (key != null) {
@@ -304,6 +325,12 @@ class AppState extends ChangeNotifier {
   }
 
   int unreadFor(String key) => _states[key]?.unreadCount ?? 0;
+
+  /// 仅私聊使用；过期后即使清理定时器还没跑，也不再显示。
+  bool isTyping(String key) {
+    final DateTime? until = _incomingTypingUntil[key];
+    return until != null && _now().isBefore(until);
+  }
 
   bool isMentioned(String key) => _mentioned.contains(key);
 
@@ -385,6 +412,9 @@ class AppState extends ChangeNotifier {
   void _hideBlockedConversation(int accountId) {
     final String key = 'dm:$accountId';
     _states.remove(key);
+    _typingWindowUntil.remove(key);
+    _endTypingSession(key);
+    _clearIncomingTyping(key);
     if (activeConversationKey == key) {
       activeConversationKey = null;
     }
@@ -656,6 +686,7 @@ class AppState extends ChangeNotifier {
     _welcomeRetryTimer = null;
     _pendingReadReports.clear();
     _stopSync();
+    _clearTypingState();
     _states.clear();
     // 上一个账号的草稿、会话标题与黑名单不能带进新账号：缓存会按账号各自恢复。
     _drafts.clear();
@@ -882,6 +913,7 @@ class AppState extends ChangeNotifier {
           onReady: _onDispatchReady,
           onMessage: _onDispatchMessage,
           onRead: _onDispatchRead,
+          onTyping: _onDispatchTyping,
           onClosed: _onDispatchClosed,
           onProtocolError: (String code) => debugPrint('Dispatch 协议错误：$code'),
         ),
@@ -910,6 +942,7 @@ class AppState extends ChangeNotifier {
     }
     realtimeUp = false;
     _stopSync();
+    _clearTypingState();
     notifyListeners();
     _scheduleReconnect();
   }
@@ -1102,6 +1135,9 @@ class AppState extends ChangeNotifier {
     if (_disposed) {
       return;
     }
+    if (message.senderId != (account?.accountId ?? 0)) {
+      _clearIncomingTyping(message.conversationKey);
+    }
     if (_syncing) {
       _bufferSync(_SyncMessage(message));
       return;
@@ -1127,6 +1163,75 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  void _onDispatchTyping(TypingEvent event) {
+    if (_disposed || event.senderId == (account?.accountId ?? 0)) {
+      return;
+    }
+    // 服务端只做本节点转发，不校验关系；接收端只认当前好友，挡住伪装的非好友。
+    if (_blocked.contains(event.senderId) ||
+        !friends.any((Friendship f) => f.peerAccountId == event.senderId)) {
+      return;
+    }
+    final String key = event.conversationKey;
+    if (event.sentAt != null && _hasMessageAtOrAfter(key, event.senderId, event.sentAt!)) {
+      return;
+    }
+    final int ttlMs = event.expiresInMs > 0
+        ? event.expiresInMs
+        : _typingDefaultTtl.inMilliseconds;
+    final Duration ttl = Duration(milliseconds: ttlMs);
+    _incomingTypingUntil[key] = _now().add(ttl);
+    _incomingTypingTimers.remove(key)?.cancel();
+    _incomingTypingTimers[key] = Timer(ttl, () {
+      _incomingTypingUntil.remove(key);
+      _incomingTypingTimers.remove(key);
+      if (!_disposed) {
+        notifyListeners();
+      }
+    });
+    notifyListeners();
+  }
+
+  bool _hasMessageAtOrAfter(String key, int senderId, DateTime sentAt) {
+    final List<ChatMessage>? list = _messages[key];
+    if (list != null) {
+      for (int i = list.length - 1; i >= 0; i--) {
+        final ChatMessage message = list[i];
+        if (message.senderAccountId == senderId && !message.sentAt.isBefore(sentAt)) {
+          return true;
+        }
+      }
+    }
+    final MessageRecord? latest = _states[key]?.latestMessage;
+    return latest != null &&
+        latest.senderId == senderId &&
+        latest.sentAt != null &&
+        !latest.sentAt!.isBefore(sentAt);
+  }
+
+  void _clearIncomingTyping(String key) {
+    final bool removed = _incomingTypingUntil.remove(key) != null;
+    _incomingTypingTimers.remove(key)?.cancel();
+    if (removed) {
+      notifyListeners();
+    }
+  }
+
+  void _clearTypingState() {
+    for (final Timer timer in <Timer>[
+      ..._typingSessionTimers.values,
+      ..._incomingTypingTimers.values,
+    ]) {
+      timer.cancel();
+    }
+    _typingWindowUntil.clear();
+    _typingSessions.clear();
+    _typingLastSent.clear();
+    _typingSessionTimers.clear();
+    _incomingTypingUntil.clear();
+    _incomingTypingTimers.clear();
+  }
+
   void _bufferSync(_SyncEvent event) {
     if (_syncBuffer.length >= _syncBufferLimit) {
       unawaited(_restartConnection());
@@ -1141,6 +1246,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     _stopSync();
+    _clearTypingState();
     await dispatch.disconnect();
     realtimeUp = false;
     _reconnectAttempt = 0;
@@ -1407,6 +1513,11 @@ class AppState extends ChangeNotifier {
         readMessageId: target.serverIdText!,
       );
       _applyReadState(next);
+      if (state.conversationType == 'dm' &&
+          state.unreadCount > 0 &&
+          next.readSeq > state.readSeq) {
+        _typingWindowUntil[key] = _now().add(_typingStartWindow);
+      }
     } catch (_) {
       // 已读不是聊天主路径；失败保留角标，下次再报。
     }
@@ -1475,6 +1586,7 @@ class AppState extends ChangeNotifier {
     _mentioned.clear();
     _pendingReadReports.clear();
     _stopSync();
+    _clearTypingState();
     _stopPolling();
     _session.clear();
     unawaited(dispatch.disconnect());
@@ -1994,12 +2106,55 @@ class AppState extends ChangeNotifier {
 
   // —— 发言 ——
 
+  /// 输入框变化时调用。只有私聊、且已读上报成功后的 2 秒内开始输入才启动；
+  /// 启动后持续输入每 2 秒续一帧，停止输入 5 秒后会话失效。
+  void noteTyping(Conversation conv) {
+    if (conv.isRoom) {
+      return;
+    }
+    final String key = conv.key;
+    if (draftFor(key).trim().isEmpty) {
+      _endTypingSession(key);
+      return;
+    }
+    if (!friends.any((Friendship f) => f.peerAccountId == conv.targetId)) {
+      return;
+    }
+    final DateTime now = _now();
+    if (!_typingSessions.contains(key)) {
+      final DateTime? deadline = _typingWindowUntil[key];
+      if (deadline == null || now.isAfter(deadline)) {
+        return;
+      }
+      _typingSessions.add(key);
+    }
+    _typingSessionTimers.remove(key)?.cancel();
+    _typingSessionTimers[key] = Timer(_typingIdle, () {
+      _typingSessions.remove(key);
+      _typingLastSent.remove(key);
+      _typingSessionTimers.remove(key);
+    });
+    final DateTime? last = _typingLastSent[key];
+    if (last != null && now.difference(last) < _typingSendInterval) {
+      return;
+    }
+    _typingLastSent[key] = now;
+    dispatch.sendTyping('${conv.targetId}');
+  }
+
+  void _endTypingSession(String key) {
+    _typingSessions.remove(key);
+    _typingLastSent.remove(key);
+    _typingSessionTimers.remove(key)?.cancel();
+  }
+
   /// 本地先插「发送中」，REST 返回已提交消息后落定；失败保留正文可重试。
   Future<void> sendMessage(Conversation conv, String text) async {
     final String body = text.trim();
     if (body.isEmpty) {
       return;
     }
+    _endTypingSession(conv.key);
     _drafts.remove(conv.key);
     final int stamp = DateTime.now().microsecondsSinceEpoch;
     final ChatMessage local = ChatMessage(
@@ -2129,6 +2284,7 @@ class AppState extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _welcomeRetryTimer?.cancel();
     _stopSync();
+    _clearTypingState();
     _stopPolling();
     flushCache();
     // 先摘掉回调再关连接：晚到的 401 或推送不能对已 dispose 的 notifier 调 notifyListeners。

@@ -1,6 +1,6 @@
 # Dispatch 客户端接入
 
-客户端通过 Biz 换取登录 JWT 与网关地址，通过 Dispatch `/im` 接收实时事件。业务写入仍走 Biz REST，WS 不提供发消息、建群、历史或已读入口。
+客户端通过 Biz 换取登录 JWT 与网关地址，通过 Dispatch `/im` 接收实时事件。业务写入仍走 Biz REST，WS 不提供发消息、建群、历史或已读入口；唯一例外是私聊输入状态，它是瞬时提示，不写业务数据。
 
 ## 1. 获取接入凭据
 
@@ -63,7 +63,7 @@ Ready {
 READY 回调必须同步执行：
 
 1. 把本地状态切到 `SYNCING`。
-2. 开始缓冲 `MessageCreated` 与 `ConversationRead`。
+2. 开始缓冲 `MessageCreated` 与 `ConversationRead`；`Typing` 不缓冲，收到即按 TTL 处理。
 3. 请求 `GET /api/conversations/unread-snapshot`。
 4. 按 [Dispatch 同步契约](./dispatch-sync.md) 应用快照和缓冲。
 
@@ -77,12 +77,17 @@ READY 回调必须同步执行：
 ClientFrame { heartbeat {} }
 ```
 
-服务端回 `HeartbeatAck`。READY 后除心跳外没有常规上行。
+服务端回 `HeartbeatAck`。READY 后除心跳外，唯一常规上行是私聊输入状态：
+
+```text
+ClientFrame { typing { peer_account_id: "<对端账号 id>" } }
+```
 
 下行事件：
 
 - `MessageCreated`：实时消息，含 `conversation_type`/`conversation_ref` 路由元数据和 `unread_delta`。
 - `ConversationRead`：完整 `ConversationState`，按同步契约整体替换。
+- `Typing`：私聊输入状态，含 `sender_id`、`sent_at` 和 `expires_in_ms`；用 `dm:{sender_id}` 定位会话。
 - `ProtocolError`：可选；收到后按关闭码断开并重连。
 
 `conversation_ref` 在私聊里是**对端账号 id**，群里是**群 id**；用它调历史/已读接口。`conversation_id` 是内部身份，不用于拼 REST 路径。
@@ -118,6 +123,8 @@ Content-Type: application/json
 
 `type` 为 `dm`/`room`，`ref` 取事件或快照里的 `conversation_ref`。所有 id 与序号按十进制字符串解析，避免 JavaScript int64 精度问题。
 
+输入状态不走 REST：已读上报成功后的 2 秒内开始输入才启动，启动后每 2 秒最多发一帧；接收端按 `expires_in_ms` 显示，收到消息或断线立即清除。
+
 ## 6. 重连
 
 - 使用退避加 jitter，不要固定间隔猛重连。
@@ -131,4 +138,5 @@ Content-Type: application/json
 - READY 前不展示实时消息，READY 后先同步再 LIVE。
 - 心跳能收到 ACK；JWT 过期或服务端关闭后能重新取凭据并重连。
 - 快照与事件按版本规则整体替换，不出现 `read_seq > latest_seq`。
-- 发送、历史、已读只走 `/api`，WS 只收发认证、心跳与实时事件。
+- 发送、历史、已读只走 `/api`；WS 收发认证、心跳、实时事件与私聊输入状态信号。
+- 输入状态只在已读后的 2 秒窗口内启动，消息到达或 TTL 到期后消失。

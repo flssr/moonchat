@@ -7,7 +7,7 @@ Windows 客户端按本契约归并快照与实时事件。所有 `message_id`�
 READY 回调必须同步完成：
 
 1. 进入 `SYNCING`。
-2. 启动有界实时事件缓冲。
+2. 启动有界实时事件缓冲，只缓冲 `MessageCreated` 与 `ConversationRead`。
 3. 请求 `GET /api/conversations/unread-snapshot`。
 
 SYNC 基线取已提交基线，不能被缓冲事件推进。重试保留原缓冲并继续追加；缓冲溢出关闭 WS，重连重新同步，不能清空后冒充同一次 SYNC。
@@ -27,6 +27,10 @@ SYNC 基线取已提交基线，不能被缓冲事件推进。重试保留原缓
 - `conv_seq > latest_seq + 1`：不先应用增量，保持/进入 SYNCING，用快照与 `after_seq` 修复缺口。
 
 普通历史翻页只 upsert UI，不改变未读、不上报已读、不弹桌面通知。
+
+## 输入状态
+
+`Typing` 是私聊瞬时提示，不带 `conv_seq`，不进入 `ConversationState`、未读、历史或 SYNC 缓冲。收到后按 `expires_in_ms` 显示，并用 `sent_at` 丢弃消息之后的迟到事件；发送者的消息到达、连接关闭或登出时清除。它不参与缺口判断，也不触发补拉。
 
 ## 退出 SYNC
 

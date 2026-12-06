@@ -28,7 +28,7 @@
 | 已读 | `POST /api/conversations/{type}/{id}/read`，返回完整 `ConversationState` |
 | 未读快照 | `GET /api/conversations/unread-snapshot` |
 
-消息、历史、已读与未读状态由 Biz 提供；WS 只承载实时下行与心跳，不提供业务入口。完整路径、字段与响应以控制器、DTO 和 `/v3/api-docs` 为准，不做提交到仓库的手写副本。
+消息、历史、已读与未读状态由 Biz 提供；WS 承载实时下行、心跳与私聊输入状态上行，不提供消息/群/历史/已读等业务入口。输入状态不写 PG、不进未读，只在本 Dispatch 节点转发。完整路径、字段与响应以控制器、DTO 和 `/v3/api-docs` 为准，不做提交到仓库的手写副本。
 
 ## 通用行为
 
