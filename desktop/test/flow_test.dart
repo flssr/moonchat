@@ -1542,19 +1542,25 @@ void main() {
     expect(copied ?? '', contains('第二条'));
     expect(copied ?? '', contains('第三条'));
 
-    // 空白处右键也有菜单；没选中内容时不出现「复制」。
+    // 空白处右键：没选中内容时什么都不弹（不再有孤零零的「全选」）。
     final Rect listRect = tester.getRect(find.byType(ListView).last);
     final Offset blank = Offset(listRect.left + 4, listRect.center.dy);
     await tester.tapAt(blank, buttons: kSecondaryMouseButton);
     await _pumpFrames(tester, 10);
-    expect(find.text('全选'), findsOneWidget, reason: '右键空白处应弹出菜单');
+    expect(find.text('全选'), findsNothing);
     expect(find.text('复制'), findsNothing);
 
-    // 全选之后在空白处「复制」：拿到的是整场会话，不只是某一条。
+    // 气泡上「全选」之后，空白处右键只给「复制」，拿到的仍是整场会话。
+    await tester.tapAt(
+      tester.getCenter(find.text('第三条').last),
+      buttons: kSecondaryMouseButton,
+    );
+    await _pumpFrames(tester, 10);
     await tester.tap(find.text('全选'));
     await _pumpFrames(tester, 6);
     await tester.tapAt(blank, buttons: kSecondaryMouseButton);
     await _pumpFrames(tester, 10);
+    expect(find.text('全选'), findsNothing, reason: '空白处不再出「全选」');
     expect(
       tester
           .widget<SelectableRegion>(find.byType(SelectableRegion).first)

@@ -1062,17 +1062,20 @@ class _MessageListState extends State<_MessageList> {
     }
   }
 
-  /// 右键菜单：气泡上和空白处共用。全选永远可用；转发、回复只有点中消息时才有，
-  /// 复制优先复制选中的正文（这样「全选」之后复制拿到的是整场会话）。
+  /// 右键菜单：气泡上有全选 / 复制 / 转发 / 回复；空白处只在有选中正文时给「复制」，
+  /// 没选中就什么都不弹。「复制」优先复制选中的正文。
   Future<void> _menu(BuildContext context, ChatMessage? m, Offset at) async {
     final OverlayState? overlay = Overlay.maybeOf(context);
     if (overlay == null) {
       return;
     }
-    final RenderBox box = overlay.context.findRenderObject() as RenderBox;
     final String picked = _selected ?? '';
-    final String copyText = picked.isNotEmpty ? picked : (m?.text ?? '');
-    final String? choice = await showMenu<String>(
+    // 空白处没有选中内容：不出菜单。
+    if (m == null && picked.isEmpty) {
+      return;
+    }
+    final RenderBox box = overlay.context.findRenderObject() as RenderBox;
+    final String copyText = picked.isNotEmpty ? picked : (m?.text ?? '');    final String? choice = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(
         at & const Size(40, 40),
@@ -1086,10 +1089,14 @@ class _MessageListState extends State<_MessageList> {
         side: BorderSide(color: context.moon.line),
       ),
       items: <PopupMenuEntry<String>>[
-        PopupMenuItem<String>(
-          value: 'selectAll',
-          child: Text(context.tr('全选'), style: const TextStyle(fontSize: 12.5)),
-        ),
+        if (m != null)
+          PopupMenuItem<String>(
+            value: 'selectAll',
+            child: Text(
+              context.tr('全选'),
+              style: const TextStyle(fontSize: 12.5),
+            ),
+          ),
         if (copyText.isNotEmpty)
           PopupMenuItem<String>(
             value: 'copy',
