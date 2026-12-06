@@ -97,6 +97,21 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
     int ensureState(@Param("accountId") long accountId, @Param("conversationId") long conversationId,
             @Param("visibilityStartSeq") long visibilityStartSeq);
 
+    @Insert("""
+            <script>
+            insert into account_conversation_state
+                (account_id, conversation_id, read_seq, visibility_start_seq)
+            values
+            <foreach collection="accountIds" item="accountId" separator=",">
+                (#{accountId}, #{conversationId}, 0, #{visibilityStartSeq})
+            </foreach>
+            on conflict (account_id, conversation_id) do nothing
+            </script>
+            """)
+    int ensureStates(@Param("accountIds") List<Long> accountIds,
+            @Param("conversationId") long conversationId,
+            @Param("visibilityStartSeq") long visibilityStartSeq);
+
     @Update("""
             update account_conversation_state s
                set visibility_start_seq = c.last_seq + 1

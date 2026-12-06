@@ -71,7 +71,8 @@ public class DispatchConfiguration {
     DispatchGrpcEndpoint dispatchGrpcEndpoint(@Lazy NodeState nodeState, LocalPushService localPush,
             ConnectionRegistry registry, DispatchProperties properties) {
         return new DispatchGrpcEndpoint(nodeState, localPush, registry,
-                properties.maxTargets(), properties.maxPushBytes());
+                properties.maxTargets(), properties.maxPushBytes(),
+                properties.maxBatchRequests(), properties.maxBatchBytes(), properties.maxBatchTargets());
     }
 
     @Bean

@@ -117,6 +117,17 @@ void main() {
       readMessageId: message.messageId,
     );
     expect(read.readSeq, greaterThanOrEqualTo(message.convSeq));
+
+    final Room room = await api.createRoom(
+      token: firstLogin.token,
+      name: 'e2e-${suffix.substring(suffix.length - 8)}',
+    );
+    await api.addMember(
+      token: firstLogin.token,
+      roomId: room.roomId,
+      accountId: second.accountId,
+    );
+    expect(await api.roomMemberCount(token: secondLogin.token, roomId: room.roomId), 2);
   }, skip: skip, timeout: const Timeout(Duration(seconds: 60)));
 
   test('客户端创建并删除 agent：真实 Biz 硬删账号与密钥、保留消息历史', () async {

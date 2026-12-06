@@ -220,6 +220,7 @@ class AppState extends ChangeNotifier {
   List<Room> rooms = const <Room>[];
 
   final Map<int, Paged<RoomMember>> _members = <int, Paged<RoomMember>>{};
+  final Map<int, int> _roomMemberCounts = <int, int>{};
   final Map<String, List<ChatMessage>> _messages = <String, List<ChatMessage>>{};
 
   Timer? _renewTimer;
@@ -258,6 +259,12 @@ class AppState extends ChangeNotifier {
       _historyFailed.remove(key);
       if (unreadFor(key) > 0) {
         _scheduleReadReport(key);
+      }
+      if (key.startsWith('room:')) {
+        final int? roomId = int.tryParse(key.substring('room:'.length));
+        if (roomId != null) {
+          unawaited(loadRoomMemberCount(roomId));
+        }
       }
     }
     notifyListeners();
@@ -427,6 +434,9 @@ class AppState extends ChangeNotifier {
 
   Paged<RoomMember>? membersOf(int roomId) => _members[roomId];
 
+  int? roomMemberCountOf(int roomId) =>
+      _roomMemberCounts[roomId] ?? _members[roomId]?.total;
+
   Profile? profileOf(int accountId) => _profiles[accountId];
 
   RoomDetail? roomOf(int roomId) => _roomDetails[roomId];
@@ -444,8 +454,27 @@ class AppState extends ChangeNotifier {
   Future<RoomDetail> loadRoom(int roomId) async {
     final RoomDetail d = await api.room(token: loginToken!, roomId: roomId);
     _roomDetails[roomId] = d;
+    _roomMemberCounts[roomId] = d.memberCount;
     notifyListeners();
     return d;
+  }
+
+  /// 聊天页轻量刷新群人数；失败保留旧值，不阻塞会话打开。
+  Future<void> loadRoomMemberCount(int roomId) async {
+    final String? token = loginToken;
+    if (token == null) {
+      return;
+    }
+    try {
+      final int count = await api.roomMemberCount(token: token, roomId: roomId);
+      if (loginToken != token) {
+        return;
+      }
+      _roomMemberCounts[roomId] = count;
+      notifyListeners();
+    } on ApiException {
+      // 人数是增强信息；下次打开或轮询再试。
+    }
   }
 
   List<ChatMessage> messagesOf(String key) => _messages[key] ?? const <ChatMessage>[];
@@ -463,7 +492,7 @@ class AppState extends ChangeNotifier {
           targetId: r.roomId,
           title: r.name,
           ownerAccountId: r.ownerAccountId,
-          memberCount: _members[r.roomId]?.total,
+          memberCount: roomMemberCountOf(r.roomId),
         ),
     ];
     // 删好友后历史私聊仍然保留：被删的一方不会收到通知，下一次刷新好友列表后就靠
@@ -1409,6 +1438,7 @@ class AppState extends ChangeNotifier {
     pending = const <Friendship>[];
     rooms = const <Room>[];
     _members.clear();
+    _roomMemberCounts.clear();
     _messages.clear();
     _profiles.clear();
     _roomDetails.clear();
@@ -1535,6 +1565,13 @@ class AppState extends ChangeNotifier {
     if (!isReady || switching || token == null) {
       return;
     }
+    final String? active = activeConversationKey;
+    if (active != null && active.startsWith('room:')) {
+      final int? roomId = int.tryParse(active.substring('room:'.length));
+      if (roomId != null) {
+        unawaited(loadRoomMemberCount(roomId));
+      }
+    }
     try {
       final List<Object> results = await Future.wait(<Future<Object>>[
         api.friendships(token: token, status: 'accepted'),
@@ -1599,6 +1636,7 @@ class AppState extends ChangeNotifier {
       _credentialTimer?.cancel();
       flushCache();
       _members.clear();
+      _roomMemberCounts.clear();
       _messages.clear();
       _profiles.clear();
       _roomDetails.clear();
@@ -1877,6 +1915,7 @@ class AppState extends ChangeNotifier {
       activeConversationKey = null;
     }
     _members.remove(roomId);
+    _roomMemberCounts.remove(roomId);
     _roomDetails.remove(roomId);
     // 会话行没了以后没有入口能把它清零，角标会一直挂在导航栏上。
     _states.remove('room:$roomId');
@@ -1895,6 +1934,7 @@ class AppState extends ChangeNotifier {
     }
     final Paged<RoomMember> page = await api.members(token: loginToken!, roomId: roomId);
     _members[roomId] = page;
+    _roomMemberCounts[roomId] = page.total;
     _syncAvatars(page.items.map((RoomMember m) => (m.accountId, m.avatar)));
     // 视图读 `membersOf`，不通知的话它要等下一次无关的状态变化才会看到这批成员。
     notifyListeners();

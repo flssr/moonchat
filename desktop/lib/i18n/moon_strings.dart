@@ -297,6 +297,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '撤回': 'Recall',
     '已撤回': 'Recalled',
     '黑名单最多 100 人': 'The blocklist is limited to 100 people.',
+    '群最多 200 人': 'Groups are limited to 200 members.',
     '状态已经变了，刷新后再试': 'State changed; refresh and retry.',
     // 星座
     '白羊座': 'Aries',
@@ -595,6 +596,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '撤回': '撤回',
     '已撤回': '撤回済み',
     '黑名单最多 100 人': 'ブロックリストは最大100人です',
+    '群最多 200 人': 'グループは最大200人です',
     '状态已经变了，刷新后再试': '状態が変わりました。更新して再試行。',
     // 星座
     '白羊座': '牡羊座',
@@ -904,6 +906,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '撤回': 'Zurückziehen',
     '已撤回': 'Zurückgezogen',
     '黑名单最多 100 人': 'Die Sperrliste ist auf 100 Personen begrenzt.',
+    '群最多 200 人': 'Gruppen sind auf 200 Mitglieder begrenzt.',
     '状态已经变了，刷新后再试': 'Status geändert; aktualisieren und erneut versuchen.',
     // Sternzeichen
     '白羊座': 'Widder',

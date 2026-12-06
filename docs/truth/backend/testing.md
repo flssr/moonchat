@@ -7,9 +7,11 @@
 - READY 顺序：REGISTERING 返回 `MISSING`，READY 是第一条业务帧。
 - 注册/关闭竞态：认证、注册、READY 各时点关闭或 draining，不出现关闭后 READY，也不让旧清理影响新连接。
 - 租约：续期返回 0、Redis 故障、offload 拒绝均在 `lease_deadline` 前关闭；续期不重建路由。
+- 空闲回收：连接超过 `3 × heartbeat-interval` 没有成功解码的入站帧时关闭；任意认证或心跳帧都会重置计时。
 - 跨账号隔离：篡改 route/account/target 时 Biz 与 Dispatch 两层都阻断。
 - 账号级 payload：发送者 delta=0，其他接收人 delta=1；已读事件不跨账号。
 - 提交边界：队列满、执行器关闭、Redis/gRPC 超时时已提交 REST 仍成功，PG 数据正确。
+- 批量推送：`PushBatch` 保持每个条目单账号、单 payload；整批超限或任一条非法整批拒绝，超时只关闭未完成的连接。
 - 慢连接：无无界出站增长、无 `.sync()`，超限关闭。
 - 安全与关闭：非法 JWT、超大帧、重复认证按协议关闭；draining 全过程有超时界。
 - 依赖约束：ArchUnit 约束主源码分层，`service` 不依赖 access/runtime/config、Netty/gRPC/Reactor/Protobuf/Spring Data Redis 或生成 proto；生成类型只在 `access..`；Runtime 不被下层注入。
@@ -22,7 +24,10 @@
 - 完整 `ConversationState` 来自同一 SQL/快照，`read_seq <= latest_seq`。
 - `visibility_start_seq > 1`、无可见历史、`latest_message` 为空时不产生虚假缺口。
 - 批量未读快照、`before_seq`/`after_seq` 历史、已读校验与只前进。
+- 群消息在发送事务内为全部成员批量建立 `account_conversation_state`。
+- 群人数接口要求有效成员，返回当前 `room_member` 有效行数。
 - 路由 hash 缺失的精确索引清理、账号/target 篡改阻断、按账号构造事件 payload。
+- 批量路由查询按账号返回，错误 connectionId 只从当前账号索引移除。
 
 客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标与 `conv_seq` 跳档收敛；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
 

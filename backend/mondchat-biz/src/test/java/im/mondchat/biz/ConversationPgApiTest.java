@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import im.mondchat.biz.config.DispatchProperties;
 import im.mondchat.biz.dto.message.MessageResponses;
+import im.mondchat.biz.mapper.message.ConversationMapper;
 import im.mondchat.biz.service.dispatch.DispatchFrames;
 import im.mondchat.biz.service.dispatch.DispatchPublisher;
 import im.mondchat.common.ws.ConversationRead;
@@ -38,6 +39,9 @@ class ConversationPgApiTest extends ApiTestSupport {
 
     @Autowired
     DispatchProperties dispatchProperties;
+
+    @Autowired
+    ConversationMapper conversationMapper;
 
     @Test
     void 并发序号唯一且插入失败回滚不留下空洞() throws Exception {
@@ -75,6 +79,20 @@ class ConversationPgApiTest extends ApiTestSupport {
                 Long.class, roomId)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("select last_seq from conversation where type='room' and room_id=?",
                 Long.class, roomId)).isEqualTo(2L);
+    }
+
+    @Test
+    void 批量写入成员会话状态且重复执行幂等() {
+        Long conversationId = jdbc.queryForObject("""
+                insert into conversation (type, room_id) values ('room', ?) returning id
+                """, Long.class, 9_100_000_001L);
+        List<Long> accounts = List.of(9_000_000_001L, 9_000_000_002L);
+
+        assertThat(conversationMapper.ensureStates(accounts, conversationId, 1)).isEqualTo(2);
+        assertThat(conversationMapper.ensureStates(accounts, conversationId, 1)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from account_conversation_state where conversation_id = ?
+                """, Long.class, conversationId)).isEqualTo(2L);
     }
 
     @Test

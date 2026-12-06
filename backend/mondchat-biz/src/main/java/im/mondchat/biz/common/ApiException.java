@@ -71,6 +71,11 @@ public class ApiException extends RuntimeException {
         return new ApiException("owner_cannot_leave", HttpStatus.CONFLICT, "群主不能退群，V1 也不能转让群", null);
     }
 
+    /** 群有效成员达到 200 人（含群主）：与普通状态冲突分开，客户端按 code 提示。 */
+    public static ApiException roomFull() {
+        return new ApiException("room_full", HttpStatus.CONFLICT, "群最多 200 人", null);
+    }
+
     /** 注销会留下无群主群；V1 没有转让或解散能力，只能拒绝。 */
     public static ApiException ownerCannotDeleteAccount() {
         return new ApiException("owner_cannot_delete_account", HttpStatus.CONFLICT,

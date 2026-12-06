@@ -222,6 +222,41 @@ class ConnectionTest {
         assertEquals(Connection.Lifecycle.CLOSED, fixture.connection.lifecycle());
     }
 
+    @Test
+    void idleConnectionClosesAfterThreeHeartbeats() throws Exception {
+        Fixture fixture = new Fixture(DispatchTestSupport.validToken(),
+                DispatchTestSupport.connectionPolicy(Duration.ofMillis(500), Duration.ofSeconds(10), 1024));
+        fixture.finishReady();
+
+        Thread.sleep(1700);
+        fixture.executor.runScheduled();
+        fixture.executor.runAll();
+
+        fixture.connection.closed().get(1, TimeUnit.SECONDS);
+        assertEquals(Connection.Lifecycle.CLOSED, fixture.connection.lifecycle());
+    }
+
+    @Test
+    void inboundFrameResetsIdleDeadline() throws Exception {
+        Fixture fixture = new Fixture(DispatchTestSupport.validToken(),
+                DispatchTestSupport.connectionPolicy(Duration.ofMillis(500), Duration.ofSeconds(10), 1024));
+        fixture.finishReady();
+
+        Thread.sleep(700);
+        fixture.connection.onInboundFrame();
+        Thread.sleep(700);
+        fixture.executor.runScheduled();
+        fixture.executor.runAll();
+        assertEquals(Connection.Lifecycle.READY, fixture.connection.lifecycle());
+
+        Thread.sleep(1000);
+        fixture.executor.runScheduled();
+        fixture.executor.runAll();
+
+        fixture.connection.closed().get(1, TimeUnit.SECONDS);
+        assertEquals(Connection.Lifecycle.CLOSED, fixture.connection.lifecycle());
+    }
+
     private static final class Fixture {
         final FakeTransport transport = new FakeTransport();
         final FakeExecutor executor = new FakeExecutor();

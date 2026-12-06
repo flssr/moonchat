@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 import com.google.protobuf.ByteString;
 import im.mondchat.common.dispatch.ConnectionStateRequest;
 import im.mondchat.common.dispatch.ConnectionStateResponse;
+import im.mondchat.common.dispatch.PushBatchRequest;
+import im.mondchat.common.dispatch.PushBatchResponse;
 import im.mondchat.common.dispatch.PushRequest;
 import im.mondchat.common.dispatch.PushResponse;
 import im.mondchat.common.dispatch.Target;
@@ -17,6 +19,7 @@ import im.mondchat.dispatch.service.NodeState;
 import im.mondchat.dispatch.service.connection.Connection;
 import im.mondchat.dispatch.service.connection.ConnectionRegistry;
 import im.mondchat.dispatch.service.connection.ConnectionSnapshot;
+import im.mondchat.dispatch.service.push.LocalPushBatchResult;
 import im.mondchat.dispatch.service.push.LocalPushCommand;
 import im.mondchat.dispatch.service.push.LocalPushResult;
 import im.mondchat.dispatch.service.push.LocalPushService;
@@ -33,7 +36,8 @@ class DispatchGrpcEndpointTest {
     private final NodeState nodeState = mock(NodeState.class);
     private final LocalPushService localPush = mock(LocalPushService.class);
     private final ConnectionRegistry registry = mock(ConnectionRegistry.class);
-    private final DispatchGrpcEndpoint endpoint = new DispatchGrpcEndpoint(nodeState, localPush, registry, 4, 8);
+    private final DispatchGrpcEndpoint endpoint = new DispatchGrpcEndpoint(nodeState, localPush, registry, 4, 8,
+            2, 16, 4);
 
     @Test
     @SuppressWarnings("unchecked")
@@ -81,6 +85,43 @@ class DispatchGrpcEndpointTest {
         verify(observer).onNext(response.capture());
         verify(observer).onCompleted();
         assertEquals(PushResponse.Result.ACCEPTED, response.getValue().getResults(0).getResult());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void batchPushAggregatesResults() {
+        PushBatchRequest request = PushBatchRequest.newBuilder()
+                .addRequests(request(1))
+                .addRequests(request(1))
+                .build();
+        when(localPush.pushBatch(any())).thenReturn(new LocalPushBatchResult(3, 1));
+        StreamObserver<PushBatchResponse> observer = mock(StreamObserver.class);
+
+        endpoint.pushBatch(request, observer);
+
+        ArgumentCaptor<List<LocalPushCommand>> commands = ArgumentCaptor.forClass(List.class);
+        verify(localPush).pushBatch(commands.capture());
+        assertEquals(2, commands.getValue().size());
+        ArgumentCaptor<PushBatchResponse> response = ArgumentCaptor.forClass(PushBatchResponse.class);
+        verify(observer).onNext(response.capture());
+        verify(observer).onCompleted();
+        assertEquals(3, response.getValue().getAccepted());
+        assertEquals(1, response.getValue().getMissing());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void drainingOrInvalidBatchIsRejectedBeforeServiceCall() {
+        when(nodeState.draining()).thenReturn(true);
+        StreamObserver<PushBatchResponse> drainingObserver = mock(StreamObserver.class);
+        endpoint.pushBatch(PushBatchRequest.newBuilder().addRequests(request(1)).build(), drainingObserver);
+        assertStatus(Status.Code.UNAVAILABLE, drainingObserver);
+
+        when(nodeState.draining()).thenReturn(false);
+        StreamObserver<PushBatchResponse> invalidObserver = mock(StreamObserver.class);
+        endpoint.pushBatch(PushBatchRequest.getDefaultInstance(), invalidObserver);
+        assertStatus(Status.Code.INVALID_ARGUMENT, invalidObserver);
+        verify(localPush, never()).pushBatch(any());
     }
 
     @Test

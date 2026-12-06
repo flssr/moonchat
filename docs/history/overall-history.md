@@ -18,6 +18,62 @@
 
 新条目在上，旧条目保留。
 
+## 群人数接口与聊天页人数刷新
+
+2026-12-06 21:31 CST   [2026-12-06 13:31 UTC]
+
+决策：Biz 新增 `GET /api/rooms/{roomId}/member-count`，要求有效成员，返回 `{member_count}`；前端在打开群聊与关系轮询时刷新当前群人数，群详情/成员列表也回写同一份缓存；`room_full` 错误文案补齐四语言。
+
+原因：聊天页原先只有打开群资料后才有成员数，标题与列表经常只显示「群聊」而没有人数。轻量接口避免为了一个数字拉群详情或成员列表；轮询只刷新当前群，避免 N 次请求。
+
+## 群成员上限改为 200
+
+2026-12-06 21:10 CST   [2026-12-06 13:10 UTC]
+
+决策：群有效成员上限为 200 人（含群主）；自助加群与拉人都在同一事务内先 `select ... for update` 锁 `room_info` 行，再按 `room_member` 有效行计数，满员返回 `409 room_full`。本次只落后端规则、错误码与测试，前端文案与 i18n 后续再补。
+
+原因：原规则没有人数上限；只做计数不加锁时，两个并发加群可能同时看到 199 人并一起写入。锁群行把“计数 + 写成员”串行化，且不改变已有成员、退群与群主规则。
+
+## 批量推送账号消息
+
+2026-12-06 20:46 CST   [2026-12-06 12:46 UTC]
+
+决策：新增内部 `PushBatch`，`PushBatchRequest.requests` 承载多个现有单账号 `PushRequest`；Biz 按 target 分组后以 64 条请求、1MB、512 个 target 为上限分块，每个 target 一次 RPC。Dispatch 一次校验整批，`LocalPushService.pushBatch` 展平所有 target 后只做一次有界等待，返回 accepted/missing 计数。`PushBatch` 的单项上限为 64 条请求、2MB、1024 个 target。
+
+原因：群消息原先每个收件账号一次同步 gRPC，100 人群就是 100 次串行 RPC，长期占住 Biz 通知线程。批量信封把 RPC 次数降到按节点计，同时保持“每个条目只面向一个账号、一份已序列化 payload”的账号隔离边界；通知仍是提交后、有界、不重试、不改变 REST 结果。
+
+## 批量查询 Dispatch 路由
+
+2026-12-06 20:41 CST   [2026-12-06 12:41 UTC]
+
+决策：Biz 路由查询改为按账号批量：先 pipeline `SMEMBERS` 所有账号索引，再 pipeline `HGETALL` 所有 connection 路由；无效索引仍精确 `SREM`。
+
+原因：100 人群消息原先每账号一次 `SMEMBERS`、每连接一次 `HGETALL`，串行往返约 200 次；pipeline 把网络 RTT 降到 2 次，命令数仍是 O(N)。账号级校验与“只清当前错误 connectionId”的边界不变。
+
+## 批量写入成员会话状态
+
+2026-12-06 20:34 CST   [2026-12-06 12:34 UTC]
+
+决策：群消息发送事务内的 `ensureState` 从每个收件人一次改为 `ensureStates` 多值 upsert，按 200 行分块（与群成员上限一致）。
+
+原因：100 人群消息原先在发送事务内产生 100 次 PG 往返，事务时间被成员数放大；多值 upsert 把往返降到 1 次（200 人上限下一批即可覆盖），保持 `on conflict do nothing` 的幂等语义不变。
+
+## 复用 Dispatch 消息通知 payload
+
+2026-12-06 20:31 CST   [2026-12-06 12:31 UTC]
+
+决策：Biz `DispatchPublisher` 按 `(conversation_ref, unread_delta)` 缓存消息 payload，同一条群消息最多编码两次；删除按 connection 计算 Base64 payload 分组键的冗余逻辑。
+
+原因：消息 fan-out 按收件人重复编码 protobuf、重复 Base64；群消息只有发送者 `0` 与其他接收人 `1` 两种 payload，重复部分纯属 CPU 与分配浪费。
+
+## Dispatch 按空闲时间回收连接
+
+2026-12-06 20:30 CST   [2026-12-06 12:30 UTC]
+
+决策：Dispatch `Connection` 记录最后一次成功解码的入站帧时间，并按 `3 × heartbeat-interval` 的 idle deadline 关闭连接；任意认证/心跳帧都会重置计时。
+
+原因：原设计没有服务端静默判死，半开连接会持续占用 WS Channel、路由与账号索引，并每 30 秒替它续 Redis TTL，最坏可拖到 JWT 的 7 天。本次不改 WS/gRPC 协议，也不改变通知失败不重试、不改变已提交请求结果的边界。
+
 ## 修复本地 Dispatch 网关默认与 OneBot 关闭路径
 
 2026-12-05 22:15 CST   [2026-12-05 14:15 UTC]
