@@ -4,8 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import im.mondchat.biz.config.DispatchProperties;
@@ -17,12 +22,17 @@ import io.grpc.Server;
 import io.grpc.ServerBuilder;
 import io.grpc.stub.StreamObserver;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class DispatchPublisherTest {
     @Test
@@ -68,6 +78,52 @@ class DispatchPublisherTest {
                 publisher.destroy();
             }
             server.shutdownNow();
+        }
+    }
+
+    @Test
+    void roomMessageEncodesOnlyDistinctPayloads() {
+        DispatchRouteStore routes = mock(DispatchRouteStore.class);
+        DispatchFrames frames = mock(DispatchFrames.class);
+        when(frames.message(any(), anyInt())).thenReturn(new byte[]{1});
+        when(routes.routes(anyLong(), any())).thenReturn(List.of());
+        DispatchPublisher publisher = new DispatchPublisher(new DispatchProperties(List.of("localhost:1"), null, 2, 4,
+                Duration.ofSeconds(2), 4), routes, frames);
+        try {
+            List<Long> recipients = LongStream.rangeClosed(1, 100).boxed().toList();
+            publisher.message(new MessageResponses.Message("91", "42", "7", "1", null, "hello",
+                    Instant.parse("2026-12-03T10:00:00Z"), "room", "77"), "room", 77L, recipients);
+
+            verify(frames, timeout(2000).times(2)).message(any(), anyInt());
+        } finally {
+            publisher.destroy();
+        }
+    }
+
+    @Test
+    void dmMessageUsesEachAccountsConversationRef() {
+        DispatchRouteStore routes = mock(DispatchRouteStore.class);
+        DispatchFrames frames = mock(DispatchFrames.class);
+        when(frames.message(any(), anyInt())).thenReturn(new byte[]{1});
+        when(routes.routes(anyLong(), any())).thenReturn(List.of());
+        DispatchPublisher publisher = new DispatchPublisher(new DispatchProperties(List.of("localhost:1"), null, 2, 4,
+                Duration.ofSeconds(2), 4), routes, frames);
+        try {
+            publisher.message(new MessageResponses.Message("91", "42", "7", "1", null, "hello",
+                    Instant.parse("2026-12-03T10:00:00Z"), "dm", "2"), "dm", 2L, List.of(1L, 2L));
+
+            ArgumentCaptor<MessageResponses.Message> messages =
+                    ArgumentCaptor.forClass(MessageResponses.Message.class);
+            ArgumentCaptor<Integer> deltas = ArgumentCaptor.forClass(Integer.class);
+            verify(frames, timeout(2000).times(2)).message(messages.capture(), deltas.capture());
+
+            Map<String, Integer> payloads = new HashMap<>();
+            for (int i = 0; i < messages.getAllValues().size(); i++) {
+                payloads.put(messages.getAllValues().get(i).conversationRef(), deltas.getAllValues().get(i));
+            }
+            assertEquals(Map.of("2", 0, "1", 1), payloads);
+        } finally {
+            publisher.destroy();
         }
     }
 }

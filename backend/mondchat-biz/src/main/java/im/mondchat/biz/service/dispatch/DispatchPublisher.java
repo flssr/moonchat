@@ -9,7 +9,6 @@ import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,13 +60,16 @@ public class DispatchPublisher {
         List<Long> snapshot = List.copyOf(recipients);
         long senderId = Long.parseLong(message.senderId());
         afterCommit(() -> {
+            Map<PayloadKey, byte[]> payloads = new LinkedHashMap<>();
             for (long accountId : snapshot) {
                 try {
                     String ref = "dm".equals(conversationType)
                             ? Long.toString(accountId == senderId ? conversationRef : senderId)
                             : Long.toString(conversationRef);
-                    byte[] payload = frames.message(message.withConversation(conversationType, ref),
-                            accountId == senderId ? 0 : 1);
+                    int unreadDelta = accountId == senderId ? 0 : 1;
+                    PayloadKey key = new PayloadKey(ref, unreadDelta);
+                    byte[] payload = payloads.computeIfAbsent(key, ignored ->
+                            frames.message(message.withConversation(conversationType, ref), unreadDelta));
                     deliver(payload, accountId);
                 } catch (RuntimeException e) {
                     log.warn("消息提交后通知失败：accountId={} messageId={}", accountId, message.messageId(), e);
@@ -91,16 +93,14 @@ public class DispatchPublisher {
     private void deliver(byte[] payload, long accountId) {
         DispatchRouteStore.Deadline deadline = DispatchRouteStore.Deadline.after(properties.timeout());
         List<DispatchRouteStore.Route> found = routes.routes(accountId, deadline);
-        Map<GroupKey, Group> groups = new LinkedHashMap<>();
+        Map<String, List<Target>> targetsByNode = new LinkedHashMap<>();
         for (DispatchRouteStore.Route route : found) {
             deadline.check();
-            String payloadKey = Base64.getEncoder().encodeToString(payload);
-            GroupKey key = new GroupKey(route.grpcTarget(), accountId, payloadKey);
-            groups.computeIfAbsent(key, ignored -> new Group(key, payload)).targets
+            targetsByNode.computeIfAbsent(route.grpcTarget(), ignored -> new ArrayList<>())
                     .add(Target.newBuilder().setConnectionId(route.connectionId()).build());
         }
-        for (Group group : groups.values()) {
-            push(group.key().target(), accountId, group.payload(), group.targets());
+        for (Map.Entry<String, List<Target>> entry : targetsByNode.entrySet()) {
+            push(entry.getKey(), accountId, payload, entry.getValue());
         }
     }
 
@@ -152,30 +152,7 @@ public class DispatchPublisher {
         channels.clear();
     }
 
-    private record GroupKey(String target, long accountId, String payload) {
-    }
-
-    private static final class Group {
-        private final GroupKey key;
-        private final byte[] payload;
-        private final List<Target> targets = new ArrayList<>();
-
-        private Group(GroupKey key, byte[] payload) {
-            this.key = key;
-            this.payload = payload;
-        }
-
-        private GroupKey key() {
-            return key;
-        }
-
-        private byte[] payload() {
-            return payload;
-        }
-
-        private List<Target> targets() {
-            return targets;
-        }
+    private record PayloadKey(String ref, int unreadDelta) {
     }
 
     private static final class ThreadFactory implements java.util.concurrent.ThreadFactory {

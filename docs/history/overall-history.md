@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 复用 Dispatch 消息通知 payload
+
+2026-12-06 20:31 CST   [2026-12-06 12:31 UTC]
+
+决策：Biz `DispatchPublisher` 按 `(conversation_ref, unread_delta)` 缓存消息 payload，同一条群消息最多编码两次；删除按 connection 计算 Base64 payload 分组键的冗余逻辑。
+
+原因：消息 fan-out 按收件人重复编码 protobuf、重复 Base64；群消息只有发送者 `0` 与其他接收人 `1` 两种 payload，重复部分纯属 CPU 与分配浪费。
+
 ## Dispatch 按空闲时间回收连接
 
 2026-12-06 20:30 CST   [2026-12-06 12:30 UTC]
