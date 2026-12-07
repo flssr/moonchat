@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 扩容生产 Redis 内存上限并显式配置 noeviction
+
+2026-12-08 01:07 CST   [2026-12-07 17:07 UTC]
+
+决策：将 `infra/prod/compose.yaml` 中 Redis 容器 `mem_limit` 从 `96m` 调整为 `256m`，并显式配置 `redis-server --maxmemory 192mb --maxmemory-policy noeviction`。
+
+原因：2C4G 宿主机原四个容器 `mem_limit` 合计仅 1.28G，Redis 的 96m 余量偏紧；扩容到 256m 并把 `maxmemory` 设在 192mb，为 jemalloc 碎片与连接缓冲留出 64m 空间，避免容器先于阈值被 OOMKill。使用 `noeviction` 而非 `allkeys-lru`，避免淘汰 Dispatch 的 `mondchat:route:*` 路由 key 导致推送 `MISSING` 或连接关闭。变更会重建 Redis 容器并触发客户端重连，需在低峰部署，并持续观察 `used_memory`、`used_memory_rss` 与 `mem_fragmentation_ratio`。
+
 ## 合并本地 Jadekaninchen 多账号与 Windows 安装器
 
 2026-12-06 19:52 CET   [2026-12-06 18:52 UTC]

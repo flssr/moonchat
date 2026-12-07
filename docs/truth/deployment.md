@@ -9,7 +9,7 @@
 | 容器 | 宿主端口 | 用途 |
 | --- | --- | --- |
 | `postgres` | 无 | 业务与消息真相 |
-| `redis` | 无 | 路由/账号索引与 Biz 限流；同用 DB0，key 前缀隔离 |
+| `redis` | 无 | 路由/账号索引与 Biz 限流；同用 DB0，key 前缀隔离；`mem_limit: 256m`，`--maxmemory 192mb --maxmemory-policy noeviction` |
 | `mondchat-biz` | `127.0.0.1:8080` | Spring MVC REST、PG、提交后通知 |
 | `mondchat-dispatch` | `127.0.0.1:10510` | WS 接入；gRPC `10511` 仅在 Compose 内网 |
 
