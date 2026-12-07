@@ -280,7 +280,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '账号已冻结，暂时不能写入': 'Account frozen; cannot write now.',
     '这个动作当前账号没有权限': "This account can't do that.",
     '只有好友之间才能私聊': 'Only friends can DM.',
-    '对方已拒收你的消息或申请': "They're not accepting your messages or requests.",
+    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请':
+        "You have blocked them or been blocked; you can't send messages or requests right now.",
     '连接已断开，正在重连，请稍后再试': 'Connection lost; reconnecting. Try again shortly.',
     '当前账号没有发言权限': "This account can't send messages.",
     '登录状态已过期，正在重新连接': 'Sign-in expired; reconnecting.',
@@ -579,7 +580,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '账号已冻结，暂时不能写入': 'アカウントが凍結されています。書き込み不可。',
     '这个动作当前账号没有权限': 'このアカウントには権限がありません',
     '只有好友之间才能私聊': '友達同士のみDM可能',
-    '对方已拒收你的消息或申请': '相手はあなたのメッセージや申請を受け付けていません',
+    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请':
+        '相手をブロックしているか、ブロックされているため、現在メッセージや申請を送信できません',
     '连接已断开，正在重连，请稍后再试': '接続が切れました。再接続中です。しばらくしてから再試行してください。',
     '当前账号没有发言权限': 'このアカウントには送信権限がありません',
     '登录状态已过期，正在重新连接': 'ログインの有効期限が切れました。再接続中です。',
@@ -888,8 +890,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '账号已冻结，暂时不能写入': 'Konto eingefroren; Schreiben nicht möglich.',
     '这个动作当前账号没有权限': 'Dieses Konto hat keine Berechtigung.',
     '只有好友之间才能私聊': 'Nur Freunde können DMs senden.',
-    '对方已拒收你的消息或申请':
-        'Die Person nimmt deine Nachrichten oder Anfragen nicht an.',
+    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请':
+        'Du hast diese Person blockiert oder wurdest blockiert und kannst derzeit keine Nachrichten oder Anfragen senden.',
     '连接已断开，正在重连，请稍后再试': 'Verbindung getrennt; Neuverbindung läuft. Bitte später erneut versuchen.',
     '当前账号没有发言权限': 'Dieses Konto darf keine Nachrichten senden.',
     '登录状态已过期，正在重新连接': 'Anmeldung abgelaufen; Neuverbindung läuft.',

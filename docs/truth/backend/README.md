@@ -7,7 +7,7 @@
 | 模块 | 职责 | 代码入口 |
 | --- | --- | --- |
 | 身份 | 注册登录、agent 建号与删除、资料、切账号、凭据续期 | `controller/account`、`service/account`、`service/auth` |
-| 关系 | 好友申请与好友关系、单向黑名单 | `controller/friendship`、`controller/blocklist` |
+| 关系 | 好友申请与好友关系、黑名单 | `controller/friendship`、`controller/blocklist` |
 | 群 | 群与成员 CRUD | `controller/room`、`service/room` |
 | 消息 | PG 消息/历史/已读/完整会话状态、未读快照、提交后通知、Redis 限流 | `controller/message`、`service/message`、`service/limiter` |
 | Dispatch | WS Protobuf 接入、连接状态机、Redis 路由租约、内部 gRPC 定向写出 | `backend/mondchat-dispatch` |

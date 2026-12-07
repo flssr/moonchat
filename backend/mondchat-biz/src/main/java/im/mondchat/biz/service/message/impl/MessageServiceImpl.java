@@ -225,7 +225,7 @@ public class MessageServiceImpl implements MessageService {
             requireRoomMember(id, me.accountId());
         } else {
             resolvePeer(me, id);
-            if (blocklistService.hasBlocked(id, me.accountId())) {
+            if (blocklistService.hasBlockedEither(me.accountId(), id)) {
                 throw ApiException.blocked();
             }
             if (!friendshipService.areFriends(me.accountId(), id)) {

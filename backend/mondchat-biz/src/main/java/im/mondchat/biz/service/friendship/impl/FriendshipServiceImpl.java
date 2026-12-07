@@ -100,8 +100,8 @@ public class FriendshipServiceImpl implements FriendshipService {
         if (FROZEN.equals(accountInfoMapper.selectById(meId).getStatus()) || FROZEN.equals(peer.getStatus())) {
             throw ApiException.accountFrozen();
         }
-        // 拉黑只断「被拉黑方 → 拉黑方」：目标拉黑了我才拒；我拉黑了对方照样能申请
-        if (blocklistService.hasBlocked(peerId, meId)) {
+        // 黑名单对称切断通信：任一方拉黑了另一方，双方都不能再发好友申请
+        if (blocklistService.hasBlockedEither(meId, peerId)) {
             throw ApiException.blocked();
         }
 

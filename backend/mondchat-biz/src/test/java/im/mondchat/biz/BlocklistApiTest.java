@@ -15,7 +15,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
 /**
- * #21–#23 黑名单：一条单向关系——只断「被拉黑方 → 拉黑方」，
+ * #21–#23 黑名单：行按方向保存，通信切断是对称的——任一方拉黑，双方均不能私聊或申请好友；
  * 拉黑不解除好友关系、群聊不拦、只有真人能做（docs/truth/backend/friendship.md）。
  */
 class BlocklistApiTest extends ApiTestSupport {
@@ -106,7 +106,7 @@ class BlocklistApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 被拉黑方不能私聊也不能申请好友但拉黑方都能() throws Exception {
+    void 任一方拉黑后双方都不能私聊也不能申请好友() throws Exception {
         Caller blocker = newCaller();
         Caller blocked = newCaller();
         befriend(blocker, blocked);
@@ -130,14 +130,23 @@ class BlocklistApiTest extends ApiTestSupport {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("blocked"));
 
-        // 反方向不拦：拉黑方主动私聊仍然成立（拉黑不解除好友关系）
+        // 拉黑方 → 被拉黑方：同样被拦，对称切断私聊与好友申请
         mockMvc.perform(post("/api/conversations/dm/" + blocked.accountId() + "/messages")
                         .header(HttpHeaders.AUTHORIZATION, bearer(blocker.token()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"text":"我先说"}
                                 """))
-                .andExpect(status().isCreated());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("blocked"));
+        mockMvc.perform(post("/api/friendships")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(blocker.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"peer_account_id":%d}
+                                """.formatted(blocked.accountId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("blocked"));
     }
 
     @Test
@@ -157,7 +166,7 @@ class BlocklistApiTest extends ApiTestSupport {
                 """, Long.class, Math.min(owner.accountId(), member.accountId()),
                 Math.max(owner.accountId(), member.accountId()))).isEqualTo(1);
 
-        // 群聊是另一条授权，不因一对一的拉黑被弄断
+        // 群聊是另一条授权，两个方向都不因一对一的拉黑被弄断
         mockMvc.perform(post("/api/conversations/room/" + roomId + "/messages")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -165,8 +174,15 @@ class BlocklistApiTest extends ApiTestSupport {
                                 {"text":"群里说"}
                                 """))
                 .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/conversations/room/" + roomId + "/messages")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(member.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"text":"群里也能回"}
+                                """))
+                .andExpect(status().isCreated());
 
-        // 取消拉黑后私聊恢复
+        // 取消拉黑后双方私聊恢复
         mockMvc.perform(delete("/api/blocklist/" + owner.accountId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
                 .andExpect(status().isNoContent());
@@ -175,6 +191,64 @@ class BlocklistApiTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"text":"又能发了"}
+                                """))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/conversations/dm/" + member.accountId() + "/messages")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"text":"这边也能发了"}
+                                """))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void 双方都拉黑时只解一方仍不能发_两方都解除后恢复() throws Exception {
+        Caller a = newCaller();
+        Caller b = newCaller();
+        befriend(a, b);
+        block(a, b.accountId()).andExpect(status().isCreated());
+        block(b, a.accountId()).andExpect(status().isCreated());
+
+        // A 取消拉黑只删自己的那一行，B 仍拉黑 A，双方仍不能私聊或申请好友
+        mockMvc.perform(delete("/api/blocklist/" + b.accountId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/conversations/dm/" + b.accountId() + "/messages")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"text":"我解了"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("blocked"));
+        mockMvc.perform(post("/api/conversations/dm/" + a.accountId() + "/messages")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"text":"我还没解"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("blocked"));
+
+        // B 也取消拉黑后双方私聊恢复
+        mockMvc.perform(delete("/api/blocklist/" + a.accountId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/conversations/dm/" + b.accountId() + "/messages")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"text":"都解了"}
+                                """))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/conversations/dm/" + a.accountId() + "/messages")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"text":"收到"}
                                 """))
                 .andExpect(status().isCreated());
     }

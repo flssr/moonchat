@@ -193,7 +193,7 @@ class FriendshipApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 被对方拉黑后申请好友回blocked() throws Exception {
+    void 任一方拉黑后双方申请好友都回blocked() throws Exception {
         Caller a = newCaller();
         Caller b = newCaller();
         mockMvc.perform(post("/api/blocklist")
@@ -213,7 +213,20 @@ class FriendshipApiTest extends ApiTestSupport {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("blocked"));
 
-        // 反方向不拦：拉黑方主动申请仍然允许（拉黑不解除好友关系）
+        // 拉黑方主动申请同样被拦：黑名单对称切断通信
+        mockMvc.perform(post("/api/friendships")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"peer_account_id":%d}
+                                """.formatted(a.accountId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("blocked"));
+
+        // 取消拉黑后申请恢复
+        mockMvc.perform(delete("/api/blocklist/" + a.accountId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
+                .andExpect(status().isNoContent());
         requestFriend(b, a.accountId());
     }
 

@@ -9,7 +9,7 @@ import '../theme.dart';
 import 'widgets.dart';
 
 /// 黑名单管理：列出我拉黑的人，可以逐个解除（设置 → 隐私 → 黑名单管理）。
-/// 拉黑是单向关系标记，解黑后对方的消息与申请照常能进来。
+/// 黑名单行按方向保存，通信切断是对称的；解黑只删自己这一行，若对方未拉黑你则恢复私聊与申请。
 Future<void> showBlocklistDialog(BuildContext context, AppState state) {
   return showDialog<void>(
     context: context,

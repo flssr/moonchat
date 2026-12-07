@@ -22,7 +22,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 黑名单的读写。这是一条**单向**关系：只断「被拉黑方 → 拉黑方」（docs/truth/backend/friendship.md），
+ * 黑名单的读写。黑名单行按方向保存（谁拉黑了谁），但通信切断是对称的：
+ * 任一方拉黑，双方均不能私聊或申请好友（docs/truth/backend/friendship.md）；
  * 拉黑不解除好友关系。两条只能由应用层守的规则：不能拉黑自己、只有真人能做。
  */
 @Service
@@ -120,6 +121,15 @@ public class BlocklistServiceImpl implements BlocklistService {
         return blocklistMapper.selectCount(new LambdaQueryWrapper<Blocklist>()
                 .eq(Blocklist::getOwnerAccountId, ownerAccountId)
                 .eq(Blocklist::getBlockedAccountId, blockedAccountId)) > 0;
+    }
+
+    @Override
+    public boolean hasBlockedEither(long one, long another) {
+        return blocklistMapper.selectCount(new LambdaQueryWrapper<Blocklist>()
+                .and(w -> w.eq(Blocklist::getOwnerAccountId, one)
+                        .eq(Blocklist::getBlockedAccountId, another))
+                .or(w -> w.eq(Blocklist::getOwnerAccountId, another)
+                        .eq(Blocklist::getBlockedAccountId, one))) > 0;
     }
 
     /** 关系动作只有真人能做：agent 连好友申请都只限这一个动作，拉黑更不在它能力内。 */

@@ -2188,7 +2188,7 @@ class AppState extends ChangeNotifier {
     await refreshAll();
   }
 
-  /// 删除好友并拉黑：被删的一方无法再主动加回来（后端拉黑拦截好友申请）。
+  /// 删除好友并拉黑：双方均不能再发起好友申请或私聊（后端拉黑对称拦截）。
   Future<void> deleteFriendAndBlock(int peerAccountId) async {
     await api.deleteFriend(token: loginToken!, peerAccountId: peerAccountId);
     try {
@@ -2274,7 +2274,8 @@ class AppState extends ChangeNotifier {
     if (!opened && draftFor(key).trim().isEmpty) {
       return;
     }
-    if (!friends.any((Friendship f) => f.peerAccountId == conv.targetId)) {
+    if (_blocked.contains(conv.targetId) ||
+        !friends.any((Friendship f) => f.peerAccountId == conv.targetId)) {
       return;
     }
     final DateTime now = _now();
