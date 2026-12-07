@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import im.mondchat.biz.entity.AccountConversationState;
 import im.mondchat.biz.entity.Conversation;
 import im.mondchat.biz.mapper.message.row.ConversationStateRow;
+import im.mondchat.biz.mapper.message.row.DmSendAuthzRow;
+import im.mondchat.biz.mapper.message.row.RoomSendAuthzRow;
 import java.util.List;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -71,6 +73,31 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
 
     @Select(STATE_SQL + " order by c.id")
     List<ConversationStateRow> states(@Param("accountId") long accountId);
+
+    @Select("""
+            select (select status from account_info where account_id = #{senderId}) as sender_status,
+                   exists (select 1 from account_info where account_id = #{peerId}) as peer_exists,
+                   exists (select 1 from blocklist
+                            where (owner_account_id = #{senderId} and blocked_account_id = #{peerId})
+                               or (owner_account_id = #{peerId} and blocked_account_id = #{senderId})) as blocked,
+                   exists (select 1 from friendship
+                            where account_id = #{lowerId}
+                              and peer_account_id = #{higherId}
+                              and status = 'accepted'
+                              and deleted_at is null) as friends
+            """)
+    DmSendAuthzRow dmSendAuthz(@Param("senderId") long senderId, @Param("peerId") long peerId,
+            @Param("lowerId") long lowerId, @Param("higherId") long higherId);
+
+    @Select("""
+            select (select status from account_info where account_id = #{senderId}) as sender_status,
+                   exists (select 1 from room_info where id = #{roomId}) as room_exists,
+                   exists (select 1 from room_member
+                            where room_id = #{roomId}
+                              and account_id = #{senderId}
+                              and deleted_at is null) as room_member
+            """)
+    RoomSendAuthzRow roomSendAuthz(@Param("senderId") long senderId, @Param("roomId") long roomId);
 
     @Select("""
             with updated as (

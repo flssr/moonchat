@@ -7,21 +7,18 @@ import im.mondchat.biz.config.MessageProperties;
 import im.mondchat.biz.dto.message.MessageRequests;
 import im.mondchat.biz.dto.message.MessageResponses;
 import im.mondchat.biz.entity.AccountConversationState;
-import im.mondchat.biz.entity.AccountInfo;
 import im.mondchat.biz.entity.ChatMessage;
 import im.mondchat.biz.entity.Conversation;
-import im.mondchat.biz.entity.RoomInfo;
 import im.mondchat.biz.entity.RoomMember;
 import im.mondchat.biz.mapper.account.AccountInfoMapper;
 import im.mondchat.biz.mapper.message.AccountConversationStateMapper;
 import im.mondchat.biz.mapper.message.ConversationMapper;
 import im.mondchat.biz.mapper.message.MessageMapper;
 import im.mondchat.biz.mapper.message.row.ConversationStateRow;
-import im.mondchat.biz.mapper.room.RoomInfoMapper;
+import im.mondchat.biz.mapper.message.row.DmSendAuthzRow;
+import im.mondchat.biz.mapper.message.row.RoomSendAuthzRow;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
-import im.mondchat.biz.service.blocklist.BlocklistService;
 import im.mondchat.biz.service.dispatch.DispatchPublisher;
-import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountRateLimiter;
 import im.mondchat.biz.service.limiter.ConversationRateLimiter;
 import im.mondchat.biz.service.message.MessageService;
@@ -50,11 +47,8 @@ public class MessageServiceImpl implements MessageService {
     private static final String DEDUPE_PREFIX = "mondchat:message:dedupe:";
     private static final int STATE_BATCH_SIZE = 200;
 
-    private final RoomInfoMapper roomInfoMapper;
     private final RoomMemberMapper roomMemberMapper;
     private final AccountInfoMapper accountInfoMapper;
-    private final FriendshipService friendshipService;
-    private final BlocklistService blocklistService;
     private final AccountRateLimiter accountRateLimiter;
     private final ConversationRateLimiter conversationRateLimiter;
     private final TransactionTemplate transactions;
@@ -65,18 +59,13 @@ public class MessageServiceImpl implements MessageService {
     private final MessageProperties properties;
     private final DispatchPublisher dispatch;
 
-    public MessageServiceImpl(RoomInfoMapper roomInfoMapper, RoomMemberMapper roomMemberMapper,
-            AccountInfoMapper accountInfoMapper, FriendshipService friendshipService,
-            BlocklistService blocklistService, AccountRateLimiter accountRateLimiter,
-            ConversationRateLimiter conversationRateLimiter, PlatformTransactionManager transactionManager,
-            ConversationMapper conversationMapper,
+    public MessageServiceImpl(RoomMemberMapper roomMemberMapper, AccountInfoMapper accountInfoMapper,
+            AccountRateLimiter accountRateLimiter, ConversationRateLimiter conversationRateLimiter,
+            PlatformTransactionManager transactionManager, ConversationMapper conversationMapper,
             MessageMapper messageMapper, AccountConversationStateMapper stateMapper,
             StringRedisTemplate redis, MessageProperties properties, DispatchPublisher dispatch) {
-        this.roomInfoMapper = roomInfoMapper;
         this.roomMemberMapper = roomMemberMapper;
         this.accountInfoMapper = accountInfoMapper;
-        this.friendshipService = friendshipService;
-        this.blocklistService = blocklistService;
         this.accountRateLimiter = accountRateLimiter;
         this.conversationRateLimiter = conversationRateLimiter;
         this.transactions = new TransactionTemplate(transactionManager);
@@ -213,24 +202,41 @@ public class MessageServiceImpl implements MessageService {
     }
 
     private void authorize(CurrentAccount me, boolean group, long id) {
-        AccountInfo sender = accountInfoMapper.selectById(me.accountId());
-        if (sender == null) {
+        long senderId = me.accountId();
+        if (group) {
+            RoomSendAuthzRow authz = conversationMapper.roomSendAuthz(senderId, id);
+            requireActiveSender(authz.getSenderStatus());
+            if (!Boolean.TRUE.equals(authz.getRoomExists())) {
+                throw ApiException.notFound("群不存在");
+            }
+            if (!Boolean.TRUE.equals(authz.getRoomMember())) {
+                throw ApiException.notRoomMember();
+            }
+            return;
+        }
+        DmSendAuthzRow authz = conversationMapper.dmSendAuthz(
+                senderId, id, Math.min(senderId, id), Math.max(senderId, id));
+        requireActiveSender(authz.getSenderStatus());
+        if (id == senderId) {
+            throw ApiException.validationFailed("id", "不能给自己发私聊");
+        }
+        if (!Boolean.TRUE.equals(authz.getPeerExists())) {
+            throw ApiException.notFound("账号不存在");
+        }
+        if (Boolean.TRUE.equals(authz.getBlocked())) {
+            throw ApiException.blocked();
+        }
+        if (!Boolean.TRUE.equals(authz.getFriends())) {
+            throw ApiException.notFriend();
+        }
+    }
+
+    private static void requireActiveSender(String senderStatus) {
+        if (senderStatus == null) {
             throw ApiException.unauthenticated();
         }
-        if (FROZEN.equals(sender.getStatus())) {
+        if (FROZEN.equals(senderStatus)) {
             throw ApiException.accountFrozen();
-        }
-        if (group) {
-            resolveRoom(id);
-            requireRoomMember(id, me.accountId());
-        } else {
-            resolvePeer(me, id);
-            if (blocklistService.hasBlockedEither(me.accountId(), id)) {
-                throw ApiException.blocked();
-            }
-            if (!friendshipService.areFriends(me.accountId(), id)) {
-                throw ApiException.notFriend();
-            }
         }
     }
 
@@ -254,8 +260,13 @@ public class MessageServiceImpl implements MessageService {
 
     private Conversation accessibleConversation(long accountId, String type, long externalId) {
         if (type.equals(ROOM)) {
-            resolveRoom(externalId);
-            requireRoomMember(externalId, accountId);
+            RoomSendAuthzRow authz = conversationMapper.roomSendAuthz(accountId, externalId);
+            if (!Boolean.TRUE.equals(authz.getRoomExists())) {
+                throw ApiException.notFound("群不存在");
+            }
+            if (!Boolean.TRUE.equals(authz.getRoomMember())) {
+                throw ApiException.notRoomMember();
+            }
             Conversation conversation = ensureConversation(accountId, true, externalId);
             long visibility = conversation.getLastSeq() + 1;
             conversationMapper.ensureState(accountId, conversation.getId(), visibility);
@@ -271,7 +282,6 @@ public class MessageServiceImpl implements MessageService {
             if (accountInfoMapper.selectById(externalId) == null) {
                 throw ApiException.notFound("会话不存在");
             }
-            resolvePeer(accountId, externalId);
             conversation = ensureConversation(accountId, false, externalId);
         }
         conversationMapper.ensureState(accountId, conversation.getId(), 1);
@@ -463,37 +473,6 @@ public class MessageServiceImpl implements MessageService {
             return parsed;
         } catch (NumberFormatException e) {
             throw ApiException.validationFailed(field, field + " 必须是合法序号");
-        }
-    }
-
-    private RoomInfo resolveRoom(long roomId) {
-        RoomInfo room = roomInfoMapper.selectById(roomId);
-        if (room == null) {
-            throw ApiException.notFound("群不存在");
-        }
-        return room;
-    }
-
-    private void resolvePeer(CurrentAccount me, long peerId) {
-        resolvePeer(me.accountId(), peerId);
-    }
-
-    private void resolvePeer(long accountId, long peerId) {
-        if (peerId == accountId) {
-            throw ApiException.validationFailed("id", "不能给自己发私聊");
-        }
-        if (accountInfoMapper.selectById(peerId) == null) {
-            throw ApiException.notFound("账号不存在");
-        }
-    }
-
-    private void requireRoomMember(long roomId, long accountId) {
-        Long count = roomMemberMapper.selectCount(new LambdaQueryWrapper<RoomMember>()
-                .eq(RoomMember::getRoomId, roomId)
-                .eq(RoomMember::getAccountId, accountId)
-                .isNull(RoomMember::getDeletedAt));
-        if (count == null || count == 0) {
-            throw ApiException.notRoomMember();
         }
     }
 }

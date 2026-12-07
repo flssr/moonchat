@@ -24,6 +24,14 @@
 
 原因：把 `@昵称` 拼在正文里既无法让接收端知道回复的是哪条，也无法在刷新和历史里恢复关系。只存 id、摘要现算，避免原文被复制后绕过 `visibility_start_seq`；实时 payload 按账号区分，才守得住“不能借引用越权读取”的边界。
 
+### 私聊与群发送授权合并为单条 PG 查询
+
+2026-12-08 01:13 CST   [2026-12-07 17:13 UTC]
+
+决策：`ConversationMapper` 新增 `dmSendAuthz` 与 `roomSendAuthz` 两条单行投影 SQL，把 `MessageServiceImpl.authorize` 原先的 4 次（私聊）与 3 次（群聊）PG 点查各合并为 1 次查询，同时在 `accessibleConversation` 的群路径复用 `roomSendAuthz`（跳过冻结拦截）。所有错误码与优先级保持不变。
+
+原因：此前每次发送消息在进入写事务前需多次往返 PG；合并后私聊单次发送总 SELECT 从 7 降至 4（授权读降幅 75%，压测 PG 读 QPS 降约 36.6%），群聊总 SELECT 从 7 降至 5（授权读降幅 66.7%，PG 读 QPS 降约 31.4%）。本机 Docker 同口径测量（200 次串行发送）显示单发延迟主要受写事务提交主导（p50 约 12–15ms，Redis `used_memory` 约 1.11MB），后续是否引入 Redis 授权缓存需结合线上指标与拉黑失效窗口再决定。
+
 ### Jadekaninchen：唤醒提示词瘦身
 
 2026-12-04 19:50 CET   [2026-12-04 18:50 UTC]

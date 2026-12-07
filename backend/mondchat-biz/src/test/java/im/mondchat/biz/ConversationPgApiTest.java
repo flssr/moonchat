@@ -96,6 +96,81 @@ class ConversationPgApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 私聊单SQL授权保持完整错误码优先级() throws Exception {
+        Caller me = newCaller();
+        Caller stranger = newCaller();
+
+        // 给自己发私聊：validation_failed
+        send(me, me.accountId(), "self", "authz-self")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("validation_failed"))
+                .andExpect(jsonPath("$.field").value("id"));
+
+        // 对端不存在：not_found
+        send(me, 999999999L, "ghost", "authz-ghost")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
+
+        // 非好友：not_friend
+        send(me, stranger.accountId(), "hi", "authz-not-friend")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("not_friend"));
+
+        // 拉黑优先于非好友（任一方拉黑均回 blocked）
+        mockMvc.perform(post("/api/blocklist")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"account_id\":" + stranger.accountId() + "}"))
+                .andExpect(status().isCreated());
+        send(me, stranger.accountId(), "blocked-self", "authz-blocked-1")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("blocked"));
+        send(stranger, me.accountId(), "blocked-peer", "authz-blocked-2")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("blocked"));
+
+        // 发送者冻结优先于目标校验与关系校验
+        jdbc.update("update account_info set status = 'frozen' where account_id = ?", me.accountId());
+        send(me, me.accountId(), "frozen-self", "authz-frozen-1")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
+        send(me, 999999999L, "frozen-ghost", "authz-frozen-2")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
+    }
+
+    @Test
+    void 群聊单SQL授权保持错误码且冻结成员仍可读历史与上报已读() throws Exception {
+        Caller owner = newCaller();
+        Caller outsider = newCaller();
+        long roomId = createRoom(owner);
+        String sent = sendRoom(owner, roomId, "hello", "room-authz-1")
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        // 群不存在：not_found
+        sendRoom(owner, 999999999L, "missing", "room-authz-missing")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
+
+        // 非成员：not_room_member
+        sendRoom(outsider, roomId, "outsider", "room-authz-outsider")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("not_room_member"));
+
+        // 冻结成员：发消息返回 account_frozen，但历史与已读仍允许
+        jdbc.update("update account_info set status = 'frozen' where account_id = ?", owner.accountId());
+        sendRoom(owner, roomId, "frozen", "room-authz-frozen")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
+        history(owner.token(), "room", roomId, null, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages.length()").value(1));
+        String readBody = read(owner.token(), "room", roomId, "1", JsonPath.read(sent, "$.message_id"));
+        assertThat(JsonPath.<String>read(readBody, "$.read_seq")).isEqualTo("1");
+    }
+
+    @Test
     void 完整状态同快照且已读只前进() throws Exception {
         Caller me = newCaller();
         Caller peer = newCaller();
