@@ -84,7 +84,9 @@ class _MessagesViewState extends State<MessagesView> {
     for (final TextEditingController c in _drafts.values) {
       c.dispose();
     }
-    _composerFocus.dispose();
+    _composerFocus
+      ..removeListener(_onComposerFocus)
+      ..dispose();
     super.dispose();
   }
 
@@ -99,8 +101,23 @@ class _MessagesViewState extends State<MessagesView> {
   @override
   void initState() {
     super.initState();
+    _composerFocus.addListener(_onComposerFocus);
     _profileSeen = widget.state.profileAccountId;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadActive());
+  }
+
+  /// 点开输入框就发一帧输入状态；正文为空也发，对端 2 秒内没等到新帧就隐藏。
+  void _onComposerFocus() {
+    if (!mounted || !_composerFocus.hasFocus) {
+      return;
+    }
+    final String? key = widget.state.activeConversationKey;
+    final Conversation? conv = key == null
+        ? null
+        : widget.state.conversationOf(key);
+    if (conv != null) {
+      widget.state.noteTyping(conv, opened: true);
+    }
   }
 
   @override
@@ -123,6 +140,13 @@ class _MessagesViewState extends State<MessagesView> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _composerFocus.requestFocus();
+          // 切会话时焦点节点通常没变，不会触发 focus 监听，这里补发一帧输入状态。
+          final Conversation? conv = key == null
+              ? null
+              : widget.state.conversationOf(key);
+          if (conv != null && key == widget.state.activeConversationKey) {
+            widget.state.noteTyping(conv, opened: true);
+          }
         }
       });
     }
@@ -793,9 +817,7 @@ class _MessagesViewState extends State<MessagesView> {
                                 ),
                               ),
                               Text(
-                                typing
-                                    ? context.tr('对方正在输入…')
-                                    : active.isRoom
+                                active.isRoom
                                     ? (active.memberCount == null
                                           ? context.tr('群聊')
                                           : trArgs(
@@ -806,10 +828,7 @@ class _MessagesViewState extends State<MessagesView> {
                                               },
                                             ))
                                     : context.tr('私聊'),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: typing ? p.accent : p.ink3,
-                                ),
+                                style: TextStyle(fontSize: 11, color: p.ink3),
                               ),
                             ],
                           ),
@@ -917,6 +936,42 @@ class _MessagesViewState extends State<MessagesView> {
                           ],
                         ),
                       ),
+                    // 输入提示固定占一条窄带，不挤消息列表；内容只在对方输入时出现。
+                    Container(
+                      height: 22,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      alignment: Alignment.centerLeft,
+                      color: p.surface,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 120),
+                        child: typing
+                            ? Row(
+                                key: const ValueKey<String>('typing'),
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Container(
+                                    width: 5,
+                                    height: 5,
+                                    decoration: BoxDecoration(
+                                      color: p.accent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    context.tr('对方正在输入…'),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.accent,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : const SizedBox.shrink(
+                                key: ValueKey<String>('idle'),
+                              ),
+                      ),
+                    ),
                     Container(
                       padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
                       decoration: BoxDecoration(

@@ -752,6 +752,37 @@ void main() {
     state.dispose();
   });
 
+  testWidgets('输入提示显示在输入框上方，2 秒后自动消失', (WidgetTester tester) async {
+    final _FakeBiz biz = _FakeBiz();
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await tester.pumpWidget(_shell(state));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    state.selectConversation('dm:2');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('对方正在输入…'), findsNothing);
+
+    dispatch.emitTyping(
+      TypingEvent(senderId: 2, sentAt: DateTime.now().toUtc(), expiresInMs: 5000),
+    );
+    await tester.pump();
+    expect(find.text('对方正在输入…'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('对方正在输入…')).dy,
+      lessThan(tester.getTopLeft(find.text('写点什么…')).dy),
+      reason: '提示在输入框上方，不在会话标题第二行',
+    );
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('对方正在输入…'), findsNothing);
+    state.dispose();
+  });
+
   testWidgets('窄屏下联系人与账号上下堆叠，不横向溢出', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(620, 844);
     tester.view.devicePixelRatio = 1;
@@ -1187,7 +1218,7 @@ void main() {
     expect(state.unreadFor('dm:2'), 0);
   });
 
-  test('输入状态只在已读上报后的 2 秒内启动，启动后持续输入会续期', () async {
+  test('打开输入框就发输入状态，1 秒内连续输入只发一帧，之后仍可重新发', () async {
     DateTime now = DateTime.utc(2026, 12, 6, 12);
     final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '在吗');
     final _FakeDispatch dispatch = _FakeDispatch();
@@ -1196,34 +1227,30 @@ void main() {
     await state.login(email: 'a@b.c', password: 'password1');
     await _settle(state);
     final Conversation dm = state.conversations.first;
-    expect(state.unreadFor(dm.key), 1);
 
-    state.selectConversation(dm.key);
-    await state.loadHistory(dm);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    expect(state.unreadFor(dm.key), 0);
+    // 打开输入框时草稿为空也发一帧，对端先看到“正在输入”。
+    state.noteTyping(dm, opened: true);
+    expect(dispatch.typingPeers, <String>['2']);
 
-    now = now.add(const Duration(seconds: 1));
+    // 1 秒内继续输入只发一帧；服务端自己还有 1 秒节流。
+    now = now.add(const Duration(milliseconds: 500));
     state.setDraft(dm.key, '你');
     state.noteTyping(dm);
     expect(dispatch.typingPeers, <String>['2']);
 
-    // 已经启动后，即使超过初始 2 秒窗口，持续输入仍会续期。
-    now = now.add(const Duration(seconds: 3));
+    now = now.add(const Duration(seconds: 1));
     state.setDraft(dm.key, '你好');
     state.noteTyping(dm);
     expect(dispatch.typingPeers, <String>['2', '2']);
 
-    // 清空后重新开始，但已超出已读后的启动窗口：不再发送。
-    now = now.add(const Duration(seconds: 1));
-    state.setDraft(dm.key, '');
+    // 不再依赖“已读后 2 秒”窗口：停很久后重新输入照常发。
+    now = now.add(const Duration(seconds: 30));
+    state.setDraft(dm.key, '你好呀');
     state.noteTyping(dm);
-    state.setDraft(dm.key, '再');
-    state.noteTyping(dm);
-    expect(dispatch.typingPeers, <String>['2', '2']);
+    expect(dispatch.typingPeers, <String>['2', '2', '2']);
   });
 
-  test('窗口失焦收到当前私聊消息时不静默已读，切回前台后再开启输入窗口', () async {
+  test('窗口失焦收到当前私聊消息时不静默已读，切回前台后照常上报并发送输入状态', () async {
     DateTime now = DateTime.utc(2026, 12, 6, 12);
     final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '先来一句');
     final _FakeDispatch dispatch = _FakeDispatch();
@@ -1239,7 +1266,7 @@ void main() {
     expect(state.unreadFor(dm.key), 0);
     expect(biz.readMarks, <int>[1]);
 
-    // 切到别的窗口后收到新消息：不能在后台静默上报已读，也不能提前耗尽 2 秒窗口。
+    // 切到别的窗口后收到新消息：不能在后台静默上报已读。
     state.setWindowFocused(false);
     biz.seedMessage('dm', '2', sender: 2, text: '在吗');
     dispatch.emitMessage(_record(seq: 2, sender: 2, text: '在吗', sentAt: now));
@@ -1248,7 +1275,7 @@ void main() {
     expect(biz.readMarks, <int>[1], reason: '失焦时不应上报已读');
     expect(state.unreadFor(dm.key), 1);
 
-    // 切回前台后上报已读，2 秒内输入能正常发出输入状态。
+    // 切回前台后上报已读；输入状态早已不依赖已读返回。
     state.setWindowFocused(true);
     await Future<void>.delayed(const Duration(milliseconds: 350));
     expect(biz.readMarks, <int>[1, 2]);
@@ -1260,7 +1287,7 @@ void main() {
     expect(dispatch.typingPeers, <String>['2']);
   });
 
-  test('切回前台后在已读上报返回前抢先输入，已读成功后自动补发输入状态', () async {
+  test('已读上报还在途时，输入状态照常立即发出', () async {
     DateTime now = DateTime.utc(2026, 12, 6, 12);
     final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '第一句');
     final _FakeDispatch dispatch = _FakeDispatch();
@@ -1275,7 +1302,6 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 350));
     expect(state.unreadFor(dm.key), 0);
 
-    // 先让上一条消息的 2 秒窗口过期，再失焦收新消息。
     now = now.add(const Duration(seconds: 5));
     state.setWindowFocused(false);
     biz.seedMessage('dm', '2', sender: 2, text: '第二句');
@@ -1286,46 +1312,17 @@ void main() {
     biz.markReadGate = readGate;
     state.setWindowFocused(true);
 
-    // 刚切回前台立刻输入（还在 200ms 去抖期），此时未发帧。
+    // 刚切回前台、已读还在 200ms 去抖期：输入状态不再等已读，立刻发。
     state.setDraft(dm.key, '回');
     state.noteTyping(dm);
-    expect(dispatch.typingPeers, isEmpty);
+    expect(dispatch.typingPeers, <String>['2']);
 
-    // 等去抖触发 POST /read 进入在途，再模拟 WS ConversationRead 先一步把未读清零。
+    // 让在途的已读请求返回，收尾。
     await Future<void>.delayed(const Duration(milliseconds: 260));
-    dispatch.emitRead(const ConversationState(
-      conversationId: 'c-dm-2',
-      readSeq: 2,
-      latestSeq: 2,
-      unreadCount: 0,
-      conversationType: 'dm',
-      conversationRef: '2',
-    ));
-    state.setDraft(dm.key, '回复');
-    state.noteTyping(dm);
-    expect(dispatch.typingPeers, isEmpty);
-
-    // 已读 HTTP 返回后，无需再按键即自动补发输入状态。
-    now = now.add(const Duration(milliseconds: 400));
     readGate.complete();
     biz.markReadGate = null;
     await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(dispatch.typingPeers, <String>['2']);
-
-    // 如果在已读完成前清空了草稿，则已读完成后不补发残留输入状态。
-    state.setDraft(dm.key, '');
-    state.noteTyping(dm);
-    now = now.add(const Duration(seconds: 5));
-    state.setWindowFocused(false);
-    biz.seedMessage('dm', '2', sender: 2, text: '第三句');
-    dispatch.emitMessage(_record(seq: 3, sender: 2, text: '第三句', sentAt: now));
-    state.setWindowFocused(true);
-    state.setDraft(dm.key, '半截');
-    state.noteTyping(dm);
-    state.setDraft(dm.key, '');
-    state.noteTyping(dm);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    expect(dispatch.typingPeers, <String>['2']);
+    expect(state.unreadFor(dm.key), 0);
   });
 
   test('输入状态按 TTL 过期，消息到达后立即清除，迟到的旧事件被忽略', () async {
@@ -1341,8 +1338,11 @@ void main() {
     dispatch.emitTyping(TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000));
     expect(state.isTyping('dm:2'), isTrue);
 
-    now = base.add(const Duration(seconds: 6));
-    expect(state.isTyping('dm:2'), isFalse, reason: '超过 TTL 不再显示');
+    // 服务端给 5 秒，显示端仍最多 2 秒。
+    now = base.add(const Duration(seconds: 1));
+    expect(state.isTyping('dm:2'), isTrue);
+    now = base.add(const Duration(seconds: 3));
+    expect(state.isTyping('dm:2'), isFalse, reason: '超过 2 秒不再显示');
 
     now = base;
     dispatch.emitTyping(TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000));
