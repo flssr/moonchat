@@ -138,6 +138,7 @@ class AppState extends ChangeNotifier {
   final Set<String> _mentioned = <String>{};
 
   final Set<String> _pendingReadReports = <String>{};
+  final Set<String> _reportingRead = <String>{};
   Timer? _readTimer;
 
   // —— 对方正在输入（仅私聊） ——
@@ -148,6 +149,7 @@ class AppState extends ChangeNotifier {
   static const Duration _typingDefaultTtl = Duration(seconds: 5);
 
   final Map<String, DateTime> _typingWindowUntil = <String, DateTime>{};
+  final Map<String, DateTime> _pendingTypingStart = <String, DateTime>{};
   final Set<String> _typingSessions = <String>{};
   final Map<String, DateTime> _typingLastSent = <String, DateTime>{};
   final Map<String, Timer> _typingSessionTimers = <String, Timer>{};
@@ -696,6 +698,7 @@ class AppState extends ChangeNotifier {
     _welcomeRetryTimer?.cancel();
     _welcomeRetryTimer = null;
     _pendingReadReports.clear();
+    _reportingRead.clear();
     _catchUps.clear();
     _stopSync();
     _clearTypingState();
@@ -1239,6 +1242,7 @@ class AppState extends ChangeNotifier {
       timer.cancel();
     }
     _typingWindowUntil.clear();
+    _pendingTypingStart.clear();
     _typingSessions.clear();
     _typingLastSent.clear();
     _typingSessionTimers.clear();
@@ -1389,9 +1393,9 @@ class AppState extends ChangeNotifier {
     }
     _scheduleCacheSave();
     notifyListeners();
-    // 消息刚到、会话正开着：已读窗口（200ms）可能在历史到达前就过了，
-    // 这里补一次；_scheduleReadReport 自己会按会话合并。
-    if (active && unreadFor(key) > 0) {
+    // 消息刚到、会话正开着且窗口在前台：已读窗口（200ms）可能在历史到达前就过了，
+    // 这里补一次；后台窗口不该在此时静默上报已读。
+    if (active && windowFocused && unreadFor(key) > 0) {
       _scheduleReadReport(key);
     }
   }
@@ -1484,8 +1488,9 @@ class AppState extends ChangeNotifier {
   }
 
   /// 已读上报按会话合并：200 毫秒内的多次触发只写到最大已渲染位置。
+  /// 窗口不在前台或会话已切走时不报，避免后台静默清未读并提前耗尽输入提示窗口。
   void _scheduleReadReport(String key) {
-    if (_states[key] == null) {
+    if (!windowFocused || key != activeConversationKey || _states[key] == null) {
       return;
     }
     _pendingReadReports.add(key);
@@ -1501,9 +1506,13 @@ class AppState extends ChangeNotifier {
 
   /// 只上报已经渲染在列表里的最高位置；失败静默，等下次打开/回到前台再试。
   Future<void> _reportRead(String key) async {
+    if (!windowFocused || key != activeConversationKey) {
+      return;
+    }
     final ConversationState? state = _states[key];
     final String? token = loginToken;
-    if (state == null || token == null) {
+    final int me = account?.accountId ?? 0;
+    if (state == null || token == null || me == 0) {
       return;
     }
     ChatMessage? target;
@@ -1519,6 +1528,10 @@ class AppState extends ChangeNotifier {
     if (target == null) {
       return;
     }
+    final bool dmUnread = state.conversationType == 'dm' && state.unreadCount > 0;
+    if (dmUnread) {
+      _reportingRead.add(key);
+    }
     try {
       final ConversationState next = await api.markRead(
         token: token,
@@ -1527,14 +1540,31 @@ class AppState extends ChangeNotifier {
         readSeq: target.convSeq!,
         readMessageId: target.serverIdText!,
       );
+      if (_disposed || account?.accountId != me || loginToken != token) {
+        return;
+      }
       _applyReadState(next);
-      if (state.conversationType == 'dm' &&
-          state.unreadCount > 0 &&
-          next.readSeq > state.readSeq) {
-        _typingWindowUntil[key] = _now().add(_typingStartWindow);
+      if (dmUnread && next.readSeq > state.readSeq) {
+        final DateTime now = _now();
+        _typingWindowUntil[key] = now.add(_typingStartWindow);
+        final DateTime? pendingAt = _pendingTypingStart.remove(key);
+        if (pendingAt != null &&
+            key == activeConversationKey &&
+            !now.difference(pendingAt).isNegative &&
+            now.difference(pendingAt) <= _typingStartWindow &&
+            draftFor(key).trim().isNotEmpty) {
+          final Conversation? conv = conversationOf(key);
+          if (conv != null) {
+            noteTyping(conv);
+          }
+        }
       }
     } catch (_) {
       // 已读不是聊天主路径；失败保留角标，下次再报。
+    } finally {
+      if (dmUnread) {
+        _reportingRead.remove(key);
+      }
     }
   }
 
@@ -1709,6 +1739,7 @@ class AppState extends ChangeNotifier {
     _welcomeRetryTimer = null;
     _mentioned.clear();
     _pendingReadReports.clear();
+    _reportingRead.clear();
     _catchUps.clear();
     _stopSync();
     _clearTypingState();
@@ -2249,8 +2280,14 @@ class AppState extends ChangeNotifier {
     if (!_typingSessions.contains(key)) {
       final DateTime? deadline = _typingWindowUntil[key];
       if (deadline == null || now.isAfter(deadline)) {
+        // 刚切回前台或刚点开未读会话就立刻输入：已读上报可能还在去抖或请求在途，
+        // 记住这次输入时刻，已读成功后立刻补发，不必等下一次按键。
+        if (unreadFor(key) > 0 || _reportingRead.contains(key)) {
+          _pendingTypingStart[key] = now;
+        }
         return;
       }
+      _pendingTypingStart.remove(key);
       _typingSessions.add(key);
     }
     _typingSessionTimers.remove(key)?.cancel();
@@ -2268,6 +2305,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _endTypingSession(String key) {
+    _pendingTypingStart.remove(key);
     _typingSessions.remove(key);
     _typingLastSent.remove(key);
     _typingSessionTimers.remove(key)?.cancel();
