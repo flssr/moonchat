@@ -319,11 +319,6 @@ class _ProfileEditorState extends State<_ProfileEditor> {
                     ),
                   ),
                   MonoText('#${shortAccountId(_account.accountId)}', selectable: true),
-                  const SizedBox(height: 4),
-                  Text(
-                    context.tr('默认头像由平台提供，暂不支持上传；选中即保存到服务端。'),
-                    style: TextStyle(fontSize: 11, height: 1.5, color: p.ink3),
-                  ),
                 ],
               ),
             ),
