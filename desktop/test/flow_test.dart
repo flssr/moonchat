@@ -351,6 +351,27 @@ class _FakeBiz {
     if (method == 'GET' && path == '/api/rooms') {
       return _json(<String, Object?>{'items': rooms}, 200);
     }
+    if (method == 'GET' && path == '/api/rooms/7/members') {
+      return _json(<String, Object?>{
+        'items': <Object?>[
+          <String, Object?>{
+            'account_id': 1,
+            'display_name': '阿月',
+            'is_friend': true,
+            'joined_at': '2026-11-09T10:00:00Z',
+          },
+          <String, Object?>{
+            'account_id': 2,
+            'display_name': '小助手',
+            'is_friend': true,
+            'joined_at': '2026-11-09T10:00:00Z',
+          },
+        ],
+        'page': 1,
+        'size': 50,
+        'total': 5,
+      }, 200);
+    }
     if (method == 'GET' && path.endsWith('/member-count')) {
       final int roomId = int.parse(path.split('/')[3]);
       memberCountCalls.add(roomId);
@@ -579,6 +600,41 @@ void main() {
       state.conversations.firstWhere((Conversation c) => c.isRoom).memberCount,
       5,
     );
+  });
+
+  test('消息发送者显示名：群聊用成员昵称，私聊用会话标题，自己用账号名', () async {
+    final _FakeBiz biz = _FakeBiz()..seedMessage('room', '7', sender: 2, text: '你好');
+    final AppState state = _stateOn(biz);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    final Conversation room = state.conversationOf('room:7')!;
+    await state.loadMembers(7);
+
+    expect(state.senderNameFor(room, state.lastMessage('room:7')!), '小助手');
+
+    final Conversation dm = state.conversationOf('dm:2')!;
+    final ChatMessage peer = ChatMessage(
+      localId: 'peer',
+      conversationKey: dm.key,
+      text: '在吗',
+      sentAt: DateTime.now(),
+      state: MessageState.sent,
+      mine: false,
+      senderAccountId: 2,
+    );
+    expect(state.senderNameFor(dm, peer), '小助手');
+
+    final ChatMessage mine = ChatMessage(
+      localId: 'mine',
+      conversationKey: dm.key,
+      text: '在',
+      sentAt: DateTime.now(),
+      state: MessageState.sent,
+      mine: true,
+      senderAccountId: 1,
+    );
+    expect(state.senderNameFor(dm, mine), '阿月');
   });
 
   test('群推送用 conversation_ref 归到 room:<room_id>，历史也按群号查', () async {
@@ -1553,6 +1609,27 @@ void main() {
 
     state.selectConversation('room:7');
     expect(state.isMentioned('room:7'), isFalse);
+  });
+
+  testWidgets('群消息 @ 我后列表立刻出现「有人@我」', (WidgetTester tester) async {
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(_FakeBiz(), dispatch: dispatch);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await tester.pumpWidget(_shell(state));
+    await tester.pump();
+    state.setFilter('room');
+    await tester.pump();
+    expect(find.text('月球基地'), findsOneWidget);
+
+    dispatch.emitMessage(_record(type: 'room', ref: '7', seq: 1, sender: 2, text: '@阿月 早'));
+    await tester.pump();
+    expect(
+      find.byWidgetPredicate(
+        (Widget w) => w is RichText && w.text.toPlainText().contains('有人@我'),
+      ),
+      findsOneWidget,
+    );
+    state.dispose();
   });
 
   testWidgets('消息页只有私聊/群聊两个页签', (WidgetTester tester) async {
