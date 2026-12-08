@@ -13,6 +13,7 @@ import im.mondchat.biz.mapper.account.AccountInfoMapper;
 import im.mondchat.biz.mapper.friendship.FriendshipMapper;
 import im.mondchat.biz.mapper.friendship.FriendshipReverseMapper;
 import im.mondchat.biz.service.account.AccountLockService;
+import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.blocklist.BlocklistService;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountRateLimiter;
@@ -44,6 +45,7 @@ public class FriendshipServiceImpl implements FriendshipService {
     private final AccountLockService accountLocks;
     private final AccountRateLimiter accountRateLimiter;
     private final BlocklistService blocklistService;
+    private final AuthzCache authzCache;
 
     @Override
     public FriendshipResponses.ListResponse list(CurrentAccount me, String status) {
@@ -195,6 +197,7 @@ public class FriendshipServiceImpl implements FriendshipService {
             throw ApiException.notFound("没有有效的好友关系");
         }
         markRow(row.getId(), ACCEPTED, OffsetDateTime.now(), true);
+        authzCache.evictDmAfterCommit(me.accountId(), peerAccountId);
     }
 
     @Override

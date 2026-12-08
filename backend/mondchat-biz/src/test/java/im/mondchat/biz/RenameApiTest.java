@@ -78,7 +78,7 @@ class RenameApiTest extends ApiTestSupport {
     @Test
     void 冻结账号不能改资料() throws Exception {
         Caller me = newCaller();
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", me.accountId());
+        freezeAccount(me.accountId());
 
         mockMvc.perform(put("/api/accounts/me")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))

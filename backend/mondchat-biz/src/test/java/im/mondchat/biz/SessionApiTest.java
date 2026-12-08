@@ -159,7 +159,7 @@ class SessionApiTest extends ApiTestSupport {
         Agent agent = newAgent(owner, "小助手");
 
         // 目标 agent 冻结：正常归属者切入与 agent 密钥换会话均被拦
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", agent.accountId());
+        freezeAccount(agent.accountId());
         mockMvc.perform(post("/api/sessions")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -175,7 +175,7 @@ class SessionApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("account_frozen"));
 
         // 归属者自身冻结：旧 JWT 换会话与调读接口全部被认证入口拦截
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", owner.accountId());
+        freezeAccount(owner.accountId());
         mockMvc.perform(post("/api/sessions")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
                         .contentType(MediaType.APPLICATION_JSON)

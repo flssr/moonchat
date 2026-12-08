@@ -11,6 +11,7 @@ import im.mondchat.biz.entity.Blocklist;
 import im.mondchat.biz.mapper.account.AccountInfoMapper;
 import im.mondchat.biz.mapper.blocklist.BlocklistMapper;
 import im.mondchat.biz.service.account.AccountLockService;
+import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.blocklist.BlocklistService;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -42,6 +43,7 @@ public class BlocklistServiceImpl implements BlocklistService {
     private final BlocklistMapper blocklistMapper;
     private final AccountInfoMapper accountInfoMapper;
     private final AccountLockService accountLocks;
+    private final AuthzCache authzCache;
 
     @Override
     public BlocklistResponses.ListResponse list(CurrentAccount me, int page, int size) {
@@ -99,6 +101,7 @@ public class BlocklistServiceImpl implements BlocklistService {
         } catch (DuplicateKeyException e) {
             throw ApiException.conflict("已经在黑名单里");
         }
+        authzCache.evictDmAfterCommit(ownerId, targetId);
         return new BlocklistResponses.Item(targetId, target.getDisplayName(), now.toInstant());
     }
 
@@ -114,6 +117,7 @@ public class BlocklistServiceImpl implements BlocklistService {
         if (deleted == 0) {
             throw ApiException.notFound("这个人不在你的黑名单里");
         }
+        authzCache.evictDmAfterCommit(me.accountId(), accountId);
     }
 
     @Override

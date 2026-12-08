@@ -25,7 +25,8 @@ agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算
 **账号冻结采用全拦截语义**：
 - `POST /api/auth/login` 在密码校验通过后拒绝冻结账号，返回 `403 account_frozen`（密码错误仍回 `401 unauthenticated`，不泄露冻结状态）。
 - `POST /api/sessions` 在调用者或目标账号冻结时均返回 `403 account_frozen`（`account_id` 与 `account_key` 两种形态一致）。
-- 认证入口（`CurrentAccountArgumentResolver`）对任意持旧 JWT 或 `account_key` 的冻结账号统一返回 `403 account_frozen`，不再放行只读、上报已读或注销。
+- 认证入口（`CurrentAccountArgumentResolver`）对任意持旧 JWT 或 `account_key` 的冻结账号统一返回 `403 account_frozen`，不再放行只读、上报已读或注销。JWT 形态先查 Redis 正向缓存 `mondchat:authz:v1:account:{accountId}:active`（命中 `"1"` 即 0 次 PG 读放行，miss 经 Lease + Lua 回源 PG `account_info`）；`agent_key` 形态不缓存密钥哈希，直接查 `account_info` 一次完成存在性与冻结校验。
+- 未来管理员冻结/解冻接口落地时，必须在 PG 提交后同步复用 `AuthzCache.evictAccountAfterCommit` 失效目标账号的 `account:{id}:active` 键。
 
 ## 注销
 
@@ -38,7 +39,7 @@ agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算
 - 群主返回 `409 owner_cannot_delete_account`。V1 没有转让或解散能力，禁止留下无群主群。
 - 真人与其名下 agent（含存量嵌套 agent）一并硬删 `account` / `account_info`，邮箱立即释放并可重新注册，账号 id 不复用。建 agent、建群、好友申请、拉黑、成员新增、凭据签发与资料写入口按账号 id 加行锁，与硬删串行。
 - 好友申请、好友主表与镜像、黑名单两个方向、群成员与账号群镜像全部物理清理；消息历史保留。
-- 认证入口每次确认账号存在且未冻结，因此旧 Biz JWT 在注销后的下一次 `/api` 请求即 `401 unauthenticated`（重复调用同回 401），在冻结后的下一次 `/api` 请求即 `403 account_frozen`。
+- 认证入口每次确认账号存在且未冻结（JWT 经 `account:{id}:active` 正向缓存 + 注销提交后同步失效整棵 `accountIds` 树），因此旧 Biz JWT 在注销后的下一次 `/api` 请求即 `401 unauthenticated`（重复调用同回 401），在冻结并失效缓存后的下一次 `/api` 请求即 `403 account_frozen`。
 - 清理只涉及 PG 业务行。旧登录 JWT 在下一次 REST 请求时因账号不存在返回 401；Dispatch 已建立连接按租约/心跳收敛，不在删除时直连消息面。
 
 前端历史入口见[登录、会话与切账号](../frontend/auth-and-account.md)。

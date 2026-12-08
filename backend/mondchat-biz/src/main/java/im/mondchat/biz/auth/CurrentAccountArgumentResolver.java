@@ -4,8 +4,11 @@ import im.mondchat.biz.common.ApiException;
 import im.mondchat.biz.service.account.AccountKeyService;
 import im.mondchat.biz.service.account.AccountService;
 import im.mondchat.biz.service.auth.LoginTokenService;
+import im.mondchat.biz.service.authz.AuthzCache;
+import im.mondchat.biz.service.authz.AuthzKeys;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.MethodParameter;
@@ -34,6 +37,7 @@ public class CurrentAccountArgumentResolver implements HandlerMethodArgumentReso
     private final LoginTokenService loginTokens;
     private final AccountKeyService accountKeys;
     private final AccountService accounts;
+    private final AuthzCache authzCache;
 
     @Override
     public boolean supportsParameter(MethodParameter parameter) {
@@ -65,7 +69,7 @@ public class CurrentAccountArgumentResolver implements HandlerMethodArgumentReso
         if (loginToken) {
             LoginTokenService.Verified verified = loginTokens.verify(token);
             accountId = verified.accountId();
-            accounts.requireActive(accountId);
+            authzCache.check(List.of(AuthzKeys.accountActive(accountId)), () -> accounts.requireActive(accountId));
             source = verified.agent() ? CurrentAccount.Source.AGENT : CurrentAccount.Source.OWNER;
         } else {
             // agent_key 直接按 account_info 一次完成存在性与冻结校验，不重复点查 account 表

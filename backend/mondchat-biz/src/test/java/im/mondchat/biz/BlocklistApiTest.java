@@ -286,7 +286,7 @@ class BlocklistApiTest extends ApiTestSupport {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("not_found"));
 
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", me.accountId());
+        freezeAccount(me.accountId());
         block(me, newCaller().accountId())
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("account_frozen"));

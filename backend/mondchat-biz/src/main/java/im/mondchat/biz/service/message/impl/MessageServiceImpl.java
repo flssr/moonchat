@@ -18,6 +18,8 @@ import im.mondchat.biz.mapper.message.row.ConversationStateRow;
 import im.mondchat.biz.mapper.message.row.DmSendAuthzRow;
 import im.mondchat.biz.mapper.message.row.RoomSendAuthzRow;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
+import im.mondchat.biz.service.authz.AuthzCache;
+import im.mondchat.biz.service.authz.AuthzKeys;
 import im.mondchat.biz.service.dispatch.DispatchPublisher;
 import im.mondchat.biz.service.limiter.AccountRateLimiter;
 import im.mondchat.biz.service.limiter.ConversationRateLimiter;
@@ -58,12 +60,14 @@ public class MessageServiceImpl implements MessageService {
     private final StringRedisTemplate redis;
     private final MessageProperties properties;
     private final DispatchPublisher dispatch;
+    private final AuthzCache authzCache;
 
     public MessageServiceImpl(RoomMemberMapper roomMemberMapper, AccountInfoMapper accountInfoMapper,
             AccountRateLimiter accountRateLimiter, ConversationRateLimiter conversationRateLimiter,
             PlatformTransactionManager transactionManager, ConversationMapper conversationMapper,
             MessageMapper messageMapper, AccountConversationStateMapper stateMapper,
-            StringRedisTemplate redis, MessageProperties properties, DispatchPublisher dispatch) {
+            StringRedisTemplate redis, MessageProperties properties, DispatchPublisher dispatch,
+            AuthzCache authzCache) {
         this.roomMemberMapper = roomMemberMapper;
         this.accountInfoMapper = accountInfoMapper;
         this.accountRateLimiter = accountRateLimiter;
@@ -75,6 +79,7 @@ public class MessageServiceImpl implements MessageService {
         this.redis = redis;
         this.properties = properties;
         this.dispatch = dispatch;
+        this.authzCache = authzCache;
     }
 
     @Override
@@ -133,6 +138,9 @@ public class MessageServiceImpl implements MessageService {
     public MessageResponses.ConversationState markRead(CurrentAccount me, String conversationType,
             long conversationId, MessageRequests.ReadRequest request) {
         String type = type(conversationType);
+        if (type.equals(ROOM)) {
+            authorizeRoomMember(me.accountId(), conversationId);
+        }
         return transactions.execute(status -> {
             Conversation conversation = accessibleConversation(me.accountId(), type, conversationId);
             Long visibility = stateMapper.visibilityStart(me.accountId(), conversation.getId());
@@ -178,6 +186,9 @@ public class MessageServiceImpl implements MessageService {
             throw ApiException.validationFailed("limit", "limit 取 1..100");
         }
         String type = type(conversationType);
+        if (type.equals(ROOM)) {
+            authorizeRoomMember(me.accountId(), conversationId);
+        }
         return transactions.execute(status -> {
             Conversation conversation = accessibleConversation(me.accountId(), type, conversationId);
             Long visibility = stateMapper.visibilityStart(me.accountId(), conversation.getId());
@@ -204,7 +215,36 @@ public class MessageServiceImpl implements MessageService {
     private void authorize(CurrentAccount me, boolean group, long id) {
         long senderId = me.accountId();
         if (group) {
-            RoomSendAuthzRow authz = conversationMapper.roomSendAuthz(senderId, id);
+            authorizeRoomMember(senderId, id);
+            return;
+        }
+        if (id == senderId) {
+            throw ApiException.validationFailed("id", "不能给自己发私聊");
+        }
+        List<String> keys = List.of(AuthzKeys.accountActive(id), AuthzKeys.dm(senderId, id));
+        authzCache.check(keys, () -> {
+            DmSendAuthzRow authz = conversationMapper.dmSendAuthz(
+                    senderId, id, Math.min(senderId, id), Math.max(senderId, id));
+            requireActiveSender(authz.getSenderStatus());
+            if (authz.getPeerStatus() == null) {
+                throw ApiException.notFound("账号不存在");
+            }
+            if (Boolean.TRUE.equals(authz.getBlocked())) {
+                throw ApiException.blocked();
+            }
+            if (!Boolean.TRUE.equals(authz.getFriends())) {
+                throw ApiException.notFriend();
+            }
+            // 对端冻结放在拉黑与非好友之后，防止陌生人借私聊接口探测任意账号是否被冻结
+            if (FROZEN.equals(authz.getPeerStatus())) {
+                throw ApiException.accountFrozen();
+            }
+        });
+    }
+
+    private void authorizeRoomMember(long accountId, long roomId) {
+        authzCache.check(List.of(AuthzKeys.room(roomId, accountId)), () -> {
+            RoomSendAuthzRow authz = conversationMapper.roomSendAuthz(accountId, roomId);
             requireActiveSender(authz.getSenderStatus());
             if (!Boolean.TRUE.equals(authz.getRoomExists())) {
                 throw ApiException.notFound("群不存在");
@@ -212,27 +252,7 @@ public class MessageServiceImpl implements MessageService {
             if (!Boolean.TRUE.equals(authz.getRoomMember())) {
                 throw ApiException.notRoomMember();
             }
-            return;
-        }
-        DmSendAuthzRow authz = conversationMapper.dmSendAuthz(
-                senderId, id, Math.min(senderId, id), Math.max(senderId, id));
-        requireActiveSender(authz.getSenderStatus());
-        if (id == senderId) {
-            throw ApiException.validationFailed("id", "不能给自己发私聊");
-        }
-        if (authz.getPeerStatus() == null) {
-            throw ApiException.notFound("账号不存在");
-        }
-        if (Boolean.TRUE.equals(authz.getBlocked())) {
-            throw ApiException.blocked();
-        }
-        if (!Boolean.TRUE.equals(authz.getFriends())) {
-            throw ApiException.notFriend();
-        }
-        // 对端冻结放在拉黑与非好友之后，防止陌生人借私聊接口探测任意账号是否被冻结
-        if (FROZEN.equals(authz.getPeerStatus())) {
-            throw ApiException.accountFrozen();
-        }
+        });
     }
 
     private static void requireActiveSender(String senderStatus) {
@@ -264,13 +284,6 @@ public class MessageServiceImpl implements MessageService {
 
     private Conversation accessibleConversation(long accountId, String type, long externalId) {
         if (type.equals(ROOM)) {
-            RoomSendAuthzRow authz = conversationMapper.roomSendAuthz(accountId, externalId);
-            if (!Boolean.TRUE.equals(authz.getRoomExists())) {
-                throw ApiException.notFound("群不存在");
-            }
-            if (!Boolean.TRUE.equals(authz.getRoomMember())) {
-                throw ApiException.notRoomMember();
-            }
             Conversation conversation = ensureConversation(accountId, true, externalId);
             long visibility = conversation.getLastSeq() + 1;
             conversationMapper.ensureState(accountId, conversation.getId(), visibility);

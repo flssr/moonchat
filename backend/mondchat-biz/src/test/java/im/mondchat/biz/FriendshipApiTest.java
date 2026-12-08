@@ -285,7 +285,7 @@ class FriendshipApiTest extends ApiTestSupport {
         Caller b = newCaller();
         requestFriend(a, b.accountId());
 
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", b.accountId());
+        freezeAccount(b.accountId());
         mockMvc.perform(post("/api/friendships/" + a.accountId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(b.token()))
                         .contentType(MediaType.APPLICATION_JSON)

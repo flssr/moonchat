@@ -117,7 +117,7 @@ class ConversationPgApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("not_found"));
 
         // 陌生人被冻结仍回 not_friend（防止借私聊探测任意账号是否被冻结）
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", stranger.accountId());
+        freezeAccount(stranger.accountId());
         send(me, stranger.accountId(), "hi", "authz-not-friend")
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("not_friend"));
@@ -133,7 +133,7 @@ class ConversationPgApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("blocked"));
 
         // 好友被冻结：拉黑优先于对端冻结，未拉黑则回 account_frozen；正常方仍可读既有历史与上报已读
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", friend.accountId());
+        freezeAccount(friend.accountId());
         send(me, friend.accountId(), "to-frozen-friend", "authz-peer-frozen")
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("account_frozen"));
@@ -153,7 +153,7 @@ class ConversationPgApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("blocked"));
 
         // 发送者冻结优先于目标校验与关系校验
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", me.accountId());
+        freezeAccount(me.accountId());
         send(me, me.accountId(), "frozen-self", "authz-frozen-1")
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("account_frozen"));
@@ -188,7 +188,7 @@ class ConversationPgApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("not_room_member"));
 
         // 冻结成员：认证入口全链路拦截（发消息/历史/已读全部 account_frozen）；群内其他正常成员照常发言
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", owner.accountId());
+        freezeAccount(owner.accountId());
         sendRoom(owner, roomId, "frozen", "room-authz-frozen")
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("account_frozen"));

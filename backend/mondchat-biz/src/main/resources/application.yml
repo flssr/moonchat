@@ -38,6 +38,14 @@ mondchat:
   message:
     # 消息只写 PG，并经 Dispatch 通知。
     dedupe-ttl: ${MONDCHAT_MESSAGE_DEDUPE_TTL:10m}
+  authz-cache:
+    # 鉴权与授权正向缓存（Lease + Lua + 有界抖动自旋）；关闭后直接退回 PG 单 SQL。
+    enabled: ${MONDCHAT_AUTHZ_CACHE_ENABLED:true}
+    ttl: ${MONDCHAT_AUTHZ_CACHE_TTL:30s}
+    lease-ttl: ${MONDCHAT_AUTHZ_CACHE_LEASE_TTL:5s}
+    spin-max-attempts: ${MONDCHAT_AUTHZ_CACHE_SPIN_MAX_ATTEMPTS:3}
+    spin-base-wait: ${MONDCHAT_AUTHZ_CACHE_SPIN_BASE_WAIT:15ms}
+    spin-jitter-wait: ${MONDCHAT_AUTHZ_CACHE_SPIN_JITTER_WAIT:15ms}
   dispatch:
     # 内部 gRPC 目标；客户端 WS 地址随 /api/sessions 返回。
     targets: ${MONDCHAT_DISPATCH_TARGETS:localhost:10511}

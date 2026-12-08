@@ -8,7 +8,11 @@
 
 固定顺序：认证凭据 → 发送者状态 → 会话解析 → PG 授权 → agent 限流 → 事务内分配 `conv_seq` 与插入消息 → 提交 → 返回 `201`。
 
-- 私聊要求好友关系、双方均未拉黑对方且对端未冻结；群聊要求有效成员（群内某成员被冻结不影响其他正常成员发言）。发送授权在 PG 中以单条主键/唯一索引子查询一次读完（私聊一次查发送者状态、对端状态、双向拉黑与好友关系；群聊一次查发送者状态、群存在性与有效成员）。私聊错误码优先级固定为：调用方不存在（`401`）→ 调用方冻结（`403 account_frozen`）→ 给自己发私聊（`400`）→ 对端不存在（`404`）→ 双向拉黑（`403 blocked`）→ 非好友（`403 not_friend`）→ 对端冻结（`403 account_frozen`，置于拉黑与非好友之后防止探测）。
+- 私聊要求好友关系、双方均未拉黑对方且对端未冻结；群聊要求有效成员（群内某成员被冻结不影响其他正常成员发言）。授权真相只在 PG，Biz 在前面挂一层 Redis 正向缓存（`mondchat.authz-cache.*`，可开关降级）：
+  - 三组独立 key 收口于 `AuthzKeys`：`mondchat:authz:v1:account:{accountId}:active`、`mondchat:authz:v1:dm:{minAccountId}:{maxAccountId}`（数值升序）、`mondchat:authz:v1:room:{roomId}:{accountId}`。只缓存允许态 `"1"`，绝不缓存拒绝态；TTL 默认 30s±10%（27–33s），命中不续期。
+  - JWT 发送 DM 时，认证入口查 `account:{me}:active`，发送授权在校验 `id != senderId` 后 `MGET [account:{peer}:active, dm:{min}:{max}]`；群聊发送、群历史与群已读在 PG 事务外统一复用 `room:{roomId}:{accountId}` 缓存。热路径原生 `GET`/`MGET` 零 Lua、落库前 0 次授权 PG 读。
+  - 冷路径与防 Stale-Set：先用单次 Lua 原子 All-or-Nothing 抢 Lease（`L:<uuid>`，默认 5s；任一键被占则不占新 Lease，防多键死锁），未抢到时做有界抖动自旋（默认最多 3 轮，每轮 `15ms + random(0..15ms)`）后仍未果则无 Lease 直查 PG 单 SQL；PG 放行后 Lua 校验 Lease 仍属自己才写入 `"1"`，PG 拒绝则立即释放自身 Lease。
+  - 写后失效在 PG `afterCommit` 同步执行 `DEL`（异常只记 warn，不把已提交 2xx 变 500）：拉黑/取消拉黑/删好友删 `dm:{min}:{max}`；退群/踢人删 `room:{roomId}:{accountId}`；注销真人/删 agent 删整棵 `accountIds` 树的 `account:{id}:active`；加好友/入群/拉人不删。Redis 任意故障自动降级回源 PG 单 SQL（`dmSendAuthz`/`roomSendAuthz`），保持私聊错误码优先级不变：调用方不存在（`401`）→ 调用方冻结（`403 account_frozen`）→ 给自己发私聊（`400`）→ 对端不存在（`404`）→ 双向拉黑（`403 blocked`）→ 非好友（`403 not_friend`）→ 对端冻结（`403 account_frozen`，置于拉黑与非好友之后防止探测）。
 - 冻结账号在认证入口即被拦截（无法登录、换会话、发消息、读历史、上报已读或注销），一律回 `403 account_frozen`。
 - `client_message_id` 只用于 Redis 短期防重，PG 无唯一约束；重复返回冲突，不重复入库。
 - `message_id` 是数据库身份；`conv_seq` 是会话内严格可见顺序。

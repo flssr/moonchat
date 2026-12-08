@@ -72,7 +72,7 @@ class LoginApiTest extends ApiTestSupport {
     void 冻结账号登录回account_frozen但密码错仍回未认证() throws Exception {
         String email = uniqueEmail();
         long accountId = ((Number) JsonPath.read(register(email, "secret123", "冻结人"), "$.account_id")).longValue();
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", accountId);
+        freezeAccount(accountId);
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -171,7 +171,7 @@ class RoomApiTest extends ApiTestSupport {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("forbidden"));
 
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", frozen.accountId());
+        freezeAccount(frozen.accountId());
         mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
                         .header(HttpHeaders.AUTHORIZATION, bearer(frozen.token())))
                 .andExpect(status().isForbidden())
@@ -491,7 +491,7 @@ class RoomApiTest extends ApiTestSupport {
         Caller member = newCaller();
         long roomId = createRoom(owner, "读书会");
 
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", owner.accountId());
+        freezeAccount(owner.accountId());
         mockMvc.perform(post("/api/rooms")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
                         .contentType(MediaType.APPLICATION_JSON)

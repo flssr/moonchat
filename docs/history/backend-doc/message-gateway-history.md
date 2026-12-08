@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 鉴权与授权接入 Redis 正向缓存（Lease + Lua + 有界抖动自旋）
+
+2026-12-09 00:57 CST   [2026-12-08 16:57 UTC]
+
+决策：新增 `AuthzCacheProperties`（`mondchat.authz-cache.*`）、`AuthzKeys` 与 `AuthzCache`，以三组独立正向键（`account:{id}:active`、`dm:{min}:{max}`、`room:{roomId}:{accountId}`）覆盖 JWT 认证入口、DM/群发送授权以及群历史/已读授权（全部置于 PG 事务外）。热路径用原生 `GET`/`MGET` 零 Lua 放行；冷路径先原子 All-or-Nothing 抢 Lease（5s）再回源 PG 单 SQL，竞争方按 `15ms + random(0..15ms)` 最多自旋 3 轮后有界回退 PG；PG 放行按 Lease token 条件提交 `"1"`（TTL 30s±10%，hit 不续期），拒绝则立即释放 Lease。拉黑/取消拉黑/删好友/退群/踢人/注销/删 agent 在 PG `afterCommit` 同步 `DEL`，Redis 故障只记 warn 并回退 PG。未来管理员冻结/解冻复用 `AuthzCache.evictAccountAfterCommit`。
+
+原因：账号冻结改为全拦截语义后，允许态与三组独立键严格 1:1 对应且无需冻结扇出；Lease + Lua 条件提交从协议层堵死「读 PG 允许 → 写提交 DEL → 慢读回填」长达整个 TTL 的 Stale-Set 脏写窗口，All-or-Nothing 抢锁避免多键死锁，有界自旋防止冷启动击穿与 DENY 风暴耗尽工作线程。本机 Testcontainers 同口径 200 次串行发送实测：DM 单请求总 SELECT 从 7（单 SQL 为 4）压至 2（认证与授权 0 次 PG 读），p50 从 16.00ms 降至 9.98ms，p99 从 23.45ms 降至 16.36ms，单线程 QPS 从 61.8 升至 97.8（PG 读 QPS 降 54.8%）；群聊总 SELECT 从 7（单 SQL 为 5）压至 3，p50 从 11.91ms 降至 9.09ms，p99 从 24.53ms 降至 16.75ms（PG 读 QPS 降 44.2%）；Redis `used_memory` 仅增约 108KB（1.11MB → 1.21MB）。
+
 ### 禁止向冻结账号发私聊并固定对端冻结校验顺序
 
 2026-12-09 00:45 CST   [2026-12-08 16:45 UTC]

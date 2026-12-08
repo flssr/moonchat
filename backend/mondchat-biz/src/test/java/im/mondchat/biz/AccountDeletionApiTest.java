@@ -258,7 +258,7 @@ class AccountDeletionApiTest extends ApiTestSupport {
     @Test
     void 冻结账号不能注销() throws Exception {
         Caller me = newCaller();
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", me.accountId());
+        freezeAccount(me.accountId());
 
         deleteAccount(me.token(), "secret123")
                 .andExpect(status().isForbidden())

@@ -30,6 +30,7 @@ import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.account.AccountService;
 import im.mondchat.biz.service.account.CredentialHasher;
 import im.mondchat.biz.service.auth.LoginTokenService;
+import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountDeletionRateLimiter;
 import java.time.LocalDate;
@@ -79,6 +80,7 @@ public class AccountServiceImpl implements AccountService {
     private final RoomMemberMapper roomMemberMapper;
     private final AccountRoomMapper accountRoomMapper;
     private final AccountConversationStateMapper conversationStateMapper;
+    private final AuthzCache authzCache;
 
     /** 同一事务写 `account` 与 `account_info`（docs/truth/backend/identity.md）。 */
     @Override
@@ -139,6 +141,7 @@ public class AccountServiceImpl implements AccountService {
         }
         List<Long> accountIds = lockAccountTree(me.accountId());
         deleteAccountRows(accountIds);
+        authzCache.evictAccountAfterCommit(accountIds);
         log.info("账号注销：accountId={} deletedAccountIds={}", me.accountId(), accountIds);
     }
 
@@ -162,6 +165,7 @@ public class AccountServiceImpl implements AccountService {
         }
         List<Long> accountIds = lockAccountTree(accountId);
         deleteAccountRows(accountIds);
+        authzCache.evictAccountAfterCommit(accountIds);
         log.info("删除 agent：accountId={} deletedAccountIds={}", me.accountId(), accountIds);
     }
 

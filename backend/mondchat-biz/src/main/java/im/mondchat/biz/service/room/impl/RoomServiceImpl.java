@@ -17,6 +17,7 @@ import im.mondchat.biz.mapper.room.RoomInfoMapper;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
 import im.mondchat.biz.mapper.message.ConversationMapper;
 import im.mondchat.biz.service.account.AccountLockService;
+import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.room.RoomService;
 import java.time.OffsetDateTime;
@@ -51,6 +52,7 @@ public class RoomServiceImpl implements RoomService {
     private final AccountLockService accountLocks;
     private final FriendshipService friendshipService;
     private final ConversationMapper conversationMapper;
+    private final AuthzCache authzCache;
 
     /** 「群主一定是成员」是事务产物：群、群主的成员行、镜像行一次写完。 */
     @Override
@@ -292,6 +294,7 @@ public class RoomServiceImpl implements RoomService {
                 .eq(AccountRoom::getAccountId, accountId)
                 .eq(AccountRoom::getRoomId, roomId)
                 .set(AccountRoom::getDeletedAt, now));
+        authzCache.evictRoomAfterCommit(roomId, accountId);
     }
 
     private RoomInfo requireRoom(long roomId) {

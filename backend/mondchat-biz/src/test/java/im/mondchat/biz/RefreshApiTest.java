@@ -48,7 +48,7 @@ class RefreshApiTest extends ApiTestSupport {
     @Test
     void 冻结账号不能续期() throws Exception {
         Caller me = newCaller();
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", me.accountId());
+        freezeAccount(me.accountId());
 
         mockMvc.perform(post("/api/auth/refresh")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
