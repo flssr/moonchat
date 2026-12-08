@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class AccountKeyServiceImpl implements AccountKeyService {
 
+    private static final String FROZEN = "frozen";
+
     private final AccountInfoMapper accountInfoMapper;
     private final CredentialHasher hasher;
 
@@ -22,6 +24,9 @@ public class AccountKeyServiceImpl implements AccountKeyService {
                 .eq(AccountInfo::getCredentialHash, hasher.hashAccountKey(plainKey)));
         if (info == null) {
             throw ApiException.unauthenticated();
+        }
+        if (FROZEN.equals(info.getStatus())) {
+            throw ApiException.accountFrozen();
         }
         return info.getAccountId();
     }

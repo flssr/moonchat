@@ -173,6 +173,9 @@ public class AccountServiceImpl implements AccountService {
         if (info == null || !hasher.matchesPassword(request.password(), info.getCredentialHash())) {
             throw ApiException.unauthenticated();
         }
+        if (FROZEN.equals(info.getStatus())) {
+            throw ApiException.accountFrozen();
+        }
         Account account = accountMapper.selectById(info.getAccountId());
         if (account == null) {
             throw ApiException.unauthenticated();
@@ -199,11 +202,21 @@ public class AccountServiceImpl implements AccountService {
         } else {
             CurrentAccount owner = caller.orElseThrow(ApiException::unauthenticated);
             accountLocks.lockAll(List.of(owner.accountId(), request.accountId()));
+            AccountInfo ownerInfo = accountInfoMapper.selectById(owner.accountId());
+            if (ownerInfo == null) {
+                throw ApiException.unauthenticated();
+            }
+            if (FROZEN.equals(ownerInfo.getStatus())) {
+                throw ApiException.accountFrozen();
+            }
             account = ownedAccount(owner, request.accountId());
         }
         AccountInfo info = accountInfoMapper.selectById(account.getId());
         if (info == null) {
             throw ApiException.unauthenticated();
+        }
+        if (FROZEN.equals(info.getStatus())) {
+            throw ApiException.accountFrozen();
         }
         // Dispatch 的 /im 只认登录 JWT；agent 密钥形态也签发带 source=agent 的 JWT，避免被当成 owner。
         LoginTokenService.Issued dispatchToken = keyShape
@@ -364,9 +377,13 @@ public class AccountServiceImpl implements AccountService {
     }
 
     @Override
-    public void requireExists(long accountId) {
-        if (accountMapper.selectById(accountId) == null) {
+    public void requireActive(long accountId) {
+        AccountInfo info = accountInfoMapper.selectById(accountId);
+        if (info == null) {
             throw ApiException.unauthenticated();
+        }
+        if (FROZEN.equals(info.getStatus())) {
+            throw ApiException.accountFrozen();
         }
     }
 

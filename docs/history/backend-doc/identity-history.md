@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 账号冻结改为全拦截语义
+
+2026-12-09 00:45 CST   [2026-12-08 16:45 UTC]
+
+决策：废除原先“冻结账号仍可登录、换会话、只读历史、报已读、注销”的只读冻结旧语义，改为全拦截式冻结：`POST /api/auth/login`（密码通过后）、`POST /api/sessions`（调用者或目标账号冻结）以及 `CurrentAccountArgumentResolver` 认证入口对所有持旧 JWT / `account_key` 的冻结账号一律返回 `403 account_frozen`。`AccountKeyService.authenticate` 直接查 `account_info` 同步校验存在性与冻结，省去二次 `account` 点查。
+
+原因：全拦截语义符合风控封禁预期，同时消除了只读特例与“冻结账号仍能继续拿新凭据或清历史”的口径分裂，使“账号有效且 active”成为全站统一的单一前置条件（也为后续认证入口接入 `account:{id}:active` 正向缓存消除所有特例分支）。
+
 ### 归属者删除单个 agent
 
 2026-12-06 21:13 CST   [2026-12-06 13:13 UTC]

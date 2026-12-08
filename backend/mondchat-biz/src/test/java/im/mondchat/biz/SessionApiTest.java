@@ -154,24 +154,39 @@ class SessionApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 冻结账号仍可拿Dispatch只读入口且缺account_id有自己的码() throws Exception {
-        Caller me = newCaller();
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", me.accountId());
+    void 冻结账号换会话与切入冻结agent或密钥形态均回account_frozen() throws Exception {
+        Caller owner = newCaller();
+        Agent agent = newAgent(owner, "小助手");
 
+        // 目标 agent 冻结：正常归属者切入与 agent 密钥换会话均被拦
+        jdbc.update("update account_info set status = 'frozen' where account_id = ?", agent.accountId());
         mockMvc.perform(post("/api/sessions")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"account_id\":" + me.accountId() + "}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.dispatch.credential").exists());
+                        .content("{\"account_id\":" + agent.accountId() + "}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
+        mockMvc.perform(post("/api/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_key":"%s"}
+                                """.formatted(agent.accountKey())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
 
+        // 归属者自身冻结：旧 JWT 换会话与调读接口全部被认证入口拦截
+        jdbc.update("update account_info set status = 'frozen' where account_id = ?", owner.accountId());
         mockMvc.perform(post("/api/sessions")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("validation_failed"))
-                .andExpect(jsonPath("$.field").value("account_id"));
+                        .content("{\"account_id\":" + owner.accountId() + "}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/accounts/me")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
     }
 
     @Test

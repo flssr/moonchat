@@ -220,7 +220,7 @@ public class MessageServiceImpl implements MessageService {
         if (id == senderId) {
             throw ApiException.validationFailed("id", "不能给自己发私聊");
         }
-        if (!Boolean.TRUE.equals(authz.getPeerExists())) {
+        if (authz.getPeerStatus() == null) {
             throw ApiException.notFound("账号不存在");
         }
         if (Boolean.TRUE.equals(authz.getBlocked())) {
@@ -228,6 +228,10 @@ public class MessageServiceImpl implements MessageService {
         }
         if (!Boolean.TRUE.equals(authz.getFriends())) {
             throw ApiException.notFriend();
+        }
+        // 对端冻结放在拉黑与非好友之后，防止陌生人借私聊接口探测任意账号是否被冻结
+        if (FROZEN.equals(authz.getPeerStatus())) {
+            throw ApiException.accountFrozen();
         }
     }
 

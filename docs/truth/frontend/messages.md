@@ -25,7 +25,7 @@
 - 右键「回复」时发送带 `reply_to_message_id`；引用关系由服务端持久化，刷新、重登与历史分页都在。群聊里的「@对方」是独立开关，仍会在正文前补 `@名字 `，引用块不依赖它。
 - 气泡顶部显示引用块：原发送者显示名 + 最多 80 字原文摘要；`reply_to = null` 不显示。看不到被引用消息或旧消息没有引用时按普通消息渲染，不能借引用跳读越权内容。
 - 本地先插「发送中」；REST 返回已提交消息后用 `message_id`/`conv_seq` 落定。自己的 WS 回声也按 `client_message_id` 认领同一个气泡，不按正文认领（双方同发一句话不会吞消息）。`conflict` 表示这次重试的 `client_message_id` 已提交，客户端从最新一页认回消息。
-- 错误按 Biz 的 `code` 分流：`not_friend`、`blocked`（提示「您已拉黑对方/被对方拉黑，暂时无法发送信息或申请」）、`not_room_member`、`rate_limited`、`account_frozen`、`invalid_reply` 等。失败保留正文可重试。
+- 错误按 Biz 的 `code` 分流：`not_friend`、`blocked`（提示「您已拉黑对方/被对方拉黑，暂时无法发送信息或申请」）、`not_room_member`、`rate_limited`、`account_frozen`（提示「当前账号或对方账号已冻结，暂时无法登录或发送消息」，不触发自动登出）、`invalid_reply` 等。失败保留正文可重试。
 - 历史用 `before_seq`（不含游标）向前翻，`after_seq` 修缺口；所有 id/序号按十进制字符串接收，`conv_seq` 在客户端按整数比较。
 
 ## 群人数

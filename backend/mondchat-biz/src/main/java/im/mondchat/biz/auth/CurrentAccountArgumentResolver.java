@@ -60,11 +60,18 @@ public class CurrentAccountArgumentResolver implements HandlerMethodArgumentReso
         String token = header.substring(BEARER.length()).trim();
         // 两种凭据的形状不同：登录 JWT 是三段 base64url（带点），账号密钥是 UUID（不带点）。
         boolean loginToken = token.indexOf('.') > 0;
-        LoginTokenService.Verified verified = loginToken ? loginTokens.verify(token) : null;
-        long accountId = loginToken ? verified.accountId() : accountKeys.authenticate(token);
-        accounts.requireExists(accountId);
-        CurrentAccount.Source source = !loginToken || verified.agent()
-                ? CurrentAccount.Source.AGENT : CurrentAccount.Source.OWNER;
+        long accountId;
+        CurrentAccount.Source source;
+        if (loginToken) {
+            LoginTokenService.Verified verified = loginTokens.verify(token);
+            accountId = verified.accountId();
+            accounts.requireActive(accountId);
+            source = verified.agent() ? CurrentAccount.Source.AGENT : CurrentAccount.Source.OWNER;
+        } else {
+            // agent_key 直接按 account_info 一次完成存在性与冻结校验，不重复点查 account 表
+            accountId = accountKeys.authenticate(token);
+            source = CurrentAccount.Source.AGENT;
+        }
         CurrentAccount account = new CurrentAccount(accountId, source);
         return optional ? Optional.of(account) : account;
     }

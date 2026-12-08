@@ -76,7 +76,7 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
 
     @Select("""
             select (select status from account_info where account_id = #{senderId}) as sender_status,
-                   exists (select 1 from account_info where account_id = #{peerId}) as peer_exists,
+                   (select status from account_info where account_id = #{peerId}) as peer_status,
                    exists (select 1 from blocklist
                             where (owner_account_id = #{senderId} and blocked_account_id = #{peerId})
                                or (owner_account_id = #{peerId} and blocked_account_id = #{senderId})) as blocked,

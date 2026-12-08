@@ -39,7 +39,8 @@ public class ApiException extends RuntimeException {
     }
 
     public static ApiException accountFrozen() {
-        return new ApiException("account_frozen", HttpStatus.FORBIDDEN, "账号已冻结", null);
+        return new ApiException("account_frozen", HttpStatus.FORBIDDEN,
+                "当前账号或对方账号已冻结，暂时无法登录或发送消息", null);
     }
 
     public static ApiException notFound(String message) {
