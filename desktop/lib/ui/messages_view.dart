@@ -347,7 +347,7 @@ class _MessagesViewState extends State<MessagesView> {
       // 引用回复：群里按「是否 @」在正文前补上被回复者的名字；私聊不需要。
       final ChatMessage? reply = _replyKey == conv.key ? _replyTo : null;
       final String body = reply != null && conv.isRoom && _replyMention
-          ? '@${reply.senderName ?? '#${shortAccountId(reply.senderAccountId)}'} ${text.trim()}'
+          ? '@${widget.state.senderNameFor(conv, reply)} ${text.trim()}'
           : text;
       await widget.state.sendMessage(conv, body);
       // 发送期间用户可能接着打字：只有输入框还是刚发出去的那句时才清空。
@@ -902,7 +902,7 @@ class _MessagesViewState extends State<MessagesView> {
                           children: <Widget>[
                             Expanded(
                               child: Text(
-                                '${context.tr('回复')} ${_replyTo!.senderName ?? '#${shortAccountId(_replyTo!.senderAccountId)}'}：${_replyTo!.text}',
+                                '${context.tr('回复')} ${widget.state.senderNameFor(active, _replyTo!)}：${_replyTo!.text}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 11.5, color: p.ink3),
@@ -1257,12 +1257,6 @@ class _MessageListState extends State<_MessageList> {
     final bool loadingOlder = widget.state.isHistoryLoading(
       widget.conversation.key,
     );
-    final Map<int, RoomMember> members = <int, RoomMember>{
-      for (final RoomMember m
-          in widget.state.membersOf(widget.conversation.targetId)?.items ??
-              const <RoomMember>[])
-        m.accountId: m,
-    };
     final List<Object> rows = _rows(messages);
     // 消息正文用 Flutter 自带的 SelectionArea 框选；选中内容只喂给右键「复制」，不画选中态。
     return SelectableRegion(
@@ -1303,7 +1297,6 @@ class _MessageListState extends State<_MessageList> {
               group: row as List<ChatMessage>,
               state: widget.state,
               conversation: widget.conversation,
-              members: members,
               onRetry: widget.onRetry,
               onReply: widget.onReply,
               onMenu: (ChatMessage m, Offset at) => _menu(context, m, at),
@@ -1384,7 +1377,6 @@ class _MessageGroup extends StatelessWidget {
     required this.group,
     required this.state,
     required this.conversation,
-    required this.members,
     required this.onRetry,
     required this.onReply,
     required this.onMenu,
@@ -1393,22 +1385,11 @@ class _MessageGroup extends StatelessWidget {
   final List<ChatMessage> group;
   final AppState state;
   final Conversation conversation;
-  final Map<int, RoomMember> members;
   final ValueChanged<ChatMessage> onRetry;
   final ValueChanged<ChatMessage> onReply;
   final void Function(ChatMessage message, Offset at) onMenu;
 
-  String _name() {
-    final ChatMessage first = group.first;
-    if (first.mine) {
-      return state.account?.displayName ?? '';
-    }
-    if (conversation.isRoom) {
-      return members[first.senderAccountId]?.displayName ??
-          '#${shortAccountId(first.senderAccountId)}';
-    }
-    return conversation.title;
-  }
+  String _name() => state.senderNameFor(conversation, group.first);
 
   String? _avatar() {
     final ChatMessage first = group.first;

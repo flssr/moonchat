@@ -498,6 +498,29 @@ class AppState extends ChangeNotifier {
 
   Paged<RoomMember>? membersOf(int roomId) => _members[roomId];
 
+  /// 消息发送者显示名。消息 DTO 不带 `sender_name`：群聊从成员资料取，
+  /// 私聊回退会话标题，自己回退当前账号名，最后才用短号。
+  String senderNameFor(Conversation conv, ChatMessage message) {
+    final String? cached = message.senderName;
+    if (cached != null && cached.isNotEmpty) {
+      return cached;
+    }
+    final Account? me = account;
+    if (me != null && message.senderAccountId == me.accountId && me.displayName.isNotEmpty) {
+      return me.displayName;
+    }
+    if (conv.isRoom) {
+      for (final RoomMember member in membersOf(conv.targetId)?.items ?? const <RoomMember>[]) {
+        if (member.accountId == message.senderAccountId) {
+          return member.displayName;
+        }
+      }
+    } else if (me == null || message.senderAccountId != me.accountId) {
+      return conv.title;
+    }
+    return '#${shortAccountId(message.senderAccountId)}';
+  }
+
   int? roomMemberCountOf(int roomId) =>
       _roomMemberCounts[roomId] ?? _members[roomId]?.total;
 
@@ -1410,6 +1433,9 @@ class AppState extends ChangeNotifier {
     }
     if (message.conversationType == 'room' && _mentionsMe(message.text)) {
       _mentioned.add(key);
+      // `_upsertUi` 已经在 `_afterPeerMessage` 之前通知过一轮；这里再通知一次，
+      // 否则「有人@我」要等下一次无关的状态变化才画出来。
+      notifyListeners();
     }
   }
 
