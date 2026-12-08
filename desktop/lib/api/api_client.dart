@@ -55,6 +55,8 @@ class ApiException implements Exception {
         return '群最多 200 人';
       case 'not_room_member':
         return '你已不在这个群里';
+      case 'invalid_reply':
+        return '被引用的消息不可见，请重新选择';
       case 'not_found':
         // 好友关系、群成员也有 `not_found`，别把用户指向错误的对象。
         return '目标不存在或状态已经变了，刷新后再试';
@@ -239,12 +241,19 @@ class ApiClient {
     required String conversationRef,
     required String text,
     required String clientMessageId,
+    String? replyToMessageId,
   }) async {
+    final Map<String, Object?> body = <String, Object?>{
+      'text': text,
+      'client_message_id': clientMessageId,
+      if (replyToMessageId != null && replyToMessageId.isNotEmpty)
+        'reply_to_message_id': replyToMessageId,
+    };
     final json = await _send(
       'POST',
       '/api/conversations/$conversationType/$conversationRef/messages',
       token: token,
-      body: <String, Object?>{'text': text, 'client_message_id': clientMessageId},
+      body: body,
     );
     return MessageRecord.fromJson(json);
   }

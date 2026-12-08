@@ -23,4 +23,7 @@ public class ConversationStateRow {
     private String latestClientMessageId;
     private OffsetDateTime latestSentAt;
     private String latestText;
+    private Long latestReplyMessageId;
+    private Long latestReplySenderId;
+    private String latestReplyText;
 }

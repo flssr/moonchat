@@ -73,13 +73,14 @@ http.Response _json(Object? body, int status) => http.Response(
     );
 
 class _M {
-  _M(this.seq, this.sender, this.text, {required this.id, this.clientId});
+  _M(this.seq, this.sender, this.text, {required this.id, this.clientId, this.replyTo});
 
   final int seq;
   final int sender;
   final String text;
   final String id;
   final String? clientId;
+  final Map<String, Object?>? replyTo;
 
   Map<String, Object?> json(String type, String ref) => <String, Object?>{
         'message_id': id,
@@ -91,6 +92,7 @@ class _M {
         'sent_at': '2026-11-10T09:00:00Z',
         'conversation_type': type,
         'conversation_ref': ref,
+        if (replyTo != null) 'reply_to': replyTo,
       };
 }
 
@@ -123,8 +125,8 @@ class _FakeBiz {
   final Map<String, int> readSeqs = <String, int>{};
   final List<String> historyCalls = <String>[];
   final List<int> memberCountCalls = <int>[];
-  final List<({String type, String ref, String text, String clientId})> sent =
-      <({String type, String ref, String text, String clientId})>[];
+  final List<({String type, String ref, String text, String clientId, String? replyTo})> sent =
+      <({String type, String ref, String text, String clientId, String? replyTo})>[];
   final List<int> readMarks = <int>[];
   int _nextMessageId = 9001;
   String? lastSentMessageId;
@@ -135,10 +137,13 @@ class _FakeBiz {
 
   int _nextSeq(String key) => (threads[key]?.isEmpty ?? true) ? 1 : threads[key]!.last.seq + 1;
 
-  void seedMessage(String type, String ref, {required int sender, required String text}) {
+  String seedMessage(String type, String ref, {required int sender, required String text,
+      Map<String, Object?>? replyTo}) {
     final String key = '$type:$ref';
     final List<_M> thread = threads.putIfAbsent(key, () => <_M>[]);
-    thread.add(_M(_nextSeq(key), sender, text, id: 'srv${_nextMessageId++}'));
+    final String id = 'srv${_nextMessageId++}';
+    thread.add(_M(_nextSeq(key), sender, text, id: id, replyTo: replyTo));
+    return id;
   }
 
   Map<String, Object?> stateJson(String key) {
@@ -221,22 +226,37 @@ class _FakeBiz {
       if (method == 'POST' && action == 'messages') {
         final String text = (body['text'] as String).trim();
         final String clientId = (body['client_message_id'] as String?) ?? '';
-        sent.add((type: type, ref: ref, text: text, clientId: clientId));
+        final String? replyToId = body['reply_to_message_id'] as String?;
+        sent.add((type: type, ref: ref, text: text, clientId: clientId, replyTo: replyToId));
         final String? failure = failNextSendCode;
         if (failure != null) {
           failNextSendCode = null;
           return _json(<String, Object?>{'code': failure, 'message': failure}, failure == 'rate_limited' ? 429 : 403);
         }
+        Map<String, Object?>? reply;
+        if (replyToId != null) {
+          for (final _M candidate in thread) {
+            if (candidate.id == replyToId) {
+              reply = <String, Object?>{
+                'message_id': candidate.id,
+                'sender_id': '${candidate.sender}',
+                'text': candidate.text,
+              };
+              break;
+            }
+          }
+        }
         final int seq = _nextSeq(key);
         final String id = 'srv${_nextMessageId++}';
-        thread.add(_M(seq, 1, text, id: id, clientId: clientId));
+        final _M stored = _M(seq, 1, text, id: id, clientId: clientId, replyTo: reply);
+        thread.add(stored);
         lastSentMessageId = id;
         final Completer<void>? gate = sendGate;
         if (gate != null) {
           await gate.future;
         }
         return _json(<String, Object?>{
-          ..._M(seq, 1, text, id: id, clientId: clientId).json(type, ref),
+          ...stored.json(type, ref),
           'conversation': <String, Object?>{'type': type, 'id': ref},
         }, 201);
       }
@@ -454,6 +474,7 @@ MessageRecord _record({
   required String text,
   String? id,
   String? clientId,
+  MessageReply? replyTo,
   int? unreadDelta,
   DateTime? sentAt,
 }) =>
@@ -467,6 +488,7 @@ MessageRecord _record({
       conversationType: type,
       conversationRef: ref,
       clientMessageId: clientId,
+      replyTo: replyTo,
       unreadDelta: unreadDelta ?? (sender == 1 ? 0 : 1),
     );
 
@@ -549,6 +571,79 @@ void main() {
     expect(biz.sent.single.ref, '2');
     expect(biz.sent.single.text, '你好');
     expect(biz.sent.single.clientId, isNotEmpty);
+  });
+
+  test('引用回复把 reply_to_message_id 发给 Biz，并把服务端摘要留在气泡上', () async {
+    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '被引用的原文');
+    final AppState state = _stateOn(biz);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+
+    final Conversation dm = state.conversations.first;
+    await state.loadHistory(dm, open: true);
+    final ChatMessage target = state.messagesOf(dm.key).single;
+
+    await state.sendMessage(dm, '引用回复', replyTo: target);
+
+    expect(biz.sent.single.replyTo, target.serverIdText);
+    final ChatMessage reply = state.messagesOf(dm.key).last;
+    expect(reply.text, '引用回复');
+    expect(reply.replyTo?.messageId, target.serverIdText);
+    expect(reply.replyTo?.senderId, 2);
+    expect(reply.replyTo?.text, '被引用的原文');
+  });
+
+  test('实时消息带 reply_to 时气泡保留引用摘要', () async {
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(_FakeBiz(), dispatch: dispatch);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    final Conversation dm = state.conversations.first;
+    state.selectConversation(dm.key);
+
+    dispatch.emitMessage(_record(
+      seq: 1,
+      sender: 2,
+      text: '回复正文',
+      replyTo: const MessageReply(messageId: '9000', senderId: 2, text: '原消息'),
+    ));
+    await _settle(state);
+
+    final ChatMessage message = state.messagesOf(dm.key).single;
+    expect(message.replyTo?.messageId, '9000');
+    expect(message.replyTo?.senderId, 2);
+    expect(message.replyTo?.text, '原消息');
+  });
+
+  testWidgets('消息气泡显示引用块：原发送者与原文摘要', (WidgetTester tester) async {
+    final _FakeBiz biz = _FakeBiz();
+    final String originalId = biz.seedMessage('dm', '2', sender: 2, text: '原始正文');
+    biz.seedMessage(
+      'dm',
+      '2',
+      sender: 2,
+      text: '回复正文',
+      replyTo: <String, Object?>{
+        'message_id': originalId,
+        'sender_id': '2',
+        'text': '原始正文',
+      },
+    );
+    final AppState state = _stateOn(biz);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await tester.pumpWidget(_shell(state));
+    await tester.pump();
+    state.selectConversation('dm:2');
+    await state.loadHistory(state.conversationOf('dm:2')!, open: true);
+    // 输入框自带光标闪烁，pumpAndSettle 永远等不到静止；这里只推几帧。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('回复正文'), findsWidgets);
+    expect(find.text('原始正文'), findsNWidgets(2));
+    state.dispose();
   });
 
   test('发言被限流：消息标失败并保留正文，异常带 rate_limited', () async {

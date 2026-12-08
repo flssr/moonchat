@@ -82,6 +82,12 @@ public class ApiException extends RuntimeException {
                 "群主不能注销账号，V1 也不能转让或解散群", null);
     }
 
+    /** 引用目标不属于当前会话、已被删除或不在当前账号可见范围内。 */
+    public static ApiException invalidReply() {
+        return new ApiException("invalid_reply", HttpStatus.BAD_REQUEST,
+                "只能引用当前会话里可见的消息", null);
+    }
+
     public static ApiException conflict(String message) {
         return new ApiException("conflict", HttpStatus.CONFLICT, message, null);
     }

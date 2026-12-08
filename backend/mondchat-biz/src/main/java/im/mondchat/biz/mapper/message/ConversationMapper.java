@@ -1,6 +1,7 @@
 package im.mondchat.biz.mapper.message;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import im.mondchat.biz.entity.AccountConversationState;
 import im.mondchat.biz.entity.Conversation;
 import im.mondchat.biz.mapper.message.row.ConversationStateRow;
 import java.util.List;
@@ -38,7 +39,10 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
                    lm.sender_id as latest_sender_id,
                    lm.client_message_id as latest_client_message_id,
                    lm.sent_at as latest_sent_at,
-                   lm.content as latest_text
+                   lm.content as latest_text,
+                   lrm.message_id as latest_reply_message_id,
+                   lrm.sender_id as latest_reply_sender_id,
+                   lrm.content as latest_reply_text
               from conversation c
               join account_conversation_state s
                 on s.conversation_id = c.id and s.account_id = #{accountId}
@@ -50,6 +54,10 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
                    order by m.conv_seq desc
                    limit 1
               ) lm on true
+              left join message lrm
+                on lrm.message_id = lm.reply_to_message_id
+               and lrm.conversation_id = c.id
+               and lrm.conv_seq >= s.visibility_start_seq
              where (c.type = 'dm' or exists (
                    select 1 from room_member rm
                     where rm.room_id = c.room_id
@@ -122,4 +130,17 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
                and s.account_id = #{accountId}
             """)
     int resetRoomVisibility(@Param("accountId") long accountId, @Param("roomId") long roomId);
+
+    @Select("""
+            <script>
+            select * from account_conversation_state
+             where conversation_id = #{conversationId}
+               and account_id in
+               <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                   #{accountId}
+               </foreach>
+            </script>
+            """)
+    List<AccountConversationState> visibilityStarts(@Param("conversationId") long conversationId,
+            @Param("accountIds") List<Long> accountIds);
 }

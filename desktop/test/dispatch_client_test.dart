@@ -144,11 +144,15 @@ void main() {
         unreadDelta: 1,
         conversationType: 'dm',
         conversationRef: '2',
+        replyTo: pb.MessageReply(messageId: '900', senderId: '2', text: '原消息'),
       ),
     ));
     expect(messages.single.conversationKey, 'dm:2');
     expect(messages.single.convSeq, 3);
     expect(messages.single.unreadDelta, 1);
+    expect(messages.single.replyTo?.messageId, '900');
+    expect(messages.single.replyTo?.senderId, 2);
+    expect(messages.single.replyTo?.text, '原消息');
 
     transport.deliver(pb.ServerFrame(
       conversationRead: pb.ConversationRead(

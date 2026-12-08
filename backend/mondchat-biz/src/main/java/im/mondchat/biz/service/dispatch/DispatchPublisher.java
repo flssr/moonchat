@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -61,8 +62,9 @@ public class DispatchPublisher {
     }
 
     public void message(MessageResponses.Message message, String conversationType, long conversationRef,
-            List<Long> recipients) {
+            List<Long> recipients, Set<Long> replyVisible) {
         List<Long> snapshot = List.copyOf(recipients);
+        Set<Long> replyAudience = Set.copyOf(replyVisible);
         long senderId = Long.parseLong(message.senderId());
         afterCommit(() -> {
             DispatchRouteStore.Deadline deadline = DispatchRouteStore.Deadline.after(properties.timeout());
@@ -81,9 +83,12 @@ public class DispatchPublisher {
                             ? Long.toString(accountId == senderId ? conversationRef : senderId)
                             : Long.toString(conversationRef);
                     int unreadDelta = accountId == senderId ? 0 : 1;
-                    PayloadKey key = new PayloadKey(ref, unreadDelta);
+                    boolean includeReply = message.replyTo() != null && replyAudience.contains(accountId);
+                    // 看不到被引用消息的接收人只拿不带 summary 的同一事件，不能借引用越权读取。
+                    MessageResponses.Message payloadMessage = includeReply ? message : message.withoutReply();
+                    PayloadKey key = new PayloadKey(ref, unreadDelta, includeReply);
                     byte[] payload = payloads.computeIfAbsent(key, ignored ->
-                            frames.message(message.withConversation(conversationType, ref), unreadDelta));
+                            frames.message(payloadMessage.withConversation(conversationType, ref), unreadDelta));
                     List<DispatchRouteStore.Route> found = foundByAccount.getOrDefault(accountId, List.of());
                     if (found.isEmpty()) {
                         continue;
@@ -221,7 +226,7 @@ public class DispatchPublisher {
         channels.clear();
     }
 
-    private record PayloadKey(String ref, int unreadDelta) {
+    private record PayloadKey(String ref, int unreadDelta, boolean includeReply) {
     }
 
     private static final class ThreadFactory implements java.util.concurrent.ThreadFactory {

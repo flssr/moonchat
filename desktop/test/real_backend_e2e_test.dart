@@ -59,6 +59,7 @@ void main() {
     final Completer<int> ready = Completer<int>();
     final Completer<int> firstReady = Completer<int>();
     final Completer<MessageRecord> received = Completer<MessageRecord>();
+    final Completer<MessageRecord> replyReceived = Completer<MessageRecord>();
     final Completer<TypingEvent> receivedTyping = Completer<TypingEvent>();
     final DispatchClient dispatch = DispatchClient();
     final DispatchClient firstDispatch = DispatchClient();
@@ -76,6 +77,8 @@ void main() {
         onMessage: (MessageRecord message) {
           if (!received.isCompleted) {
             received.complete(message);
+          } else if (!replyReceived.isCompleted) {
+            replyReceived.complete(message);
           }
         },
         onRead: (ConversationState state) {},
@@ -156,6 +159,49 @@ void main() {
       readMessageId: message.messageId,
     );
     expect(read.readSeq, greaterThanOrEqualTo(message.convSeq));
+
+    final String replyText = '真实客户端引用回复 $suffix';
+    final MessageRecord reply = await api.sendMessage(
+      token: firstLogin.token,
+      conversationType: 'dm',
+      conversationRef: '${second.accountId}',
+      text: replyText,
+      clientMessageId: 'client-e2e-reply-$suffix',
+      replyToMessageId: message.messageId,
+    );
+    expect(reply.replyTo?.messageId, message.messageId);
+    expect(reply.replyTo?.senderId, first.accountId);
+    expect(reply.replyTo?.text, text);
+
+    final MessageRecord pushedReply =
+        await replyReceived.future.timeout(const Duration(seconds: 10));
+    expect(pushedReply.messageId, reply.messageId);
+    expect(pushedReply.replyTo?.messageId, message.messageId);
+    expect(pushedReply.replyTo?.senderId, first.accountId);
+    expect(pushedReply.replyTo?.text, text);
+
+    final List<MessageRecord> historyWithReply = await api.history(
+      token: secondLogin.token,
+      conversationType: 'dm',
+      conversationRef: '${first.accountId}',
+    );
+    final MessageRecord storedReply =
+        historyWithReply.firstWhere((MessageRecord item) => item.messageId == reply.messageId);
+    expect(storedReply.replyTo?.messageId, message.messageId);
+    expect(storedReply.replyTo?.senderId, first.accountId);
+    expect(storedReply.replyTo?.text, text);
+
+    await expectLater(
+      api.sendMessage(
+        token: firstLogin.token,
+        conversationType: 'dm',
+        conversationRef: '${second.accountId}',
+        text: '引用不存在的消息',
+        clientMessageId: 'client-e2e-invalid-reply-$suffix',
+        replyToMessageId: '999999999999999',
+      ),
+      throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'invalid_reply')),
+    );
 
     final Room room = await api.createRoom(
       token: firstLogin.token,

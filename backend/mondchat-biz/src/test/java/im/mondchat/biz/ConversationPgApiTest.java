@@ -251,6 +251,91 @@ class ConversationPgApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 发送可引用同会话可见消息且历史与快照保留摘要() throws Exception {
+        Caller me = newCaller();
+        Caller peer = newCaller();
+        befriend(me, peer);
+        String first = send(me, peer.accountId(), "被引用的原文", "one")
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String firstId = JsonPath.read(first, "$.message_id");
+        String second = send(me, peer.accountId(), "引用回复", "two", firstId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reply_to.message_id").value(firstId))
+                .andExpect(jsonPath("$.reply_to.sender_id").value(Long.toString(me.accountId())))
+                .andExpect(jsonPath("$.reply_to.text").value("被引用的原文"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        String secondId = JsonPath.read(second, "$.message_id");
+        history(me.token(), "dm", peer.accountId(), null, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages[0].message_id").value(secondId))
+                .andExpect(jsonPath("$.messages[0].reply_to.message_id").value(firstId))
+                .andExpect(jsonPath("$.messages[0].reply_to.sender_id").value(Long.toString(me.accountId())))
+                .andExpect(jsonPath("$.messages[0].reply_to.text").value("被引用的原文"));
+
+        String snapshot = snapshot(peer.token());
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].latest_message.reply_to.message_id"))
+                .isEqualTo(firstId);
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].latest_message.reply_to.text"))
+                .isEqualTo("被引用的原文");
+    }
+
+    @Test
+    void 引用不存在跨会话或不可见消息返回invalid_reply() throws Exception {
+        Caller me = newCaller();
+        Caller peer = newCaller();
+        Caller other = newCaller();
+        befriend(me, peer);
+        befriend(me, other);
+        String elsewhere = send(me, other.accountId(), "别处", "elsewhere")
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String elsewhereId = JsonPath.read(elsewhere, "$.message_id");
+
+        send(me, peer.accountId(), "跨会话", "cross", elsewhereId)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_reply"));
+        send(me, peer.accountId(), "不存在", "missing", "999999999")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_reply"));
+        send(me, peer.accountId(), "非法", "invalid", "not-a-number")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_reply"));
+
+        long roomId = createRoom(me);
+        String beforeJoin = sendRoom(me, roomId, "入群前", "before")
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"account_id\":%d}".formatted(peer.accountId())))
+                .andExpect(status().isCreated());
+        sendRoom(peer, roomId, "引用入群前", "invisible", JsonPath.read(beforeJoin, "$.message_id"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_reply"));
+    }
+
+    @Test
+    void 引用摘要最多八十个字符而原正文保留完整() throws Exception {
+        Caller me = newCaller();
+        Caller peer = newCaller();
+        befriend(me, peer);
+        String longText = "一".repeat(90);
+        String first = send(me, peer.accountId(), longText, "long")
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        send(me, peer.accountId(), "引用", "reply", JsonPath.read(first, "$.message_id"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reply_to.text").value("一".repeat(80)));
+
+        history(me.token(), "dm", peer.accountId(), null, null)
+                .andExpect(jsonPath("$.messages[1].text").value(longText))
+                .andExpect(jsonPath("$.messages[0].reply_to.text").value("一".repeat(80)));
+    }
+
+    @Test
     void 队列满时已提交发送仍返回201() throws Exception {
         Caller me = newCaller();
         Caller peer = newCaller();
@@ -340,7 +425,7 @@ class ConversationPgApiTest extends ApiTestSupport {
                     map.get("conv_seq").toString(), map.get("sender_id").toString(),
                     (String) map.get("client_message_id"), (String) map.get("text"),
                     java.time.Instant.parse(map.get("sent_at").toString()),
-                    (String) map.get("conversation_type"), (String) map.get("conversation_ref"));
+                    (String) map.get("conversation_type"), (String) map.get("conversation_ref"), null);
         }
         return new MessageResponses.ConversationState(
                 JsonPath.read(json, prefix + ".conversation_id"),
@@ -353,17 +438,31 @@ class ConversationPgApiTest extends ApiTestSupport {
     }
 
     private ResultActions send(Caller me, long peerId, String text, String clientMessageId) throws Exception {
+        return send(me, peerId, text, clientMessageId, null);
+    }
+
+    private ResultActions send(Caller me, long peerId, String text, String clientMessageId, String replyTo)
+            throws Exception {
+        String reply = replyTo == null ? "" : ",\"reply_to_message_id\":\"%s\"".formatted(replyTo);
         return mockMvc.perform(post("/api/conversations/dm/" + peerId + "/messages")
                 .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"}".formatted(text, clientMessageId)));
+                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"%s}"
+                        .formatted(text, clientMessageId, reply)));
     }
 
     private ResultActions sendRoom(Caller me, long roomId, String text, String clientMessageId) throws Exception {
+        return sendRoom(me, roomId, text, clientMessageId, null);
+    }
+
+    private ResultActions sendRoom(Caller me, long roomId, String text, String clientMessageId, String replyTo)
+            throws Exception {
+        String reply = replyTo == null ? "" : ",\"reply_to_message_id\":\"%s\"".formatted(replyTo);
         return mockMvc.perform(post("/api/conversations/room/" + roomId + "/messages")
                 .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"}".formatted(text, clientMessageId)));
+                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"%s}"
+                        .formatted(text, clientMessageId, reply)));
     }
 
     private String snapshot(String token) throws Exception {

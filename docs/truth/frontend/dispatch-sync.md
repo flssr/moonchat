@@ -25,6 +25,7 @@ SYNC 基线取已提交基线，不能被缓冲事件推进。重试保留原缓
 - `conv_seq <= latest_seq`：只按 `message_id` upsert UI，不调整未读。
 - `conv_seq == latest_seq + 1`：应用 `unread_delta`、推进 `latest_seq`、更新 `latest_message`；若当前可见且消息已实际渲染，不增加未读并上报 `read_seq`。
 - `conv_seq > latest_seq + 1`：不先应用增量，保持/进入 SYNCING，用快照与 `after_seq` 修复缺口。
+- `MessageCreated` 与 `latest_message` 可带 `reply_to = { message_id, sender_id, text }`；`reply_to = null` 不显示引用块。摘要已由服务端按当前账号可见范围裁剪，客户端不再回查原文。
 
 普通历史翻页只 upsert UI，不改变未读、不上报已读、不弹桌面通知。
 

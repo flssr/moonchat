@@ -4,6 +4,7 @@ import im.mondchat.biz.dto.message.MessageResponses;
 import im.mondchat.common.ws.ConversationRead;
 import im.mondchat.common.ws.ConversationState;
 import im.mondchat.common.ws.MessageCreated;
+import im.mondchat.common.ws.MessageReply;
 import im.mondchat.common.ws.ServerFrame;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +25,9 @@ public class DispatchFrames {
                 .setConversationRef(message.conversationRef());
         if (message.clientMessageId() != null) {
             created.setClientMessageId(message.clientMessageId());
+        }
+        if (message.replyTo() != null) {
+            created.setReplyTo(reply(message.replyTo()));
         }
         return ServerFrame.newBuilder().setMessageCreated(created).build().toByteArray();
     }
@@ -58,6 +62,17 @@ public class DispatchFrames {
         if (message.clientMessageId() != null) {
             builder.setClientMessageId(message.clientMessageId());
         }
+        if (message.replyTo() != null) {
+            builder.setReplyTo(reply(message.replyTo()));
+        }
         return builder.build();
+    }
+
+    private static MessageReply reply(MessageResponses.Reply reply) {
+        return MessageReply.newBuilder()
+                .setMessageId(reply.messageId())
+                .setSenderId(reply.senderId())
+                .setText(reply.text())
+                .build();
     }
 }

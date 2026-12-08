@@ -4,7 +4,7 @@
 
 ## WS 与认证
 
-`10510` 除 `/im` WebSocket 外只提供只读 `GET /health`（固定返回 `OK`），供容器与 CD 探测；它不是业务接口，也不暴露 JWT 或消息数据。每条二进制 WebSocket 消息是一帧：Protobuf `varint32` 长度前缀 + `ClientFrame`/`ServerFrame` 序列化字节。`MessageCreated` 与 `ConversationState` 携带 `conversation_type`/`conversation_ref` 路由元数据；Biz Push 的 `ServerFrame` 对 Dispatch 仍是 opaque bytes，只有客户端上行的 `TypingSignal` 会读取 `peer_account_id`。首帧只能是 `Authenticate { jwt }`。HMAC256 验签检查 `sub=account_id`、issuer `mondchat`、audience `mondchat-client` 与 `exp`；密钥无默认值。READY 后常规上行是 `Heartbeat` 与私聊 `TypingSignal`。重复认证、非法帧、超大帧按协议关闭。
+`10510` 除 `/im` WebSocket 外只提供只读 `GET /health`（固定返回 `OK`），供容器与 CD 探测；它不是业务接口，也不暴露 JWT 或消息数据。每条二进制 WebSocket 消息是一帧：Protobuf `varint32` 长度前缀 + `ClientFrame`/`ServerFrame` 序列化字节。`MessageCreated` 与 `ConversationState` 携带 `conversation_type`/`conversation_ref` 路由元数据；带引用时 `MessageCreated.reply_to` 携带被引用消息的 `message_id`、`sender_id` 与截断摘要，Biz 已按每个接收人的可见范围裁剪。Biz Push 的 `ServerFrame` 对 Dispatch 仍是 opaque bytes，只有客户端上行的 `TypingSignal` 会读取 `peer_account_id`。首帧只能是 `Authenticate { jwt }`。HMAC256 验签检查 `sub=account_id`、issuer `mondchat`、audience `mondchat-client` 与 `exp`；密钥无默认值。READY 后常规上行是 `Heartbeat` 与私聊 `TypingSignal`。重复认证、非法帧、超大帧按协议关闭。
 
 连接生命周期：`AUTHENTICATING → REGISTERING → READY → CLOSING → CLOSED`。`connectionId` 是单次连接不复用的 UUID。
 

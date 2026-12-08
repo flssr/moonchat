@@ -274,6 +274,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '连不上服务器': "Can't reach server",
     '目标不存在或状态已经变了，刷新后再试': 'Target missing or changed; refresh and retry.',
     '你已不在这个群里': "You're no longer in this group",
+    '被引用的消息不可见，请重新选择': 'The quoted message is not visible; choose another.',
     '群主不能退群（V1 没有转让）': 'The owner cannot leave (no transfer in V1)',
     '有一项输入不合法，请检查后重试': 'One field is invalid; check and retry.',
     '账号已冻结，暂时不能写入': 'Account frozen; cannot write now.',
@@ -572,6 +573,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '连不上服务器': 'サーバーに接続できません',
     '目标不存在或状态已经变了，刷新后再试': '対象が存在しないか変更されました。更新して再試行。',
     '你已不在这个群里': 'このグループにはいません',
+    '被引用的消息不可见，请重新选择': '引用元のメッセージは表示できません。選び直してください。',
     '群主不能退群（V1 没有转让）': 'オーナーは退出できません（V1に譲渡なし）',
     '有一项输入不合法，请检查后重试': '入力の一部が不正です。確認して再試行。',
     '账号已冻结，暂时不能写入': 'アカウントが凍結されています。書き込み不可。',
@@ -878,6 +880,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '连不上服务器': 'Server nicht erreichbar',
     '目标不存在或状态已经变了，刷新后再试': 'Ziel fehlt oder hat sich geändert; aktualisieren und erneut versuchen.',
     '你已不在这个群里': 'Du bist nicht mehr in dieser Gruppe',
+    '被引用的消息不可见，请重新选择':
+        'Die zitierte Nachricht ist nicht sichtbar; bitte neu auswählen.',
     '群主不能退群（V1 没有转让）':
         'Der Inhaber kann nicht austreten (keine Übertragung in V1)',
     '有一项输入不合法，请检查后重试': 'Ein Feld ist ungültig; prüfen und erneut versuchen.',

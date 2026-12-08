@@ -12,6 +12,8 @@
 - 冻结账号不能发消息，但可以上报已读。
 - `client_message_id` 只用于 Redis 短期防重，PG 无唯一约束；重复返回冲突，不重复入库。
 - `message_id` 是数据库身份；`conv_seq` 是会话内严格可见顺序。
+- 发送可带可选 `reply_to_message_id`（十进制字符串）。只接受本会话内、当前账号可见的消息；不存在、跨会话或早于 `visibility_start_seq` 一律回 `400 invalid_reply`，不能借引用越权读取。
+- 引用摘要 `reply_to = {message_id, sender_id, text}` 只带短文本（最多 80 字），按每个接收人自己的可见范围现算，不把正文复制进消息行。
 - 成功 `201` 返回完整消息、`conversation` 路由对象与 `conversation_type`/`conversation_ref`；只表示 PG 已提交，不表示对端收到或已读。
 
 提交后通知由独立、小型、有界执行器完成：Redis deadline 内按账号批量查路由 → 校验 `route.account_id` 与 `grpc_target` → 按 target 分组、按 64 条请求 / 1MB / 512 targets 分块 → gRPC `PushBatch`；每个条目单账号、单 payload。禁 `CallerRunsPolicy`，不重试、不建立离线通知队列。队列拒绝、执行器关闭、Redis/gRPC 失败只记录日志，不把已提交请求变成 500。
@@ -28,6 +30,7 @@
 
 - `before_seq` 向更早翻页。
 - `after_seq` 修复缺口、向新同步。
+- 每条消息与快照 `latest_message` 使用同一形状：没有引用时 `reply_to = null`；有引用时带被引用消息的 `message_id`、`sender_id` 与截断摘要。看不到被引用消息的账号拿到 `reply_to = null`，历史与实时事件一致。
 - 普通历史翻页只 upsert UI，不改变未读、不上报已读、不弹桌面通知。
 
 未读快照只提供状态，不负责补齐整段消息历史。

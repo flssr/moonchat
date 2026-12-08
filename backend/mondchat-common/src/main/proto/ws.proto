@@ -30,6 +30,11 @@ message Ready {
   int32 heartbeat_interval_ms = 2;
 }
 message HeartbeatAck {}
+message MessageReply {
+  string message_id = 1;
+  string sender_id = 2;
+  string text = 3;
+}
 message MessageCreated {
   string message_id = 1;
   string conversation_id = 2;
@@ -41,6 +46,7 @@ message MessageCreated {
   int32 unread_delta = 8;
   string conversation_type = 9;
   string conversation_ref = 10;
+  optional MessageReply reply_to = 11;
 }
 message ConversationState {
   string conversation_id = 1;
