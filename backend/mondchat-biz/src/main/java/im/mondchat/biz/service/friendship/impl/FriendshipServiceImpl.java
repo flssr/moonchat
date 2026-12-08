@@ -4,25 +4,32 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import im.mondchat.biz.auth.CurrentAccount;
 import im.mondchat.biz.common.ApiException;
+import im.mondchat.biz.config.DispatchProperties;
 import im.mondchat.biz.dto.friendship.FriendshipRequests;
 import im.mondchat.biz.dto.friendship.FriendshipResponses;
 import im.mondchat.biz.entity.AccountInfo;
+import im.mondchat.biz.entity.Blocklist;
 import im.mondchat.biz.entity.Friendship;
 import im.mondchat.biz.entity.FriendshipReverse;
 import im.mondchat.biz.mapper.account.AccountInfoMapper;
+import im.mondchat.biz.mapper.blocklist.BlocklistMapper;
 import im.mondchat.biz.mapper.friendship.FriendshipMapper;
 import im.mondchat.biz.mapper.friendship.FriendshipReverseMapper;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.blocklist.BlocklistService;
+import im.mondchat.biz.service.dispatch.DispatchRouteStore;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountRateLimiter;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 好友关系的读写。三条只能由应用层守的规则在这里：
  * 规范序（小 id 在前）、两张表同事务双写（同一个应用时间值）、拒绝写 tombstone 而不是新增状态值。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class FriendshipServiceImpl implements FriendshipService {
@@ -42,10 +50,13 @@ public class FriendshipServiceImpl implements FriendshipService {
     private final FriendshipMapper friendshipMapper;
     private final FriendshipReverseMapper reverseMapper;
     private final AccountInfoMapper accountInfoMapper;
+    private final BlocklistMapper blocklistMapper;
     private final AccountLockService accountLocks;
     private final AccountRateLimiter accountRateLimiter;
     private final BlocklistService blocklistService;
     private final AuthzCache authzCache;
+    private final DispatchRouteStore routeStore;
+    private final DispatchProperties dispatchProperties;
 
     @Override
     public FriendshipResponses.ListResponse list(CurrentAccount me, String status) {
@@ -74,13 +85,15 @@ public class FriendshipServiceImpl implements FriendshipService {
         }
 
         Map<Long, AccountInfo> infos = infos(rows.stream().map(Row::peerAccountId).toList());
+        Set<Long> onlinePeers = ACCEPTED.equals(wanted) ? onlinePeers(meId, rows, infos) : Set.of();
         List<FriendshipResponses.Item> items = rows.stream()
                 .map(row -> {
                     AccountInfo peer = infos.get(row.peerAccountId());
                     return new FriendshipResponses.Item(row.peerAccountId(),
                             peer == null ? null : peer.getDisplayName(),
                             peer == null ? null : peer.getAvatar(),
-                            wanted, PENDING.equals(wanted), row.requestedAt().toInstant());
+                            wanted, PENDING.equals(wanted), row.requestedAt().toInstant(),
+                            onlinePeers.contains(row.peerAccountId()));
                 })
                 .toList();
         return new FriendshipResponses.ListResponse(items);
@@ -291,6 +304,46 @@ public class FriendshipServiceImpl implements FriendshipService {
                         .in(AccountInfo::getAccountId, accountIds))
                 .stream()
                 .collect(Collectors.toMap(AccountInfo::getAccountId, info -> info));
+    }
+
+    /** 仅对 active 且双向未拉黑的已成立好友查询 Dispatch Redis 路由；Redis 异常降级离线。 */
+    private Set<Long> onlinePeers(long meId, List<Row> rows, Map<Long, AccountInfo> infos) {
+        List<Long> activeIds = rows.stream()
+                .map(Row::peerAccountId)
+                .filter(id -> {
+                    AccountInfo peer = infos.get(id);
+                    return peer != null && !FROZEN.equals(peer.getStatus());
+                })
+                .toList();
+        if (activeIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> blocked = new HashSet<>();
+        blocklistMapper.selectList(new LambdaQueryWrapper<Blocklist>()
+                        .and(w -> w.eq(Blocklist::getOwnerAccountId, meId)
+                                .in(Blocklist::getBlockedAccountId, activeIds))
+                        .or(w -> w.in(Blocklist::getOwnerAccountId, activeIds)
+                                .eq(Blocklist::getBlockedAccountId, meId)))
+                .forEach(row -> blocked.add(
+                        row.getOwnerAccountId() == meId ? row.getBlockedAccountId() : row.getOwnerAccountId()));
+        List<Long> visibleIds = activeIds.stream().filter(id -> !blocked.contains(id)).toList();
+        if (visibleIds.isEmpty()) {
+            return Set.of();
+        }
+        try {
+            Map<Long, List<DispatchRouteStore.Route>> routes = routeStore.routes(
+                    visibleIds, DispatchRouteStore.Deadline.after(dispatchProperties.timeout()));
+            Set<Long> online = new HashSet<>();
+            routes.forEach((id, found) -> {
+                if (!found.isEmpty()) {
+                    online.add(id);
+                }
+            });
+            return online;
+        } catch (RuntimeException e) {
+            log.warn("好友在线状态查询 Dispatch 路由失败，降级离线：accountId={} peers={}", meId, visibleIds.size(), e);
+            return Set.of();
+        }
     }
 
     /** 两侧表取出来后摊平成同一个形状：对端、谁发起的、什么时候。 */

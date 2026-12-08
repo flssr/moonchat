@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 好友在线状态直接挂在好友列表返回
+
+2026-12-09 01:30 CST   [2026-12-08 17:30 UTC]
+
+决策：不新增独立 presence 接口，也不改动 Dispatch 协议或 `AuthzCache`；直接在现有 `GET /api/friendships` 响应项增加 `boolean online` 字段。仅对 `status=accepted` 且对端未冻结、双向未拉黑的好友经 `DispatchRouteStore` 批量查 Dispatch Redis 路由，覆盖多节点；`status=pending`、拉黑、冻结与 Redis 故障统一返回 `false`。桌面端直接复用 15 秒关系轮询（并在打开好友私聊、切回前台时触发 `refreshRelations()`），私聊标题第二行展示绿色呼吸灯「在线」或静态灰灯「离线」。
+
+原因：桌面端本就每 15 秒轮询 `GET /api/friendships?status=accepted`，直接搭车实现零新增接口、零额外轮询 HTTP 请求，后端仅增约 50 行代码且天然杜绝陌生人探测；双向拉黑查询双分支均命中 `blocklist_pk` 主键索引，`account_info.status` 已由原查询带回。
+
 ### 黑名单改为对称通信切断
 
 2026-12-08 00:31 CST   [2026-12-07 16:31 UTC]

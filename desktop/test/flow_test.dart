@@ -125,6 +125,8 @@ class _FakeBiz {
   final Map<String, int> readSeqs = <String, int>{};
   final List<String> historyCalls = <String>[];
   final List<int> memberCountCalls = <int>[];
+  final Set<int> onlinePeers = <int>{};
+  int acceptedFriendListCalls = 0;
   final List<({String type, String ref, String text, String clientId, String? replyTo})> sent =
       <({String type, String ref, String text, String clientId, String? replyTo})>[];
   final List<int> readMarks = <int>[];
@@ -330,7 +332,18 @@ class _FakeBiz {
     }
     if (method == 'GET' && path == '/api/friendships') {
       final bool wantPending = req.url.queryParameters['status'] == 'pending';
-      return _json(<String, Object?>{'items': wantPending ? pending : friends}, 200);
+      if (!wantPending) {
+        acceptedFriendListCalls++;
+      }
+      final List<Map<String, Object?>> list = wantPending
+          ? pending
+          : friends
+              .map((Map<String, Object?> f) => <String, Object?>{
+                    ...f,
+                    'online': onlinePeers.contains((f['peer_account_id'] as num).toInt()),
+                  })
+              .toList();
+      return _json(<String, Object?>{'items': list}, 200);
     }
     if (method == 'POST' && path == '/api/friendships') {
       final int peer = (body['peer_account_id'] as num).toInt();
@@ -2020,6 +2033,54 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(state.messagesOf('dm:2').length, 1, reason: 'Shift+Enter 是换行，不能发出去');
+    state.dispose();
+  });
+
+  testWidgets('私聊标题显示好友在线呼吸灯与离线灰灯，复用好友列表刷新，非好友不显示', (WidgetTester tester) async {
+    final _FakeBiz biz = _FakeBiz()..onlinePeers.add(2);
+    final AppState state = _stateOn(biz);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(_shell(state));
+    await _pumpFrames(tester);
+
+    // 打开好友私聊：立即刷新并显示「在线」
+    final int beforeOpen = biz.acceptedFriendListCalls;
+    state.selectConversation('dm:2');
+    await _pumpFrames(tester);
+    expect(biz.acceptedFriendListCalls, greaterThan(beforeOpen));
+    expect(state.peerOnlineOf(2), isTrue);
+    expect(find.text('在线'), findsOneWidget);
+
+    // 对方断开后，15s 轮询 refreshRelations 立即变「离线」
+    biz.onlinePeers.remove(2);
+    await state.refreshRelations();
+    await _pumpFrames(tester);
+    expect(state.peerOnlineOf(2), isFalse);
+    expect(find.text('离线'), findsOneWidget);
+
+    // 对方重新上线后，切回前台立即刷新恢复「在线」
+    state.setWindowFocused(false);
+    biz.onlinePeers.add(2);
+    final int beforeFocus = biz.acceptedFriendListCalls;
+    state.setWindowFocused(true);
+    await _pumpFrames(tester);
+    expect(biz.acceptedFriendListCalls, greaterThan(beforeFocus));
+    expect(state.peerOnlineOf(2), isTrue);
+    expect(find.text('在线'), findsOneWidget);
+
+    // 删好友后保留历史会话，但不再显示在线/离线状态也不触发刷新
+    biz.seedMessage('dm', '2', sender: 2, text: '留痕');
+    await state.deleteFriend(2);
+    final int afterDelete = biz.acceptedFriendListCalls;
+    state.selectConversation('dm:2');
+    await _pumpFrames(tester);
+    expect(biz.acceptedFriendListCalls, afterDelete);
+    expect(state.peerOnlineOf(2), isNull);
+    expect(find.text('在线'), findsNothing);
+    expect(find.text('离线'), findsNothing);
     state.dispose();
   });
 }

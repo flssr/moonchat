@@ -17,6 +17,7 @@ class MoonPalette extends ThemeExtension<MoonPalette> {
     required this.accent,
     required this.accentInk,
     required this.accentSoft,
+    required this.online,
     required this.bubbleThem,
     required this.bubbleMe,
     required this.flash,
@@ -37,6 +38,7 @@ class MoonPalette extends ThemeExtension<MoonPalette> {
   final Color accent;
   final Color accentInk;
   final Color accentSoft;
+  final Color online;
   final Color bubbleThem;
   final Color bubbleMe;
   final Color flash;
@@ -60,6 +62,7 @@ class MoonPalette extends ThemeExtension<MoonPalette> {
     accent: Color(0xFFA9432C),
     accentInk: Color(0xFFFAF7F1),
     accentSoft: Color(0x17A9432C),
+    online: Color(0xFF2F945A),
     bubbleThem: Color(0xFFEFEBE3),
     bubbleMe: Color(0xFFEAE7DF),
     flash: Color(0xFFFFFEFB),
@@ -81,6 +84,7 @@ class MoonPalette extends ThemeExtension<MoonPalette> {
     accent: Color(0xFFD2684C),
     accentInk: Color(0xFF1B110D),
     accentSoft: Color(0x21D2684C),
+    online: Color(0xFF4CC37A),
     bubbleThem: Color(0xFF211F1D),
     bubbleMe: Color(0xFF232120),
     flash: Color(0xFFECE7DC),
@@ -103,6 +107,7 @@ class MoonPalette extends ThemeExtension<MoonPalette> {
     Color? accent,
     Color? accentInk,
     Color? accentSoft,
+    Color? online,
     Color? bubbleThem,
     Color? bubbleMe,
     Color? flash,
@@ -123,6 +128,7 @@ class MoonPalette extends ThemeExtension<MoonPalette> {
       accent: accent ?? this.accent,
       accentInk: accentInk ?? this.accentInk,
       accentSoft: accentSoft ?? this.accentSoft,
+      online: online ?? this.online,
       bubbleThem: bubbleThem ?? this.bubbleThem,
       bubbleMe: bubbleMe ?? this.bubbleMe,
       flash: flash ?? this.flash,
@@ -150,6 +156,7 @@ class MoonPalette extends ThemeExtension<MoonPalette> {
       accent: Color.lerp(accent, other.accent, t)!,
       accentInk: Color.lerp(accentInk, other.accentInk, t)!,
       accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
+      online: Color.lerp(online, other.online, t)!,
       bubbleThem: Color.lerp(bubbleThem, other.bubbleThem, t)!,
       bubbleMe: Color.lerp(bubbleMe, other.bubbleMe, t)!,
       flash: Color.lerp(flash, other.flash, t)!,

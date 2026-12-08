@@ -344,6 +344,7 @@ class Friendship {
     required this.incoming,
     required this.requestedAt,
     this.avatar,
+    this.online = false,
   });
 
   factory Friendship.fromJson(Map<String, dynamic> j) => Friendship(
@@ -353,6 +354,7 @@ class Friendship {
         incoming: _bool(j['incoming']),
         requestedAt: _date(j['requested_at']),
         avatar: _strOrNull(j['avatar']),
+        online: _bool(j['online']),
       );
 
   final int peerAccountId;
@@ -361,6 +363,7 @@ class Friendship {
   final bool incoming;
   final DateTime? requestedAt;
   final String? avatar;
+  final bool online;
 }
 
 class Room {

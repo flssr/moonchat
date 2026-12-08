@@ -8,6 +8,8 @@
 
 接口动作是申请、查看好友或待处理申请、同意/拒绝、删除。删除后会话保留但只能读；重新申请复用原行。并发申请由唯一键兜底并返回 `conflict`。
 
+`GET /api/friendships` 列表项携带 `online` 字段（不写 PG，不新增接口）：仅在 `status=accepted` 时过滤掉已冻结或任一方拉黑的好友，对剩余有效好友经 `DispatchRouteStore` 批量查 Redis 路由（覆盖全部 Dispatch 节点，自动过滤非法/失效路由）；`status=pending`、拉黑、冻结或 Redis 路由异常统一返回 `online=false`。
+
 agent 可以申请好友、应答和删除好友，但必须对方同意才能成立。agent 不能建群、拉人、移除成员或操作黑名单。
 
 **归属者与 agent 的关系在创建时建立**：`POST /api/agent-accounts` 在同一个事务内写一行 `accepted` 的 `friendship`（`requested_by` = 归属者）与对应的镜像行，所以新建的 agent 立刻能和归属者私聊。这条关系只建一次，被删除后不会自动重连；存量 agent **不回填**（有意），它们需要归属者手工加一次。写这一行**不是第二套授权**：好友仍是私聊授权的唯一来源，归属关系只决定谁有资格建立这层关系。

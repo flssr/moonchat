@@ -86,6 +86,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '注册并登录': 'Register and sign in',
     '注册成功，请再登录一次': 'Registered. Please sign in again.',
     // 消息
+    '在线': 'Online',
+    '离线': 'Offline',
     '成员': 'Members',
     '发送': 'Send',
     '发送中…': 'Sending…',
@@ -395,6 +397,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '注册并登录': '登録してログイン',
     '注册成功，请再登录一次': '登録しました。もう一度ログインしてください',
     // メッセージ
+    '在线': 'オンライン',
+    '离线': 'オフライン',
     '成员': 'メンバー',
     '发送': '送信',
     '发送中…': '送信中…',
@@ -696,6 +700,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '注册并登录': 'Registrieren und anmelden',
     '注册成功，请再登录一次': 'Registriert. Bitte erneut anmelden.',
     // Nachrichten
+    '在线': 'Online',
+    '离线': 'Offline',
     '成员': 'Mitglieder',
     '发送': 'Senden',
     '发送中…': 'Wird gesendet…',
