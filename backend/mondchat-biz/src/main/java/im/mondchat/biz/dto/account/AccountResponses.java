@@ -57,7 +57,10 @@ public final class AccountResponses {
     public record AvatarResponse(String avatar) {
     }
 
-    /** 头像上传凭证：`upload_url` 只对 `object_key` 有效，过期后客户端重新申请。 */
-    public record AvatarUploadTicket(String uploadUrl, String objectKey, Instant expiresAt) {
+    /**
+     * 头像上传凭证：`already_exists` 为 true 时表示同内容对象已存在，`upload_url` 与 `expires_at` 为 null，
+     * 客户端直接跳到 `PUT /api/accounts/me/avatar` 确认即可。
+     */
+    public record AvatarUploadTicket(String uploadUrl, String objectKey, Instant expiresAt, boolean alreadyExists) {
     }
 }

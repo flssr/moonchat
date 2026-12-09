@@ -33,6 +33,7 @@ import im.mondchat.biz.service.auth.LoginTokenService;
 import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountDeletionRateLimiter;
+import im.mondchat.biz.service.limiter.MediaUploadRateLimiter;
 import im.mondchat.biz.service.media.ImageRules;
 import im.mondchat.biz.service.media.ObjectStorage;
 import java.time.LocalDate;
@@ -63,11 +64,6 @@ public class AccountServiceImpl implements AccountService {
     private static final String AGENT = "agent";
     private static final String FROZEN = "frozen";
 
-    /** 平台默认头像：真人 6 张、agent 3 张（issue #10）。key 与客户端资源同名，存 key 不存 URL。 */
-    private static final List<String> HUMAN_AVATARS = List.of(
-            "female_01", "female_02", "female_03", "male_01", "male_02", "male_03");
-    private static final List<String> AGENT_AVATARS = List.of("agent_blue", "agent_pink", "agent_gold");
-
     private final AccountMapper accountMapper;
     private final AccountInfoMapper accountInfoMapper;
     private final CredentialHasher hasher;
@@ -77,6 +73,7 @@ public class AccountServiceImpl implements AccountService {
     private final DispatchProperties dispatchProperties;
     private final AccountLockService accountLocks;
     private final AccountDeletionRateLimiter deletionRateLimiter;
+    private final MediaUploadRateLimiter mediaUploadRateLimiter;
     private final FriendshipMapper friendshipMapper;
     private final FriendshipReverseMapper friendshipReverseMapper;
     private final BlocklistMapper blocklistMapper;
@@ -119,7 +116,8 @@ public class AccountServiceImpl implements AccountService {
                 hasher.hashAccountKey(accountKey));
         // 新 agent 自带一枚默认 agent 头像：按账号 id 在三张里轮换，号段固定所以结果稳定；
         // 不落一枚的话，列表与资料页只剩客户端按 id 生成的首字头像（issue #10）。
-        String avatar = AGENT_AVATARS.get((int) (account.getId() % AGENT_AVATARS.size()));
+        String avatar = ImageRules.AGENT_BUILTIN_AVATARS.get(
+                (int) (account.getId() % ImageRules.AGENT_BUILTIN_AVATARS.size()));
         accountInfoMapper.update(null, new LambdaUpdateWrapper<AccountInfo>()
                 .eq(AccountInfo::getAccountId, account.getId())
                 .set(AccountInfo::getAvatar, avatar));
@@ -281,7 +279,8 @@ public class AccountServiceImpl implements AccountService {
 
     /**
      * 改头像：`PUT` 语义（整枚替换），`null` = 清回生成的首字头像。
-     * 合法 key 按账号类型分：真人 6 张、agent 3 张；上传的头像只认本人前缀，且对象必须已上传完成。
+     * 合法 key 按账号类型分：真人 6 张、agent 3 张（对象存在 `avatars/builtin/...`）；
+     * 上传的头像只认本人内容寻址前缀，且对象必须已上传完成并通过大小/类型校验。
      */
     @Override
     @Transactional
@@ -295,16 +294,14 @@ public class AccountServiceImpl implements AccountService {
         if (FROZEN.equals(info.getStatus())) {
             throw ApiException.accountFrozen();
         }
-        String avatar = request.avatar();
-        if (avatar != null) {
-            if (ImageRules.isUploadedAvatar(avatar)) {
-                ImageRules.AvatarKey key = ImageRules.avatarKey(avatar, me.accountId());
-                if (key == null) {
-                    throw ApiException.validationFailed("avatar", "头像只能使用本人上传的对象");
-                }
-                requireUploadedAvatar(key);
-            } else {
-                List<String> allowed = AGENT.equals(account.getType()) ? AGENT_AVATARS : HUMAN_AVATARS;
+        String avatar = ImageRules.normalizeBuiltinAvatar(request.avatar());
+        if (avatar == null || ImageRules.isBuiltinAvatar(avatar)) {
+            if (request.contentSha256() != null || request.contentType() != null || request.sizeBytes() != null) {
+                throw ApiException.validationFailed("avatar", "默认头像或清空头像不能携带上传校验字段");
+            }
+            if (avatar != null) {
+                List<String> allowed = AGENT.equals(account.getType())
+                        ? ImageRules.AGENT_BUILTIN_AVATARS : ImageRules.HUMAN_BUILTIN_AVATARS;
                 if (!allowed.contains(avatar)) {
                     throw ApiException.validationFailed("avatar",
                             AGENT.equals(account.getType())
@@ -312,6 +309,12 @@ public class AccountServiceImpl implements AccountService {
                                     : "真人只能用真人的默认头像");
                 }
             }
+        } else {
+            ImageRules.AvatarKey key = ImageRules.avatarKey(avatar, me.accountId());
+            if (key == null) {
+                throw ApiException.validationFailed("avatar", "头像只能使用本人上传的对象");
+            }
+            requireUploadedAvatar(key, request);
         }
         String previous = info.getAvatar();
         // avatar 是可空列，清空时必须显式写 null：updateById 会跳过 null 字段
@@ -319,34 +322,38 @@ public class AccountServiceImpl implements AccountService {
                 .eq(AccountInfo::getAccountId, me.accountId())
                 .set(AccountInfo::getAvatar, avatar)
                 .set(AccountInfo::getUpdatedAt, OffsetDateTime.now()));
-        // 旧上传头像在事务提交后清理；平台默认 key 没有对象，不碰。
+        // 旧上传头像只在没有任何记录引用时于事务提交后清理；平台内置对象永不删除。
         if (previous != null && !previous.equals(avatar) && ImageRules.isUploadedAvatar(previous)) {
-            deleteAfterCommit(previous);
+            deleteAvatarIfUnreferencedAfterCommit(previous);
         }
         return new AccountResponses.AvatarResponse(avatar);
     }
 
-    /** 预签名 PUT：对象 key 已按账号隔离，客户端直传后不会覆盖别人的头像。 */
+    /** 预签名 PUT：对象 key 按账号与 SHA-256 内容寻址，HEAD 命中且元数据一致直接复用。 */
     @Override
     public AccountResponses.AvatarUploadTicket avatarUploadTicket(CurrentAccount me,
             AccountRequests.AvatarUploadRequest request) {
+        mediaUploadRateLimiter.check(me.accountId());
         accountLocks.require(me.accountId());
         ImageRules.requireAvatar(request.contentType(), request.sizeBytes());
-        String key = "avatars/" + me.accountId() + "/" + UUID.randomUUID() + "."
-                + ImageRules.avatarExtension(request.contentType());
+        String key = ImageRules.avatarObjectKey(me.accountId(), request.contentSha256(), request.contentType());
+        ObjectStorage.StoredObject existing = objectStorage.head(key);
+        if (ImageRules.matchesDeclared(existing, request.contentType(), request.sizeBytes())) {
+            return new AccountResponses.AvatarUploadTicket(null, key, null, true);
+        }
         ObjectStorage.PresignedUpload upload = objectStorage.presignPut(key, request.contentType());
-        return new AccountResponses.AvatarUploadTicket(upload.url(), key, upload.expiresAt());
+        return new AccountResponses.AvatarUploadTicket(upload.url(), key, upload.expiresAt(), false);
     }
 
-    /** 头像读取只代理上传的对象；平台默认头像由客户端资源渲染，不走后端。 */
+    /** 头像读取统一代理上传头像与平台内置头像；首字头像（null）仍由客户端本地生成，这里回 404。 */
     @Override
     public ObjectStorage.StoredFile avatarImage(long accountId) {
         AccountInfo info = accountInfoMapper.selectById(accountId);
         if (info == null) {
             throw ApiException.notFound("账号不存在");
         }
-        String key = info.getAvatar();
-        if (!ImageRules.isUploadedAvatar(key) || ImageRules.avatarKey(key, accountId) == null) {
+        String key = ImageRules.resolveAvatarObjectKey(info.getAvatar(), accountId);
+        if (key == null) {
             throw ApiException.notFound("头像不存在");
         }
         ObjectStorage.StoredFile file = objectStorage.read(key, ImageRules.AVATAR_MAX_BYTES);
@@ -356,37 +363,58 @@ public class AccountServiceImpl implements AccountService {
         return file;
     }
 
-    /** 上传完成确认：对象必须存在、大小在头像上限内，且实际内容类型与 key 扩展名一致。 */
-    private void requireUploadedAvatar(ImageRules.AvatarKey key) {
+    /** 上传完成确认：对象必须存在、大小在头像上限内，且与 key 及声明的 SHA-256/类型/大小一致。 */
+    private void requireUploadedAvatar(ImageRules.AvatarKey key, AccountRequests.AvatarRequest request) {
+        if (request.contentSha256() != null && !request.contentSha256().equals(key.sha256())) {
+            throw ApiException.validationFailed("content_sha256", "avatar 与 content_sha256 不匹配");
+        }
+        String expected = ImageRules.contentTypeOfExtension(key.extension());
+        if (request.contentType() != null && !expected.equalsIgnoreCase(request.contentType())) {
+            throw ApiException.unsupportedImageType("头像类型与扩展名不一致");
+        }
         ObjectStorage.StoredObject meta = objectStorage.head(key.key());
         if (meta == null) {
             throw ApiException.uploadNotReady("头像还没上传完成，请重试");
         }
         if (meta.sizeBytes() <= 0) {
-            objectStorage.delete(key.key());
+            deleteAvatarIfUnreferenced(key.key());
             throw ApiException.validationFailed("avatar", "头像文件为空");
         }
         if (meta.sizeBytes() > ImageRules.AVATAR_MAX_BYTES) {
-            objectStorage.delete(key.key());
+            deleteAvatarIfUnreferenced(key.key());
             throw ApiException.fileTooLarge("头像不能超过 2MB");
         }
-        String expected = ImageRules.contentTypeOfExtension(key.extension());
-        if (meta.contentType() != null && !meta.contentType().isBlank()
-                && !meta.contentType().equalsIgnoreCase(expected)) {
-            objectStorage.delete(key.key());
+        if (request.sizeBytes() != null && meta.sizeBytes() != request.sizeBytes()) {
+            deleteAvatarIfUnreferenced(key.key());
+            throw ApiException.validationFailed("size_bytes", "对象大小与声明不一致");
+        }
+        if (meta.contentType() == null || meta.contentType().isBlank()
+                || !meta.contentType().equalsIgnoreCase(expected)) {
+            deleteAvatarIfUnreferenced(key.key());
             throw ApiException.unsupportedImageType("头像类型与扩展名不一致");
         }
     }
 
-    private void deleteAfterCommit(String key) {
+    private void deleteAvatarIfUnreferencedAfterCommit(String key) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    objectStorage.delete(key);
+                    deleteAvatarIfUnreferenced(key);
                 }
             });
         } else {
+            deleteAvatarIfUnreferenced(key);
+        }
+    }
+
+    private void deleteAvatarIfUnreferenced(String key) {
+        if (key == null || ImageRules.isBuiltinAvatar(key) || !ImageRules.isUploadedAvatar(key)) {
+            return;
+        }
+        long refs = accountInfoMapper.selectCount(new LambdaQueryWrapper<AccountInfo>()
+                .eq(AccountInfo::getAvatar, key));
+        if (refs == 0) {
             objectStorage.delete(key);
         }
     }
@@ -515,9 +543,22 @@ public class AccountServiceImpl implements AccountService {
                 .in(AccountRoom::getAccountId, accountIds));
         conversationStateMapper.delete(new LambdaQueryWrapper<AccountConversationState>()
                 .in(AccountConversationState::getAccountId, accountIds));
+        List<String> uploadedAvatars = accountInfoMapper.selectList(new LambdaQueryWrapper<AccountInfo>()
+                        .in(AccountInfo::getAccountId, accountIds)
+                        .isNotNull(AccountInfo::getAvatar)
+                        .select(AccountInfo::getAvatar))
+                .stream()
+                .filter(Objects::nonNull)
+                .map(AccountInfo::getAvatar)
+                .filter(ImageRules::isUploadedAvatar)
+                .distinct()
+                .toList();
         accountInfoMapper.delete(new LambdaQueryWrapper<AccountInfo>()
                 .in(AccountInfo::getAccountId, accountIds));
         accountMapper.delete(new LambdaQueryWrapper<Account>().in(Account::getId, accountIds));
+        for (String avatarKey : uploadedAvatars) {
+            deleteAvatarIfUnreferencedAfterCommit(avatarKey);
+        }
     }
 
     /** 注册与建 agent 共用的一次建号：身份行 + 资料行，全部在调用方的事务里完成。 */

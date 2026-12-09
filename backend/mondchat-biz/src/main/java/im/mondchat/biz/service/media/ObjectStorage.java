@@ -8,8 +8,16 @@ import java.time.Instant;
  */
 public interface ObjectStorage {
 
+    /** 是否已配置有效凭证；未配置时启动初始化自动跳过，上传/读取接口按契约回 503。 */
+    default boolean isConfigured() {
+        return true;
+    }
+
     /** 签发一次性 PUT 地址；key 与内容类型都参与签名，过期后不能再用。 */
     PresignedUpload presignPut(String key, String contentType);
+
+    /** 后端直接写入小对象（例如平台内置头像初始化），不走分片上传。 */
+    void put(String key, String contentType, byte[] bytes);
 
     /** 对象元数据；对象不存在返回 null。 */
     StoredObject head(String key);

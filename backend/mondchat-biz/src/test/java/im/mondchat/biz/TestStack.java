@@ -23,6 +23,9 @@ final class TestStack {
     /** 注销确认桶：覆盖成功与失败尝试，测试里限制为 2 次/分钟。 */
     static final int ACCOUNT_DELETION_RATE_PER_MINUTE = 2;
 
+    /** 媒体上传签发/确认桶：生产默认 60，测试调到 6 便于验证连发通过与超限 429。 */
+    static final int MEDIA_UPLOAD_RATE_PER_MINUTE = 6;
+
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(DockerImageName.parse("postgres:17-alpine"));
     static final RedisContainer REDIS = new RedisContainer(DockerImageName.parse("redis:8.0.3-alpine"));
 
@@ -47,5 +50,9 @@ final class TestStack {
                 () -> Integer.toString(CONVERSATION_RATE_PER_MINUTE));
         registry.add("mondchat.limit.account-deletion-per-minute",
                 () -> Integer.toString(ACCOUNT_DELETION_RATE_PER_MINUTE));
+        registry.add("mondchat.limit.media-upload-per-minute",
+                () -> Integer.toString(MEDIA_UPLOAD_RATE_PER_MINUTE));
+        // 测试期禁止启动时访问外部 OSS（即使宿主机存在旧环境变量），内置头像初始化由专用测试覆盖。
+        registry.add("mondchat.oss.init-builtin-avatars", () -> "false");
     }
 }

@@ -8,19 +8,28 @@ import im.mondchat.biz.service.media.ObjectStorage;
 /** 个人表情包与表情：归属者管理，登录账号都能按 sticker_id 读取图片。 */
 public interface StickerService {
 
-    StickerResponses.PacksResponse packs(CurrentAccount me);
+    VersionedPacks packs(CurrentAccount me, String ifNoneMatch);
 
-    StickerResponses.PackItem createPack(CurrentAccount me, StickerRequests.CreatePackRequest request);
+    Versioned<StickerResponses.PackItem> createPack(CurrentAccount me, StickerRequests.CreatePackRequest request);
 
-    void deletePack(CurrentAccount me, long packId);
+    String deletePack(CurrentAccount me, long packId);
 
     StickerResponses.UploadTicket uploadTicket(CurrentAccount me, long packId,
             StickerRequests.UploadRequest request);
 
-    StickerResponses.StickerItem addSticker(CurrentAccount me, long packId,
+    Versioned<StickerResponses.StickerItem> addSticker(CurrentAccount me, long packId,
             StickerRequests.AddStickerRequest request);
 
-    void deleteSticker(CurrentAccount me, long packId, String stickerId);
+    String deleteSticker(CurrentAccount me, long packId, String stickerId);
 
     ObjectStorage.StoredFile stickerImage(String stickerId);
+
+    /** 无任何记录（含软删历史）引用该 key 时删除对象；有引用或属于内置前缀时不删。 */
+    boolean deleteObjectIfUnreferenced(String objectKey);
+
+    record Versioned<T>(T value, String etag) {
+    }
+
+    record VersionedPacks(StickerResponses.PacksResponse body, String etag, boolean notModified) {
+    }
 }

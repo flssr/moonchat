@@ -108,6 +108,14 @@
       "get" : {
         "tags" : [ "sticker-controller" ],
         "operationId" : "packs",
+        "parameters" : [ {
+          "name" : "If-None-Match",
+          "in" : "header",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -135,8 +143,8 @@
           "required" : true
         },
         "responses" : {
-          "201" : {
-            "description" : "Created",
+          "200" : {
+            "description" : "OK",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -172,8 +180,8 @@
           "required" : true
         },
         "responses" : {
-          "201" : {
-            "description" : "Created",
+          "200" : {
+            "description" : "OK",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -1076,8 +1084,8 @@
           }
         } ],
         "responses" : {
-          "204" : {
-            "description" : "No Content"
+          "200" : {
+            "description" : "OK"
           }
         }
       }
@@ -1103,8 +1111,8 @@
           }
         } ],
         "responses" : {
-          "204" : {
-            "description" : "No Content"
+          "200" : {
+            "description" : "OK"
           }
         }
       }
@@ -1231,7 +1239,19 @@
         "properties" : {
           "avatar" : {
             "type" : "string",
-            "pattern" : "female_0[1-3]|male_0[1-3]|agent_(blue|pink|gold)|avatars/\\d{1,18}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)"
+            "pattern" : "avatars/builtin/(human-[1-6]|agent-[1-3])\\.webp|female_0[1-3]|male_0[1-3]|agent_(blue|pink|gold)|avatars/\\d{1,18}/[0-9a-f]{64}\\.(jpg|png|webp)"
+          },
+          "content_sha256" : {
+            "type" : "string",
+            "pattern" : "^[0-9a-f]{64}$"
+          },
+          "content_type" : {
+            "type" : "string"
+          },
+          "size_bytes" : {
+            "type" : "integer",
+            "format" : "int64",
+            "exclusiveMinimum" : 0
           }
         }
       },
@@ -1300,16 +1320,30 @@
         "properties" : {
           "sticker_id" : {
             "type" : "string",
-            "maxLength" : 36,
-            "minLength" : 0
+            "minLength" : 1,
+            "pattern" : "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "object_key" : {
             "type" : "string",
             "maxLength" : 512,
             "minLength" : 0
+          },
+          "content_sha256" : {
+            "type" : "string",
+            "minLength" : 1,
+            "pattern" : "^[0-9a-f]{64}$"
+          },
+          "content_type" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "size_bytes" : {
+            "type" : "integer",
+            "format" : "int64",
+            "exclusiveMinimum" : 0
           }
         },
-        "required" : [ "object_key", "sticker_id" ]
+        "required" : [ "content_sha256", "content_type", "object_key", "size_bytes", "sticker_id" ]
       },
       "UploadRequest" : {
         "type" : "object",
@@ -1322,9 +1356,14 @@
             "type" : "integer",
             "format" : "int64",
             "exclusiveMinimum" : 0
+          },
+          "content_sha256" : {
+            "type" : "string",
+            "minLength" : 1,
+            "pattern" : "^[0-9a-f]{64}$"
           }
         },
-        "required" : [ "content_type", "size_bytes" ]
+        "required" : [ "content_sha256", "content_type", "size_bytes" ]
       },
       "UploadTicket" : {
         "type" : "object",
@@ -1341,6 +1380,9 @@
           "expires_at" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "already_exists" : {
+            "type" : "boolean"
           }
         }
       },
@@ -1823,9 +1865,14 @@
             "type" : "integer",
             "format" : "int64",
             "exclusiveMinimum" : 0
+          },
+          "content_sha256" : {
+            "type" : "string",
+            "minLength" : 1,
+            "pattern" : "^[0-9a-f]{64}$"
           }
         },
-        "required" : [ "content_type", "size_bytes" ]
+        "required" : [ "content_sha256", "content_type", "size_bytes" ]
       },
       "AvatarUploadTicket" : {
         "type" : "object",
@@ -1839,6 +1886,9 @@
           "expires_at" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "already_exists" : {
+            "type" : "boolean"
           }
         }
       },

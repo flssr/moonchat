@@ -18,7 +18,11 @@ public final class StickerResponses {
     public record PacksResponse(List<PackItem> items) {
     }
 
-    /** 上传凭证：客户端 PUT 完再用同一个 `object_key` 确认。 */
-    public record UploadTicket(String stickerId, String objectKey, String uploadUrl, Instant expiresAt) {
+    /**
+     * 上传凭证：`already_exists` 为 true 时同包已有同内容对象，`upload_url` 与 `expires_at` 为 null，
+     * 客户端直接走确认接口落库即可。
+     */
+    public record UploadTicket(String stickerId, String objectKey, String uploadUrl, Instant expiresAt,
+            boolean alreadyExists) {
     }
 }
