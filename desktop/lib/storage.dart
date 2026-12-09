@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:mondchat/avatars.dart';
 import 'package:mondchat/message_cache.dart';
@@ -312,73 +311,13 @@ class DesktopStickerCacheStore implements StickerCacheStore {
   }
 }
 
-final RegExp _stickerUuidPattern = RegExp(
-  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
-);
-
-/// 表情图片磁盘缓存（`%APPDATA%\MondChat\sticker_images\{stickerId}`）：
-/// 复用不可变 UUID 作为文件名，退出登录时清空目录。
-class DesktopStickerImageCache implements StickerImageCache {
-  DesktopStickerImageCache({Directory? dir}) {
-    final Directory? root = dir ?? _appDataDir();
-    if (root != null) {
-      _dir = Directory('${root.path}${Platform.pathSeparator}sticker_images');
-    }
+/// 旧版本表情图片缓存目录（`%APPDATA%\MondChat\sticker_images`），供新缓存启动时一次性清理。
+List<Directory> legacyImageCacheDirs({Directory? dir}) {
+  final Directory? root = dir ?? _appDataDir();
+  if (root == null) {
+    return const <Directory>[];
   }
-
-  Directory? _dir;
-
-  File? _fileFor(String stickerId) {
-    final Directory? dir = _dir;
-    if (dir == null || !_stickerUuidPattern.hasMatch(stickerId)) {
-      return null;
-    }
-    return File('${dir.path}${Platform.pathSeparator}$stickerId');
-  }
-
-  @override
-  Uint8List? readSync(String stickerId) {
-    final File? file = _fileFor(stickerId);
-    if (file == null) {
-      return null;
-    }
-    try {
-      if (!file.existsSync()) {
-        return null;
-      }
-      final Uint8List bytes = file.readAsBytesSync();
-      return bytes.isEmpty || bytes.length > kStickerMaxBytes ? null : bytes;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
-  void writeSync(String stickerId, Uint8List bytes) {
-    final File? file = _fileFor(stickerId);
-    if (file == null || bytes.isEmpty || bytes.length > kStickerMaxBytes) {
-      return;
-    }
-    try {
-      file.parent.createSync(recursive: true);
-      file.writeAsBytesSync(bytes, flush: true);
-    } catch (_) {
-      // 磁盘不可写时不阻断渲染。
-    }
-  }
-
-  @override
-  void clearAll() {
-    final Directory? dir = _dir;
-    if (dir == null) {
-      return;
-    }
-    try {
-      if (dir.existsSync()) {
-        dir.deleteSync(recursive: true);
-      }
-    } catch (_) {
-      // 同上。
-    }
-  }
+  return <Directory>[
+    Directory('${root.path}${Platform.pathSeparator}sticker_images'),
+  ];
 }

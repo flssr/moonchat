@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
+import 'package:mondchat/image_cache.dart';
 import 'package:mondchat/image_processor.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/sticker_cache.dart';
@@ -32,17 +34,46 @@ class _MemoryStickerCache implements StickerCacheStore {
   void clearAll() => data.clear();
 }
 
-class _MemoryStickerImages implements StickerImageCache {
-  final Map<String, Uint8List> files = <String, Uint8List>{};
+/// 纯内存同步文件映射测试桩：避免 `testWidgets` 的 FakeAsync 与真实 `dart:io` 线程互等。
+class _FakeFileImageCache implements LocalImageCache {
+  _FakeFileImageCache(this._dir);
+
+  final Directory _dir;
+  final Map<String, File> _files = <String, File>{};
 
   @override
-  Uint8List? readSync(String stickerId) => files[stickerId];
+  Future<void> initialize() async {}
 
   @override
-  void writeSync(String stickerId, Uint8List bytes) => files[stickerId] = bytes;
+  Future<File?> getFile(ImageCacheKey key) async => _files[key.storageId];
 
   @override
-  void clearAll() => files.clear();
+  Future<File?> put(
+    ImageCacheKey key,
+    Uint8List bytes, {
+    int? maxEntryBytes,
+  }) async {
+    final File f = File('${_dir.path}${Platform.pathSeparator}${key.fileName}');
+    f.writeAsBytesSync(bytes, flush: true);
+    _files[key.storageId] = f;
+    return f;
+  }
+
+  @override
+  Future<void> evict(ImageCacheKey key) async {
+    _files.remove(key.storageId);
+  }
+
+  @override
+  Future<void> clearAll() async {
+    _files.clear();
+  }
+
+  @override
+  Future<int> totalBytes() async => 0;
+
+  @override
+  Future<void> flush() async {}
 }
 
 http.Response _json(Object? body, {String? etag, int status = 200}) =>
@@ -66,7 +97,7 @@ Uint8List _samplePng() {
 AppState _state(
   MockClient client, {
   StickerCacheStore? stickerCache,
-  StickerImageCache? stickerImages,
+  LocalImageCache? imageCache,
 }) {
   final Account account = Account(
     accountId: 1,
@@ -76,7 +107,7 @@ AppState _state(
   return AppState(
       api: ApiClient(baseUrl: 'http://mock.local', client: client),
       stickerCache: stickerCache,
-      stickerImages: stickerImages,
+      imageCache: imageCache,
     )
     ..loginToken = 'login-jwt'
     ..identityToken = 'login-jwt'
@@ -181,9 +212,18 @@ void main() {
 
   testWidgets('离线先渲染本地副本；版本未变（304）不重绘；点刷新按钮强制拉取', (WidgetTester tester) async {
     final _MemoryStickerCache cache = _MemoryStickerCache();
-    final _MemoryStickerImages images = _MemoryStickerImages();
+    final Directory tempDir =
+        Directory.systemTemp.createTempSync('mondchat-sticker-panel-test-');
+    addTearDown(() {
+      if (tempDir.existsSync()) {
+        try {
+          tempDir.deleteSync(recursive: true);
+        } catch (_) {}
+      }
+    });
+    final _FakeFileImageCache images = _FakeFileImageCache(tempDir);
     final Uint8List png = _samplePng();
-    images.writeSync(_stickerId, png);
+    await images.put(ImageCacheKey.sticker(_stickerId), png);
     cache.save(
       1,
       StickerCacheSnapshot(
@@ -238,7 +278,7 @@ void main() {
         return http.Response('{}', 404);
       }),
       stickerCache: cache,
-      stickerImages: images,
+      imageCache: images,
     );
     addTearDown(state.dispose);
 
@@ -335,9 +375,20 @@ void main() {
     expect(cache.load(1)?.packs.single.name, '新包');
   });
 
-  test('增删表情与退登：增量更新不重拉、上传去重跳过 PUT、退出登录清空本地副本', () async {
+  test('增删表情与退登：增量更新不重拉、上传去重跳过 PUT、退出登录清元数据保留图片缓存', () async {
     final _MemoryStickerCache cache = _MemoryStickerCache();
-    final _MemoryStickerImages images = _MemoryStickerImages();
+    final Directory tempDir =
+        Directory.systemTemp.createTempSync('mondchat-sticker-crud-test-');
+    final DiskImageCache images = DiskImageCache(
+      rootDir: tempDir,
+      indexPersistDelay: Duration.zero,
+    );
+    addTearDown(() async {
+      await images.close();
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
     final Uint8List rawPng = _samplePng();
     final PreparedImage prepared = prepareSticker(rawPng, contentType: 'image/png');
     final String key = 'stickers/7/${prepared.sha256}.webp';
@@ -396,13 +447,16 @@ void main() {
         return http.Response('{}', 404);
       }),
       stickerCache: cache,
-      stickerImages: images,
+      imageCache: images,
     );
     addTearDown(state.dispose);
 
     await state.createStickerPack('增量包');
     await state.uploadSticker(packId: 7, bytes: rawPng, contentType: 'image/png');
-    expect(images.readSync(_stickerId), orderedEquals(prepared.bytes));
+    final File? cachedFile =
+        await images.getFile(ImageCacheKey.sticker(_stickerId));
+    expect(cachedFile, isNotNull);
+    expect(await cachedFile!.readAsBytes(), orderedEquals(prepared.bytes));
     expect(state.stickerPacks.single.stickers.length, 1);
 
     // 同图再传一次：命中去重跳过 PUT，本地立即多一条表情。
@@ -417,11 +471,11 @@ void main() {
     // 整个增删流程里没有任何一次整表重拉 GET /api/sticker-packs。
     expect(calls.where((String c) => c == 'GET /api/sticker-packs'), isEmpty);
 
-    // 退出登录清空本地元数据副本与图片磁盘缓存。
+    // 退出登录清空表情包元数据副本，保留持久化图片磁盘缓存（可在设置页手动清理）。
     state.logout();
     expect(state.stickerPacks, isEmpty);
     expect(state.hasLocalStickerPacks, isFalse);
     expect(cache.load(1), isNull);
-    expect(images.files, isEmpty);
+    expect(await images.getFile(ImageCacheKey.sticker(_stickerId)), isNotNull);
   });
 }

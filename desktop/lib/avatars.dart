@@ -1,6 +1,6 @@
 /// 平台默认头像：真人 6 张、agent 3 张，作为固定对象存放在私有 OSS 桶 `avatars/builtin/{type}-{n}.webp`。
 /// 用户上传的头像存内容寻址 key（`avatars/{id}/{sha256}.{ext}`），两者共用 `GET /api/accounts/{id}/avatar` 代理读取；
-/// 客户端保留本地资源作为 404/离线兜底与选择器缩略图。
+/// 平台内置头像在桌面端直接渲染随包资源（同时供选择器缩略图），用户上传头像走本地磁盘缓存。
 const List<String> kHumanAvatars = <String>[
   'avatars/builtin/human-1.webp',
   'avatars/builtin/human-2.webp',
@@ -104,7 +104,7 @@ String? imageContentTypeForName(String name) {
 }
 
 /// 头像与表情图片的可鉴权地址：同一份 Biz 基地址 + 当前登录 token。
-/// 图片接口要求登录，所以 `Image.network` 必须带 Authorization 头；token 用闭包读当前值。
+/// 图片接口要求登录，所以下载请求必须带 Authorization 头；token 用闭包读当前值。
 class MediaSource {
   MediaSource._();
 

@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'i18n/moon_strings.dart';
+import 'image_cache.dart';
 import 'settings/settings.dart';
 import 'settings/settings_store.dart';
 import 'state/app_state.dart';
@@ -63,6 +66,11 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    MediaImageStore.bindImageCacheCallbacks(
+      onEvictFile: (File file) =>
+          PaintingBinding.instance.imageCache.evict(FileImage(file)),
+      onClearMemoryCache: () => PaintingBinding.instance.imageCache.clear(),
+    );
     _mode = _initial.themeMode;
     _textScale = _initial.textScale;
     _locale = _localeFor(_initial.languageCode);

@@ -11,7 +11,7 @@ MondChat 客户端只有 Windows 一个发布目标，代码与构建都在 `des
 | Dispatch 通道 | `desktop/lib/dispatch/`（Protobuf 帧、`dart:io` WebSocket、心跳与 READY） |
 | 全局状态 | `desktop/lib/state/app_state.dart` |
 | 页面 | `desktop/lib/ui/` |
-| 头像与表情 | `desktop/lib/avatars.dart`、`desktop/lib/stickers.dart`、`desktop/lib/ui/sticker_panel.dart` |
+| 头像与表情 | `desktop/lib/avatars.dart`、`desktop/lib/stickers.dart`、`desktop/lib/image_cache.dart`、`desktop/lib/ui/sticker_panel.dart` |
 | 多语言 | `desktop/lib/i18n/` |
 | 本地设置与存储 | `desktop/lib/settings/`、`desktop/lib/storage.dart` |
 | 窗口壳与更新 | `desktop/lib/shell.dart`、`desktop/lib/title_bar.dart`、`desktop/lib/updater.dart` |
@@ -26,7 +26,7 @@ MondChat 客户端只有 Windows 一个发布目标，代码与构建都在 `des
 - agent 没有特殊界面或标签；类型只在账号页用于管理名下账号。
 - 未实现的能力不显示按钮，也不为未来功能预留状态。
 - 协议没有撤回入口；私聊输入状态是打开输入框或输入时的瞬时提示，最多显示 2 秒，不进入消息与未读。
-- 头像与表情图片经 Biz 代理读取，`Image.network` 带当前登录 token；桶是私有的，客户端不持有长期公开 URL。
+- 平台内置 9 张头像直接渲染随包资源；用户上传头像与表情图片优先命中本地持久化磁盘缓存（`path_provider` 平台缓存目录，按 `avatars/`、`stickers/`、`images/` 分目录，默认上限 200 MB + LRU 淘汰），未命中再经 Biz 鉴权代理下载并原子落盘；桶保持私有，客户端不持有长期公开 URL，token 不进入缓存文件名或日志。
 
 精确视觉数值以 `desktop/lib/theme.dart` 为准；当前页面行为见本目录其它文档。
 

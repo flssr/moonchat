@@ -48,7 +48,7 @@
 
 ### 读取
 
-`GET /api/accounts/{accountId}/avatar` 要求登录，对用户上传头像与平台内置头像走同一条鉴权代理路径返回字节；首字头像（`null`）与不存在对象回 `404 not_found`；响应 `Cache-Control: private, max-age=3600`。客户端用 `avatar` 对象 key 作为 `?v=` 参数，换头像后 URL 必变，并保留本地内置资源作为 404/离线兜底。
+`GET /api/accounts/{accountId}/avatar` 要求登录，对用户上传头像与平台内置头像走同一条鉴权代理路径返回字节；首字头像（`null`）与不存在对象回 `404 not_found`；响应带内容 SHA-256 强 `ETag`（支持 `If-None-Match` 条件请求返回 `304`），带 `?v={key}` 版本参数时返回 `Cache-Control: private, max-age=31536000, immutable`（不带版本号时回退 `private, max-age=3600`）。桌面客户端对平台内置 9 张头像直接渲染随包资源，用户上传头像按 `accountId + avatarKey` 持久化缓存到本地磁盘。
 
 ## 表情包
 
@@ -68,7 +68,7 @@
 - 确认接口 `POST /api/sticker-packs/{packId}/stickers` 接收 `sticker_id`、`object_key`、`content_sha256`、`content_type`、`size_bytes`，校验 key 归属与声明一致并 `HEAD` 核对对象大小/类型后落库。
 - 删除采用软删（`deleted_at`），历史消息里的同一 `sticker_id` 仍能读取原图。对象清理严格按引用计数（计入有效与软删记录），**引用计数归零时才删除 OSS 对象**。
 - 版本语义：`GET /api/sticker-packs` 用单条索引聚合 SQL 计算账号下包/表情状态指纹并输出强 `ETag`（`"sp-<16hex>"`），`Cache-Control: private, no-cache`。客户端带 `If-None-Match` 静默确认版本，未变化时直接回 `304` 且不查完整列表；增删包/表情在响应头返回新 `ETag`，供客户端本地即时更新而无需整表重拉。
-- 只有包主能改自己的包；读取图片只要求登录，因为会话接收人需要渲染发送者选的表情。去重不扩大读权限，他人无法凭 key 绕过鉴权代理。
+- 只有包主能改自己的包；读取图片只要求登录，因为会话接收人需要渲染发送者选的表情。去重不扩大读权限，他人无法凭 key 绕过鉴权代理。`GET /api/stickers/{stickerId}` 因表情不可变返回内容 SHA-256 强 `ETag`（支持 `If-None-Match` → `304`）与 `Cache-Control: private, max-age=31536000, immutable`。
 
 ## 消息里的表情
 

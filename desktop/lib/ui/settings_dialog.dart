@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../i18n/moon_strings.dart';
+import '../image_cache.dart';
 import '../settings/settings.dart';
 import '../theme.dart';
 import '../update_channel.dart';
@@ -18,6 +21,8 @@ Future<void> showSettingsDialog(
   ValueChanged<bool>? onNotifyChanged,
   Future<void> Function()? onOpenBlocklist,
   Future<void> Function()? onDeleteAccount,
+  Future<int> Function()? onLoadImageCacheSize,
+  Future<void> Function()? onClearImageCache,
   AppUpdate? update,
 }) async {
   await showDialog<void>(
@@ -32,6 +37,8 @@ Future<void> showSettingsDialog(
       onNotifyChanged: onNotifyChanged,
       onOpenBlocklist: onOpenBlocklist,
       onDeleteAccount: onDeleteAccount,
+      onLoadImageCacheSize: onLoadImageCacheSize,
+      onClearImageCache: onClearImageCache,
       update: update,
     ),
   );
@@ -48,6 +55,8 @@ class _SettingsDialog extends StatefulWidget {
     required this.onNotifyChanged,
     this.onOpenBlocklist,
     this.onDeleteAccount,
+    this.onLoadImageCacheSize,
+    this.onClearImageCache,
     this.update,
   });
 
@@ -60,6 +69,8 @@ class _SettingsDialog extends StatefulWidget {
   final ValueChanged<bool>? onNotifyChanged;
   final Future<void> Function()? onOpenBlocklist;
   final Future<void> Function()? onDeleteAccount;
+  final Future<int> Function()? onLoadImageCacheSize;
+  final Future<void> Function()? onClearImageCache;
 
   /// 桌面端才有；Web 传 null，设置里不出现版本这一块。
   final AppUpdate? update;
@@ -78,6 +89,53 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _applying = false;
   String? _updateText;
   bool _updateReady = false;
+  int? _imageCacheBytes;
+  bool _clearingCache = false;
+  bool _cacheCleared = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.onLoadImageCacheSize != null) {
+      unawaited(_refreshImageCacheSize());
+    }
+  }
+
+  Future<void> _refreshImageCacheSize() async {
+    try {
+      final int bytes = await widget.onLoadImageCacheSize!();
+      if (mounted) {
+        setState(() => _imageCacheBytes = bytes);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _clearImageCache() async {
+    if (widget.onClearImageCache == null || _clearingCache) {
+      return;
+    }
+    setState(() {
+      _clearingCache = true;
+      _cacheCleared = false;
+    });
+    try {
+      await widget.onClearImageCache!();
+      final int bytes = widget.onLoadImageCacheSize != null
+          ? await widget.onLoadImageCacheSize!()
+          : 0;
+      if (mounted) {
+        setState(() {
+          _imageCacheBytes = bytes;
+          _clearingCache = false;
+          _cacheCleared = true;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _clearingCache = false);
+      }
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -275,6 +333,35 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 label: _t('我的友情关系'),
                 trailing: MoonTag(text: _t('敬请期待')),
               ),
+              if (widget.onClearImageCache != null) ...<Widget>[
+                const SizedBox(height: 12),
+                Text(_t('存储'), style: _labelStyle(p)),
+                const SizedBox(height: 4),
+                _PrivacyRow(
+                  label: _t('图片缓存'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        _cacheCleared
+                            ? _t('已清理')
+                            : formatByteSize(_imageCacheBytes ?? 0),
+                        style: TextStyle(fontSize: 12, color: p.ink3),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        key: const ValueKey<String>('settings-clear-image-cache'),
+                        onPressed: _clearingCache ? null : _clearImageCache,
+                        style: TextButton.styleFrom(
+                          foregroundColor: p.accent,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: Text(_t('清理')),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (widget.onDeleteAccount != null) ...<Widget>[
                 const SizedBox(height: 12),
                 Text(_t('账号'), style: _labelStyle(p)),

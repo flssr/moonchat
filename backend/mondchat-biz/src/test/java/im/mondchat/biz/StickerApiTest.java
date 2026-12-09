@@ -69,12 +69,21 @@ class StickerApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.items[0].pack_id").value(packId))
                 .andExpect(jsonPath("$.items[0].stickers[0].sticker_id").value(stickerId));
 
-        // 接收人也需要能读图：只要求登录，不要求是包主。
-        mockMvc.perform(get("/api/stickers/" + stickerId)
+        // 接收人也需要能读图：只要求登录，不要求是包主；不可变表情带长期缓存与 ETag/304。
+        String imgEtag = mockMvc.perform(get("/api/stickers/" + stickerId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/gif"))
-                .andExpect(content().bytes(bytes));
+                .andExpect(header().exists(HttpHeaders.ETAG))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=31536000, private, immutable"))
+                .andExpect(content().bytes(bytes))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        mockMvc.perform(get("/api/stickers/" + stickerId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(friend.token()))
+                        .header(HttpHeaders.IF_NONE_MATCH, imgEtag))
+                .andExpect(status().isNotModified())
+                .andExpect(header().string(HttpHeaders.ETAG, imgEtag));
 
         String marker = "[sticker:" + stickerId + "]";
         mockMvc.perform(post("/api/conversations/dm/" + friend.accountId() + "/messages")

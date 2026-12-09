@@ -1,13 +1,53 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
+import 'package:mondchat/image_cache.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/home_shell.dart';
 import 'package:mondchat/update_channel.dart';
+
+class _FakeImageCache implements LocalImageCache {
+  _FakeImageCache(this.bytes);
+
+  int bytes;
+  bool cleared = false;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<File?> getFile(ImageCacheKey key) async => null;
+
+  @override
+  Future<File?> put(
+    ImageCacheKey key,
+    Uint8List data, {
+    int? maxEntryBytes,
+  }) async =>
+      null;
+
+  @override
+  Future<void> evict(ImageCacheKey key) async {}
+
+  @override
+  Future<void> clearAll() async {
+    cleared = true;
+    bytes = 0;
+  }
+
+  @override
+  Future<int> totalBytes() async => bytes;
+
+  @override
+  Future<void> flush() async {}
+}
 
 /// 假更新器：只记录调用，不真的起 PowerShell。
 class _FakeUpdate implements AppUpdate {
@@ -214,5 +254,51 @@ void main() {
 
     expect(find.text('已是最新版本'), findsOneWidget);
     expect(find.text('立即更新'), findsNothing);
+  });
+
+  testWidgets('设置页展示图片缓存大小并支持一键清理', (WidgetTester tester) async {
+    final _FakeImageCache fakeCache = _FakeImageCache(2 * 1024 * 1024);
+
+    final AppState state = AppState(
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient(
+          (_) async => throw StateError('no request expected'),
+        ),
+      ),
+      imageCache: fakeCache,
+    )
+      ..loginToken = 'login-jwt'
+      ..identityToken = 'login-jwt'
+      ..phase = AuthPhase.ready
+      ..account = const Account(accountId: 1, type: 'human', displayName: '阿月')
+      ..accounts = const <Account>[
+        Account(accountId: 1, type: 'human', displayName: '阿月'),
+      ];
+    addTearDown(state.dispose);
+
+    await _pumpShell(
+      tester,
+      state,
+      onTextScale: (_) {},
+      onLanguage: (_) {},
+    );
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('存储'), findsOneWidget);
+    expect(find.text('图片缓存'), findsOneWidget);
+    expect(find.text('2.0 MB'), findsOneWidget);
+
+    final Finder clearBtn = find.byKey(
+      const ValueKey<String>('settings-clear-image-cache'),
+    );
+    await tester.ensureVisible(clearBtn);
+    await tester.tap(clearBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('已清理'), findsOneWidget);
+    expect(fakeCache.cleared, isTrue);
+    expect(await fakeCache.totalBytes(), 0);
   });
 }
