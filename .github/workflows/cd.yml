@@ -108,6 +108,53 @@ jobs:
             fi
           '
 
+      - name: 补齐服务器 OSS 配置
+        # 服务器 .env 不在仓库里：只追加缺失的 MONDCHAT_OSS_*，已有值与其它行一律不动。
+        # 密钥只经 step env 与 stdin 传输，不进命令行参数，也不回显。
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.MONDCHAT_OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.MONDCHAT_OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET: ${{ secrets.MONDCHAT_OSS_BUCKET }}
+          OSS_ENDPOINT: ${{ secrets.MONDCHAT_OSS_ENDPOINT }}
+        run: |
+          set -eu
+          if [ -z "${OSS_ACCESS_KEY_ID:-}" ] || [ -z "${OSS_ACCESS_KEY_SECRET:-}" ]; then
+            echo "MONDCHAT_OSS_ACCESS_KEY_ID / MONDCHAT_OSS_ACCESS_KEY_SECRET 未设置，跳过补齐；图片上传仍会 503。"
+            exit 0
+          fi
+          umask 077
+          incoming=$(mktemp)
+          trap 'rm -f "$incoming"' EXIT
+          {
+            printf 'MONDCHAT_OSS_ACCESS_KEY_ID=%s\n' "$OSS_ACCESS_KEY_ID"
+            printf 'MONDCHAT_OSS_ACCESS_KEY_SECRET=%s\n' "$OSS_ACCESS_KEY_SECRET"
+            printf 'MONDCHAT_OSS_BUCKET=%s\n' "${OSS_BUCKET:-moonchat-flssr}"
+            printf 'MONDCHAT_OSS_ENDPOINT=%s\n' "${OSS_ENDPOINT:-https://oss-cn-beijing.aliyuncs.com}"
+          } > "$incoming"
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
+            'umask 077; cat > /opt/mondchat/.env.oss.incoming' < "$incoming"
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" 'set -eu
+            cd /opt/mondchat
+            touch .env
+            chmod 600 .env .env.oss.incoming
+            trap "rm -f .env.oss.incoming" EXIT
+            missing=$(mktemp)
+            while IFS= read -r line; do
+              key=${line%%=*}
+              grep -q "^${key}=" .env || printf "%s\n" "$line" >> "$missing"
+            done < .env.oss.incoming
+            if [ -s "$missing" ]; then
+              cp -a .env ".env.bak.$(date +%Y%m%d%H%M%S)"
+              cat "$missing" >> .env
+              echo "已补入 OSS 配置：$(cut -d= -f1 "$missing" | tr "\n" " ")"
+            else
+              echo "OSS 配置已存在，未改动 .env"
+            fi
+            chmod 600 .env
+          '
+
       - name: 上机 pull + up
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}

@@ -1,5 +1,13 @@
 # 图片与表情
 
+## OSS endpoint 归一化与可用性日志
+
+2026-12-10 02:15 CST   [2026-12-09 18:15 UTC]
+
+**决策**：`OssProperties` 对 `MONDCHAT_OSS_ENDPOINT` 做归一化：空白用默认 `https://oss-cn-beijing.aliyuncs.com`，缺 `http://` / `https://` 时补 `https://`，去掉结尾 `/`。`OssObjectStorage` 启动时记录 OSS 已启用/未启用（含 bucket 与归一化后的 endpoint），操作失败时记录异常类型与 message，均不记录 AK/SK、预签名 URL 或图片内容。新增 `OssPropertiesTest` 覆盖 endpoint 输入。
+
+**原因**：部署记录里出现过 `oss-cn-beijing.aliyuncs.com` 这种不带 scheme 的写法；阿里云 OSS SDK 会把它原样拼进预签名 URL，客户端拿到不可用的地址。上传票据会先 `HEAD`，OSS 报错原先被 `unavailable` 吞掉，线上只剩 503 没有线索；启动日志能直接区分「没配 AK/SK」与「OSS 侧报错」。
+
 ## 图片体系第二批次优化：SHA-256 去重、限流、内置头像入桶与 ETag 懒拉取
 
 2026-12-10 01:15 CST   [2026-12-09 17:15 UTC]
