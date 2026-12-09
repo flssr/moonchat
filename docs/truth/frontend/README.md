@@ -15,7 +15,6 @@ MondChat 客户端只有 Windows 一个发布目标，代码与构建都在 `des
 | 本地设置与存储 | `desktop/lib/settings/`、`desktop/lib/storage.dart` |
 | 窗口壳与更新 | `desktop/lib/shell.dart`、`desktop/lib/title_bar.dart`、`desktop/lib/updater.dart` |
 | 产品官网 | `site/`（见 [site.md](./site.md)） |
-| 视觉样机 | `frontend/preview` |
 
 `AppState` 是客户端数据与导航状态的单一写入点。页面只渲染状态并发起动作，不各自保存一份业务真相。
 
@@ -27,6 +26,6 @@ MondChat 客户端只有 Windows 一个发布目标，代码与构建都在 `des
 - 未实现的能力不显示按钮，也不为未来功能预留状态。
 - 协议没有撤回入口；私聊输入状态是打开输入框或输入时的瞬时提示，最多显示 2 秒，不进入消息与未读。
 
-精确视觉数值以 `frontend/preview` 和 `desktop/lib/theme.dart` 为准；当前页面行为见本目录其它文档。
+精确视觉数值以 `desktop/lib/theme.dart` 为准；当前页面行为见本目录其它文档。
 
 客户端产物是 `MondChat.exe`：本地构建需要 Visual Studio 2022 的 C++ 桌面负载；CI 的 `desktop` job 在 `windows-latest` 上构建并上传 artifact。

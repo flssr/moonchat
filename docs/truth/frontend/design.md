@@ -19,4 +19,4 @@
 - 空状态左对齐，不画插画。
 - 图标有可访问名称，键盘焦点可见，动效尊重减少动态设置。
 
-精确颜色 token、字号、间距、断点与动效曲线以 `desktop/lib/theme.dart` 和 `frontend/preview/styles.css` 为准。页面样机仍是视觉对照源，但不再通过旧 `docs/frontend` 文档维护。
+精确颜色 token、字号、间距、断点与动效曲线以 `desktop/lib/theme.dart` 为准。

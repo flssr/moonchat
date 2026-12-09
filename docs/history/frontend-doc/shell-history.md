@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 删除 frontend 历史资产目录
+
+2026-12-09 21:56 CST   [2026-12-09 13:56 UTC]
+
+决策：删除整个 `frontend/`：`preview`（静态设计评审稿）、`baseline-source`（原始 UI 资产）与 `mock_backend`（临时 Mock Biz）。视觉数值的唯一出处改为 `desktop/lib/theme.dart`，根 `README.md` 与 `docs/truth/frontend/` 同步去掉对样机的引用。
+
+原因：客户端已收成单一 Windows 工程 `desktop/`，这些目录不在任何构建、测试或运行路径里，只剩历史资料；继续保留会让“前端还在 `frontend/`”和“样机仍是视觉源”的说法长期误导，也让文档维护两份视觉基准。
+
 ### Windows 客户端收成单包，移除 Flutter Web
 
 2026-12-06 18:53 CST   [2026-12-06 10:53 UTC]

@@ -22,7 +22,6 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 ├── docs/      当前事实与决策历史
 ├── backend/      Maven 父工程：common、biz、dispatch
 ├── desktop/      Windows 客户端（Flutter）
-├── frontend/     视觉预览与历史样机
 ├── infra/        生产 Compose
 └── integrations/ agent 侧的 OneBot 桥与 DSH 插件（不属于平台进程）
 ```
