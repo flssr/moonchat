@@ -4,12 +4,19 @@ import im.mondchat.biz.auth.CurrentAccount;
 import im.mondchat.biz.dto.account.AccountRequests;
 import im.mondchat.biz.dto.account.AccountResponses;
 import im.mondchat.biz.service.account.AccountService;
+import im.mondchat.biz.service.media.ObjectStorage;
 import jakarta.validation.Valid;
+import java.time.Duration;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -46,6 +53,27 @@ public class AccountController {
     public AccountResponses.AvatarResponse updateAvatar(CurrentAccount me,
             @Valid @RequestBody AccountRequests.AvatarRequest request) {
         return accountService.updateAvatar(me, request);
+    }
+
+    /** 上传凭证：客户端拿到一次性 PUT 地址后直传私有桶，成功后把 object_key 交给上面的路由。 */
+    @PostMapping("/me/avatar/upload-ticket")
+    public AccountResponses.AvatarUploadTicket avatarUploadTicket(CurrentAccount me,
+            @Valid @RequestBody AccountRequests.AvatarUploadRequest request) {
+        return accountService.avatarUploadTicket(me, request);
+    }
+
+    /** 头像读取：登录账号都能看资料页，因此这里只校验调用方已认证，不额外判好友。 */
+    @GetMapping("/{accountId}/avatar")
+    public ResponseEntity<byte[]> avatar(CurrentAccount me, @PathVariable("accountId") long accountId) {
+        ObjectStorage.StoredFile file = accountService.avatarImage(accountId);
+        MediaType type = file.contentType() == null || file.contentType().isBlank()
+                ? MediaType.APPLICATION_OCTET_STREAM
+                : MediaType.parseMediaType(file.contentType());
+        return ResponseEntity.ok()
+                .contentType(type)
+                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePrivate())
+                .header(HttpHeaders.CONTENT_LENGTH, Long.toString(file.bytes().length))
+                .body(file.bytes());
     }
 
     /** 硬删真人账号及其名下 agent 与 PG 关联数据。 */

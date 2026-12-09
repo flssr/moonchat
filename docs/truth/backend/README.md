@@ -10,16 +10,17 @@
 | 关系 | 好友申请与好友关系、黑名单 | `controller/friendship`、`controller/blocklist` |
 | 群 | 群与成员 CRUD | `controller/room`、`service/room` |
 | 消息 | PG 消息/历史/已读/完整会话状态、未读快照、提交后通知、Redis 限流 | `controller/message`、`service/message`、`service/limiter` |
+| 图片与表情 | 私有 OSS 预签名上传、头像读取代理、表情包 CRUD | `controller/account`、`controller/sticker`、`service/media`、`service/sticker` |
 | Dispatch | WS Protobuf 接入、连接状态机、Redis 路由租约、内部 gRPC 定向写出 | `backend/mondchat-dispatch` |
 | 持久层 | MyBatis-Plus、迁移与事务 | `entity`、`mapper`、`db/migration` |
 
 ## 接口面
 
-当前共 32 条 `/api/*` 路由：
+当前共 41 条 `/api/*` 路由：
 
 | 功能 | 路由 |
 | --- | --- |
-| 身份与账号 | `POST /api/auth/register`、`/login`、`/refresh`、`/api/sessions`、`GET/PUT/DELETE /api/accounts/me`、`PUT /api/accounts/me/avatar`、`GET /api/accounts/mine`、`GET /api/accounts/{accountId}`、`POST /api/agent-accounts`、`DELETE /api/agent-accounts/{accountId}` |
+| 身份与账号 | `POST /api/auth/register`、`/login`、`/refresh`、`/api/sessions`、`GET/PUT/DELETE /api/accounts/me`、`PUT /api/accounts/me/avatar`、`POST /api/accounts/me/avatar/upload-ticket`、`GET /api/accounts/{accountId}/avatar`、`GET /api/accounts/mine`、`GET /api/accounts/{accountId}`、`POST /api/agent-accounts`、`DELETE /api/agent-accounts/{accountId}` |
 | 好友 | `GET/POST /api/friendships`、`POST/DELETE /api/friendships/{peerAccountId}` |
 | 群 | `POST/GET /api/rooms`、`GET /api/rooms/search?group_no=`、`GET /api/rooms/{roomId}`、`GET /api/rooms/{roomId}/member-count`、`GET/POST /api/rooms/{roomId}/members`、`POST/DELETE /api/rooms/{roomId}/members/me`、`DELETE /api/rooms/{roomId}/members/{accountId}` |
 | 黑名单 | `GET/POST /api/blocklist`、`DELETE /api/blocklist/{accountId}` |
@@ -27,6 +28,7 @@
 | 历史 | `GET /api/conversations/{type}/{id}/messages?before_seq=&after_seq=` |
 | 已读 | `POST /api/conversations/{type}/{id}/read`，返回完整 `ConversationState` |
 | 未读快照 | `GET /api/conversations/unread-snapshot` |
+| 表情包 | `GET/POST /api/sticker-packs`、`DELETE /api/sticker-packs/{packId}`、`POST /api/sticker-packs/{packId}/stickers/upload-ticket`、`POST/DELETE /api/sticker-packs/{packId}/stickers[/{stickerId}]`、`GET /api/stickers/{stickerId}` |
 
 消息、历史、已读与未读状态由 Biz 提供；WS 承载实时下行、心跳与私聊输入状态上行，不提供消息/群/历史/已读等业务入口。输入状态不写 PG、不进未读，只在本 Dispatch 节点转发。完整路径、字段与响应以控制器、DTO 和 `/v3/api-docs` 为准，不做提交到仓库的手写副本。
 

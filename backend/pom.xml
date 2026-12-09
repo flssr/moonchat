@@ -44,6 +44,8 @@
         <!-- 3.2.x 是与 Boot 4.1.2 对齐的那条线 -->
         <springdoc.version>3.2.0</springdoc.version>
         <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
+        <!-- OSS SDK 3.x 是与阿里云对象存储兼容的稳定线；只用于私有桶的预签名与对象读写。 -->
+        <aliyun-oss.version>3.18.5</aliyun-oss.version>
         <archunit.version>1.5.1</archunit.version>
         <grpc.version>1.76.0</grpc.version>
         <protobuf.version>4.31.1</protobuf.version>

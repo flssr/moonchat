@@ -12,6 +12,8 @@ import '../account_id.dart';
 import '../dispatch/client.dart';
 import '../message_cache.dart';
 import '../notify.dart';
+import '../stickers.dart';
+import '../i18n/moon_strings.dart';
 
 enum AuthPhase { loggedOut, busy, ready }
 
@@ -117,6 +119,8 @@ class AppState extends ChangeNotifier {
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
     this.api.onUnauthenticated = logout;
     avatars = _store.loadAvatars();
+    // 头像/表情图片走同一个 Biz 基地址；token 用闭包读当前值，切号与续期不用再同步。
+    MediaSource.bind(this.api.baseUrl, () => loginToken);
   }
 
   final ApiClient api;
@@ -156,7 +160,8 @@ class AppState extends ChangeNotifier {
 
   /// READY 后先缓冲事件，快照落地后再归并；溢出就关连接、重连重新同步。
   final List<_SyncEvent> _syncBuffer = <_SyncEvent>[];
-  final Map<String, ConversationState> _syncBaseline = <String, ConversationState>{};
+  final Map<String, ConversationState> _syncBaseline =
+      <String, ConversationState>{};
   bool _syncing = false;
   int _syncRetries = 0;
   Timer? _syncRetryTimer;
@@ -236,9 +241,13 @@ class AppState extends ChangeNotifier {
   List<Friendship> pending = const <Friendship>[];
   List<Room> rooms = const <Room>[];
 
+  /// 我的表情包；打开表情面板时刷新，增删后由动作自己重拉。
+  List<StickerPack> stickerPacks = const <StickerPack>[];
+
   final Map<int, Paged<RoomMember>> _members = <int, Paged<RoomMember>>{};
   final Map<int, int> _roomMemberCounts = <int, int>{};
-  final Map<String, List<ChatMessage>> _messages = <String, List<ChatMessage>>{};
+  final Map<String, List<ChatMessage>> _messages =
+      <String, List<ChatMessage>>{};
 
   Timer? _renewTimer;
   Timer? _credentialTimer;
@@ -342,7 +351,10 @@ class AppState extends ChangeNotifier {
       .where((Conversation c) => type == 'dm' ? c.type == 'dm' : c.isRoom)
       .fold<int>(0, (int sum, Conversation c) => sum + unreadFor(c.key));
 
-  int get totalUnread => conversations.fold<int>(0, (int sum, Conversation c) => sum + unreadFor(c.key));
+  int get totalUnread => conversations.fold<int>(
+        0,
+        (int sum, Conversation c) => sum + unreadFor(c.key),
+      );
 
   /// 列表预览优先用已加载的最后一条；没加载过就用快照里的 `latest_message`。
   ChatMessage? lastMessage(String key) {
@@ -434,7 +446,10 @@ class AppState extends ChangeNotifier {
 
   /// 黑名单管理弹窗的列表：一次取到上限（100 人），顺带让本地集合与服务端对齐。
   Future<List<BlocklistItem>> loadBlocklist() async {
-    final BlocklistPage page = await api.blocklist(token: loginToken!, size: 100);
+    final BlocklistPage page = await api.blocklist(
+      token: loginToken!,
+      size: 100,
+    );
     _blocked
       ..clear()
       ..addAll(page.items.map((BlocklistItem item) => item.accountId));
@@ -533,7 +548,8 @@ class AppState extends ChangeNotifier {
       return me.displayName;
     }
     if (conv.isRoom) {
-      for (final RoomMember member in membersOf(conv.targetId)?.items ?? const <RoomMember>[]) {
+      for (final RoomMember member
+          in membersOf(conv.targetId)?.items ?? const <RoomMember>[]) {
         if (member.accountId == accountId) {
           return member.displayName;
         }
@@ -567,7 +583,10 @@ class AppState extends ChangeNotifier {
 
   /// 资料页取数：视图只读 `profileOf`，写只走这里。
   Future<Profile> loadProfile(int accountId) async {
-    final Profile p = await api.profile(token: loginToken!, accountId: accountId);
+    final Profile p = await api.profile(
+      token: loginToken!,
+      accountId: accountId,
+    );
     _profiles[accountId] = p;
     _syncAvatars(<(int, String?)>[(accountId, p.avatar)]);
     notifyListeners();
@@ -601,7 +620,8 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  List<ChatMessage> messagesOf(String key) => _messages[key] ?? const <ChatMessage>[];
+  List<ChatMessage> messagesOf(String key) =>
+      _messages[key] ?? const <ChatMessage>[];
 
   /// 会话列表：好友 → 私聊，我加入的群 → 群聊。顺序稳定，不按活跃度排。
   /// 我拉黑的人不出现在聊天界面（解黑后自动回来）；拉黑不删好友，联系人页仍然看得见。
@@ -609,7 +629,11 @@ class AppState extends ChangeNotifier {
     final List<Conversation> out = <Conversation>[
       for (final Friendship f in friends)
         if (!_blocked.contains(f.peerAccountId))
-          Conversation(type: 'dm', targetId: f.peerAccountId, title: f.displayName),
+          Conversation(
+            type: 'dm',
+            targetId: f.peerAccountId,
+            title: f.displayName,
+          ),
       for (final Room r in rooms)
         Conversation(
           type: 'room',
@@ -631,11 +655,13 @@ class AppState extends ChangeNotifier {
       if (id == null || _blocked.contains(id)) {
         continue;
       }
-      out.add(Conversation(
-        type: 'dm',
-        targetId: id,
-        title: _dmTitles[key] ?? '#${shortAccountId(id)}',
-      ));
+      out.add(
+        Conversation(
+          type: 'dm',
+          targetId: id,
+          title: _dmTitles[key] ?? '#${shortAccountId(id)}',
+        ),
+      );
     }
     return out.where((Conversation c) => !isHidden(c.key)).toList();
   }
@@ -657,7 +683,11 @@ class AppState extends ChangeNotifier {
     required String password,
     required String displayName,
   }) async {
-    await api.register(email: email, password: password, displayName: displayName);
+    await api.register(
+      email: email,
+      password: password,
+      displayName: displayName,
+    );
   }
 
   Future<void> login({
@@ -668,7 +698,10 @@ class AppState extends ChangeNotifier {
     phase = AuthPhase.busy;
     notifyListeners();
     try {
-      final LoginResult result = await api.login(email: email, password: password);
+      final LoginResult result = await api.login(
+        email: email,
+        password: password,
+      );
       identityToken = result.token;
       loginToken = result.token;
       loginExpiresAt = result.expiresAt;
@@ -727,11 +760,13 @@ class AppState extends ChangeNotifier {
     if (token == null || me == null) {
       return;
     }
-    _session.save(StoredSession(
-      token: token,
-      accountId: me.accountId,
-      displayName: me.displayName,
-    ));
+    _session.save(
+      StoredSession(
+        token: token,
+        accountId: me.accountId,
+        displayName: me.displayName,
+      ),
+    );
   }
 
   /// 登录页“记住我”用的本机会话；没有就还是账号密码表单。
@@ -759,15 +794,23 @@ class AppState extends ChangeNotifier {
     _pinned.clear();
     _hidden.clear();
     // 用归属者 JWT 换目标账号的会话；切进 agent 后仍靠它切回来。
-    final AccountSession session = await api.sessionForOwner(token: identityToken!, accountId: accountId);
+    final AccountSession session = await api.sessionForOwner(
+      token: identityToken!,
+      accountId: accountId,
+    );
     final DispatchCredential? nextCredential = session.dispatch;
     if (nextCredential == null ||
         nextCredential.credential.isEmpty ||
         nextCredential.gatewayUrl.isEmpty) {
-      throw ApiException(code: 'upstream_unavailable', message: '会话没有下发 Dispatch 凭据');
+      throw ApiException(
+        code: 'upstream_unavailable',
+        message: '会话没有下发 Dispatch 凭据',
+      );
     }
     account = session.account;
-    _syncAvatars(<(int, String?)>[(session.account.accountId, session.account.avatar)]);
+    _syncAvatars(<(int, String?)>[
+      (session.account.accountId, session.account.avatar),
+    ]);
     credential = nextCredential;
     if (session.loginToken != null) {
       loginToken = session.loginToken;
@@ -837,30 +880,36 @@ class AppState extends ChangeNotifier {
           if (item is! Map<String, dynamic>) {
             continue;
           }
-          final DateTime? sentAt = DateTime.tryParse(item['sent_at'] as String? ?? '');
+          final DateTime? sentAt = DateTime.tryParse(
+            item['sent_at'] as String? ?? '',
+          );
           final String text = item['text'] as String? ?? '';
           if (sentAt == null || text.isEmpty) {
             continue;
           }
-          parsed.add(ChatMessage(
-            localId: item['local_id'] as String? ?? 'cache:${parsed.length}',
-            conversationKey: key,
-            text: text,
-            sentAt: sentAt,
-            state: MessageState.values.firstWhere(
-              (MessageState s) => s.name == item['state'],
-              orElse: () => MessageState.sent,
+          parsed.add(
+            ChatMessage(
+              localId: item['local_id'] as String? ?? 'cache:${parsed.length}',
+              conversationKey: key,
+              text: text,
+              sentAt: sentAt,
+              state: MessageState.values.firstWhere(
+                (MessageState s) => s.name == item['state'],
+                orElse: () => MessageState.sent,
+              ),
+              mine: item['mine'] == true,
+              senderAccountId: (item['sender'] as num?)?.toInt() ?? 0,
+              serverIdText: item['server_id_text'] as String?,
+              convSeq: (item['conv_seq'] as num?)?.toInt(),
+              clientMessageId: item['client_message_id'] as String?,
+              senderName: item['sender_name'] as String?,
+              replyTo: item['reply_to'] is Map<String, dynamic>
+                  ? MessageReply.fromJson(
+                      item['reply_to'] as Map<String, dynamic>,
+                    )
+                  : null,
             ),
-            mine: item['mine'] == true,
-            senderAccountId: (item['sender'] as num?)?.toInt() ?? 0,
-            serverIdText: item['server_id_text'] as String?,
-            convSeq: (item['conv_seq'] as num?)?.toInt(),
-            clientMessageId: item['client_message_id'] as String?,
-            senderName: item['sender_name'] as String?,
-            replyTo: item['reply_to'] is Map<String, dynamic>
-                ? MessageReply.fromJson(item['reply_to'] as Map<String, dynamic>)
-                : null,
-          ));
+          );
         }
         if (parsed.isNotEmpty) {
           parsed.sort(_compareMessages);
@@ -869,7 +918,8 @@ class AppState extends ChangeNotifier {
       });
     }
     final Object? active = data['active'];
-    if (active is String && conversations.any((Conversation c) => c.key == active)) {
+    if (active is String &&
+        conversations.any((Conversation c) => c.key == active)) {
       activeConversationKey = active;
       view = 'messages';
     }
@@ -931,7 +981,9 @@ class AppState extends ChangeNotifier {
     if (current?.expiresAt == null || me == null) {
       return;
     }
-    final Duration lead = current!.expiresAt!.difference(DateTime.now().toUtc()) - const Duration(minutes: 30);
+    final Duration lead =
+        current!.expiresAt!.difference(DateTime.now().toUtc()) -
+            const Duration(minutes: 30);
     final Duration wait = lead.isNegative ? const Duration(minutes: 5) : lead;
     _credentialTimer = Timer(wait, () async {
       if (await _renewDispatchSession()) {
@@ -950,9 +1002,14 @@ class AppState extends ChangeNotifier {
       return false;
     }
     try {
-      final AccountSession session = await api.sessionForOwner(token: token, accountId: me.accountId);
+      final AccountSession session = await api.sessionForOwner(
+        token: token,
+        accountId: me.accountId,
+      );
       final DispatchCredential? next = session.dispatch;
-      if (account?.accountId != me.accountId || next == null || next.credential.isEmpty) {
+      if (account?.accountId != me.accountId ||
+          next == null ||
+          next.credential.isEmpty) {
         return false;
       }
       credential = next;
@@ -970,7 +1027,10 @@ class AppState extends ChangeNotifier {
   Future<void> _connectDispatch() async {
     final DispatchCredential? current = credential;
     final Account? me = account;
-    if (current == null || current.credential.isEmpty || current.gatewayUrl.isEmpty || me == null) {
+    if (current == null ||
+        current.credential.isEmpty ||
+        current.gatewayUrl.isEmpty ||
+        me == null) {
       return;
     }
     try {
@@ -1024,18 +1084,21 @@ class AppState extends ChangeNotifier {
     final int capped = seconds > 30 ? 30 : seconds;
     final int jitterMs = DateTime.now().microsecondsSinceEpoch % 500;
     _reconnectAttempt++;
-    _reconnectTimer = Timer(Duration(seconds: capped, milliseconds: jitterMs), () {
-      if (_disposed || account == null || phase == AuthPhase.loggedOut) {
-        return;
-      }
-      unawaited(() async {
-        if (!await _renewDispatchSession()) {
-          _scheduleReconnect();
+    _reconnectTimer = Timer(
+      Duration(seconds: capped, milliseconds: jitterMs),
+      () {
+        if (_disposed || account == null || phase == AuthPhase.loggedOut) {
           return;
         }
-        await _connectDispatch();
-      }());
-    });
+        unawaited(() async {
+          if (!await _renewDispatchSession()) {
+            _scheduleReconnect();
+            return;
+          }
+          await _connectDispatch();
+        }());
+      },
+    );
   }
 
   // —— Dispatch 同步 ——
@@ -1087,7 +1150,8 @@ class AppState extends ChangeNotifier {
     for (final ConversationState state in snapshot) {
       final ConversationState? baseline = _syncBaseline[state.conversationKey];
       if (baseline != null &&
-          (state.latestSeq < baseline.latestSeq || state.readSeq < baseline.readSeq)) {
+          (state.latestSeq < baseline.latestSeq ||
+              state.readSeq < baseline.readSeq)) {
         // 任一次序后退：整体丢弃这份快照，保留缓冲重新同步。
         _retrySync();
         return;
@@ -1242,7 +1306,8 @@ class AppState extends ChangeNotifier {
       return;
     }
     final String key = event.conversationKey;
-    if (event.sentAt != null && _hasMessageAtOrAfter(key, event.senderId, event.sentAt!)) {
+    if (event.sentAt != null &&
+        _hasMessageAtOrAfter(key, event.senderId, event.sentAt!)) {
       return;
     }
     final int ttlMs = event.expiresInMs > 0
@@ -1269,7 +1334,8 @@ class AppState extends ChangeNotifier {
     if (list != null) {
       for (int i = list.length - 1; i >= 0; i--) {
         final ChatMessage message = list[i];
-        if (message.senderAccountId == senderId && !message.sentAt.isBefore(sentAt)) {
+        if (message.senderAccountId == senderId &&
+            !message.sentAt.isBefore(sentAt)) {
           return true;
         }
       }
@@ -1356,9 +1422,15 @@ class AppState extends ChangeNotifier {
       _upsertUi(message);
       return _Apply.gap;
     }
-    final int delta = mine ? 0 : (fromHistory ? 1 : (message.unreadDelta < 0 ? 0 : message.unreadDelta));
+    final int delta = mine
+        ? 0
+        : (fromHistory
+            ? 1
+            : (message.unreadDelta < 0 ? 0 : message.unreadDelta));
     _states[key] = ConversationState(
-      conversationId: message.conversationId.isEmpty ? current.conversationId : message.conversationId,
+      conversationId: message.conversationId.isEmpty
+          ? current.conversationId
+          : message.conversationId,
       readSeq: current.readSeq,
       latestSeq: message.convSeq,
       unreadCount: current.unreadCount + delta,
@@ -1377,7 +1449,8 @@ class AppState extends ChangeNotifier {
     final String key = next.conversationKey;
     final ConversationState? current = _states[key];
     if (current != null &&
-        (next.readSeq < current.readSeq || next.latestSeq < current.latestSeq)) {
+        (next.readSeq < current.readSeq ||
+            next.latestSeq < current.latestSeq)) {
       return false;
     }
     _states[key] = ConversationState(
@@ -1388,7 +1461,9 @@ class AppState extends ChangeNotifier {
       conversationType: next.conversationType,
       conversationRef: next.conversationRef,
       latestMessage: next.latestMessage ??
-          (current != null && current.latestSeq == next.latestSeq ? current.latestMessage : null),
+          (current != null && current.latestSeq == next.latestSeq
+              ? current.latestMessage
+              : null),
     );
     notifyListeners();
     _scheduleCacheSave();
@@ -1423,19 +1498,21 @@ class AppState extends ChangeNotifier {
       }
     }
     list ??= _messages[key] = <ChatMessage>[];
-    list.add(ChatMessage(
-      localId: 'srv:${message.messageId}',
-      conversationKey: key,
-      text: message.text,
-      sentAt: message.sentAt ?? DateTime.now().toUtc(),
-      state: MessageState.sent,
-      mine: message.senderId == account?.accountId,
-      senderAccountId: message.senderId,
-      serverIdText: message.messageId.isEmpty ? null : message.messageId,
-      convSeq: message.convSeq,
-      clientMessageId: message.clientMessageId,
-      replyTo: message.replyTo,
-    ));
+    list.add(
+      ChatMessage(
+        localId: 'srv:${message.messageId}',
+        conversationKey: key,
+        text: message.text,
+        sentAt: message.sentAt ?? DateTime.now().toUtc(),
+        state: MessageState.sent,
+        mine: message.senderId == account?.accountId,
+        senderAccountId: message.senderId,
+        serverIdText: message.messageId.isEmpty ? null : message.messageId,
+        convSeq: message.convSeq,
+        clientMessageId: message.clientMessageId,
+        replyTo: message.replyTo,
+      ),
+    );
     list.sort(_compareMessages);
     // 没打开的会话只留最后一屏，别让实时事件把整场会话攒进内存。
     if (!active && list.length > 200) {
@@ -1471,7 +1548,14 @@ class AppState extends ChangeNotifier {
     if (notifyOnMessage) {
       final Conversation? conv = conversationOf(key);
       if (conv != null) {
-        unawaited(_notifier.show(title: conv.title, body: message.text));
+        unawaited(
+          _notifier.show(
+            title: conv.title,
+            body: stickerIdOf(message.text) == null
+                ? message.text
+                : moonText(languageCode, '[表情]'),
+          ),
+        );
       }
     }
     if (message.conversationType == 'room' && _mentionsMe(message.text)) {
@@ -1507,7 +1591,8 @@ class AppState extends ChangeNotifier {
       for (final ConversationState state in snapshot) {
         final ConversationState? local = _states[state.conversationKey];
         if (local == null ||
-            (state.latestSeq >= local.latestSeq && state.readSeq >= local.readSeq)) {
+            (state.latestSeq >= local.latestSeq &&
+                state.readSeq >= local.readSeq)) {
           _states[state.conversationKey] = state;
           changed = true;
         }
@@ -1543,7 +1628,9 @@ class AppState extends ChangeNotifier {
   /// 已读上报按会话合并：200 毫秒内的多次触发只写到最大已渲染位置。
   /// 窗口不在前台或会话已切走时不报，避免后台静默清未读并提前耗尽输入提示窗口。
   void _scheduleReadReport(String key) {
-    if (!windowFocused || key != activeConversationKey || _states[key] == null) {
+    if (!windowFocused ||
+        key != activeConversationKey ||
+        _states[key] == null) {
       return;
     }
     _pendingReadReports.add(key);
@@ -1720,7 +1807,8 @@ class AppState extends ChangeNotifier {
       if (_historyDone.contains(conv.key)) {
         return;
       }
-      final List<ChatMessage> existing = _messages[conv.key] ?? const <ChatMessage>[];
+      final List<ChatMessage> existing =
+          _messages[conv.key] ?? const <ChatMessage>[];
       int? before;
       for (final ChatMessage message in existing) {
         final int? seq = message.convSeq;
@@ -1785,6 +1873,7 @@ class AppState extends ChangeNotifier {
     friends = const <Friendship>[];
     pending = const <Friendship>[];
     rooms = const <Room>[];
+    stickerPacks = const <StickerPack>[];
     _members.clear();
     _roomMemberCounts.clear();
     _messages.clear();
@@ -1822,7 +1911,8 @@ class AppState extends ChangeNotifier {
     if (expires == null) {
       return;
     }
-    final Duration lead = expires.difference(DateTime.now().toUtc()) - const Duration(hours: 1);
+    final Duration lead =
+        expires.difference(DateTime.now().toUtc()) - const Duration(hours: 1);
     final Duration wait = lead.isNegative ? const Duration(minutes: 5) : lead;
     _renewTimer = Timer(wait, () async {
       final String? token = identityToken;
@@ -1866,7 +1956,9 @@ class AppState extends ChangeNotifier {
     for (final Friendship f in friends) {
       _dmTitles['dm:${f.peerAccountId}'] = f.displayName;
     }
-    pending = (results[2] as List<Friendship>).where((Friendship f) => f.incoming).toList();
+    pending = (results[2] as List<Friendship>)
+        .where((Friendship f) => f.incoming)
+        .toList();
     rooms = results[3] as List<Room>;
     // 资料页/群详情的缓存按需失效：关系动作各自删掉受影响的那一条，
     // 不在这里整片清空，否则已经打开的资料栏会停在加载态（用户看不到重拉）。
@@ -1927,8 +2019,9 @@ class AppState extends ChangeNotifier {
         api.rooms(token),
       ]);
       final List<Friendship> nextFriends = results[0] as List<Friendship>;
-      final List<Friendship> nextPending =
-          (results[1] as List<Friendship>).where((Friendship f) => f.incoming).toList();
+      final List<Friendship> nextPending = (results[1] as List<Friendship>)
+          .where((Friendship f) => f.incoming)
+          .toList();
       final List<Room> nextRooms = results[2] as List<Room>;
       if (_sameFriends(nextFriends, friends) &&
           _sameFriends(nextPending, pending) &&
@@ -1938,7 +2031,9 @@ class AppState extends ChangeNotifier {
       friends = nextFriends;
       pending = nextPending;
       rooms = nextRooms;
-      _syncAvatars(nextFriends.map((Friendship f) => (f.peerAccountId, f.avatar)));
+      _syncAvatars(
+        nextFriends.map((Friendship f) => (f.peerAccountId, f.avatar)),
+      );
       _dropStaleActive();
       notifyListeners();
     } catch (_) {
@@ -2038,7 +2133,10 @@ class AppState extends ChangeNotifier {
     );
     // 契约保证 gender 一定有值；缺了就说明后端版本不对，别把保存当成功。
     if (updated.displayName.isEmpty || updated.gender == null) {
-      throw ApiException(code: 'upstream_unavailable', message: 'profile fields missing');
+      throw ApiException(
+        code: 'upstream_unavailable',
+        message: 'profile fields missing',
+      );
     }
     // 等待期间可能已被 401 / 续期失败登出，或用户切了账号。
     final Account? still = account;
@@ -2081,7 +2179,7 @@ class AppState extends ChangeNotifier {
     final Map<int, String> next = Map<int, String>.of(avatars);
     bool changed = false;
     for (final (int accountId, String? key) in entries) {
-      final String? known = key != null && isKnownAvatar(key) ? key : null;
+      final String? known = key != null && isStoredAvatar(key) ? key : null;
       if (next[accountId] == known) {
         continue;
       }
@@ -2112,8 +2210,128 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 头像上传三步：申请凭证 → 直传 OSS → 把 object_key 落库。失败时由调用方保留本地预览重试。
+  Future<String> uploadAvatar({
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    final Account? current = account;
+    final String? token = loginToken;
+    if (current == null || token == null) {
+      throw ApiException(code: 'unauthenticated', message: 'signed out');
+    }
+    final UploadTicket ticket = await api.createAvatarUploadTicket(
+      token: token,
+      contentType: contentType,
+      sizeBytes: bytes.length,
+    );
+    await api.uploadToUrl(
+      url: ticket.uploadUrl,
+      contentType: contentType,
+      bytes: bytes,
+    );
+    final String? saved = await api.updateAvatar(
+      token: token,
+      avatar: ticket.objectKey,
+    );
+    if (saved == null) {
+      throw ApiException(code: 'upload_failed', message: 'avatar not saved');
+    }
+    _syncAvatars(<(int, String?)>[(current.accountId, saved)]);
+    notifyListeners();
+    return saved;
+  }
+
+  // —— 表情包 ——
+
+  /// 打开表情面板时拉一次；失败保留旧列表，由面板显示错误并允许重试。
+  Future<void> loadStickerPacks() async {
+    final String? token = loginToken;
+    if (token == null) {
+      return;
+    }
+    final List<StickerPack> packs = await api.stickerPacks(token);
+    if (loginToken != token) {
+      return;
+    }
+    stickerPacks = packs;
+    notifyListeners();
+  }
+
+  Future<StickerPack> createStickerPack(String name) async {
+    final String? token = loginToken;
+    if (token == null) {
+      throw ApiException(code: 'unauthenticated', message: 'signed out');
+    }
+    final StickerPack pack = await api.createStickerPack(
+      token: token,
+      name: name,
+    );
+    await loadStickerPacks();
+    return pack;
+  }
+
+  Future<void> deleteStickerPack(int packId) async {
+    final String? token = loginToken;
+    if (token == null) {
+      throw ApiException(code: 'unauthenticated', message: 'signed out');
+    }
+    await api.deleteStickerPack(token: token, packId: packId);
+    await loadStickerPacks();
+  }
+
+  /// 表情上传三步：申请凭证 → 直传 OSS → 确认并落库；成功后重拉列表。
+  Future<Sticker> uploadSticker({
+    required int packId,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    final String? token = loginToken;
+    if (token == null) {
+      throw ApiException(code: 'unauthenticated', message: 'signed out');
+    }
+    final UploadTicket ticket = await api.createStickerUploadTicket(
+      token: token,
+      packId: packId,
+      contentType: contentType,
+      sizeBytes: bytes.length,
+    );
+    final String? stickerId = ticket.stickerId;
+    if (stickerId == null || stickerId.isEmpty) {
+      throw ApiException(code: 'upload_failed', message: 'missing sticker_id');
+    }
+    await api.uploadToUrl(
+      url: ticket.uploadUrl,
+      contentType: contentType,
+      bytes: bytes,
+    );
+    final Sticker sticker = await api.addSticker(
+      token: token,
+      packId: packId,
+      stickerId: stickerId,
+      objectKey: ticket.objectKey,
+    );
+    await loadStickerPacks();
+    return sticker;
+  }
+
+  Future<void> deleteSticker({
+    required int packId,
+    required String stickerId,
+  }) async {
+    final String? token = loginToken;
+    if (token == null) {
+      throw ApiException(code: 'unauthenticated', message: 'signed out');
+    }
+    await api.deleteSticker(token: token, packId: packId, stickerId: stickerId);
+    await loadStickerPacks();
+  }
+
   Future<CreatedAgent> createAgent(String displayName) async {
-    final CreatedAgent created = await api.createAgent(token: loginToken!, displayName: displayName);
+    final CreatedAgent created = await api.createAgent(
+      token: loginToken!,
+      displayName: displayName,
+    );
     // 密钥只在创建响应里出现一次；列表刷新失败不能把这次响应一起吞掉，否则密钥永久丢失。
     try {
       accounts = await api.mine(identityToken ?? loginToken!);
@@ -2147,8 +2365,10 @@ class AppState extends ChangeNotifier {
       activeConversationKey = null;
     }
     accounts = accounts.where((Account a) => a.accountId != accountId).toList();
-    friends = friends.where((Friendship f) => f.peerAccountId != accountId).toList();
-    pending = pending.where((Friendship f) => f.peerAccountId != accountId).toList();
+    friends =
+        friends.where((Friendship f) => f.peerAccountId != accountId).toList();
+    pending =
+        pending.where((Friendship f) => f.peerAccountId != accountId).toList();
     _blocked.remove(accountId);
     _dmTitles.remove('dm:$accountId');
     _syncAvatars(<(int, String?)>[(accountId, null)]);
@@ -2168,7 +2388,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> respondFriend(int peerAccountId, String action) async {
-    await api.respondFriend(token: loginToken!, peerAccountId: peerAccountId, action: action);
+    await api.respondFriend(
+      token: loginToken!,
+      peerAccountId: peerAccountId,
+      action: action,
+    );
     _profiles.remove(peerAccountId);
     await refreshAll();
     if (action != 'accept') {
@@ -2236,8 +2460,11 @@ class AppState extends ChangeNotifier {
   // —— 群 ——
 
   Future<Room> createRoom(String name, {String? description}) async {
-    final Room room =
-        await api.createRoom(token: loginToken!, name: name, description: description);
+    final Room room = await api.createRoom(
+      token: loginToken!,
+      name: name,
+      description: description,
+    );
     await refreshAll();
     return room;
   }
@@ -2253,7 +2480,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addMember(int roomId, int accountId) async {
-    await api.addMember(token: loginToken!, roomId: roomId, accountId: accountId);
+    await api.addMember(
+      token: loginToken!,
+      roomId: roomId,
+      accountId: accountId,
+    );
     await loadMembers(roomId, force: true);
     notifyListeners();
   }
@@ -2272,16 +2503,26 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> removeMember(int roomId, int accountId) async {
-    await api.removeMember(token: loginToken!, roomId: roomId, accountId: accountId);
+    await api.removeMember(
+      token: loginToken!,
+      roomId: roomId,
+      accountId: accountId,
+    );
     await loadMembers(roomId, force: true);
     notifyListeners();
   }
 
-  Future<Paged<RoomMember>> loadMembers(int roomId, {bool force = false}) async {
+  Future<Paged<RoomMember>> loadMembers(
+    int roomId, {
+    bool force = false,
+  }) async {
     if (!force && _members.containsKey(roomId)) {
       return _members[roomId]!;
     }
-    final Paged<RoomMember> page = await api.members(token: loginToken!, roomId: roomId);
+    final Paged<RoomMember> page = await api.members(
+      token: loginToken!,
+      roomId: roomId,
+    );
     _members[roomId] = page;
     _roomMemberCounts[roomId] = page.total;
     _syncAvatars(page.items.map((RoomMember m) => (m.accountId, m.avatar)));
@@ -2316,7 +2557,11 @@ class AppState extends ChangeNotifier {
   }
 
   /// 本地先插「发送中」，REST 返回已提交消息后落定；失败保留正文可重试。
-  Future<void> sendMessage(Conversation conv, String text, {ChatMessage? replyTo}) async {
+  Future<void> sendMessage(
+    Conversation conv,
+    String text, {
+    ChatMessage? replyTo,
+  }) async {
     final String body = text.trim();
     if (body.isEmpty) {
       return;
@@ -2361,8 +2606,8 @@ class AppState extends ChangeNotifier {
       if (token == null) {
         throw ApiException(code: 'unauthenticated', message: 'signed out');
       }
-      final String clientMessageId =
-          message.clientMessageId ??= '${DateTime.now().microsecondsSinceEpoch}-${conv.key}';
+      final String clientMessageId = message.clientMessageId ??=
+          '${DateTime.now().microsecondsSinceEpoch}-${conv.key}';
       final MessageRecord sent = await api.sendMessage(
         token: token,
         conversationType: conv.type,
@@ -2395,7 +2640,10 @@ class AppState extends ChangeNotifier {
   }
 
   /// 重试撞上「已提交」：从最新一页里按 `client_message_id` 认回那条消息。
-  Future<bool> _claimSentConflict(Conversation conv, ChatMessage message) async {
+  Future<bool> _claimSentConflict(
+    Conversation conv,
+    ChatMessage message,
+  ) async {
     final String? token = loginToken;
     if (token == null) {
       return false;
@@ -2435,7 +2683,9 @@ class AppState extends ChangeNotifier {
       return;
     }
     _states[key] = ConversationState(
-      conversationId: sent.conversationId.isEmpty ? current.conversationId : sent.conversationId,
+      conversationId: sent.conversationId.isEmpty
+          ? current.conversationId
+          : sent.conversationId,
       readSeq: current.readSeq,
       latestSeq: sent.convSeq,
       unreadCount: current.unreadCount,
@@ -2446,7 +2696,10 @@ class AppState extends ChangeNotifier {
   }
 
   void _append(ChatMessage message) {
-    final List<ChatMessage> list = _messages.putIfAbsent(message.conversationKey, () => <ChatMessage>[]);
+    final List<ChatMessage> list = _messages.putIfAbsent(
+      message.conversationKey,
+      () => <ChatMessage>[],
+    );
     list.add(message);
     notifyListeners();
     _scheduleCacheSave();

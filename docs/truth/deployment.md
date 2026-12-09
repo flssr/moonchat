@@ -29,12 +29,17 @@
 | `MONDCHAT_AUTH_JWT_SECRET` | Biz 登录与 Dispatch WS 验签的 HMAC256 密钥，至少 32 字节，无默认值 |
 | `MONDCHAT_AUTH_ISSUER` / `MONDCHAT_AUTH_AUDIENCE` | 可选，两端必须一致；默认 `mondchat` / `mondchat-client` |
 | `MONDCHAT_AGENT_KEY_PEPPER` | agent 账号密钥 pepper，无默认值 |
+| `OSS_ACCESS_KEY_ID` | 私有 OSS 桶 AK；头像上传与表情包依赖它 |
+| `OSS_ACCESS_KEY_SECRET` | 对应 SK；不得写进镜像、配置模板或日志 |
+| `OSS_BUCKET` / `OSS_ENDPOINT` | 可选；默认 `moonchat-flssr` / `https://oss-cn-beijing.aliyuncs.com` |
 | `MONDCHAT_BIZ_IMAGE` | Biz 镜像全名 |
 | `MONDCHAT_BIZ_TAG` | 同一版本 tag，默认 `latest`；Biz 与 Dispatch 共用 |
 | `MONDCHAT_DISPATCH_IMAGE` | Dispatch 镜像全名 |
 | `MONDCHAT_DISPATCH_GATEWAY_URL` | 客户端入口，例如 `wss://api.mondchat.com/im` |
 
 Compose 为 Biz 配置 `MONDCHAT_DISPATCH_TARGETS=mondchat-dispatch:10511`，与 Dispatch 路由中的 `grpc_target` 完全一致。Biz 与 Dispatch 必须使用同一个 Redis 逻辑库（DB0）才能查到路由；路由、限流、去重与授权正向缓存（`mondchat:authz:v1:*`）key 前缀不同，互不覆盖。
+
+头像与表情使用私有 OSS 桶：AK/SK 只从环境变量读，桶 ACL 保持私有，读取由 Biz 代理。缺少 AK/SK 时 Biz 仍能启动，只有图片上传/读取接口回 `upstream_unavailable`。桶的 CORS、预签名与对象 key 规则见[图片与表情](backend/media.md)。
 
 ## OpenResty
 

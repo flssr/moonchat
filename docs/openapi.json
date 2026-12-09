@@ -104,6 +104,124 @@
         }
       }
     },
+    "/api/sticker-packs" : {
+      "get" : {
+        "tags" : [ "sticker-controller" ],
+        "operationId" : "packs",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PacksResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "sticker-controller" ],
+        "operationId" : "createPack",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreatePackRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PackItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sticker-packs/{packId}/stickers" : {
+      "post" : {
+        "tags" : [ "sticker-controller" ],
+        "operationId" : "addSticker",
+        "parameters" : [ {
+          "name" : "packId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddStickerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StickerItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sticker-packs/{packId}/stickers/upload-ticket" : {
+      "post" : {
+        "tags" : [ "sticker-controller" ],
+        "operationId" : "uploadTicket",
+        "parameters" : [ {
+          "name" : "packId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UploadRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadTicket"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions" : {
       "post" : {
         "tags" : [ "session-controller" ],
@@ -717,6 +835,61 @@
         }
       }
     },
+    "/api/accounts/me/avatar/upload-ticket" : {
+      "post" : {
+        "tags" : [ "account-controller" ],
+        "operationId" : "avatarUploadTicket",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AvatarUploadRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AvatarUploadTicket"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stickers/{stickerId}" : {
+      "get" : {
+        "tags" : [ "sticker-controller" ],
+        "operationId" : "image",
+        "parameters" : [ {
+          "name" : "stickerId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/rooms/{roomId}" : {
       "get" : {
         "tags" : [ "room-controller" ],
@@ -843,6 +1016,34 @@
         }
       }
     },
+    "/api/accounts/{accountId}/avatar" : {
+      "get" : {
+        "tags" : [ "account-controller" ],
+        "operationId" : "avatar",
+        "parameters" : [ {
+          "name" : "accountId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/accounts/mine" : {
       "get" : {
         "tags" : [ "account-controller" ],
@@ -857,6 +1058,53 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/sticker-packs/{packId}" : {
+      "delete" : {
+        "tags" : [ "sticker-controller" ],
+        "operationId" : "deletePack",
+        "parameters" : [ {
+          "name" : "packId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        }
+      }
+    },
+    "/api/sticker-packs/{packId}/stickers/{stickerId}" : {
+      "delete" : {
+        "tags" : [ "sticker-controller" ],
+        "operationId" : "deleteSticker",
+        "parameters" : [ {
+          "name" : "packId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "stickerId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
           }
         }
       }
@@ -983,7 +1231,7 @@
         "properties" : {
           "avatar" : {
             "type" : "string",
-            "pattern" : "female_0[1-3]|male_0[1-3]|agent_(blue|pink|gold)"
+            "pattern" : "female_0[1-3]|male_0[1-3]|agent_(blue|pink|gold)|avatars/\\d{1,18}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)"
           }
         }
       },
@@ -992,6 +1240,107 @@
         "properties" : {
           "avatar" : {
             "type" : "string"
+          }
+        }
+      },
+      "CreatePackRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "name" ]
+      },
+      "PackItem" : {
+        "type" : "object",
+        "properties" : {
+          "pack_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "stickers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/StickerItem"
+            }
+          }
+        }
+      },
+      "StickerItem" : {
+        "type" : "object",
+        "properties" : {
+          "sticker_id" : {
+            "type" : "string"
+          },
+          "content_type" : {
+            "type" : "string"
+          },
+          "size_bytes" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "AddStickerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "sticker_id" : {
+            "type" : "string",
+            "maxLength" : 36,
+            "minLength" : 0
+          },
+          "object_key" : {
+            "type" : "string",
+            "maxLength" : 512,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "object_key", "sticker_id" ]
+      },
+      "UploadRequest" : {
+        "type" : "object",
+        "properties" : {
+          "content_type" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "size_bytes" : {
+            "type" : "integer",
+            "format" : "int64",
+            "exclusiveMinimum" : 0
+          }
+        },
+        "required" : [ "content_type", "size_bytes" ]
+      },
+      "UploadTicket" : {
+        "type" : "object",
+        "properties" : {
+          "sticker_id" : {
+            "type" : "string"
+          },
+          "object_key" : {
+            "type" : "string"
+          },
+          "upload_url" : {
+            "type" : "string"
+          },
+          "expires_at" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }
       },
@@ -1460,6 +1809,47 @@
           },
           "account_key" : {
             "type" : "string"
+          }
+        }
+      },
+      "AvatarUploadRequest" : {
+        "type" : "object",
+        "properties" : {
+          "content_type" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "size_bytes" : {
+            "type" : "integer",
+            "format" : "int64",
+            "exclusiveMinimum" : 0
+          }
+        },
+        "required" : [ "content_type", "size_bytes" ]
+      },
+      "AvatarUploadTicket" : {
+        "type" : "object",
+        "properties" : {
+          "upload_url" : {
+            "type" : "string"
+          },
+          "object_key" : {
+            "type" : "string"
+          },
+          "expires_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "PacksResponse" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PackItem"
+            }
           }
         }
       },

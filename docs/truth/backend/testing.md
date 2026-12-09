@@ -28,8 +28,12 @@
 - 群人数接口要求有效成员，返回当前 `room_member` 有效行数。
 - 路由 hash 缺失的精确索引清理、账号/target 篡改阻断、按账号构造事件 payload。
 - 批量路由查询按账号返回，错误 connectionId 只从当前账号索引移除。
+- 头像上传：预签名参数、内容类型参与签名、类型/大小校验、对象 key 归属、上传确认、读取代理与旧对象清理；测试用内存对象存储替代真实 OSS。
+- 表情包：建包/列表/上传确认/读取/软删与跨账号拒绝；`ImageRules` 单测锁住 key 形状与上限。
 
 客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标、`conv_seq` 跳档收敛，以及重登后打开会话补到缓存尾部之后的离线消息；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
+
+头像与表情的客户端冒烟在 `desktop/test/avatar_test.dart`、`desktop/test/stickers_test.dart` 与 `desktop/test/sticker_panel_test.dart`：上传三步链路、对象 key 本机缓存、表情标记解析、面板列表/发送回调与管理面板新建包。
 
 ## 真实后端联调（opt-in）
 

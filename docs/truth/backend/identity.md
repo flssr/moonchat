@@ -52,8 +52,9 @@ agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算
 - `PUT /api/accounts/me` 是**全量提交**：`display_name`、`gender`、`birthday` 三个字段都必传，不是部分更新。响应与 `GET` 同形。
 - `gender` 取 `male` / `female` / `other` / `private`，默认 `private`。默认值由 `account_info.gender not null default 'private'` 提供，建号路径不写这一列；`private` 同时表示“没选”与“选了保密”，这是有意的，不另设标记。
 - `birthday` 可空，`YYYY-MM-DD`；`null` 就是未设置，默认值也是 `null`，不捏造日期。传 `null` 会把已设置的生日清空。
-- `avatar` 存在 `account_info.avatar`，可空；值是平台内置头像的固定 key，不是 URL：真人 `female_01..03` / `male_01..03`，agent `agent_blue` / `agent_pink` / `agent_gold`。`null` 表示客户端按账号 id 生成首字头像。不做上传、不做缩略图。
+- `avatar` 存在 `account_info.avatar`，可空；值是平台内置头像的固定 key（真人 `female_01..03` / `male_01..03`，agent `agent_blue` / `agent_pink` / `agent_gold`）或本人上传的对象 key（`avatars/{accountId}/{uuid}.{ext}`）。`null` 表示客户端按账号 id 生成首字头像。
 - 头像写入口是 `PUT /api/accounts/me/avatar`（整枚替换，`null` 清回生成的头像，响应回显 `avatar`）：真人只能用真人那 6 个 key、agent 只能用 agent 那 3 个，跨表按 `account.type` 在应用层判，非法 key 回 400 `validation_failed` 且 `field=avatar`。
+- 上传头像先调 `POST /api/accounts/me/avatar/upload-ticket` 拿一次性预签名 PUT，再调上面的 `PUT` 落库；头像读取走 `GET /api/accounts/{accountId}/avatar`。类型、大小、对象 key 归属与旧对象清理见[图片与表情](media.md)。
 - 创建 agent 时服务端按新账号 id 在三张 agent 头像里轮换分配一枚默认头像，所以新 agent 不会停在首字头像上。
 - 带 `avatar` 的读接口：登录 #2、换会话凭据 #3、`GET /api/accounts/mine` #4、资料页 #7、好友列表 #8、群成员 #15。
 - 资料写入口只写 PG，不调用外部消息服务。

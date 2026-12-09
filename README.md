@@ -52,6 +52,8 @@ $env:SPRING_PROFILES_ACTIVE = 'dev'
 
 另开终端设置相同 JWT 密钥、pepper、PostgreSQL/Redis 连接与 `MONDCHAT_DISPATCH_TARGETS=localhost:10511`，运行 `mondchat-biz`。密钥只在本地设置，不进仓库。生产编排见 [`docs/truth/deployment.md`](docs/truth/deployment.md)。
 
+头像上传与表情包需要私有 OSS：把 [`.env.example`](.env.example) 复制成 `.env`，填 `OSS_ACCESS_KEY_ID` 与 `OSS_ACCESS_KEY_SECRET`（可选 `OSS_BUCKET` / `OSS_ENDPOINT`）。不配 OSS 时其它功能照常可用，只有图片上传/读取接口返回 `upstream_unavailable`；规则见 [`docs/truth/backend/media.md`](docs/truth/backend/media.md)。
+
 ## 客户端
 
 ```powershell

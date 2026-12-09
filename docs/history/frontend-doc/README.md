@@ -8,3 +8,4 @@
 - [消息与 Turms](./messaging-history.md)
 - [视觉与登录](./design-history.md)
 - [资料、设置与多语言](./settings-history.md)
+- [头像与表情界面](./media-history.md)

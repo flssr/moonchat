@@ -3,6 +3,7 @@ package im.mondchat.biz.service.account;
 import im.mondchat.biz.auth.CurrentAccount;
 import im.mondchat.biz.dto.account.AccountRequests;
 import im.mondchat.biz.dto.account.AccountResponses;
+import im.mondchat.biz.service.media.ObjectStorage;
 import java.util.Optional;
 
 /** 账号与归属的行为（docs/truth/backend/identity.md）。 */
@@ -29,6 +30,13 @@ public interface AccountService {
 
     /** 改本账号头像（PUT 语义：整枚替换，`null` = 清回生成的首字头像）。 */
     AccountResponses.AvatarResponse updateAvatar(CurrentAccount me, AccountRequests.AvatarRequest request);
+
+    /** 签发头像上传凭证：客户端直传 OSS，不经过 Biz 的请求体。 */
+    AccountResponses.AvatarUploadTicket avatarUploadTicket(CurrentAccount me,
+            AccountRequests.AvatarUploadRequest request);
+
+    /** 读取账号头像字节；只有上传的头像有对象，平台默认头像与首字头像不走这里。 */
+    ObjectStorage.StoredFile avatarImage(long accountId);
 
     /** #24 本人完整资料：编辑页回填用，与 #6 的响应同形。 */
     AccountResponses.AccountProfileResponse myProfile(CurrentAccount me);

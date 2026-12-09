@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -38,36 +39,46 @@ class _MemoryStore implements SettingsStore {
 }
 
 http.Response _ok(String body) => http.Response(
-      body,
-      200,
-      headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
-    );
+  body,
+  200,
+  headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+);
 
 AppState _state(_MemoryStore store, {List<String>? requests}) {
-  final Account account = Account(accountId: 1, type: 'human', displayName: '阿月');
+  final Account account = Account(
+    accountId: 1,
+    type: 'human',
+    displayName: '阿月',
+  );
   return AppState(
-    api: ApiClient(
-      baseUrl: 'http://mock.local',
-      client: MockClient((http.Request req) async {
-        requests?.add('${req.method} ${req.url.path}');
-        // 资料编辑打开时会先 GET 完整资料，其余接口这个测试不关心。
-        if (req.method == 'GET' && req.url.path == '/api/accounts/me') {
-          return _ok('{"account_id":1,"display_name":"阿月","gender":"private",'
-              '"birthday":null,"avatar":null,"updated_at":"2026-11-12T00:00:00Z"}');
-        }
-        if (req.method == 'GET' && req.url.path == '/api/accounts/2') {
-          return _ok('{"account_id":2,"display_name":"小助手","avatar":"agent_gold","is_friend":false}');
-        }
-        // 头像走服务端：回显请求里的 key，null 原样回 null。
-        if (req.method == 'PUT' && req.url.path == '/api/accounts/me/avatar') {
-          final Object? value = (jsonBody(req.body) as Map<String, dynamic>)['avatar'];
-          return _ok('{"avatar":${value == null ? 'null' : '"$value"'}}');
-        }
-        return http.Response('{}', 404);
-      }),
-    ),
-    store: store,
-  )
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient((http.Request req) async {
+          requests?.add('${req.method} ${req.url.path}');
+          // 资料编辑打开时会先 GET 完整资料，其余接口这个测试不关心。
+          if (req.method == 'GET' && req.url.path == '/api/accounts/me') {
+            return _ok(
+              '{"account_id":1,"display_name":"阿月","gender":"private",'
+              '"birthday":null,"avatar":null,"updated_at":"2026-11-12T00:00:00Z"}',
+            );
+          }
+          if (req.method == 'GET' && req.url.path == '/api/accounts/2') {
+            return _ok(
+              '{"account_id":2,"display_name":"小助手","avatar":"agent_gold","is_friend":false}',
+            );
+          }
+          // 头像走服务端：回显请求里的 key，null 原样回 null。
+          if (req.method == 'PUT' &&
+              req.url.path == '/api/accounts/me/avatar') {
+            final Object? value =
+                (jsonBody(req.body) as Map<String, dynamic>)['avatar'];
+            return _ok('{"avatar":${value == null ? 'null' : '"$value"'}}');
+          }
+          return http.Response('{}', 404);
+        }),
+      ),
+      store: store,
+    )
     ..loginToken = 'login-jwt'
     ..identityToken = 'login-jwt'
     ..phase = AuthPhase.ready
@@ -121,31 +132,58 @@ void main() {
     expect(isKnownAvatar('female_01'), isTrue);
     expect(isKnownAvatar('agent_gold'), isTrue);
     expect(isKnownAvatar('uploaded.png'), isFalse);
+    expect(
+      isUploadedAvatar(
+        'avatars/100000001/11111111-2222-3333-4444-555555555555.png',
+      ),
+      isTrue,
+    );
+    expect(isUploadedAvatar('avatars/100000001/not-a-uuid.png'), isFalse);
+    expect(
+      isUploadedAvatar(
+        'avatars/100000001/11111111-2222-3333-4444-555555555555.gif',
+      ),
+      isFalse,
+    );
+    expect(isStoredAvatar('female_01'), isTrue);
+    expect(
+      isStoredAvatar(
+        'avatars/100000001/11111111-2222-3333-4444-555555555555.webp',
+      ),
+      isTrue,
+    );
   });
 
   test('新建 agent 的默认头像跟着 mine 回显进本机缓存', () async {
     final _MemoryStore store = _MemoryStore();
-    final AppState state = AppState(
-      api: ApiClient(
-        baseUrl: 'http://mock.local',
-        client: MockClient((http.Request req) async {
-          if (req.method == 'POST' && req.url.path == '/api/agent-accounts') {
-            return _ok('{"account_id":100000003,"display_name":"小帮手","account_key":"key-1"}');
-          }
-          if (req.method == 'GET' && req.url.path == '/api/accounts/mine') {
-            // 默认头像由服务端在创建时分配，这里是回显。
-            return _ok('{"items":[{"account_id":100000001,"display_name":"阿月","type":"human",'
-                '"avatar":null},{"account_id":100000003,"display_name":"小帮手","type":"agent",'
-                '"avatar":"agent_pink"}]}');
-          }
-          return http.Response('{}', 404);
-        }),
-      ),
-      store: store,
-    )
-      ..loginToken = 'login-jwt'
-      ..identityToken = 'login-jwt'
-      ..phase = AuthPhase.ready;
+    final AppState state =
+        AppState(
+            api: ApiClient(
+              baseUrl: 'http://mock.local',
+              client: MockClient((http.Request req) async {
+                if (req.method == 'POST' &&
+                    req.url.path == '/api/agent-accounts') {
+                  return _ok(
+                    '{"account_id":100000003,"display_name":"小帮手","account_key":"key-1"}',
+                  );
+                }
+                if (req.method == 'GET' &&
+                    req.url.path == '/api/accounts/mine') {
+                  // 默认头像由服务端在创建时分配，这里是回显。
+                  return _ok(
+                    '{"items":[{"account_id":100000001,"display_name":"阿月","type":"human",'
+                    '"avatar":null},{"account_id":100000003,"display_name":"小帮手","type":"agent",'
+                    '"avatar":"agent_pink"}]}',
+                  );
+                }
+                return http.Response('{}', 404);
+              }),
+            ),
+            store: store,
+          )
+          ..loginToken = 'login-jwt'
+          ..identityToken = 'login-jwt'
+          ..phase = AuthPhase.ready;
     addTearDown(state.dispose);
 
     final CreatedAgent created = await state.createAgent('小帮手');
@@ -156,36 +194,43 @@ void main() {
   });
 
   test('新建 agent 后立刻出现在好友与会话列表', () async {
-    final AppState state = AppState(
-      api: ApiClient(
-        baseUrl: 'http://mock.local',
-        client: MockClient((http.Request req) async {
-          final String path = req.url.path;
-          if (req.method == 'POST' && path == '/api/agent-accounts') {
-            return _ok('{"account_id":100000003,"display_name":"小帮手","account_key":"key-1"}');
-          }
-          if (req.method == 'GET' && path == '/api/accounts/mine') {
-            return _ok('{"items":[{"account_id":100000001,"display_name":"阿月","type":"human"},'
-                '{"account_id":100000003,"display_name":"小帮手","type":"agent"}]}');
-          }
-          if (req.method == 'GET' && path == '/api/friendships') {
-            if (req.url.queryParameters['status'] == 'pending') {
-              return _ok('{"items":[]}');
-            }
-            return _ok('{"items":[{"peer_account_id":100000003,"display_name":"小帮手",'
-                '"status":"accepted","incoming":false,"requested_at":"2026-11-23T20:00:00Z"}]}');
-          }
-          if (req.method == 'GET' && path == '/api/rooms') {
-            return _ok('{"items":[]}');
-          }
-          return http.Response('{}', 404);
-        }),
-      ),
-      store: _MemoryStore(),
-    )
-      ..loginToken = 'login-jwt'
-      ..identityToken = 'login-jwt'
-      ..phase = AuthPhase.ready;
+    final AppState state =
+        AppState(
+            api: ApiClient(
+              baseUrl: 'http://mock.local',
+              client: MockClient((http.Request req) async {
+                final String path = req.url.path;
+                if (req.method == 'POST' && path == '/api/agent-accounts') {
+                  return _ok(
+                    '{"account_id":100000003,"display_name":"小帮手","account_key":"key-1"}',
+                  );
+                }
+                if (req.method == 'GET' && path == '/api/accounts/mine') {
+                  return _ok(
+                    '{"items":[{"account_id":100000001,"display_name":"阿月","type":"human"},'
+                    '{"account_id":100000003,"display_name":"小帮手","type":"agent"}]}',
+                  );
+                }
+                if (req.method == 'GET' && path == '/api/friendships') {
+                  if (req.url.queryParameters['status'] == 'pending') {
+                    return _ok('{"items":[]}');
+                  }
+                  return _ok(
+                    '{"items":[{"peer_account_id":100000003,"display_name":"小帮手",'
+                    '"status":"accepted","incoming":false,"requested_at":"2026-11-23T20:00:00Z"}]}',
+                  );
+                }
+                if (req.method == 'GET' && path == '/api/rooms') {
+                  return _ok('{"items":[]}');
+                }
+                return http.Response('{}', 404);
+              }),
+            ),
+            store: _MemoryStore(),
+          )
+          ..loginToken = 'login-jwt'
+          ..identityToken = 'login-jwt'
+          ..phase = AuthPhase.ready;
     addTearDown(state.dispose);
 
     final CreatedAgent created = await state.createAgent('小帮手');
@@ -246,5 +291,57 @@ void main() {
     expect(requests, contains('PUT /api/accounts/me/avatar'));
     expect(state.avatarOf(1), 'female_02');
     expect(store.avatars[1], 'female_02');
+  });
+
+  test('上传头像：凭证 → 直传 → 落库，成功后进本机缓存', () async {
+    const String key = 'avatars/1/11111111-2222-3333-4444-555555555555.png';
+    final _MemoryStore store = _MemoryStore();
+    final List<String> requests = <String>[];
+    final Account account = Account(
+      accountId: 1,
+      type: 'human',
+      displayName: '阿月',
+    );
+    final AppState state =
+        AppState(
+            api: ApiClient(
+              baseUrl: 'http://mock.local',
+              client: MockClient((http.Request req) async {
+                requests.add('${req.method} ${req.url.path}');
+                if (req.method == 'POST' &&
+                    req.url.path == '/api/accounts/me/avatar/upload-ticket') {
+                  return _ok(
+                    '{"upload_url":"http://mock.local/oss/$key",'
+                    '"object_key":"$key","expires_at":"2026-12-09T00:00:00Z"}',
+                  );
+                }
+                if (req.method == 'PUT' && req.url.path == '/oss/$key') {
+                  return http.Response('', 200);
+                }
+                if (req.method == 'PUT' &&
+                    req.url.path == '/api/accounts/me/avatar') {
+                  return _ok('{"avatar":"$key"}');
+                }
+                return http.Response('{}', 404);
+              }),
+            ),
+            store: store,
+          )
+          ..loginToken = 'login-jwt'
+          ..identityToken = 'login-jwt'
+          ..phase = AuthPhase.ready
+          ..account = account
+          ..accounts = <Account>[account];
+    addTearDown(state.dispose);
+
+    final String saved = await state.uploadAvatar(
+      bytes: Uint8List.fromList(<int>[1, 2, 3]),
+      contentType: 'image/png',
+    );
+
+    expect(saved, key);
+    expect(requests, contains('PUT /oss/$key'));
+    expect(state.avatarOf(1), key);
+    expect(store.avatars[1], key);
   });
 }

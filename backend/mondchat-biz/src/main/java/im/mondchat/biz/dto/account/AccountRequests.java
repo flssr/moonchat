@@ -1,7 +1,9 @@
 package im.mondchat.biz.dto.account;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.util.Locale;
 
@@ -93,13 +95,27 @@ public final class AccountRequests {
     /**
      * 改头像：`PUT /api/accounts/me/avatar`，整枚替换语义——`null` 就是清回客户端生成的首字头像。
      *
-     * <p>正则只挡「不在平台这一套 key 里」的形状；「真人只能选真人那 6 个、agent 只能选 agent 那 3 个」
-     * 要按 `account.type` 判，放在 service（docs/truth/backend/identity.md）。
+     * <p>正则只挡「平台默认 key」与「本人上传的对象 key」两种形状；跨账号、跨类型与对象是否真的
+     * 上传完成由 service 判（docs/truth/backend/media.md）。
      */
     public record AvatarRequest(
-            @Pattern(regexp = "female_0[1-3]|male_0[1-3]|agent_(blue|pink|gold)",
-                    message = "avatar 只能是平台默认头像 key")
+            @Pattern(regexp = "female_0[1-3]|male_0[1-3]|agent_(blue|pink|gold)"
+                    + "|avatars/\\d{1,18}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)",
+                    message = "avatar 只能是平台默认头像 key 或本人上传的对象 key")
             String avatar) {
+    }
+
+    /**
+     * 头像上传凭证：客户端先报内容类型与字节数，后端按头像规则校验后签发一次性 PUT 地址。
+     * 真正上传完再调 `PUT /api/accounts/me/avatar` 落库。
+     */
+    public record AvatarUploadRequest(
+            @NotBlank(message = "content_type 不能为空")
+            String contentType,
+
+            @NotNull(message = "size_bytes 不能为空")
+            @Positive(message = "size_bytes 必须大于 0")
+            Long sizeBytes) {
     }
 
     private static String normalizeEmail(String email) {

@@ -102,6 +102,24 @@ abstract class ApiTestSupport {
     record Agent(long accountId, String accountKey) {
     }
 
+    /** 两人互为好友：a 申请、b 同意。 */
+    void makeFriends(Caller a, Caller b) throws Exception {
+        mockMvc.perform(post("/api/friendships")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"peer_account_id":%d}
+                                """.formatted(b.accountId())))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/friendships/" + a.accountId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"action":"accept"}
+                                """))
+                .andExpect(status().isOk());
+    }
+
     String loginBody(String email, String password) throws Exception {
         return mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

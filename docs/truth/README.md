@@ -15,6 +15,7 @@
 - [好友与黑名单](./backend/friendship.md)
 - [群与成员](./backend/room.md)
 - [消息、历史与已读](./backend/messaging.md)
+- [图片与表情](./backend/media.md)
 - [Dispatch 接入与投递](./backend/dispatch.md)
 - [持久层与数据](./backend/persistence.md)
 - [测试与验证](./backend/testing.md)

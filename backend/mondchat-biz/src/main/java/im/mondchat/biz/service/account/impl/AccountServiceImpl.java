@@ -33,6 +33,8 @@ import im.mondchat.biz.service.auth.LoginTokenService;
 import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountDeletionRateLimiter;
+import im.mondchat.biz.service.media.ImageRules;
+import im.mondchat.biz.service.media.ObjectStorage;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
@@ -49,6 +51,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Slf4j
 @Service
@@ -81,6 +85,7 @@ public class AccountServiceImpl implements AccountService {
     private final AccountRoomMapper accountRoomMapper;
     private final AccountConversationStateMapper conversationStateMapper;
     private final AuthzCache authzCache;
+    private final ObjectStorage objectStorage;
 
     /** 同一事务写 `account` 与 `account_info`（docs/truth/backend/identity.md）。 */
     @Override
@@ -276,7 +281,7 @@ public class AccountServiceImpl implements AccountService {
 
     /**
      * 改头像：`PUT` 语义（整枚替换），`null` = 清回生成的首字头像。
-     * 合法 key 按账号类型分：真人 6 张、agent 3 张，跨表由应用层守（issue #10）。
+     * 合法 key 按账号类型分：真人 6 张、agent 3 张；上传的头像只认本人前缀，且对象必须已上传完成。
      */
     @Override
     @Transactional
@@ -292,20 +297,98 @@ public class AccountServiceImpl implements AccountService {
         }
         String avatar = request.avatar();
         if (avatar != null) {
-            List<String> allowed = AGENT.equals(account.getType()) ? AGENT_AVATARS : HUMAN_AVATARS;
-            if (!allowed.contains(avatar)) {
-                throw ApiException.validationFailed("avatar",
-                        AGENT.equals(account.getType())
-                                ? "agent 只能用 agent 的默认头像"
-                                : "真人只能用真人的默认头像");
+            if (ImageRules.isUploadedAvatar(avatar)) {
+                ImageRules.AvatarKey key = ImageRules.avatarKey(avatar, me.accountId());
+                if (key == null) {
+                    throw ApiException.validationFailed("avatar", "头像只能使用本人上传的对象");
+                }
+                requireUploadedAvatar(key);
+            } else {
+                List<String> allowed = AGENT.equals(account.getType()) ? AGENT_AVATARS : HUMAN_AVATARS;
+                if (!allowed.contains(avatar)) {
+                    throw ApiException.validationFailed("avatar",
+                            AGENT.equals(account.getType())
+                                    ? "agent 只能用 agent 的默认头像"
+                                    : "真人只能用真人的默认头像");
+                }
             }
         }
+        String previous = info.getAvatar();
         // avatar 是可空列，清空时必须显式写 null：updateById 会跳过 null 字段
         accountInfoMapper.update(null, new LambdaUpdateWrapper<AccountInfo>()
                 .eq(AccountInfo::getAccountId, me.accountId())
                 .set(AccountInfo::getAvatar, avatar)
                 .set(AccountInfo::getUpdatedAt, OffsetDateTime.now()));
+        // 旧上传头像在事务提交后清理；平台默认 key 没有对象，不碰。
+        if (previous != null && !previous.equals(avatar) && ImageRules.isUploadedAvatar(previous)) {
+            deleteAfterCommit(previous);
+        }
         return new AccountResponses.AvatarResponse(avatar);
+    }
+
+    /** 预签名 PUT：对象 key 已按账号隔离，客户端直传后不会覆盖别人的头像。 */
+    @Override
+    public AccountResponses.AvatarUploadTicket avatarUploadTicket(CurrentAccount me,
+            AccountRequests.AvatarUploadRequest request) {
+        accountLocks.require(me.accountId());
+        ImageRules.requireAvatar(request.contentType(), request.sizeBytes());
+        String key = "avatars/" + me.accountId() + "/" + UUID.randomUUID() + "."
+                + ImageRules.avatarExtension(request.contentType());
+        ObjectStorage.PresignedUpload upload = objectStorage.presignPut(key, request.contentType());
+        return new AccountResponses.AvatarUploadTicket(upload.url(), key, upload.expiresAt());
+    }
+
+    /** 头像读取只代理上传的对象；平台默认头像由客户端资源渲染，不走后端。 */
+    @Override
+    public ObjectStorage.StoredFile avatarImage(long accountId) {
+        AccountInfo info = accountInfoMapper.selectById(accountId);
+        if (info == null) {
+            throw ApiException.notFound("账号不存在");
+        }
+        String key = info.getAvatar();
+        if (!ImageRules.isUploadedAvatar(key) || ImageRules.avatarKey(key, accountId) == null) {
+            throw ApiException.notFound("头像不存在");
+        }
+        ObjectStorage.StoredFile file = objectStorage.read(key, ImageRules.AVATAR_MAX_BYTES);
+        if (file == null) {
+            throw ApiException.notFound("头像不存在");
+        }
+        return file;
+    }
+
+    /** 上传完成确认：对象必须存在、大小在头像上限内，且实际内容类型与 key 扩展名一致。 */
+    private void requireUploadedAvatar(ImageRules.AvatarKey key) {
+        ObjectStorage.StoredObject meta = objectStorage.head(key.key());
+        if (meta == null) {
+            throw ApiException.uploadNotReady("头像还没上传完成，请重试");
+        }
+        if (meta.sizeBytes() <= 0) {
+            objectStorage.delete(key.key());
+            throw ApiException.validationFailed("avatar", "头像文件为空");
+        }
+        if (meta.sizeBytes() > ImageRules.AVATAR_MAX_BYTES) {
+            objectStorage.delete(key.key());
+            throw ApiException.fileTooLarge("头像不能超过 2MB");
+        }
+        String expected = ImageRules.contentTypeOfExtension(key.extension());
+        if (meta.contentType() != null && !meta.contentType().isBlank()
+                && !meta.contentType().equalsIgnoreCase(expected)) {
+            objectStorage.delete(key.key());
+            throw ApiException.unsupportedImageType("头像类型与扩展名不一致");
+        }
+    }
+
+    private void deleteAfterCommit(String key) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    objectStorage.delete(key);
+                }
+            });
+        } else {
+            objectStorage.delete(key);
+        }
     }
 
     /** 正则只挡形状：日历上不存在的日期与未来日期都在这里挡，`field` 始终指回 `birthday`。 */

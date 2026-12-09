@@ -101,6 +101,11 @@ services:
       MONDCHAT_AUTH_ISSUER: ${MONDCHAT_AUTH_ISSUER:-mondchat}
       MONDCHAT_AUTH_AUDIENCE: ${MONDCHAT_AUTH_AUDIENCE:-mondchat-client}
       MONDCHAT_AGENT_KEY_PEPPER: ${MONDCHAT_AGENT_KEY_PEPPER:?请在 .env 设置 MONDCHAT_AGENT_KEY_PEPPER}
+      # 私有 OSS 桶：AK/SK 只从环境读，镜像里不落默认值；桶名与地域可留空用默认。
+      OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID:?请在 .env 设置 OSS_ACCESS_KEY_ID}
+      OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET:?请在 .env 设置 OSS_ACCESS_KEY_SECRET}
+      OSS_BUCKET: ${OSS_BUCKET:-moonchat-flssr}
+      OSS_ENDPOINT: ${OSS_ENDPOINT:-https://oss-cn-beijing.aliyuncs.com}
     healthcheck:
       # JRE 镜像没有 curl；Alpine busybox wget 直接读 actuator 响应。
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/actuator/health | grep -q UP"]

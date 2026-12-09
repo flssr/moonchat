@@ -21,6 +21,11 @@ void main() {
       'invalid_password',
       'owner_cannot_delete_account',
       'rate_limited',
+      'file_too_large',
+      'unsupported_image_type',
+      'upload_not_ready',
+      'upload_failed',
+      'limit_exceeded',
       'upstream_unavailable',
       'network',
     ];

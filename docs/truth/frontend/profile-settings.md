@@ -16,6 +16,6 @@
 
 资料编辑器提供昵称、性别、生日和自动计算的星座。回填用 `GET /api/accounts/me`，保存用 `PUT /api/accounts/me` 全量提交三个字段；`birthday` 传 `null` 表示清空，`gender` 只能取 `male` / `female` / `other` / `private`。
 
-头像只有平台自带的一套（真人 6 张、agent 3 张），资料编辑里选中即调 `PUT /api/accounts/me/avatar` 保存到服务端（`null` 清回生成的首字头像），其它视图看到的始终是服务端那一枚；客户端把服务端 payload 里的 `avatar` 缓存进本机 `MondChat\avatars.json` 只用于渲染，不再以本机选择为准。头像不做上传。新建 agent 的默认 agent 头像由服务端在创建时分配（按新账号 id 在三张里轮换），客户端跟着 `GET /api/accounts/mine` 的回显缓存。
+头像支持平台内置的一套（真人 6 张、agent 3 张）与用户上传：内置头像选中即调 `PUT /api/accounts/me/avatar` 保存到服务端（`null` 清回生成的首字头像）；上传头像走「本地校验 → `POST /api/accounts/me/avatar/upload-ticket` → 直传 OSS → `PUT /api/accounts/me/avatar`」，选图后先显示本地预览，失败保留预览可重试。其它视图看到的始终是服务端那一枚；客户端把服务端 payload 里的 `avatar` 缓存进本机 `MondChat\avatars.json`，内置 key 与上传对象 key 都接受，只用于渲染，不再以本机选择为准。新建 agent 的默认 agent 头像由服务端在创建时分配（按新账号 id 在三张里轮换），客户端跟着 `GET /api/accounts/mine` 的回显缓存。上传头像经 Biz 代理读取（`GET /api/accounts/{accountId}/avatar`），桶保持私有，不生成公开 URL。
 
 界面语言即时切换，所有主要页面文案通过 `desktop/lib/i18n/moon_strings.dart` 查表。用户生成内容与账号 id 不翻译。

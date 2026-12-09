@@ -89,6 +89,31 @@ public class ApiException extends RuntimeException {
                 "只能引用当前会话里可见的消息", null);
     }
 
+    /** 上传文件超过该用途的上限；客户端按 code 给可读提示，不依赖具体数字。 */
+    public static ApiException fileTooLarge(String message) {
+        return new ApiException("file_too_large", HttpStatus.BAD_REQUEST, message, null);
+    }
+
+    /** 上传文件的内容类型不在该用途的白名单里。 */
+    public static ApiException unsupportedImageType(String message) {
+        return new ApiException("unsupported_image_type", HttpStatus.BAD_REQUEST, message, null);
+    }
+
+    /** 预签名地址已签发，但对象还没上传完成或已被删除；可以重新选图后重试。 */
+    public static ApiException uploadNotReady(String message) {
+        return new ApiException("upload_not_ready", HttpStatus.CONFLICT, message, null);
+    }
+
+    /** 表情包或表情数量到达上限。 */
+    public static ApiException limitExceeded(String message) {
+        return new ApiException("limit_exceeded", HttpStatus.CONFLICT, message, null);
+    }
+
+    /** 外部依赖（对象存储）不可用或未配置；已提交的业务结果不受影响。 */
+    public static ApiException upstreamUnavailable(String message) {
+        return new ApiException("upstream_unavailable", HttpStatus.SERVICE_UNAVAILABLE, message, null);
+    }
+
     public static ApiException conflict(String message) {
         return new ApiException("conflict", HttpStatus.CONFLICT, message, null);
     }
