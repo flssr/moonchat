@@ -2,6 +2,8 @@
 
 PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-dispatch` 是接入与投递面。客户端经 REST 执行业务动作，经 `/im` WebSocket 接收消息与已读事件；私聊输入状态是唯一的 WS 上行瞬态信号，不写 PG、不进未读与快照。
 
+头像与表情的图片字节存私有 OSS，PG 只存对象 key 或内置 key；Biz 负责预签名上传与鉴权代理读取，客户端不持有长期公开 URL。规则见[图片与表情](backend/media.md)。
+
 ## 分层与数据归属
 
 | 层 | 负责 | 不负责 |

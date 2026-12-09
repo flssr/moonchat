@@ -1,0 +1,51 @@
+package im.mondchat.biz.service.media.impl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import im.mondchat.biz.common.ApiException;
+import im.mondchat.biz.config.OssProperties;
+import im.mondchat.biz.service.media.ObjectStorage;
+import java.time.Duration;
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+
+/** 预签名是纯本地计算：这里验证参数、过期时间与内容类型确实参与签名，不访问网络。 */
+class OssObjectStorageTest {
+
+    private static OssProperties properties() {
+        return new OssProperties("test-access-key", "test-access-secret", "moonchat-flssr",
+                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10));
+    }
+
+    @Test
+    void 预签名PUT带签名参数且内容类型参与签名() {
+        OssObjectStorage storage = new OssObjectStorage(properties());
+        try {
+            ObjectStorage.PresignedUpload png = storage.presignPut("avatars/1/a.png", "image/png");
+            ObjectStorage.PresignedUpload webp = storage.presignPut("avatars/1/a.png", "image/webp");
+
+            assertThat(png.url())
+                    .contains("OSSAccessKeyId=test-access-key")
+                    .contains("Expires=")
+                    .contains("Signature=");
+            assertThat(png.url()).isNotEqualTo(webp.url());
+            assertThat(png.expiresAt()).isAfter(Instant.now());
+        } finally {
+            storage.shutdown();
+        }
+    }
+
+    @Test
+    void 没配AKSK时签名直接回upstream_unavailable() {
+        OssObjectStorage storage = new OssObjectStorage(new OssProperties("", "", "bucket",
+                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10)));
+        try {
+            assertThatThrownBy(() -> storage.presignPut("avatars/1/a.png", "image/png"))
+                    .isInstanceOf(ApiException.class)
+                    .extracting("code").isEqualTo("upstream_unavailable");
+        } finally {
+            storage.shutdown();
+        }
+    }
+}

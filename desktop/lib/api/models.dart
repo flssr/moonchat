@@ -12,7 +12,8 @@ int _seq(Object? v) => v is num ? v.toInt() : int.parse(v.toString());
 String _str(Object? v) => v as String? ?? '';
 String? _strOrNull(Object? v) => v as String?;
 bool _bool(Object? v) => v == true;
-DateTime? _date(Object? v) => v == null ? null : DateTime.parse(v as String).toUtc();
+DateTime? _date(Object? v) =>
+    v == null ? null : DateTime.parse(v as String).toUtc();
 
 /// 生日是日历日，不是时刻：只取年月日。
 /// 契约是 `YYYY-MM-DD`；带偏移的完整时间戳先截日期段，避免按 UTC 取「日」差一天。
@@ -22,7 +23,9 @@ DateTime? _dateOnly(Object? v) {
   }
   final String raw = v.length > 10 ? v.substring(0, 10) : v;
   final DateTime? parsed = DateTime.tryParse(raw);
-  return parsed == null ? null : DateTime(parsed.year, parsed.month, parsed.day);
+  return parsed == null
+      ? null
+      : DateTime(parsed.year, parsed.month, parsed.day);
 }
 
 /// #1 注册的响应：没有 token。
@@ -33,7 +36,8 @@ class RegisteredAccount {
     required this.type,
   });
 
-  factory RegisteredAccount.fromJson(Map<String, dynamic> j) => RegisteredAccount(
+  factory RegisteredAccount.fromJson(Map<String, dynamic> j) =>
+      RegisteredAccount(
         accountId: _int(j['account_id']),
         displayName: _str(j['display_name']),
         type: _str(j['type']),
@@ -91,7 +95,8 @@ class MyProfile {
 
   factory MyProfile.fromJson(Map<String, dynamic> j) => MyProfile(
         accountId: j.containsKey('account_id') ? _int(j['account_id']) : 0,
-        displayName: j['display_name'] is String ? j['display_name'] as String : '',
+        displayName:
+            j['display_name'] is String ? j['display_name'] as String : '',
         gender: j['gender'] is String ? j['gender'] as String : null,
         birthday: _dateOnly(j['birthday']),
         avatar: j['avatar'] is String ? j['avatar'] as String : null,
@@ -133,7 +138,8 @@ class AccountSession {
   });
 
   factory AccountSession.fromJson(Map<String, dynamic> j) {
-    final Map<String, dynamic>? dispatch = j['dispatch'] as Map<String, dynamic>?;
+    final Map<String, dynamic>? dispatch =
+        j['dispatch'] as Map<String, dynamic>?;
     return AccountSession(
       account: Account.fromJson(j),
       loginToken: _strOrNull(j['login_token']),
@@ -220,7 +226,9 @@ class MessageRecord {
       conversationType: _str(j['conversation_type']),
       conversationRef: _str(j['conversation_ref']),
       clientMessageId: _strOrNull(j['client_message_id']),
-      replyTo: rawReply is Map<String, dynamic> ? MessageReply.fromJson(rawReply) : null,
+      replyTo: rawReply is Map<String, dynamic>
+          ? MessageReply.fromJson(rawReply)
+          : null,
       unreadDelta: _intOrNull(j['unread_delta']) ?? 0,
     );
   }
@@ -265,7 +273,9 @@ class ConversationState {
       unreadCount: _intOrNull(j['unread_count']) ?? 0,
       conversationType: _str(j['conversation_type']),
       conversationRef: _str(j['conversation_ref']),
-      latestMessage: rawLatest is Map<String, dynamic> ? MessageRecord.fromJson(rawLatest) : null,
+      latestMessage: rawLatest is Map<String, dynamic>
+          ? MessageRecord.fromJson(rawLatest)
+          : null,
     );
   }
 
@@ -469,7 +479,12 @@ class RoomMember {
 
 /// 唯一分页的接口（群成员）额外的三个字段。
 class Paged<T> {
-  const Paged({required this.items, required this.page, required this.size, required this.total});
+  const Paged({
+    required this.items,
+    required this.page,
+    required this.size,
+    required this.total,
+  });
 
   final List<T> items;
   final int page;
@@ -500,7 +515,8 @@ class BlocklistPage {
   const BlocklistPage({required this.items, required this.total});
 
   factory BlocklistPage.fromJson(Map<String, dynamic> j) {
-    final List<dynamic> raw = (j['items'] as List<dynamic>?) ?? const <dynamic>[];
+    final List<dynamic> raw =
+        (j['items'] as List<dynamic>?) ?? const <dynamic>[];
     return BlocklistPage(
       items: raw
           .map((dynamic e) => BlocklistItem.fromJson(e as Map<String, dynamic>))
@@ -511,4 +527,73 @@ class BlocklistPage {
 
   final List<BlocklistItem> items;
   final int total;
+}
+
+/// 一次性上传凭证：`uploadUrl` 是预签名 PUT 地址，`objectKey` 上传完成后交给后端落库。
+class UploadTicket {
+  const UploadTicket({
+    required this.uploadUrl,
+    required this.objectKey,
+    required this.expiresAt,
+    this.stickerId,
+  });
+
+  factory UploadTicket.fromJson(Map<String, dynamic> j) => UploadTicket(
+        uploadUrl: _str(j['upload_url']),
+        objectKey: _str(j['object_key']),
+        expiresAt: _date(j['expires_at']),
+        stickerId: _strOrNull(j['sticker_id']),
+      );
+
+  final String uploadUrl;
+  final String objectKey;
+  final DateTime? expiresAt;
+
+  /// 只有表情上传凭证带：客户端确认时原样回传。
+  final String? stickerId;
+}
+
+class Sticker {
+  const Sticker({
+    required this.stickerId,
+    required this.contentType,
+    required this.sizeBytes,
+    required this.createdAt,
+  });
+
+  factory Sticker.fromJson(Map<String, dynamic> j) => Sticker(
+        stickerId: _str(j['sticker_id']),
+        contentType: _str(j['content_type']),
+        sizeBytes: _intOrNull(j['size_bytes']) ?? 0,
+        createdAt: _date(j['created_at']),
+      );
+
+  final String stickerId;
+  final String contentType;
+  final int sizeBytes;
+  final DateTime? createdAt;
+}
+
+class StickerPack {
+  const StickerPack({
+    required this.packId,
+    required this.name,
+    required this.createdAt,
+    required this.stickers,
+  });
+
+  factory StickerPack.fromJson(Map<String, dynamic> j) => StickerPack(
+        packId: _int(j['pack_id']),
+        name: _str(j['name']),
+        createdAt: _date(j['created_at']),
+        stickers: ((j['stickers'] as List<dynamic>?) ?? const <dynamic>[])
+            .cast<Map<String, dynamic>>()
+            .map(Sticker.fromJson)
+            .toList(growable: false),
+      );
+
+  final int packId;
+  final String name;
+  final DateTime? createdAt;
+  final List<Sticker> stickers;
 }

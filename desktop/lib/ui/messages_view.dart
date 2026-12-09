@@ -6,11 +6,14 @@ import 'package:flutter/services.dart';
 import '../account_id.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../avatars.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
+import '../stickers.dart';
 import '../theme.dart';
 import 'friend_picker.dart';
 import 'profile_panel.dart';
+import 'sticker_panel.dart';
 import 'widgets.dart';
 
 /// 空会话区的问候语：按本地时间分五档，和右侧昵称拼成一句。
@@ -371,6 +374,40 @@ class _MessagesViewState extends State<MessagesView> {
     }
   }
 
+  /// 发送表情：正文用固定标记 `[sticker:uuid]`，接收端按同一规则渲染成图片。
+  Future<void> _sendSticker(Conversation conv, String stickerId) async {
+    if (_sending) {
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _sendErrors.remove(conv.key);
+      _mentionQuery = null;
+    });
+    try {
+      final ChatMessage? reply = _replyKey == conv.key ? _replyTo : null;
+      await widget.state.sendMessage(
+        conv,
+        stickerMessage(stickerId),
+        replyTo: reply,
+      );
+      if (mounted) {
+        setState(() {
+          _replyTo = null;
+          _replyKey = null;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _sendErrors[conv.key] = e.displayText);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final MoonPalette p = context.moon;
@@ -642,29 +679,31 @@ class _MessagesViewState extends State<MessagesView> {
                                                     children: <InlineSpan>[
                                                       if (mentioned) mention,
                                                       TextSpan(
-                                                        text:
-                                                            last?.text ??
-                                                            (c.isRoom
-                                                                ? (c.memberCount ==
-                                                                          null
-                                                                      ? context
-                                                                            .tr(
-                                                                              '群聊',
-                                                                            )
-                                                                      : trArgs(
-                                                                          context,
-                                                                          '群聊 · {m} 人',
-                                                                          <
-                                                                            String,
-                                                                            String
-                                                                          >{
-                                                                            'm':
-                                                                                '${c.memberCount}',
-                                                                          },
-                                                                        ))
-                                                                : context.tr(
-                                                                    '私聊',
-                                                                  )),
+                                                        text: last == null
+                                                            ? (c.isRoom
+                                                                  ? (c.memberCount ==
+                                                                            null
+                                                                        ? context
+                                                                              .tr(
+                                                                                '群聊',
+                                                                              )
+                                                                        : trArgs(
+                                                                            context,
+                                                                            '群聊 · {m} 人',
+                                                                            <
+                                                                              String,
+                                                                              String
+                                                                            >{
+                                                                              'm': '${c.memberCount}',
+                                                                            },
+                                                                          ))
+                                                                  : context.tr(
+                                                                      '私聊',
+                                                                    ))
+                                                            : displayMessageTextIn(
+                                                                context,
+                                                                last.text,
+                                                              ),
                                                         style: TextStyle(
                                                           fontSize: 11.5,
                                                           color: p.ink3,
@@ -830,20 +869,14 @@ class _MessagesViewState extends State<MessagesView> {
                                             'm': '${active.memberCount}',
                                           },
                                         ),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: p.ink3,
-                                  ),
+                                  style: TextStyle(fontSize: 11, color: p.ink3),
                                 )
                               else if (peerOnline != null)
                                 _PresenceSubtitle(online: peerOnline)
                               else
                                 Text(
                                   context.tr('私聊'),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: p.ink3,
-                                  ),
+                                  style: TextStyle(fontSize: 11, color: p.ink3),
                                 ),
                             ],
                           ),
@@ -917,7 +950,7 @@ class _MessagesViewState extends State<MessagesView> {
                           children: <Widget>[
                             Expanded(
                               child: Text(
-                                '${context.tr('回复')} ${widget.state.senderNameFor(active, _replyTo!)}：${_replyTo!.text}',
+                                '${context.tr('回复')} ${widget.state.senderNameFor(active, _replyTo!)}：${displayMessageTextIn(context, _replyTo!.text)}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 11.5, color: p.ink3),
@@ -996,6 +1029,24 @@ class _MessagesViewState extends State<MessagesView> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: <Widget>[
+                          IconButton(
+                            tooltip: context.tr('表情'),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _sending
+                                ? null
+                                : () => showStickerPanel(
+                                    context,
+                                    widget.state,
+                                    onSend: (String id) =>
+                                        _sendSticker(active, id),
+                                  ),
+                            icon: Icon(
+                              Icons.emoji_emotions_outlined,
+                              size: 20,
+                              color: p.ink3,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
                           Expanded(
                             child: Container(
                               decoration: BoxDecoration(
@@ -1153,7 +1204,8 @@ class _MessageListState extends State<_MessageList> {
       return;
     }
     final RenderBox box = overlay.context.findRenderObject() as RenderBox;
-    final String copyText = picked.isNotEmpty ? picked : (m?.text ?? '');    final String? choice = await showMenu<String>(
+    final String copyText = picked.isNotEmpty ? picked : (m?.text ?? '');
+    final String? choice = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(
         at & const Size(40, 40),
@@ -1989,6 +2041,7 @@ class _HoverBubbleState extends State<_HoverBubble> {
 
   @override
   Widget build(BuildContext context) {
+    final String? stickerId = stickerIdOf(widget.text);
     return Container(
       constraints: BoxConstraints(maxWidth: widget.maxWidth),
       decoration: BoxDecoration(
@@ -2009,17 +2062,41 @@ class _HoverBubbleState extends State<_HoverBubble> {
                 _quote(context),
                 const SizedBox(height: 6),
               ],
-              Text(
-                widget.text,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  height: 1.6,
-                  color: widget.textColor,
-                ),
-              ),
+              if (stickerId == null)
+                Text(
+                  widget.text,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.6,
+                    color: widget.textColor,
+                  ),
+                )
+              else
+                _sticker(context, stickerId),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// 表情图片走 Biz 代理，带当前登录 token；加载失败只在这条气泡里降级成文字。
+  Widget _sticker(BuildContext context, String stickerId) {
+    if (!MediaSource.configured) {
+      return Text(
+        context.tr('表情加载失败'),
+        style: TextStyle(fontSize: 11.5, color: context.moon.ink3),
+      );
+    }
+    return Image.network(
+      MediaSource.stickerUrl(stickerId).toString(),
+      headers: MediaSource.headers,
+      width: 120,
+      height: 120,
+      fit: BoxFit.contain,
+      errorBuilder: (BuildContext _, Object _, StackTrace? _) => Text(
+        context.tr('表情加载失败'),
+        style: TextStyle(fontSize: 11.5, color: context.moon.ink3),
       ),
     );
   }
@@ -2032,7 +2109,10 @@ class _HoverBubbleState extends State<_HoverBubble> {
       constraints: const BoxConstraints(minWidth: 120),
       padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
       decoration: BoxDecoration(
-        color: Color.alphaBlend(Colors.black.withValues(alpha: 0.05), widget.color),
+        color: Color.alphaBlend(
+          Colors.black.withValues(alpha: 0.05),
+          widget.color,
+        ),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: p.line),
       ),
@@ -2052,7 +2132,7 @@ class _HoverBubbleState extends State<_HoverBubble> {
           ),
           const SizedBox(height: 2),
           Text(
-            reply.text,
+            displayMessageTextIn(context, reply.text),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 11.5, height: 1.4, color: p.ink3),

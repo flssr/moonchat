@@ -63,6 +63,14 @@ mondchat:
   agent:
     # agent 账号密钥的 HMAC pepper（docs/truth/backend/persistence.md）：部署必须显式给出，不给默认值。
     key-pepper: ${MONDCHAT_AGENT_KEY_PEPPER}
+  oss:
+    # 私有桶：优先读 MONDCHAT_OSS_*，避免本机用户级 OSS_* 环境变量盖过工作区 .env；
+    # 旧名 OSS_* 保留为兼容回退。AK/SK 没有默认值；缺省时上传接口回 upstream_unavailable。
+    access-key-id: ${MONDCHAT_OSS_ACCESS_KEY_ID:${OSS_ACCESS_KEY_ID:}}
+    access-key-secret: ${MONDCHAT_OSS_ACCESS_KEY_SECRET:${OSS_ACCESS_KEY_SECRET:}}
+    bucket: ${MONDCHAT_OSS_BUCKET:${OSS_BUCKET:moonchat-flssr}}
+    endpoint: ${MONDCHAT_OSS_ENDPOINT:${OSS_ENDPOINT:https://oss-cn-beijing.aliyuncs.com}}
+    upload-ttl: 10m
   limit:
     # 只作用于 agent 来源的两级桶（好友申请、发言）；速率暂定，见 docs/truth/backend/messaging.md。
     account-per-minute: ${MONDCHAT_LIMIT_ACCOUNT_PER_MINUTE:60}

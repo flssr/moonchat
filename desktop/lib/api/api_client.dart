@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -66,6 +67,16 @@ class ApiException implements Exception {
         return '群主不能退群（V1 没有转让）';
       case 'rate_limited':
         return '发得太快了，稍后再试';
+      case 'file_too_large':
+        return '图片太大了，请换一张';
+      case 'unsupported_image_type':
+        return '不支持这种图片格式';
+      case 'upload_not_ready':
+        return '图片还没上传完成，请重试';
+      case 'upload_failed':
+        return '上传失败，请重试';
+      case 'limit_exceeded':
+        return '数量已达上限';
       case 'upstream_unavailable':
         return '服务暂时不可用，请重试';
       case 'network':
@@ -83,9 +94,9 @@ class ApiException implements Exception {
 /// 路径与字段名以 controller、DTO 与运行时 OpenAPI 为准。
 class ApiClient {
   ApiClient({String? baseUrl, http.Client? client})
-      : _base = (baseUrl ?? defaultBaseUrl).replaceAll(RegExp(r'/+$'), ''),
-        _client = client ?? http.Client(),
-        _ownsClient = client == null;
+    : _base = (baseUrl ?? defaultBaseUrl).replaceAll(RegExp(r'/+$'), ''),
+      _client = client ?? http.Client(),
+      _ownsClient = client == null;
 
   /// 默认同源（nginx 反代 `/api`）；开发时用 `--dart-define=MONDCHAT_API_BASE=http://localhost:8080`。
   static const String defaultBaseUrl = String.fromEnvironment(
@@ -95,6 +106,9 @@ class ApiClient {
 
   final String _base;
   final http.Client _client;
+
+  /// 媒体地址（头像/表情）与 API 同源；`MediaSource` 用它拼可鉴权的图片 URL。
+  String get baseUrl => _base;
 
   /// 注入进来的 client 归调用方所有，`close()` 不能替它关。
   final bool _ownsClient;
@@ -120,10 +134,17 @@ class ApiClient {
       return const <String, dynamic>{};
     }
     try {
-      final Object? decoded = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-      return decoded is Map<String, dynamic> ? decoded : const <String, dynamic>{};
+      final Object? decoded = jsonDecode(
+        utf8.decode(res.bodyBytes, allowMalformed: true),
+      );
+      return decoded is Map<String, dynamic>
+          ? decoded
+          : const <String, dynamic>{};
     } on FormatException {
-      throw ApiException(code: 'upstream_unavailable', statusCode: res.statusCode);
+      throw ApiException(
+        code: 'upstream_unavailable',
+        statusCode: res.statusCode,
+      );
     }
   }
 
@@ -151,7 +172,9 @@ class ApiClient {
     http.Response res;
     try {
       // 两段都要设超时：只包读 body 的话，对端只接 socket 不回响应头时会永久挂住。
-      final http.StreamedResponse streamed = await _client.send(req).timeout(_timeout);
+      final http.StreamedResponse streamed = await _client
+          .send(req)
+          .timeout(_timeout);
       res = await http.Response.fromStream(streamed).timeout(_timeout);
     } on TimeoutException catch (e) {
       throw ApiException.network(e);
@@ -188,32 +211,48 @@ class ApiClient {
     required String password,
     required String displayName,
   }) async {
-    final json = await _send('POST', '/api/auth/register', body: {
-      'email': email,
-      'password': password,
-      'display_name': displayName,
-    });
+    final json = await _send(
+      'POST',
+      '/api/auth/register',
+      body: {'email': email, 'password': password, 'display_name': displayName},
+    );
     return RegisteredAccount.fromJson(json);
   }
 
   /// #2 换登录 JWT。
-  Future<LoginResult> login({required String email, required String password}) async {
-    final json = await _send('POST', '/api/auth/login', body: {
-      'email': email,
-      'password': password,
-    });
+  Future<LoginResult> login({
+    required String email,
+    required String password,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/auth/login',
+      body: {'email': email, 'password': password},
+    );
     return LoginResult.fromJson(json);
   }
 
   /// #3 归属者切账号形态（带登录 JWT）。
-  Future<AccountSession> sessionForOwner({required String token, required int accountId}) async {
-    final json = await _send('POST', '/api/sessions', token: token, body: {'account_id': accountId});
+  Future<AccountSession> sessionForOwner({
+    required String token,
+    required int accountId,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/sessions',
+      token: token,
+      body: {'account_id': accountId},
+    );
     return AccountSession.fromJson(json);
   }
 
   /// #3 agent 换凭据形态（不带认证头，只用一次性密钥）。
   Future<AccountSession> sessionForAgentKey(String accountKey) async {
-    final json = await _send('POST', '/api/sessions', body: {'account_key': accountKey});
+    final json = await _send(
+      'POST',
+      '/api/sessions',
+      body: {'account_key': accountKey},
+    );
     return AccountSession.fromJson(json);
   }
 
@@ -227,7 +266,11 @@ class ApiClient {
 
   /// READY 后先进入 SYNCING，再拉这份完整状态；只给快照，不负责补历史。
   Future<List<ConversationState>> unreadSnapshot(String token) async {
-    final json = await _send('GET', '/api/conversations/unread-snapshot', token: token);
+    final json = await _send(
+      'GET',
+      '/api/conversations/unread-snapshot',
+      token: token,
+    );
     return ((json['conversations'] as List<dynamic>?) ?? const <dynamic>[])
         .cast<Map<String, dynamic>>()
         .map(ConversationState.fromJson)
@@ -297,7 +340,10 @@ class ApiClient {
       'POST',
       '/api/conversations/$conversationType/$conversationRef/read',
       token: token,
-      body: <String, Object?>{'read_seq': '$readSeq', 'read_message_id': readMessageId},
+      body: <String, Object?>{
+        'read_seq': '$readSeq',
+        'read_message_id': readMessageId,
+      },
     );
     return ConversationState.fromJson(json);
   }
@@ -311,15 +357,24 @@ class ApiClient {
   }
 
   /// #5 建 agent 账号，返回一次性明文密钥。
-  Future<CreatedAgent> createAgent({required String token, required String displayName}) async {
-    final json = await _send('POST', '/api/agent-accounts', token: token, body: {
-      'display_name': displayName,
-    });
+  Future<CreatedAgent> createAgent({
+    required String token,
+    required String displayName,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/agent-accounts',
+      token: token,
+      body: {'display_name': displayName},
+    );
     return CreatedAgent.fromJson(json);
   }
 
   /// 归属者删除名下 agent：服务端硬删账号与关联数据，消息历史保留。
-  Future<void> deleteAgent({required String token, required int accountId}) async {
+  Future<void> deleteAgent({
+    required String token,
+    required int accountId,
+  }) async {
     await _send('DELETE', '/api/agent-accounts/$accountId', token: token);
   }
 
@@ -330,11 +385,16 @@ class ApiClient {
     required String gender,
     DateTime? birthday,
   }) async {
-    final json = await _send('PUT', '/api/accounts/me', token: token, body: {
-      'display_name': displayName,
-      'gender': gender,
-      'birthday': birthday == null ? null : _formatDate(birthday),
-    });
+    final json = await _send(
+      'PUT',
+      '/api/accounts/me',
+      token: token,
+      body: {
+        'display_name': displayName,
+        'gender': gender,
+        'birthday': birthday == null ? null : _formatDate(birthday),
+      },
+    );
     return MyProfile.fromJson(json);
   }
 
@@ -345,39 +405,186 @@ class ApiClient {
   }
 
   /// 改本账号头像：`PUT` 是整枚替换，`null` 表示清回客户端生成的首字头像；响应回显最终值。
-  Future<String?> updateAvatar({required String token, required String? avatar}) async {
-    final json = await _send('PUT', '/api/accounts/me/avatar', token: token, body: {
-      'avatar': avatar,
-    });
+  Future<String?> updateAvatar({
+    required String token,
+    required String? avatar,
+  }) async {
+    final json = await _send(
+      'PUT',
+      '/api/accounts/me/avatar',
+      token: token,
+      body: {'avatar': avatar},
+    );
     final Object? value = json['avatar'];
     return value is String ? value : null;
   }
 
+  /// 头像上传凭证：拿到一次性 PUT 地址后直传私有桶，成功后把 `object_key` 交给 `updateAvatar`。
+  Future<UploadTicket> createAvatarUploadTicket({
+    required String token,
+    required String contentType,
+    required int sizeBytes,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/accounts/me/avatar/upload-ticket',
+      token: token,
+      body: {'content_type': contentType, 'size_bytes': sizeBytes},
+    );
+    return UploadTicket.fromJson(json);
+  }
+
+  /// 直传 OSS 预签名地址：不带 Biz 的 Authorization 头，内容类型必须与签名一致。
+  Future<void> uploadToUrl({
+    required String url,
+    required String contentType,
+    required Uint8List bytes,
+  }) async {
+    final http.Request req = http.Request('PUT', Uri.parse(url));
+    req.headers['Content-Type'] = contentType;
+    req.bodyBytes = bytes;
+    try {
+      final http.StreamedResponse streamed = await _client
+          .send(req)
+          .timeout(const Duration(seconds: 60));
+      final http.Response res = await http.Response.fromStream(streamed)
+          .timeout(const Duration(seconds: 60));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw ApiException(
+          code: 'upload_failed',
+          message: 'HTTP ${res.statusCode}',
+          statusCode: res.statusCode,
+        );
+      }
+    } on ApiException {
+      rethrow;
+    } on TimeoutException catch (e) {
+      throw ApiException(code: 'upload_failed', message: e.toString());
+    } catch (e) {
+      throw ApiException(code: 'upload_failed', message: e.toString());
+    }
+  }
+
+  // —— 表情包 ——
+
+  /// 我的表情包列表；每个包里带已启用的表情。
+  Future<List<StickerPack>> stickerPacks(String token) async {
+    final json = await _send('GET', '/api/sticker-packs', token: token);
+    return _items(json).map(StickerPack.fromJson).toList(growable: false);
+  }
+
+  Future<StickerPack> createStickerPack({
+    required String token,
+    required String name,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/sticker-packs',
+      token: token,
+      body: {'name': name},
+    );
+    return StickerPack.fromJson(json);
+  }
+
+  Future<void> deleteStickerPack({
+    required String token,
+    required int packId,
+  }) async {
+    await _send('DELETE', '/api/sticker-packs/$packId', token: token);
+  }
+
+  Future<UploadTicket> createStickerUploadTicket({
+    required String token,
+    required int packId,
+    required String contentType,
+    required int sizeBytes,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/sticker-packs/$packId/stickers/upload-ticket',
+      token: token,
+      body: {'content_type': contentType, 'size_bytes': sizeBytes},
+    );
+    return UploadTicket.fromJson(json);
+  }
+
+  Future<Sticker> addSticker({
+    required String token,
+    required int packId,
+    required String stickerId,
+    required String objectKey,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/sticker-packs/$packId/stickers',
+      token: token,
+      body: {'sticker_id': stickerId, 'object_key': objectKey},
+    );
+    return Sticker.fromJson(json);
+  }
+
+  Future<void> deleteSticker({
+    required String token,
+    required int packId,
+    required String stickerId,
+  }) async {
+    await _send(
+      'DELETE',
+      '/api/sticker-packs/$packId/stickers/$stickerId',
+      token: token,
+    );
+  }
+
   /// #7 资料页。
-  Future<Profile> profile({required String token, required int accountId}) async {
+  Future<Profile> profile({
+    required String token,
+    required int accountId,
+  }) async {
     final json = await _send('GET', '/api/accounts/$accountId', token: token);
     return Profile.fromJson(json);
   }
 
   /// #81 注销真人账号：密码是唯一确认凭据，成功后返回 204，旧 JWT 随即失效。
-  Future<void> deleteAccount({required String token, required String password}) async {
-    await _send('DELETE', '/api/accounts/me', token: token, body: {'password': password});
+  Future<void> deleteAccount({
+    required String token,
+    required String password,
+  }) async {
+    await _send(
+      'DELETE',
+      '/api/accounts/me',
+      token: token,
+      body: {'password': password},
+    );
   }
 
   // —— 好友 ——
 
   /// #8 `status=accepted` 好友列表 / `status=pending` 发给我的申请。
-  Future<List<Friendship>> friendships({required String token, required String status}) async {
-    final json = await _send('GET', '/api/friendships', token: token, query: {'status': status});
+  Future<List<Friendship>> friendships({
+    required String token,
+    required String status,
+  }) async {
+    final json = await _send(
+      'GET',
+      '/api/friendships',
+      token: token,
+      query: {'status': status},
+    );
     return _items(json).map(Friendship.fromJson).toList();
   }
 
   /// #9 发好友申请。响应只有 `peer_account_id` / `status` / `incoming`，
   /// 没有 `display_name` 与 `requested_at`，所以不拿列表模型去装它（列表由调用方重新拉）。
-  Future<void> requestFriend({required String token, required int peerAccountId}) async {
-    await _send('POST', '/api/friendships', token: token, body: {
-      'peer_account_id': peerAccountId,
-    });
+  Future<void> requestFriend({
+    required String token,
+    required int peerAccountId,
+  }) async {
+    await _send(
+      'POST',
+      '/api/friendships',
+      token: token,
+      body: {'peer_account_id': peerAccountId},
+    );
   }
 
   /// #10 同意 / 拒绝。`reject` 返回 204。
@@ -386,11 +593,19 @@ class ApiClient {
     required int peerAccountId,
     required String action,
   }) async {
-    await _send('POST', '/api/friendships/$peerAccountId', token: token, body: {'action': action});
+    await _send(
+      'POST',
+      '/api/friendships/$peerAccountId',
+      token: token,
+      body: {'action': action},
+    );
   }
 
   /// #11 删好友（写 tombstone）。
-  Future<void> deleteFriend({required String token, required int peerAccountId}) async {
+  Future<void> deleteFriend({
+    required String token,
+    required int peerAccountId,
+  }) async {
     await _send('DELETE', '/api/friendships/$peerAccountId', token: token);
   }
 
@@ -402,12 +617,15 @@ class ApiClient {
     required String name,
     String? description,
   }) async {
-    final String? intro =
-        description == null || description.trim().isEmpty ? null : description.trim();
-    final json = await _send('POST', '/api/rooms', token: token, body: <String, Object?>{
-      'name': name,
-      'description': ?intro,
-    });
+    final String? intro = description == null || description.trim().isEmpty
+        ? null
+        : description.trim();
+    final json = await _send(
+      'POST',
+      '/api/rooms',
+      token: token,
+      body: <String, Object?>{'name': name, 'description': ?intro},
+    );
     return Room.fromJson(json);
   }
 
@@ -424,17 +642,29 @@ class ApiClient {
   }
 
   /// #14.2 当前群人数：聊天页轻量刷新，不拉群详情或成员列表。
-  Future<int> roomMemberCount({required String token, required int roomId}) async {
-    final Map<String, dynamic> json =
-        await _send('GET', '/api/rooms/$roomId/member-count', token: token);
+  Future<int> roomMemberCount({
+    required String token,
+    required int roomId,
+  }) async {
+    final Map<String, dynamic> json = await _send(
+      'GET',
+      '/api/rooms/$roomId/member-count',
+      token: token,
+    );
     return (json['member_count'] as num?)?.toInt() ?? 0;
   }
 
   /// #14.3 按群号搜群：群号就是 `room_id`，不要求是成员。
-  Future<RoomSearchResult> searchRoom({required String token, required int groupNo}) async {
-    final json = await _send('GET', '/api/rooms/search', token: token, query: {
-      'group_no': '$groupNo',
-    });
+  Future<RoomSearchResult> searchRoom({
+    required String token,
+    required int groupNo,
+  }) async {
+    final json = await _send(
+      'GET',
+      '/api/rooms/search',
+      token: token,
+      query: {'group_no': '$groupNo'},
+    );
     return RoomSearchResult.fromJson(json);
   }
 
@@ -450,10 +680,12 @@ class ApiClient {
     int page = 1,
     int size = 50,
   }) async {
-    final json = await _send('GET', '/api/rooms/$roomId/members', token: token, query: {
-      'page': '$page',
-      'size': '$size',
-    });
+    final json = await _send(
+      'GET',
+      '/api/rooms/$roomId/members',
+      token: token,
+      query: {'page': '$page', 'size': '$size'},
+    );
     return Paged<RoomMember>(
       items: _items(json).map(RoomMember.fromJson).toList(),
       page: (json['page'] as int?) ?? page,
@@ -468,7 +700,12 @@ class ApiClient {
     required int roomId,
     required int accountId,
   }) async {
-    await _send('POST', '/api/rooms/$roomId/members', token: token, body: {'account_id': accountId});
+    await _send(
+      'POST',
+      '/api/rooms/$roomId/members',
+      token: token,
+      body: {'account_id': accountId},
+    );
   }
 
   /// #21 黑名单列表（任意来源可读）。
@@ -487,12 +724,23 @@ class ApiClient {
   }
 
   /// #22 拉黑（只给真人）。
-  Future<void> blockAccount({required String token, required int accountId}) async {
-    await _send('POST', '/api/blocklist', token: token, body: <String, Object?>{'account_id': accountId});
+  Future<void> blockAccount({
+    required String token,
+    required int accountId,
+  }) async {
+    await _send(
+      'POST',
+      '/api/blocklist',
+      token: token,
+      body: <String, Object?>{'account_id': accountId},
+    );
   }
 
   /// #23 取消拉黑。
-  Future<void> unblockAccount({required String token, required int accountId}) async {
+  Future<void> unblockAccount({
+    required String token,
+    required int accountId,
+  }) async {
     await _send('DELETE', '/api/blocklist/$accountId', token: token);
   }
 
@@ -507,6 +755,10 @@ class ApiClient {
     required int roomId,
     required int accountId,
   }) async {
-    await _send('DELETE', '/api/rooms/$roomId/members/$accountId', token: token);
+    await _send(
+      'DELETE',
+      '/api/rooms/$roomId/members/$accountId',
+      token: token,
+    );
   }
 }

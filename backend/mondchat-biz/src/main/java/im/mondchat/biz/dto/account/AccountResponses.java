@@ -10,8 +10,8 @@ import java.util.List;
  * #1 #2 #3 #4 #5 #6 #7 #20 的响应体。这里是一张白名单：只放契约里写过的字段，
  * 实体（`email` / `credential_hash` / `status` / 时间列）一律不出现在响应里。
  *
- * <p>`avatar` 是平台默认头像的 key（真人 6 张、agent 3 张），null 表示客户端按账号 id 生成首字头像；
- * 它是可空列，所以跟其它字段一样直接出现，不靠 `@JsonInclude` 省略。
+ * <p>`avatar` 是平台默认头像的 key（真人 6 张、agent 3 张）或本人上传的对象 key（`avatars/...`），
+ * null 表示客户端按账号 id 生成首字头像；它是可空列，所以跟其它字段一样直接出现，不靠 `@JsonInclude` 省略。
  */
 public final class AccountResponses {
 
@@ -55,5 +55,9 @@ public final class AccountResponses {
 
     /** 改头像的响应：整枚替换后回显，null 就是清回生成的首字头像。 */
     public record AvatarResponse(String avatar) {
+    }
+
+    /** 头像上传凭证：`upload_url` 只对 `object_key` 有效，过期后客户端重新申请。 */
+    public record AvatarUploadTicket(String uploadUrl, String objectKey, Instant expiresAt) {
     }
 }

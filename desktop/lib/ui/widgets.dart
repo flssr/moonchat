@@ -71,7 +71,10 @@ class MoonButton extends StatelessWidget {
                     SizedBox(
                       width: 12,
                       height: 12,
-                      child: CircularProgressIndicator(strokeWidth: 1.5, color: fg),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.5,
+                        color: fg,
+                      ),
                     )
                   else if (icon != null)
                     Icon(icon, size: small ? 14 : 16, color: fg),
@@ -150,8 +153,8 @@ class _MoonFieldState extends State<MoonField> {
     final Color border = hasError
         ? p.accent
         : _focus.hasFocus
-            ? p.ink2
-            : p.line;
+        ? p.ink2
+        : p.line;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -201,7 +204,9 @@ class _MoonFieldState extends State<MoonField> {
                 IconButton(
                   onPressed: () => setState(() => _hidden = !_hidden),
                   icon: Icon(
-                    _hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    _hidden
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
                     size: 16,
                     color: p.ink3,
                   ),
@@ -213,15 +218,18 @@ class _MoonFieldState extends State<MoonField> {
         ),
         if (hasError) ...<Widget>[
           const SizedBox(height: 4),
-          Text(widget.errorText!, style: TextStyle(fontSize: 11, color: p.accent)),
+          Text(
+            widget.errorText!,
+            style: TextStyle(fontSize: 11, color: p.accent),
+          ),
         ],
       ],
     );
   }
 }
 
-/// 头像：选过默认头像就显示那张图，否则按账号 id 取色、首字占位；不做上传。详见
-/// `docs/truth/frontend/profile-settings.md`。
+/// 头像：选过内置头像就显示资源图，上传头像走后端代理图，否则按账号 id 取色、首字占位。
+/// 详见 `docs/truth/frontend/profile-settings.md`。
 class MoonAvatar extends StatelessWidget {
   const MoonAvatar({
     super.key,
@@ -229,22 +237,30 @@ class MoonAvatar extends StatelessWidget {
     required this.seed,
     this.size = 34,
     this.avatar,
+    this.previewBytes,
   });
 
   final String name;
   final int seed;
   final double size;
 
-  /// `avatars.dart` 里的默认头像 key；null 时用生成的首字头像。
+  /// 内置头像 key 或本人上传的对象 key；null 时用生成的首字头像。
   final String? avatar;
+
+  /// 上传中的本地预览：有它就优先于 `avatar`，失败时仍能看到刚选的图。
+  final Uint8List? previewBytes;
 
   @override
   Widget build(BuildContext context) {
     final MoonPalette p = context.moon;
     final int tone = (seed % 5);
-    final List<Color> tones = <Color>[p.surface2, p.line, p.bubbleThem, p.bg, p.stage];
-    final String initial = name.isEmpty ? '?' : name.characters.first;
-    final String? key = avatar;
+    final List<Color> tones = <Color>[
+      p.surface2,
+      p.line,
+      p.bubbleThem,
+      p.bg,
+      p.stage,
+    ];
 
     return Container(
       width: size,
@@ -255,13 +271,53 @@ class MoonAvatar extends StatelessWidget {
         shape: BoxShape.circle,
         border: Border.all(color: p.lineStrong),
       ),
-      child: ClipOval(
-        child: key == null
-            ? Text(
-                initial,
-                style: TextStyle(fontSize: size * 0.4, color: p.ink, fontWeight: FontWeight.w500),
-              )
-            : Image.asset(avatarAsset(key), width: size, height: size, fit: BoxFit.cover),
+      child: ClipOval(child: _content(p)),
+    );
+  }
+
+  Widget _content(MoonPalette p) {
+    if (previewBytes != null) {
+      return Image.memory(
+        previewBytes!,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+      );
+    }
+    final String? key = avatar;
+    if (key == null) {
+      return _initial(p);
+    }
+    if (isUploadedAvatar(key)) {
+      if (!MediaSource.configured) {
+        return _initial(p);
+      }
+      return Image.network(
+        MediaSource.avatarUrl(seed, key).toString(),
+        headers: MediaSource.headers,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (BuildContext _, Object _, StackTrace? _) => _initial(p),
+      );
+    }
+    return Image.asset(
+      avatarAsset(key),
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+    );
+  }
+
+  Widget _initial(MoonPalette p) {
+    final String initial = name.isEmpty ? '?' : name.characters.first;
+    return Text(
+      initial,
+      style: TextStyle(
+        fontSize: size * 0.4,
+        color: p.ink,
+        fontWeight: FontWeight.w500,
       ),
     );
   }
@@ -309,7 +365,10 @@ class MoonChoicePill extends StatelessWidget {
                 ),
                 child: Text(
                   label,
-                  style: TextStyle(fontSize: 12.5, color: selected ? p.ink : p.ink3),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: selected ? p.ink : p.ink3,
+                  ),
                 ),
               ),
             ),
@@ -367,10 +426,20 @@ class MoonEmpty extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(title, style: TextStyle(fontSize: 15, color: p.ink, fontWeight: FontWeight.w500)),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 15,
+                  color: p.ink,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
               if (hint != null) ...<Widget>[
                 const SizedBox(height: 8),
-                Text(hint!, style: TextStyle(fontSize: 13, height: 1.6, color: p.ink3)),
+                Text(
+                  hint!,
+                  style: TextStyle(fontSize: 13, height: 1.6, color: p.ink3),
+                ),
               ],
               if (action != null) ...<Widget>[
                 const SizedBox(height: 16),
@@ -386,7 +455,13 @@ class MoonEmpty extends StatelessWidget {
 
 /// 等宽小字：时间、账号 id、密钥。
 class MonoText extends StatelessWidget {
-  const MonoText(this.text, {super.key, this.size = 10.5, this.color, this.selectable = false});
+  const MonoText(
+    this.text, {
+    super.key,
+    this.size = 10.5,
+    this.color,
+    this.selectable = false,
+  });
 
   final String text;
   final double size;
@@ -416,7 +491,10 @@ Future<void> copyText(BuildContext context, String value, String tip) async {
   }
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
-      content: Text(tip, style: TextStyle(fontSize: 13, color: context.moon.ink)),
+      content: Text(
+        tip,
+        style: TextStyle(fontSize: 13, color: context.moon.ink),
+      ),
       backgroundColor: context.moon.surface,
       duration: const Duration(seconds: 2),
     ),

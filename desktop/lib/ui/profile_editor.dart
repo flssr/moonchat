@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../account_id.dart';
@@ -38,6 +41,10 @@ class _ProfileEditorState extends State<_ProfileEditor> {
   DateTime? _birthday;
   String? _avatar;
 
+  /// 上传中的本地预览：上传失败时保留字节，用户可以直接重试。
+  Uint8List? _pendingBytes;
+  String? _pendingType;
+
   bool _loading = true;
   String? _loadError;
   String? _nameError;
@@ -73,6 +80,8 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     final String? previous = _avatar;
     setState(() {
       _avatar = key;
+      _pendingBytes = null;
+      _pendingType = null;
       _busy = true;
       _error = null;
     });
@@ -84,6 +93,72 @@ class _ProfileEditorState extends State<_ProfileEditor> {
           _avatar = previous;
           _error = e.displayText;
         });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// 选一张本地图片：先按桌面扩展名校验，再走「凭证 → 直传 → 落库」。
+  Future<void> _pickUpload() async {
+    if (_busy) {
+      return;
+    }
+    const XTypeGroup images = XTypeGroup(
+      label: 'images',
+      extensions: <String>['jpg', 'jpeg', 'png', 'webp'],
+    );
+    final XFile? file = await openFile(
+      acceptedTypeGroups: const <XTypeGroup>[images],
+    );
+    if (file == null) {
+      return;
+    }
+    final Uint8List bytes = await file.readAsBytes();
+    final String? type = imageContentTypeForName(file.name);
+    if (type == null || type == 'image/gif') {
+      setState(() => _error = '只支持 JPG、PNG、WebP');
+      return;
+    }
+    if (bytes.length > kAvatarMaxBytes) {
+      setState(() => _error = '头像不能超过 2MB');
+      return;
+    }
+    setState(() {
+      _pendingBytes = bytes;
+      _pendingType = type;
+      _error = null;
+    });
+    await _uploadPending();
+  }
+
+  Future<void> _uploadPending() async {
+    final Uint8List? bytes = _pendingBytes;
+    final String? type = _pendingType;
+    if (bytes == null || type == null || _busy) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final String saved = await widget.state.uploadAvatar(
+        bytes: bytes,
+        contentType: type,
+      );
+      if (mounted) {
+        setState(() {
+          _avatar = saved;
+          _pendingBytes = null;
+          _pendingType = null;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.displayText);
       }
     } finally {
       if (mounted) {
@@ -108,6 +183,8 @@ class _ProfileEditorState extends State<_ProfileEditor> {
         _gender = profile.gender ?? 'private';
         _birthday = profile.birthday;
         _avatar = profile.avatar;
+        _pendingBytes = null;
+        _pendingType = null;
         _loading = false;
       });
     } on ApiException catch (e) {
@@ -239,7 +316,11 @@ class _ProfileEditorState extends State<_ProfileEditor> {
       children: <Widget>[
         Text(
           context.tr('个人资料'),
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.ink),
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: p.ink,
+          ),
         ),
         const Spacer(),
         IconButton(
@@ -264,7 +345,10 @@ class _ProfileEditorState extends State<_ProfileEditor> {
             child: CircularProgressIndicator(strokeWidth: 1.5, color: p.ink3),
           ),
           const SizedBox(width: 10),
-          Text(context.tr('加载中'), style: TextStyle(fontSize: 12, color: p.ink3)),
+          Text(
+            context.tr('加载中'),
+            style: TextStyle(fontSize: 12, color: p.ink3),
+          ),
         ],
       ),
     );
@@ -275,7 +359,10 @@ class _ProfileEditorState extends State<_ProfileEditor> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const SizedBox(height: 16),
-        Text(context.tr(error), style: TextStyle(fontSize: 11.5, color: p.accent)),
+        Text(
+          context.tr(error),
+          style: TextStyle(fontSize: 11.5, color: p.accent),
+        ),
         const SizedBox(height: 20),
         Row(
           children: <Widget>[
@@ -303,6 +390,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
               name: _account.displayName,
               seed: _account.accountId,
               avatar: _avatar,
+              previewBytes: _pendingBytes,
               size: 56,
             ),
             const SizedBox(width: 12),
@@ -318,7 +406,10 @@ class _ProfileEditorState extends State<_ProfileEditor> {
                       color: p.ink,
                     ),
                   ),
-                  MonoText('#${shortAccountId(_account.accountId)}', selectable: true),
+                  MonoText(
+                    '#${shortAccountId(_account.accountId)}',
+                    selectable: true,
+                  ),
                 ],
               ),
             ),
@@ -347,6 +438,25 @@ class _ProfileEditorState extends State<_ProfileEditor> {
                 selected: _avatar == key,
                 onTap: _busy ? null : () => _pickAvatar(key),
               ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: <Widget>[
+            MoonButton(
+              label: context.tr(_pendingBytes == null ? '上传图片' : '重试上传'),
+              kind: MoonButtonKind.secondary,
+              small: true,
+              busy: _busy,
+              onPressed: _busy
+                  ? null
+                  : (_pendingBytes == null ? _pickUpload : _uploadPending),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              context.tr('JPG、PNG、WebP，最大 2MB'),
+              style: TextStyle(fontSize: 10.5, color: p.ink3),
+            ),
           ],
         ),
         const SizedBox(height: 24),
@@ -404,7 +514,9 @@ class _ProfileEditorState extends State<_ProfileEditor> {
                 const Spacer(),
                 if (_birthday != null)
                   GestureDetector(
-                    onTap: _busy ? null : () => setState(() => _birthday = null),
+                    onTap: _busy
+                        ? null
+                        : () => setState(() => _birthday = null),
                     child: Text(
                       context.tr('清除'),
                       style: TextStyle(fontSize: 11, color: p.ink3),
@@ -434,7 +546,10 @@ class _ProfileEditorState extends State<_ProfileEditor> {
         ),
         if (_error != null) ...<Widget>[
           const SizedBox(height: 16),
-          Text(context.tr(_error!), style: TextStyle(fontSize: 11.5, color: p.accent)),
+          Text(
+            context.tr(_error!),
+            style: TextStyle(fontSize: 11.5, color: p.accent),
+          ),
         ],
         const SizedBox(height: 24),
         Row(
@@ -463,8 +578,18 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     switch (Localizations.localeOf(context).languageCode) {
       case 'en':
         const List<String> months = <String>[
-          'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-          'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+          'Jan',
+          'Feb',
+          'Mar',
+          'Apr',
+          'May',
+          'Jun',
+          'Jul',
+          'Aug',
+          'Sep',
+          'Oct',
+          'Nov',
+          'Dec',
         ];
         return '${months[d.month - 1]} ${d.day}, ${d.year}';
       case 'de':

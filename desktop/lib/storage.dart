@@ -124,8 +124,8 @@ class DesktopSettingsStore implements SettingsStore {
     if (raw is Map<String, dynamic>) {
       raw.forEach((String id, Object? key) {
         final int? accountId = int.tryParse(id);
-        // 本地数据是信任边界：不认识的 key 当没选过。
-        if (accountId != null && key is String && isKnownAvatar(key)) {
+        // 本地数据是信任边界：不认识的内置 key 或上传 key 当没选过。
+        if (accountId != null && key is String && isStoredAvatar(key)) {
           _avatarValues[accountId] = key;
         }
       });
