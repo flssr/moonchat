@@ -15,7 +15,7 @@ public record OssProperties(String accessKeyId, String accessKeySecret, String b
 
     public OssProperties {
         bucket = isBlank(bucket) ? "moonchat-flssr" : bucket;
-        endpoint = isBlank(endpoint) ? "https://oss-cn-beijing.aliyuncs.com" : endpoint;
+        endpoint = normalizeEndpoint(endpoint);
         uploadTtl = uploadTtl == null || uploadTtl.isNegative() || uploadTtl.isZero()
                 ? Duration.ofMinutes(10) : uploadTtl;
         initBuiltinAvatars = initBuiltinAvatars == null ? Boolean.TRUE : initBuiltinAvatars;
@@ -27,6 +27,23 @@ public record OssProperties(String accessKeyId, String accessKeySecret, String b
 
     public boolean configured() {
         return !isBlank(accessKeyId) && !isBlank(accessKeySecret);
+    }
+
+    /** 允许只写地域域名：缺 scheme 时补 `https://`，再去掉结尾 `/`，避免预签名 URL 不可用。 */
+    private static String normalizeEndpoint(String value) {
+        if (isBlank(value)) {
+            return "https://oss-cn-beijing.aliyuncs.com";
+        }
+        String endpoint = value.trim();
+        if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
+            endpoint = "https://" + endpoint;
+        }
+        int schemeEnd = endpoint.indexOf("://") + 3;
+        int end = endpoint.length();
+        while (end > schemeEnd && endpoint.charAt(end - 1) == '/') {
+            end--;
+        }
+        return endpoint.substring(0, end);
     }
 
     private static boolean isBlank(String value) {

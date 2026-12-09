@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 修复生产 OSS 配置：嵌套回退与 CD 补齐
+
+2026-12-10 02:15 CST   [2026-12-09 18:15 UTC]
+
+决策：`infra/prod/compose.yaml` 的四个 `MONDCHAT_OSS_*` 改为嵌套回退（`${MONDCHAT_OSS_X:-${OSS_X:-}}`，含 bucket/endpoint）；`cd.yml` 在 `docker compose pull/up` 前通过 SSH 把 GitHub secrets `MONDCHAT_OSS_ACCESS_KEY_ID`、`MONDCHAT_OSS_ACCESS_KEY_SECRET` 补进服务器 `/opt/mondchat/.env`，可选 `MONDCHAT_OSS_BUCKET`、`MONDCHAT_OSS_ENDPOINT` 缺失时分别写默认 `moonchat-flssr` 与 `https://oss-cn-beijing.aliyuncs.com`。只追加缺失的 `MONDCHAT_OSS_*`，不覆盖已有值与其它行；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不写日志。AK/SK secret 缺失时跳过补齐并继续部署。`.env.example` 同步写清两种前缀与回退关系。
+
+原因：线上上传头像/表情一直回 `503 upstream_unavailable`，而 CD 与健康检查都成功。主因假设是 Compose 把未设置的 `MONDCHAT_OSS_*` 以空串注入容器，Spring 认为「存在但为空」成立，`application.yml` 不会回退到服务器 `.env` 里已经配好的 `OSS_*`，Biz 因此拿到空 AK/SK；同时 CD 从未把 OSS 密钥写进服务器 `.env`，线上实际变量名也无法确认，所以两层都要铺：compose 嵌套回退让旧名生效，CD 幂等补齐新名避免换机遗漏。只追加不覆盖，保留服务器上人工调整过的值。
+
 ## 扩容生产 Redis 内存上限并显式配置 noeviction
 
 2026-12-08 01:07 CST   [2026-12-07 17:07 UTC]

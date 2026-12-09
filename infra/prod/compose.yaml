@@ -101,16 +101,18 @@ services:
       MONDCHAT_AUTH_ISSUER: ${MONDCHAT_AUTH_ISSUER:-mondchat}
       MONDCHAT_AUTH_AUDIENCE: ${MONDCHAT_AUTH_AUDIENCE:-mondchat-client}
       MONDCHAT_AGENT_KEY_PEPPER: ${MONDCHAT_AGENT_KEY_PEPPER:?请在 .env 设置 MONDCHAT_AGENT_KEY_PEPPER}
-      # 私有 OSS 桶：优先 MONDCHAT_OSS_*，未设时回退 OSS_*；两组都为空时图片接口回 upstream_unavailable。
+      # 私有 OSS 桶：优先 MONDCHAT_OSS_*，为空时回退 OSS_*；两组都为空时图片接口回 upstream_unavailable。
+      # 必须嵌套回退：未设置的变量会被 Compose 以空串注入，Spring 对「存在但为空」不再回退，
+      # 只写 ${MONDCHAT_OSS_X:-} 会在 .env 只配 OSS_* 时把空值送进 Biz。
       # 本机用户级 OSS_* 可能盖过 .env，本地优先用 MONDCHAT_OSS_*。
       OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID:-}
       OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET:-}
       OSS_BUCKET: ${OSS_BUCKET:-moonchat-flssr}
       OSS_ENDPOINT: ${OSS_ENDPOINT:-https://oss-cn-beijing.aliyuncs.com}
-      MONDCHAT_OSS_ACCESS_KEY_ID: ${MONDCHAT_OSS_ACCESS_KEY_ID:-}
-      MONDCHAT_OSS_ACCESS_KEY_SECRET: ${MONDCHAT_OSS_ACCESS_KEY_SECRET:-}
-      MONDCHAT_OSS_BUCKET: ${MONDCHAT_OSS_BUCKET:-}
-      MONDCHAT_OSS_ENDPOINT: ${MONDCHAT_OSS_ENDPOINT:-}
+      MONDCHAT_OSS_ACCESS_KEY_ID: ${MONDCHAT_OSS_ACCESS_KEY_ID:-${OSS_ACCESS_KEY_ID:-}}
+      MONDCHAT_OSS_ACCESS_KEY_SECRET: ${MONDCHAT_OSS_ACCESS_KEY_SECRET:-${OSS_ACCESS_KEY_SECRET:-}}
+      MONDCHAT_OSS_BUCKET: ${MONDCHAT_OSS_BUCKET:-${OSS_BUCKET:-}}
+      MONDCHAT_OSS_ENDPOINT: ${MONDCHAT_OSS_ENDPOINT:-${OSS_ENDPOINT:-}}
     healthcheck:
       # JRE 镜像没有 curl；Alpine busybox wget 直接读 actuator 响应。
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/actuator/health | grep -q UP"]

@@ -21,7 +21,7 @@
 
 ## 环境变量
 
-服务器 `/opt/mondchat/.env`（CD 不覆盖）：
+服务器 `/opt/mondchat/.env`（CD 只追加缺失的 `MONDCHAT_OSS_*`，不覆盖已有值）：
 
 | 变量 | 用途 |
 | --- | --- |
@@ -40,6 +40,10 @@
 Compose 为 Biz 配置 `MONDCHAT_DISPATCH_TARGETS=mondchat-dispatch:10511`，与 Dispatch 路由中的 `grpc_target` 完全一致。Biz 与 Dispatch 必须使用同一个 Redis 逻辑库（DB0）才能查到路由；路由、限流、去重与授权正向缓存（`mondchat:authz:v1:*`）key 前缀不同，互不覆盖。
 
 头像与表情使用私有 OSS 桶：AK/SK 只从环境变量读，桶 ACL 保持私有，读取由 Biz 代理。缺少 AK/SK 时 Biz 仍能启动，只有图片上传/读取接口回 `upstream_unavailable`。桶的 CORS、预签名与对象 key 规则见[图片与表情](backend/media.md)。
+
+CD 用仓库 secrets `MONDCHAT_OSS_ACCESS_KEY_ID`、`MONDCHAT_OSS_ACCESS_KEY_SECRET` 补齐服务器 `.env`；可选 `MONDCHAT_OSS_BUCKET`、`MONDCHAT_OSS_ENDPOINT`，secret 未设置时分别写默认 `moonchat-flssr` 与 `https://oss-cn-beijing.aliyuncs.com`。AK/SK secret 缺失时跳过补齐，部署继续，图片接口仍回 `503 upstream_unavailable`。
+
+生产编排对四个 `MONDCHAT_OSS_*` 做嵌套回退（如 `${MONDCHAT_OSS_ACCESS_KEY_ID:-${OSS_ACCESS_KEY_ID:-}}`）：服务器 `.env` 只写旧名 `OSS_*` 也能进 Biz，不会被「变量存在但为空」遮蔽。
 
 ## OpenResty
 
@@ -71,10 +75,11 @@ location /im {
 `push` 到 `main` 触发 [`cd.yml`](../../.github/workflows/cd.yml)：
 
 1. 构建并推送 Biz、Dispatch 两个镜像的 `latest` 与提交 sha tag；部署时显式把 `MONDCHAT_BIZ_TAG` 设为本次提交的 sha，使两个容器使用同一版本，不靠 `latest` 隐式对齐。
-2. 将最新 `compose.yaml` 复制到 `/opt/mondchat/compose.yaml`。
-3. SSH 上机 `docker compose pull` 与 `docker compose up -d --wait --wait-timeout 300 --remove-orphans`。
-4. 宿主轮询 Biz `/actuator/health` 与 Dispatch `/health`；`10511` 不发布宿主端口，也不需要宿主探测。两分钟内失败则部署失败。
-5. 独立 prune job 清理两个 GHCR 包，仅保留 `latest` 与最近 3 个 sha。
+2. 从 GitHub secrets 读取 OSS 配置，SSH 把 `.env` 中缺失的 `MONDCHAT_OSS_*` 追加进去：已有 key 不覆盖、其它行不动；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不进日志。
+3. 将最新 `compose.yaml` 复制到 `/opt/mondchat/compose.yaml`。
+4. SSH 上机 `docker compose pull` 与 `docker compose up -d --wait --wait-timeout 300 --remove-orphans`。
+5. 宿主轮询 Biz `/actuator/health` 与 Dispatch `/health`；`10511` 不发布宿主端口，也不需要宿主探测。两分钟内失败则部署失败。
+6. 独立 prune job 清理两个 GHCR 包，仅保留 `latest` 与最近 3 个 sha。
 
 部署串行，不取消进行中的任务。回滚把 `MONDCHAT_BIZ_TAG` 改成目标 sha，再执行 `docker compose up -d`。
 

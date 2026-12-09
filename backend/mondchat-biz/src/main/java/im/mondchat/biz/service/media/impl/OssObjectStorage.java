@@ -38,6 +38,11 @@ public class OssObjectStorage implements ObjectStorage {
                 ? new OSSClientBuilder().build(properties.endpoint(), properties.accessKeyId(),
                         properties.accessKeySecret())
                 : null;
+        if (client == null) {
+            log.warn("OSS 未启用：缺少 AK/SK，图片上传与读取将返回 upstream_unavailable");
+        } else {
+            log.info("OSS 已启用：bucket={} endpoint={}", properties.bucket(), properties.endpoint());
+        }
     }
 
     @Override
@@ -146,6 +151,8 @@ public class OssObjectStorage implements ObjectStorage {
     }
 
     private static ApiException unavailable(Exception e) {
+        // 只记类型与 message：OSS SDK 的 message 不含签名，但不能把 AK/SK 或预签名 URL 带进日志。
+        log.warn("OSS 操作失败：type={} message={}", e.getClass().getSimpleName(), e.getMessage());
         return ApiException.upstreamUnavailable("对象存储暂时不可用，请重试");
     }
 }
