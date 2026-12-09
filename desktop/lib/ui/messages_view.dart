@@ -344,12 +344,12 @@ class _MessagesViewState extends State<MessagesView> {
       _mentionQuery = null;
     });
     try {
-      // 引用回复：群里按「是否 @」在正文前补上被回复者的名字；私聊不需要。
+      // 引用回复：结构化引用随消息发送；群里可以另外勾选 @ 被回复者，两者互不替代。
       final ChatMessage? reply = _replyKey == conv.key ? _replyTo : null;
       final String body = reply != null && conv.isRoom && _replyMention
           ? '@${widget.state.senderNameFor(conv, reply)} ${text.trim()}'
           : text;
-      await widget.state.sendMessage(conv, body);
+      await widget.state.sendMessage(conv, body, replyTo: reply);
       // 发送期间用户可能接着打字：只有输入框还是刚发出去的那句时才清空。
       if (mounted && composer.text.trim() == text.trim()) {
         composer.clear();
@@ -1472,6 +1472,10 @@ class _MessageGroup extends StatelessWidget {
     // 悬停区只取正文那块，四周留边：贴着两条气泡的边线走不会两边同时亮。
     return _HoverBubble(
       text: m.text,
+      reply: m.replyTo,
+      replyName: m.replyTo == null
+          ? ''
+          : state.senderNameForId(conversation, m.replyTo!.senderId),
       color: base,
       hoverColor: Color.alphaBlend(Colors.black.withValues(alpha: 0.05), base),
       radius: radius,
@@ -1947,9 +1951,13 @@ class _HoverBubble extends StatefulWidget {
     required this.borderColor,
     required this.textColor,
     required this.maxWidth,
+    this.reply,
+    this.replyName = '',
   });
 
   final String text;
+  final MessageReply? reply;
+  final String replyName;
   final Color color;
   final Color hoverColor;
   final BorderRadius radius;
@@ -1978,15 +1986,63 @@ class _HoverBubbleState extends State<_HoverBubble> {
         child: MouseRegion(
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),
-          child: Text(
-            widget.text,
-            style: TextStyle(
-              fontSize: 13.5,
-              height: 1.6,
-              color: widget.textColor,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (widget.reply != null) ...<Widget>[
+                _quote(context),
+                const SizedBox(height: 6),
+              ],
+              Text(
+                widget.text,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.6,
+                  color: widget.textColor,
+                ),
+              ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// 引用块：原发送者 + 原文摘要；只显示就够，不提供越权定位。
+  Widget _quote(BuildContext context) {
+    final MoonPalette p = context.moon;
+    final MessageReply reply = widget.reply!;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 120),
+      padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(Colors.black.withValues(alpha: 0.05), widget.color),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: p.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            widget.replyName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: p.ink2,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            reply.text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.5, height: 1.4, color: p.ink3),
+          ),
+        ],
       ),
     );
   }

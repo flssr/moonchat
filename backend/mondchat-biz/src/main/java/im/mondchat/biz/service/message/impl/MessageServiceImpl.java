@@ -6,6 +6,7 @@ import im.mondchat.biz.common.ApiException;
 import im.mondchat.biz.config.MessageProperties;
 import im.mondchat.biz.dto.message.MessageRequests;
 import im.mondchat.biz.dto.message.MessageResponses;
+import im.mondchat.biz.entity.AccountConversationState;
 import im.mondchat.biz.entity.AccountInfo;
 import im.mondchat.biz.entity.ChatMessage;
 import im.mondchat.biz.entity.Conversation;
@@ -26,8 +27,11 @@ import im.mondchat.biz.service.limiter.ConversationRateLimiter;
 import im.mondchat.biz.service.message.MessageService;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -106,6 +110,7 @@ public class MessageServiceImpl implements MessageService {
                 List<Long> recipients = recipients(conversation, me.accountId(), group);
                 long visibilityStart = group ? conversation.getLastSeq() + 1 : 1;
                 ensureStates(recipients, conversation.getId(), visibilityStart);
+                ChatMessage reply = resolveReply(me.accountId(), conversation, request.replyToMessageId());
 
                 Long seq = conversationMapper.nextSeq(conversation.getId());
                 if (seq == null) {
@@ -118,12 +123,14 @@ public class MessageServiceImpl implements MessageService {
                         .clientMessageId(request.clientMessageId())
                         .sentAt(OffsetDateTime.now())
                         .content(request.text())
+                        .replyToMessageId(reply == null ? null : reply.getMessageId())
                         .build();
                 messageMapper.insert(row);
                 String type = conversation.getType();
                 long ref = group ? conversation.getRoomId() : conversationId;
-                MessageResponses.Message message = dto(row, type, Long.toString(ref));
-                dispatch.message(message, type, ref, recipients);
+                MessageResponses.Message message = dto(row, type, Long.toString(ref), reply);
+                dispatch.message(message, type, ref, recipients,
+                        replyVisibleAccounts(recipients, conversation.getId(), reply));
                 return MessageResponses.SendResponse.from(message,
                         new MessageResponses.Conversation(type, Long.toString(ref)));
             });
@@ -191,10 +198,12 @@ public class MessageServiceImpl implements MessageService {
             List<ChatMessage> rows = afterSeq == null
                     ? messageMapper.historyBefore(conversation.getId(), visibility, beforeSeq, limit)
                     : messageMapper.historyAfter(conversation.getId(), visibility, afterSeq, limit);
+            Map<Long, ChatMessage> replies = replyTargets(rows, conversation.getId(), visibility);
             String ref = type.equals(ROOM) ? Long.toString(conversation.getRoomId())
                     : dmRef(conversation.getDmKey(), me.accountId());
             return new MessageResponses.HistoryResponse(rows.stream()
-                    .map(row -> dto(row, type, ref)).toList());
+                    .map(row -> dto(row, type, ref, row.getReplyToMessageId() == null ? null
+                            : replies.get(row.getReplyToMessageId()))).toList());
         });
     }
 
@@ -311,11 +320,14 @@ public class MessageServiceImpl implements MessageService {
     private MessageResponses.ConversationState state(long accountId, ConversationStateRow row) {
         String ref = row.getType().equals(ROOM) ? Long.toString(row.getRoomId())
                 : dmRef(row.getDmKey(), accountId);
+        MessageResponses.Reply latestReply = row.getLatestReplyMessageId() == null ? null
+                : new MessageResponses.Reply(Long.toString(row.getLatestReplyMessageId()),
+                        Long.toString(row.getLatestReplySenderId()), excerpt(row.getLatestReplyText()));
         MessageResponses.Message latest = row.getLatestMessageId() == null ? null
                 : new MessageResponses.Message(Long.toString(row.getLatestMessageId()),
                         Long.toString(row.getLatestConversationId()), Long.toString(row.getLatestConvSeq()),
                         Long.toString(row.getLatestSenderId()), row.getLatestClientMessageId(),
-                        row.getLatestText(), row.getLatestSentAt().toInstant(), row.getType(), ref);
+                        row.getLatestText(), row.getLatestSentAt().toInstant(), row.getType(), ref, latestReply);
         long read = row.getReadSeq() == null ? 0 : row.getReadSeq();
         long latestSeq = row.getLatestSeq() == null ? 0 : row.getLatestSeq();
         return new MessageResponses.ConversationState(Long.toString(row.getConversationId()),
@@ -323,11 +335,79 @@ public class MessageServiceImpl implements MessageService {
                 row.getUnreadCount() == null ? 0 : row.getUnreadCount(), latest, row.getType(), ref);
     }
 
-    private MessageResponses.Message dto(ChatMessage row, String type, String ref) {
+    private MessageResponses.Message dto(ChatMessage row, String type, String ref, ChatMessage reply) {
         return new MessageResponses.Message(Long.toString(row.getMessageId()),
                 Long.toString(row.getConversationId()), Long.toString(row.getConvSeq()),
                 Long.toString(row.getSenderId()), row.getClientMessageId(), row.getContent(),
-                row.getSentAt().toInstant(), type, ref);
+                row.getSentAt().toInstant(), type, ref, reply == null ? null
+                        : new MessageResponses.Reply(Long.toString(reply.getMessageId()),
+                                Long.toString(reply.getSenderId()), excerpt(reply.getContent())));
+    }
+
+    /** 引用目标必须是本会话、当前账号可见；摘要只在可见范围内现算，不复制正文。 */
+    private ChatMessage resolveReply(long accountId, Conversation conversation, String replyToMessageId) {
+        if (replyToMessageId == null) {
+            return null;
+        }
+        long messageId;
+        try {
+            messageId = Long.parseLong(replyToMessageId);
+            if (messageId < 1) {
+                throw new NumberFormatException();
+            }
+        } catch (NumberFormatException e) {
+            throw ApiException.invalidReply();
+        }
+        ChatMessage reply = messageMapper.selectById(messageId);
+        Long visibility = stateMapper.visibilityStart(accountId, conversation.getId());
+        if (reply == null || !reply.getConversationId().equals(conversation.getId())
+                || visibility == null || reply.getConvSeq() < visibility) {
+            throw ApiException.invalidReply();
+        }
+        return reply;
+    }
+
+    /** 每个接收人能否看到被引用消息；看不到的人拿到不带 summary 的同一事件。 */
+    private Set<Long> replyVisibleAccounts(List<Long> recipients, long conversationId, ChatMessage reply) {
+        if (reply == null) {
+            return Set.of();
+        }
+        Set<Long> visible = new HashSet<>();
+        for (AccountConversationState state : conversationMapper.visibilityStarts(conversationId, recipients)) {
+            if (state.getVisibilityStartSeq() != null && state.getVisibilityStartSeq() <= reply.getConvSeq()) {
+                visible.add(state.getAccountId());
+            }
+        }
+        return visible;
+    }
+
+    private Map<Long, ChatMessage> replyTargets(List<ChatMessage> rows, long conversationId, long visibility) {
+        Set<Long> ids = new HashSet<>();
+        for (ChatMessage row : rows) {
+            if (row.getReplyToMessageId() != null) {
+                ids.add(row.getReplyToMessageId());
+            }
+        }
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, ChatMessage> replies = new HashMap<>();
+        for (ChatMessage reply : messageMapper.byIds(ids)) {
+            if (reply.getConversationId().equals(conversationId) && reply.getConvSeq() >= visibility) {
+                replies.put(reply.getMessageId(), reply);
+            }
+        }
+        return replies;
+    }
+
+    private static String excerpt(String text) {
+        if (text == null) {
+            return "";
+        }
+        if (text.codePointCount(0, text.length()) <= 80) {
+            return text;
+        }
+        return text.substring(0, text.offsetByCodePoints(0, 80));
     }
 
     private static String dmRef(String dmKey, long accountId) {

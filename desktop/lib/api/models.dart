@@ -167,6 +167,31 @@ class DispatchCredential {
   final DateTime? expiresAt;
 }
 
+/// 一条消息引用的被回复消息摘要：接收端不用再查一次原文。
+class MessageReply {
+  const MessageReply({
+    required this.messageId,
+    required this.senderId,
+    required this.text,
+  });
+
+  factory MessageReply.fromJson(Map<String, dynamic> j) => MessageReply(
+        messageId: _str(j['message_id']),
+        senderId: _int(j['sender_id']),
+        text: _str(j['text']),
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'message_id': messageId,
+        'sender_id': senderId,
+        'text': text,
+      };
+
+  final String messageId;
+  final int senderId;
+  final String text;
+}
+
 /// 一条服务端消息：`conv_seq` 是会话内严格顺序，`message_id` 才是消息身份。
 class MessageRecord {
   const MessageRecord({
@@ -179,21 +204,26 @@ class MessageRecord {
     required this.conversationType,
     required this.conversationRef,
     this.clientMessageId,
+    this.replyTo,
     this.unreadDelta = 0,
   });
 
-  factory MessageRecord.fromJson(Map<String, dynamic> j) => MessageRecord(
-        messageId: _str(j['message_id']),
-        conversationId: _str(j['conversation_id']),
-        convSeq: _seq(j['conv_seq']),
-        senderId: _int(j['sender_id']),
-        text: _str(j['text']),
-        sentAt: _date(j['sent_at']),
-        conversationType: _str(j['conversation_type']),
-        conversationRef: _str(j['conversation_ref']),
-        clientMessageId: _strOrNull(j['client_message_id']),
-        unreadDelta: _intOrNull(j['unread_delta']) ?? 0,
-      );
+  factory MessageRecord.fromJson(Map<String, dynamic> j) {
+    final Object? rawReply = j['reply_to'];
+    return MessageRecord(
+      messageId: _str(j['message_id']),
+      conversationId: _str(j['conversation_id']),
+      convSeq: _seq(j['conv_seq']),
+      senderId: _int(j['sender_id']),
+      text: _str(j['text']),
+      sentAt: _date(j['sent_at']),
+      conversationType: _str(j['conversation_type']),
+      conversationRef: _str(j['conversation_ref']),
+      clientMessageId: _strOrNull(j['client_message_id']),
+      replyTo: rawReply is Map<String, dynamic> ? MessageReply.fromJson(rawReply) : null,
+      unreadDelta: _intOrNull(j['unread_delta']) ?? 0,
+    );
+  }
 
   final String messageId;
   final String conversationId;
@@ -204,6 +234,9 @@ class MessageRecord {
   final String conversationType;
   final String conversationRef;
   final String? clientMessageId;
+
+  /// 被引用消息的短摘要；普通消息为 null。
+  final MessageReply? replyTo;
 
   /// 只出现在 WS `MessageCreated`：发送者回声为 0，接收人通常为 1。
   final int unreadDelta;

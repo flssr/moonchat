@@ -14,12 +14,17 @@ public final class MessageRequests {
             @Size(max = 500, message = "正文最长 500 字符")
             String text,
             @Size(max = 128, message = "client_message_id 最长 128 字符")
-            String clientMessageId) {
+            String clientMessageId,
+            /** 可选：被引用消息的十进制 id，只允许同一会话里当前账号可见的消息。 */
+            @Size(max = 32, message = "reply_to_message_id 最长 32 字符")
+            String replyToMessageId) {
 
         public SendRequest {
             text = text == null ? null : text.trim();
             clientMessageId = clientMessageId == null || clientMessageId.isBlank()
                     ? null : clientMessageId.trim();
+            replyToMessageId = replyToMessageId == null || replyToMessageId.isBlank()
+                    ? null : replyToMessageId.trim();
         }
     }
 

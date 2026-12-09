@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 消息引用改为结构化 reply_to_message_id
+
+2026-12-08 23:05 CST   [2026-12-08 15:05 UTC]
+
+决策：`message` 增加可空 `reply_to_message_id`（V11），发送入口接受十进制字符串，只允许本会话内、当前账号 `visibility_start_seq` 之后可见的消息，失败统一回 `400 invalid_reply`。引用摘要不落库：发送响应、历史、快照与 `MessageCreated` 都带 `reply_to = {message_id, sender_id, text}`，读取时按每个账号的可见范围现算并截到 80 字；实时事件按接收人分流，看不到原文的人拿到 `reply_to = null`。
+
+原因：把 `@昵称` 拼在正文里既无法让接收端知道回复的是哪条，也无法在刷新和历史里恢复关系。只存 id、摘要现算，避免原文被复制后绕过 `visibility_start_seq`；实时 payload 按账号区分，才守得住“不能借引用越权读取”的边界。
+
 ### Jadekaninchen：唤醒提示词瘦身
 
 2026-12-04 19:50 CET   [2026-12-04 18:50 UTC]

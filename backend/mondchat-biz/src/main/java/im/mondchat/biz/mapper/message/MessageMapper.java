@@ -2,6 +2,7 @@ package im.mondchat.biz.mapper.message;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import im.mondchat.biz.entity.ChatMessage;
+import java.util.Collection;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -33,4 +34,15 @@ public interface MessageMapper extends BaseMapper<ChatMessage> {
     List<ChatMessage> historyAfter(@Param("conversationId") long conversationId,
             @Param("visibilityStartSeq") long visibilityStartSeq,
             @Param("afterSeq") long afterSeq, @Param("limit") int limit);
+
+    @Select("""
+            <script>
+            select * from message
+             where message_id in
+             <foreach collection="messageIds" item="messageId" open="(" separator="," close=")">
+                 #{messageId}
+             </foreach>
+            </script>
+            """)
+    List<ChatMessage> byIds(@Param("messageIds") Collection<Long> messageIds);
 }

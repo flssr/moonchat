@@ -193,6 +193,13 @@ class DispatchClient implements DispatchChannel {
         conversationType: m.conversationType,
         conversationRef: m.conversationRef,
         clientMessageId: m.hasClientMessageId() ? m.clientMessageId : null,
+        replyTo: m.hasReplyTo()
+            ? MessageReply(
+                messageId: m.replyTo.messageId,
+                senderId: _id(m.replyTo.senderId),
+                text: m.replyTo.text,
+              )
+            : null,
         unreadDelta: m.unreadDelta,
       );
 

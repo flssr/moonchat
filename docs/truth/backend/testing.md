@@ -35,7 +35,7 @@
 
 默认测试不依赖外部后端。以下联调测试只在显式设置 `MONDCHAT_E2E_API_BASE` 后执行；普通 CI 不设置，因此不会依赖外部环境。前置是真实 Biz + Dispatch + PostgreSQL + Redis，建议使用可丢弃的联调库。
 
-- Windows 客户端：`desktop/test/real_backend_e2e_test.dart`，使用真实 `ApiClient` 与 `DispatchClient` 覆盖登录、好友、REST 发送、WS READY/`MessageCreated`、未读快照、历史与已读，以及 agent 创建/删除、删除后旧密钥失效与消息历史保留。未设置变量时测试显示 skip。
+- Windows 客户端：`desktop/test/real_backend_e2e_test.dart`，使用真实 `ApiClient` 与 `DispatchClient` 覆盖登录、好友、REST 发送、结构化引用回复（响应、WS `reply_to`、历史与非法引用拒绝）、WS READY/`MessageCreated`、未读快照、历史与已读，以及 agent 创建/删除、删除后旧密钥失效与消息历史保留。未设置变量时测试显示 skip。
 - Jadekaninchen 插件：`integrations/jadekaninchen/real-backend.test.mjs`，从插件 OneBot 客户端连真实桥，再经 Biz/Dispatch 验证入站事件与 `send_message` 出站。通过 `npm run test:real` 执行；未设置变量时直接跳过。
 
 ```powershell

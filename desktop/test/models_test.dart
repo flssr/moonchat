@@ -49,6 +49,40 @@ void main() {
     expect(malformed.birthday, isNull);
   });
 
+  test('消息的 reply_to 可选：带摘要时解析，普通消息为 null', () {
+    final MessageRecord reply = MessageRecord.fromJson(<String, dynamic>{
+      'message_id': '91',
+      'conversation_id': '42',
+      'conv_seq': '2',
+      'sender_id': '1',
+      'text': '回复正文',
+      'sent_at': '2026-12-03T10:01:00Z',
+      'conversation_type': 'dm',
+      'conversation_ref': '2',
+      'reply_to': <String, dynamic>{
+        'message_id': '90',
+        'sender_id': '2',
+        'text': '被引用的原文',
+      },
+    });
+    expect(reply.replyTo?.messageId, '90');
+    expect(reply.replyTo?.senderId, 2);
+    expect(reply.replyTo?.text, '被引用的原文');
+
+    final MessageRecord plain = MessageRecord.fromJson(<String, dynamic>{
+      'message_id': '92',
+      'conversation_id': '42',
+      'conv_seq': '3',
+      'sender_id': '2',
+      'text': '普通消息',
+      'sent_at': '2026-12-03T10:02:00Z',
+      'conversation_type': 'dm',
+      'conversation_ref': '2',
+      'reply_to': null,
+    });
+    expect(plain.replyTo, isNull);
+  });
+
   test('群详情带回简介，旧群没有就是 null（issue #38）', () {
     final RoomDetail withIntro = RoomDetail.fromJson(<String, dynamic>{
       'name': '月球基地',

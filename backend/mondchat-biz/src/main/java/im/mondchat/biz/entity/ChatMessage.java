@@ -30,4 +30,6 @@ public class ChatMessage {
     private OffsetDateTime sentAt;
 
     private String content;
+
+    private Long replyToMessageId;
 }

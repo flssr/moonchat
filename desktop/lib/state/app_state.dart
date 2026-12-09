@@ -67,6 +67,7 @@ class ChatMessage {
     this.convSeq,
     this.clientMessageId,
     this.senderName,
+    this.replyTo,
   });
 
   final String localId;
@@ -85,6 +86,9 @@ class ChatMessage {
   /// 网络重试时复用，服务端按它防重。
   String? clientMessageId;
   String? senderName;
+
+  /// 被引用消息的快照；发送中的本地消息先带着它显示，服务端回声后以服务端为准。
+  MessageReply? replyTo;
 
   /// 群聊里用来取发送者的名字与头像；私聊对端就是会话的目标账号。
   int senderAccountId;
@@ -356,6 +360,7 @@ class AppState extends ChangeNotifier {
       senderAccountId: latest.senderId,
       serverIdText: latest.messageId,
       convSeq: latest.convSeq,
+      replyTo: latest.replyTo,
     );
   }
 
@@ -505,20 +510,25 @@ class AppState extends ChangeNotifier {
     if (cached != null && cached.isNotEmpty) {
       return cached;
     }
+    return senderNameForId(conv, message.senderAccountId);
+  }
+
+  /// 按账号取显示名：引用块只有 sender_id，没有现成的 ChatMessage。
+  String senderNameForId(Conversation conv, int accountId) {
     final Account? me = account;
-    if (me != null && message.senderAccountId == me.accountId && me.displayName.isNotEmpty) {
+    if (me != null && accountId == me.accountId && me.displayName.isNotEmpty) {
       return me.displayName;
     }
     if (conv.isRoom) {
       for (final RoomMember member in membersOf(conv.targetId)?.items ?? const <RoomMember>[]) {
-        if (member.accountId == message.senderAccountId) {
+        if (member.accountId == accountId) {
           return member.displayName;
         }
       }
-    } else if (me == null || message.senderAccountId != me.accountId) {
+    } else if (me == null || accountId != me.accountId) {
       return conv.title;
     }
-    return '#${shortAccountId(message.senderAccountId)}';
+    return '#${shortAccountId(accountId)}';
   }
 
   int? roomMemberCountOf(int roomId) =>
@@ -820,6 +830,9 @@ class AppState extends ChangeNotifier {
             convSeq: (item['conv_seq'] as num?)?.toInt(),
             clientMessageId: item['client_message_id'] as String?,
             senderName: item['sender_name'] as String?,
+            replyTo: item['reply_to'] is Map<String, dynamic>
+                ? MessageReply.fromJson(item['reply_to'] as Map<String, dynamic>)
+                : null,
           ));
         }
         if (parsed.isNotEmpty) {
@@ -853,6 +866,7 @@ class AppState extends ChangeNotifier {
             'conv_seq': m.convSeq,
             'client_message_id': m.clientMessageId,
             'sender_name': m.senderName,
+            if (m.replyTo != null) 'reply_to': m.replyTo!.toJson(),
           },
       ];
     });
@@ -1372,7 +1386,8 @@ class AppState extends ChangeNotifier {
             ..serverIdText = message.messageId
             ..convSeq = message.convSeq
             ..sentAt = message.sentAt ?? known.sentAt
-            ..state = MessageState.sent;
+            ..state = MessageState.sent
+            ..replyTo = message.replyTo ?? known.replyTo;
           list.sort(_compareMessages);
           _scheduleCacheSave();
           notifyListeners();
@@ -1392,6 +1407,7 @@ class AppState extends ChangeNotifier {
       serverIdText: message.messageId.isEmpty ? null : message.messageId,
       convSeq: message.convSeq,
       clientMessageId: message.clientMessageId,
+      replyTo: message.replyTo,
     ));
     list.sort(_compareMessages);
     // 没打开的会话只留最后一屏，别让实时事件把整场会话攒进内存。
@@ -2271,7 +2287,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// 本地先插「发送中」，REST 返回已提交消息后落定；失败保留正文可重试。
-  Future<void> sendMessage(Conversation conv, String text) async {
+  Future<void> sendMessage(Conversation conv, String text, {ChatMessage? replyTo}) async {
     final String body = text.trim();
     if (body.isEmpty) {
       return;
@@ -2280,6 +2296,14 @@ class AppState extends ChangeNotifier {
     _typingLastSent.remove(conv.key);
     _drafts.remove(conv.key);
     final int stamp = DateTime.now().microsecondsSinceEpoch;
+    // 只引用已落定到服务端的消息；本地「发送中」还没有 message_id。
+    final MessageReply? reply = replyTo == null || replyTo.serverIdText == null
+        ? null
+        : MessageReply(
+            messageId: replyTo.serverIdText!,
+            senderId: replyTo.senderAccountId,
+            text: replyTo.text,
+          );
     final ChatMessage local = ChatMessage(
       localId: '$stamp-${conv.key}',
       conversationKey: conv.key,
@@ -2289,6 +2313,7 @@ class AppState extends ChangeNotifier {
       mine: true,
       senderAccountId: account?.accountId ?? 0,
       clientMessageId: '$stamp-${conv.key}',
+      replyTo: reply,
     );
     _append(local);
     await _writeMessage(conv, local);
@@ -2315,13 +2340,15 @@ class AppState extends ChangeNotifier {
         conversationRef: '${conv.targetId}',
         text: message.text,
         clientMessageId: clientMessageId,
+        replyToMessageId: message.replyTo?.messageId,
       );
       _upsertUi(sent);
       message
         ..state = MessageState.sent
         ..serverIdText ??= sent.messageId
         ..convSeq ??= sent.convSeq
-        ..sentAt = sent.sentAt ?? message.sentAt;
+        ..sentAt = sent.sentAt ?? message.sentAt
+        ..replyTo = sent.replyTo ?? message.replyTo;
       _bumpAfterOwnSend(conv.key, sent);
     } on ApiException catch (error) {
       if (error.code == 'conflict' && await _claimSentConflict(conv, message)) {
@@ -2359,7 +2386,8 @@ class AppState extends ChangeNotifier {
           ..state = MessageState.sent
           ..serverIdText ??= sent.messageId
           ..convSeq ??= sent.convSeq
-          ..sentAt = sent.sentAt ?? message.sentAt;
+          ..sentAt = sent.sentAt ?? message.sentAt
+          ..replyTo = sent.replyTo ?? message.replyTo;
         _bumpAfterOwnSend(conv.key, sent);
         notifyListeners();
         _scheduleCacheSave();

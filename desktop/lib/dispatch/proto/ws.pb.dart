@@ -562,6 +562,87 @@ class HeartbeatAck extends $pb.GeneratedMessage {
   static HeartbeatAck? _defaultInstance;
 }
 
+class MessageReply extends $pb.GeneratedMessage {
+  factory MessageReply({
+    $core.String? messageId,
+    $core.String? senderId,
+    $core.String? text,
+  }) {
+    final result = MessageReply._();
+    if (messageId != null) result.messageId = messageId;
+    if (senderId != null) result.senderId = senderId;
+    if (text != null) result.text = text;
+    return result;
+  }
+
+  MessageReply._();
+
+  factory MessageReply.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      MessageReply()..mergeFromBuffer(data, registry);
+  factory MessageReply.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      MessageReply()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'MessageReply',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'mondchat.ws'),
+      createEmptyInstance: MessageReply.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'messageId')
+    ..aOS(2, _omitFieldNames ? '' : 'senderId')
+    ..aOS(3, _omitFieldNames ? '' : 'text')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MessageReply clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MessageReply copyWith(void Function(MessageReply) updates) =>
+      super.copyWith((message) => updates(message as MessageReply))
+          as MessageReply;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use MessageReply() / MessageReply.new instead')
+  static MessageReply create() => MessageReply._();
+  static $pb.GeneratedMessage $_createMessage() => MessageReply._();
+  @$core.override
+  MessageReply createEmptyInstance() => MessageReply._();
+  @$core.pragma('dart2js:noInline')
+  static MessageReply getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<MessageReply>(
+          MessageReply.$_createMessage);
+  static MessageReply? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get messageId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set messageId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasMessageId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearMessageId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get senderId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set senderId($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSenderId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSenderId() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get text => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set text($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasText() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearText() => $_clearField(3);
+}
+
 class MessageCreated extends $pb.GeneratedMessage {
   factory MessageCreated({
     $core.String? messageId,
@@ -574,6 +655,7 @@ class MessageCreated extends $pb.GeneratedMessage {
     $core.int? unreadDelta,
     $core.String? conversationType,
     $core.String? conversationRef,
+    MessageReply? replyTo,
   }) {
     final result = MessageCreated._();
     if (messageId != null) result.messageId = messageId;
@@ -586,6 +668,7 @@ class MessageCreated extends $pb.GeneratedMessage {
     if (unreadDelta != null) result.unreadDelta = unreadDelta;
     if (conversationType != null) result.conversationType = conversationType;
     if (conversationRef != null) result.conversationRef = conversationRef;
+    if (replyTo != null) result.replyTo = replyTo;
     return result;
   }
 
@@ -612,6 +695,8 @@ class MessageCreated extends $pb.GeneratedMessage {
     ..aI(8, _omitFieldNames ? '' : 'unreadDelta')
     ..aOS(9, _omitFieldNames ? '' : 'conversationType')
     ..aOS(10, _omitFieldNames ? '' : 'conversationRef')
+    ..aOM<MessageReply>(11, _omitFieldNames ? '' : 'replyTo',
+        subBuilder: MessageReply.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -725,6 +810,17 @@ class MessageCreated extends $pb.GeneratedMessage {
   $core.bool hasConversationRef() => $_has(9);
   @$pb.TagNumber(10)
   void clearConversationRef() => $_clearField(10);
+
+  @$pb.TagNumber(11)
+  MessageReply get replyTo => $_getN(10);
+  @$pb.TagNumber(11)
+  set replyTo(MessageReply value) => $_setField(11, value);
+  @$pb.TagNumber(11)
+  $core.bool hasReplyTo() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearReplyTo() => $_clearField(11);
+  @$pb.TagNumber(11)
+  MessageReply ensureReplyTo() => $_ensure(10);
 }
 
 class ConversationState extends $pb.GeneratedMessage {

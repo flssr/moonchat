@@ -13,11 +13,13 @@ PostgreSQL 是业务与消息真相，持久层统一使用 MyBatis-Plus。当�
 | `V8__biz_room_description.sql` | 群描述扩展 |
 | `V9__biz_dispatch_messaging.sql` | `conversation`、`message`、`account_conversation_state` |
 | `V10__drop_turms_legacy.sql` | 删除 `domain_event`、`account.turms_sync_state`、`room_info.turms_group_id/turms_sync_state`，保留业务行 |
+| `V11__biz_message_reply.sql` | `message.reply_to_message_id` 与普通索引 |
 
 ## 消息与会话
 
 - `conversation` 保存 `id`、类型、私聊规范键与 `last_seq`。
-- `message` 保存 `message_id`、`conversation_id`、`conv_seq`、`sender_id`、`client_message_id`、`sent_at`、`content`。
+- `message` 保存 `message_id`、`conversation_id`、`conv_seq`、`sender_id`、`client_message_id`、`sent_at`、`content` 与可空 `reply_to_message_id`。
+- 引用只存被引用消息 id；摘要不落库，读取时按当前账号的 `visibility_start_seq` 现算并截断，避免复制正文扩大可见范围。
 - 唯一索引 `message_conversation_seq_uk (conversation_id, conv_seq)`；`client_message_id` 是普通字段，无 PG 唯一约束。
 - `account_conversation_state` 主键 `(account_id, conversation_id)`，保存 `read_seq`、`visibility_start_seq` 与可选 `latest_read_message_id`。
 - `read_seq` 由 Biz 校验后只前进。
