@@ -16,16 +16,12 @@ target/
 # 本地生成的密钥
 *.key
 
-# Flutter（frontend/）
+# Flutter（desktop/）
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
 build/
 *.iml
-
-# Python（frontend/mock_backend/ 本地预览用）
-__pycache__/
-*.pyc
 
 # 系统垃圾
 Thumbs.db

@@ -74,4 +74,4 @@ python -m http.server 8130 --directory site
 
 ## 边界
 
-- 不在客户端构建里，也不进 `desktop/` 的产物；与 `frontend/preview`（客户端设计评审稿）是两回事。
+- 不在客户端构建里，也不进 `desktop/` 的产物。
