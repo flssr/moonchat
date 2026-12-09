@@ -8,7 +8,7 @@
 | --- | --- |
 | `site/index.html` | 单页结构，以及首帧前的主题内联脚本 |
 | `site/styles.css` | 纸白 / 炭黑两套变量、排版与组件、滚动驱动的进出场 |
-| `site/app.js` | 主题切换、引言轮换、下载确认弹窗 |
+| `site/app.js` | Release 资产地址配置、主题切换、引言轮换、下载确认弹窗 |
 | `site/sky.js` | 首屏的月亮、星点与流星（canvas） |
 | `site/assets/mondchat-logo.svg` | 品牌图标与 favicon |
 
@@ -22,9 +22,11 @@
 
 ## 下载入口
 
-- 导航右侧「现在体验 MondChat」本身是一个指向安装包的链接：`https://github.com/flssr/moonchat/releases/download/preview/MondChat-Setup-0.0.2.exe`（`preview` 标签下的产物，版本号随产物走，换包要同步改这一处）。
-- 有 JS 时点它先弹原生 `<dialog>`，提示「只支持 x64 平台的 Windows 10 及以上」；「确认」关掉弹窗并跳下载，「取消」、`Esc`、点遮罩都只关弹窗。
-- 没有 JS 或浏览器不支持 `dialog.showModal` 时不拦链接，直接下载；提醒只是告知，不是门禁。
+- 两个下载资产的 URL 统一收在 `site/app.js` 顶部的 `RELEASE_ASSETS` 常量里（`site/index.html` 中对应 `<a data-release-asset="installer|kit">` 的 `href` 仅作无 JS 兜底，指向 `preview` 发布页）：
+  - **桌面安装包**（导航右侧「现在体验 MondChat」及弹窗「确认」）：指向 `preview` 下的最新安装包，换包时改这一处。资产名以 GitHub Release `preview` 上手动上传的 `MondChat-Setup-<版本>.exe` 为准（由 `desktop/installer/build.ps1` 构建并上传，见 [deployment.md](../deployment.md)），不同于 CI 每次 `main` 覆盖的固定名绿色包 `MondChat-win.zip` / `latest.json`。
+  - **Jadekaninchen 连接套件**（弹窗内链接）：指向 `preview` 下的最新套件包，换套件时同样只改 `RELEASE_ASSETS`。资产名以 GitHub Release `preview` 上上传的 `jadekaninchen-mondchat-kit-<版本>.zip` 为准；两件产物独立发版，不共用版本号。
+- 有 JS 时点「现在体验 MondChat」先弹原生 `<dialog>`，提示「只支持 x64 平台的 Windows 10 及以上」，并附带 Jadekaninchen 连接套件链接；「确认」关掉弹窗并跳下载安装包，「取消」、`Esc`、点遮罩都只关弹窗。
+- 浏览器不支持 `dialog.showModal` 时不拦链接，直接按 `RELEASE_ASSETS.installer` 下载；没有 JS 时退回 `https://github.com/flssr/moonchat/releases/tag/preview` 发布页。提醒只是告知，不是门禁。
 
 
 ## 主题与昼夜
@@ -53,7 +55,7 @@
 
 ## 降级与可访问性
 
-- **没有 JS**：主题保持首次解析时的默认值；「现在体验」退化成普通下载链接；标题不拆行、按整块淡入。
+- **没有 JS**：主题保持首次解析时的默认值；「现在体验」退化成指向 Release `preview` 发布页的普通链接；标题不拆行、按整块淡入。
 - `prefers-reduced-motion: reduce`：正文不播入场、直接可见；星图静止、不出流星、引言不轮换。
 - 引言 `figure` 可以聚焦，悬停或聚焦时暂停轮换。
 - 主题按钮有固定的 `aria-label`，不叠 `aria-pressed`；下载弹窗用 `<dialog>` 自带的焦点管理，标题由 `aria-labelledby` 关联。
