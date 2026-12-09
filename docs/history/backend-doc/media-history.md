@@ -1,5 +1,21 @@
 # 图片与表情
 
+## 图片体系第二批次优化：SHA-256 去重、限流、内置头像入桶与 ETag 懒拉取
+
+2026-12-10 01:15 CST   [2026-12-09 17:15 UTC]
+
+**决策**：
+1. 头像与表情对象 key 改为按 SHA-256 内容寻址（`avatars/{accountId}/{sha256}.{ext}`、`stickers/{packId}/{sha256}.{ext}`）；`upload-ticket` 接收 `content_sha256`，`HEAD` 命中且大小/类型一致直接返回 `already_exists: true` 跳过直传；确认接口再次 `HEAD` 核对大小/类型并与声明一致；对象删除按引用计数（含表情软删记录），仅归零时删除，内置头像永不删除。新增 `V13__media_optimizations.sql` 迁移既有内置头像 key 并建 `sticker_object_key_idx`。
+2. 新增 `MediaUploadRateLimiter`（Redis Lua 原子 1 分钟固定窗口，按账号限频，默认 `60` 次/分钟，`429 rate_limited`），覆盖头像与表情 `upload-ticket` 及表情确认落库。
+3. 平台内置 9 张头像并入私有 OSS（`avatars/builtin/human-1..6.webp`、`agent-1..3.webp`），通过 `BuiltinAvatarInitializer` 启动期幂等同步（`HEAD` 存在即跳过），`GET /api/accounts/{id}/avatar` 统一代理返回字节；首字头像（`null`）保持客户端本地生成不入库。
+4. `GET /api/sticker-packs` 采用标准 HTTP `ETag` / `If-None-Match`（`304 Not Modified`）版本语义，由单条 SQL 聚合账号包/表情状态指纹计算，增删接口在响应头回传最新 `ETag`。
+
+**原因**：
+1. 按账号/包隔离的内容寻址避免重复上传产生冗余对象，同时不跨账号共享 key、不扩大读权限；引用计数防止软删历史表情或多条引用被误删。
+2. 沿用 `AccountDeletionRateLimiter` 同一套 Redis Lua 固定窗口与 `rate_limited` 错误码，防止刷预签名与 OSS 元数据请求。
+3. 启动期安全初始化把 9 张轻量 WebP（合计 ~41KB）随 Biz 打包，部署新环境或新桶零人工脚本操作，未配 OSS 或暂时不可用时自动降级不阻断启动；旧短名保留归一化兼容保证灰度平滑。
+4. 相比 `since` 时间戳，`ETag` / `304` 原生覆盖软删（无需额外回传 tombstone 列表）且避免时钟回拨与同毫秒写漏检，单条索引聚合即可在未变化时零列表查询返回 `304`。
+
 ## OSS 变量改用 MONDCHAT_ 前缀
 
 2026-12-10 00:17 CST   [2026-12-09 16:17 UTC]

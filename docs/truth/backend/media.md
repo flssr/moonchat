@@ -1,8 +1,8 @@
 # 图片与表情
 
-头像上传与表情包共用一套私有 OSS 桶。桶 ACL 保持私有，客户端拿不到长期地址，也不能直接把对象 key 当公开 URL 用；上传用后端签发的一次性预签名 PUT，读取由 Biz 代理并按登录态鉴权。
+头像上传、平台内置默认头像与个人表情包共用一套私有 OSS 桶。桶 ACL 保持私有，客户端拿不到长期地址，也不能直接把对象 key 当公开 URL 用；上传用后端签发的一次性预签名 PUT（按 SHA-256 内容寻址去重），读取统一由 Biz 代理并按登录态鉴权。
 
-## OSS 配置
+## OSS 与限流配置
 
 | 变量 | 必填 | 默认 | 用途 |
 | --- | --- | --- | --- |
@@ -10,38 +10,65 @@
 | `MONDCHAT_OSS_ACCESS_KEY_SECRET` | 是 | 无 | 首选 SK；不得写进代码、配置模板、测试或日志 |
 | `MONDCHAT_OSS_BUCKET` | 否 | `moonchat-flssr` | 私有桶名 |
 | `MONDCHAT_OSS_ENDPOINT` | 否 | `https://oss-cn-beijing.aliyuncs.com` | 华北2（北京）地域端点 |
+| `MONDCHAT_OSS_INIT_BUILTIN_AVATARS` | 否 | `true` | 启动时是否幂等同步 9 张平台内置头像到桶 |
+| `MONDCHAT_LIMIT_MEDIA_UPLOAD_PER_MINUTE` | 否 | `60` | 头像/表情上传签发与确认的按账号每分钟限流上限 |
 | `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_BUCKET` / `OSS_ENDPOINT` | 兼容回退 | 同上 | 旧名；`MONDCHAT_OSS_*` 存在时优先 |
 
-`application.yml` 的 `mondchat.oss.*` 先读 `MONDCHAT_OSS_*`，再回退 `OSS_*`。本机可能有用户级 `OSS_*` 环境变量（例如别的项目在用），它会盖过工作区 `.env` 的同名项；所以本地 `.env` 使用 `MONDCHAT_OSS_*`，不要依赖 `OSS_*`。缺少 AK/SK 时应用照常启动，只有需要对象存储的接口返回 `503 upstream_unavailable`；内置头像、文字消息等其它功能不受影响。预签名 PUT 默认 10 分钟过期，key 与 `Content-Type` 都参与签名。
+`application.yml` 的 `mondchat.oss.*` 先读 `MONDCHAT_OSS_*`，再回退 `OSS_*`。本机可能有用户级 `OSS_*` 环境变量（例如别的项目在用），它会盖过工作区 `.env` 的同名项；所以本地 `.env` 使用 `MONDCHAT_OSS_*`，不要依赖 `OSS_*`。缺少 AK/SK 时应用照常启动并跳过内置头像初始化，只有需要对象存储的接口返回 `503 upstream_unavailable`；文字消息等其它功能不受影响。预签名 PUT 默认 10 分钟过期，key 与 `Content-Type` 都参与签名；所有文件上限均在 2MB 以内，不做分片上传。
+
+### 上传限流
+
+`MediaUploadRateLimiter` 使用 Redis Lua 原子自增与 1 分钟固定窗口（key 前缀 `mondchat:ratelimit:media-upload:{accountId}`，所有账号来源生效，默认 `60` 次/分钟）。作用于：
+
+- `POST /api/accounts/me/avatar/upload-ticket`
+- `POST /api/sticker-packs/{packId}/stickers/upload-ticket`
+- `POST /api/sticker-packs/{packId}/stickers`
+
+超限时返回 `429 rate_limited`，与账号级/会话级/注销限流桶使用同一套错误码。
 
 ## 头像
 
-1. 客户端选图后先做本地校验（jpg/png/webp、≤ 2MB），再调 `POST /api/accounts/me/avatar/upload-ticket`，请求体是 `content_type` 与 `size_bytes`。
-2. 后端按账号规则校验后返回 `object_key = avatars/{accountId}/{uuid}.{ext}`、`upload_url` 与 `expires_at`；客户端直接 `PUT` 到 `upload_url`，必须带同一个 `Content-Type`。
-3. 上传完成后客户端调 `PUT /api/accounts/me/avatar`，`avatar` 传上一步的 `object_key`。后端 `HEAD` 对象确认存在、大小 ≤ 2MB、内容类型与扩展名一致，才写入 `account_info.avatar`。
-4. `avatar` 为 `null` 清回客户端按账号 id 生成的首字头像；平台内置 key（真人 6 张、agent 3 张）仍按 `account.type` 校验。
+### 平台内置头像与首字头像
 
-旧头像策略：换成新上传头像或清空时，旧的上传对象在数据库事务提交后尽力删除；删除失败只记日志，不回滚已提交的头像。平台内置 key 没有对象，不触发删除。未确认的上传会留下孤立对象，当前不做周期性清理；桶按量计费，后续需要时再加生命周期规则。
+- 平台内置 9 张默认头像（真人 6 张 `avatars/builtin/human-1.webp`…`human-6.webp`，agent 3 张 `avatars/builtin/agent-1.webp`…`agent-3.webp`）作为私有对象存入 OSS 桶，按 `account.type` 校验；兼容旧客户端短名（`female_01`…`agent_gold`），落库与响应统一归一化为 `avatars/builtin/{type}-{n}.webp`。
+- `BuiltinAvatarInitializer` 在 `mondchat-biz` 启动时幂等同步这 9 张打包在类路径下的 WebP：逐张 `HEAD`，已存在即跳过，不存在才 `PUT`；未配置 OSS 或 OSS 暂不可用时仅记告警、不阻塞启动。
+- **平台内置头像对象永不删除**（业务层、引用清理与 `OssObjectStorage.delete` 三重拦截）。
+- `account_info.avatar = null` 表示按账号 id 在客户端本地生成的「首字头像」，不入库、不存桶。
 
-读取：`GET /api/accounts/{accountId}/avatar` 要求登录，只对上传头像返回字节，内置头像与首字头像回 `404 not_found`；响应 `Cache-Control: private, max-age=3600`。客户端用 `avatar` 对象 key 作为 `?v=` 参数，换头像后 URL 必变，图片缓存不会拿旧图。
+### 用户上传头像与 SHA-256 去重
+
+1. 客户端选图后在本地居中裁成 512×512 并编码 WebP（质量 80；若仍超限降尺寸降质重试一次，仍超按 `file_too_large` 拒绝），对最终字节计算小写 64 位 SHA-256。
+2. 调 `POST /api/accounts/me/avatar/upload-ticket`，请求体是 `content_type`、`size_bytes` 与 `content_sha256`。
+3. 后端限流与校验通过后生成内容寻址 key：`avatars/{accountId}/{sha256}.{ext}`，先对 OSS 做 `HEAD`：
+   - 命中且 `Content-Type`、`Content-Length` 与本次声明一致：返回 `already_exists: true`、`upload_url: null`、`expires_at: null`，客户端跳过 `PUT` 直接复用已有对象。
+   - 未命中：签发一次性预签名 PUT（`already_exists: false`），客户端带同一 `Content-Type` 直传。
+4. 确认落库调 `PUT /api/accounts/me/avatar`，携带 `avatar` 及可选校验字段 `content_sha256`、`content_type`、`size_bytes`。后端校验 key 归属本人、声明字段与 key 一致，并再次 `HEAD` 校验对象存在、大小在 2MB 内且与声明一致、内容类型与扩展名一致，才写入 `account_info.avatar`。
+
+旧头像清理：换头像、清空或注销账号时，仅当旧对象是用户上传头像（非内置）且在事务提交后 `account_info` 中引用计数为 `0` 时，才尽力删除 OSS 对象；删除失败只记日志，不回滚已提交事务。校验失败时清理无效上传也同样先判引用计数，不误删已有引用。
+
+### 读取
+
+`GET /api/accounts/{accountId}/avatar` 要求登录，对用户上传头像与平台内置头像走同一条鉴权代理路径返回字节；首字头像（`null`）与不存在对象回 `404 not_found`；响应 `Cache-Control: private, max-age=3600`。客户端用 `avatar` 对象 key 作为 `?v=` 参数，换头像后 URL 必变，并保留本地内置资源作为 404/离线兜底。
 
 ## 表情包
 
 | 路由 | 作用 |
 | --- | --- |
-| `GET /api/sticker-packs` | 我的表情包与其中已启用的表情 |
-| `POST /api/sticker-packs` | 新建包，名字 1–20 字符 |
-| `DELETE /api/sticker-packs/{packId}` | 软删包 |
-| `POST /api/sticker-packs/{packId}/stickers/upload-ticket` | 签发单个表情的上传凭证 |
-| `POST /api/sticker-packs/{packId}/stickers` | 上传完成后确认并落库 |
-| `DELETE /api/sticker-packs/{packId}/stickers/{stickerId}` | 软删单个表情 |
+| `GET /api/sticker-packs` | 我的表情包与其中已启用的表情；支持 `ETag` / `If-None-Match` 条件请求（未变化回 `304 Not Modified`） |
+| `POST /api/sticker-packs` | 新建包，名字 1–20 字符；响应头带最新 `ETag` |
+| `DELETE /api/sticker-packs/{packId}` | 软删包；响应头带最新 `ETag` |
+| `POST /api/sticker-packs/{packId}/stickers/upload-ticket` | 签发单个表情的上传凭证（支持 SHA-256 去重复用） |
+| `POST /api/sticker-packs/{packId}/stickers` | 上传完成后确认并落库；响应头带最新 `ETag` |
+| `DELETE /api/sticker-packs/{packId}/stickers/{stickerId}` | 软删单个表情；响应头带最新 `ETag` |
 | `GET /api/stickers/{stickerId}` | 读取表情图片；任何已认证账号都能读 |
 
 - 每个账号最多 20 个包，每个包最多 100 个未删除表情；超出回 `409 limit_exceeded`。
-- 表情允许 jpg/png/webp/gif，≤ 1MB；gif/webp 保留动图。类型或大小不符在上传凭证入口直接拒绝。
-- `sticker_id` 是 UUID 文本，对象 key 固定为 `stickers/{packId}/{stickerId}.{ext}`；确认时后端校验 key 归属、`HEAD` 对象并核对大小/类型。
-- 删除采用软删（`deleted_at`）：包/表情从管理面板消失，但历史消息里的同一 `sticker_id` 仍能读取原图。对象不随软删删除。
-- 只有包主能改自己的包；读取图片只要求登录，因为会话接收人需要渲染发送者选的表情。
+- 表情允许 jpg/png/webp/gif，≤ 1MB；客户端对静态图将长边缩到 ≤512 并编码 WebP（质量 80，超限重试一次），**GIF 与 WebP 动图不重编码**，保留原文件仅做大小与类型校验。
+- `sticker_id` 仍是 UUID 文本（作为消息引用的稳定身份）；对象 key 改为内容寻址 `stickers/{packId}/{sha256}.{ext}`。同包重复上传同图时 `upload-ticket` 经 `HEAD` 命中返回 `already_exists: true`，直接复用同一对象不再产生第二份文件。
+- 确认接口 `POST /api/sticker-packs/{packId}/stickers` 接收 `sticker_id`、`object_key`、`content_sha256`、`content_type`、`size_bytes`，校验 key 归属与声明一致并 `HEAD` 核对对象大小/类型后落库。
+- 删除采用软删（`deleted_at`），历史消息里的同一 `sticker_id` 仍能读取原图。对象清理严格按引用计数（计入有效与软删记录），**引用计数归零时才删除 OSS 对象**。
+- 版本语义：`GET /api/sticker-packs` 用单条索引聚合 SQL 计算账号下包/表情状态指纹并输出强 `ETag`（`"sp-<16hex>"`），`Cache-Control: private, no-cache`。客户端带 `If-None-Match` 静默确认版本，未变化时直接回 `304` 且不查完整列表；增删包/表情在响应头返回新 `ETag`，供客户端本地即时更新而无需整表重拉。
+- 只有包主能改自己的包；读取图片只要求登录，因为会话接收人需要渲染发送者选的表情。去重不扩大读权限，他人无法凭 key 绕过鉴权代理。
 
 ## 消息里的表情
 
@@ -49,7 +76,31 @@
 
 ## 数据库与回滚
 
-`V12__biz_sticker.sql` 新建 `sticker_pack` 与 `sticker` 两张表；`account_info.avatar` 复用 V6 的列，不新增迁移。回滚顺序：
+- `V12__biz_sticker.sql` 新建 `sticker_pack` 与 `sticker` 两张表；`account_info.avatar` 复用 V6 的列。
+- `V13__media_optimizations.sql` 将 `account_info.avatar` 中既有平台内置短名迁移为 `avatars/builtin/{type}-{n}.webp`，并为 `sticker(object_key)` 建索引 `sticker_object_key_idx` 支撑按引用计数查询。
+
+`V13` 回滚 SQL：
+
+```sql
+drop index if exists sticker_object_key_idx;
+
+update account_info
+set avatar = case avatar
+    when 'avatars/builtin/human-1.webp' then 'female_01'
+    when 'avatars/builtin/human-2.webp' then 'female_02'
+    when 'avatars/builtin/human-3.webp' then 'female_03'
+    when 'avatars/builtin/human-4.webp' then 'male_01'
+    when 'avatars/builtin/human-5.webp' then 'male_02'
+    when 'avatars/builtin/human-6.webp' then 'male_03'
+    when 'avatars/builtin/agent-1.webp' then 'agent_blue'
+    when 'avatars/builtin/agent-2.webp' then 'agent_pink'
+    when 'avatars/builtin/agent-3.webp' then 'agent_gold'
+    else avatar
+end
+where avatar like 'avatars/builtin/%';
+```
+
+全量回滚 `V12` 需在回滚 `V13` 后执行：
 
 ```sql
 drop table sticker;
@@ -61,9 +112,10 @@ drop table sticker_pack;
 | code | 场景 |
 | --- | --- |
 | `file_too_large` | 头像超过 2MB 或表情超过 1MB |
-| `unsupported_image_type` | 类型不在该用途白名单，或对象类型与 key 扩展名不一致 |
+| `unsupported_image_type` | 类型不在该用途白名单，或对象类型与 key 扩展名/声明不一致 |
 | `upload_not_ready` | 预签名已签发但对象还没上传完成 |
 | `limit_exceeded` | 表情包或表情数量达到上限 |
+| `rate_limited` | 上传签发或确认超出账号每分钟限流上限（HTTP 429） |
 | `upstream_unavailable` | OSS 未配置或暂时不可用 |
 
-日志只记对象 key 与账号/包 id，不记 AK/SK、预签名 URL 或图片内容。
+日志只记对象 key、账号/包 id 与压缩前后大小，不记 AK/SK、预签名 URL 或图片内容。
