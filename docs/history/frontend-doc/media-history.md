@@ -1,5 +1,21 @@
 # 头像与表情界面
 
+## 持久化本地图片缓存、内置头像直出资源与缓存清理策略
+
+2026-12-10 02:18 CST   [2026-12-09 18:18 UTC]
+
+**决策**：
+1. 在 `desktop/lib/image_cache.dart` 引入统一持久化本地图片缓存（`DiskImageCache` + `MediaImageStore`），使用官方 `path_provider` 的 `getApplicationCacheDirectory()` 下建 `image_cache/{avatars,stickers,images}/` 与 `index.json`，替代原有无上限同步读盘的 `DesktopStickerImageCache` 与直连网络的头像加载；启动时异步扫描对账、清理临时/损坏文件与旧 `sticker_images` 目录。
+2. 缓存 key 优先采用服务端稳定标识并做 SHA-256 哈希落盘（头像 `accountId + avatarKey`，表情 `stickerId` / `objectKey + sha256`，通用图优先内容 SHA-256 或剥离签名/token 查询参数后的归一化 URL），不把 token 写入文件名或索引；默认容量上限 200 MB + LRU 淘汰；动图 GIF/WebP 按原字节原子写盘不重编码；UI 统一以 `FileImage` 渲染以复用 Flutter L1 内存缓存并避免 UI 线程同步读盘；同 key 并发去重，上传头像/表情成功后写穿本地缓存；文件魔数校验与解码失败自动淘汰并重试降级。
+3. 平台内置 9 张头像改为直接渲染随包 `assets/avatars/*.png` 资源，不走网络也不重复落磁盘缓存。
+4. 退出登录（含 401）保留本地图片磁盘缓存（同时清空账号私有元数据 `stickers.json`），设置页新增「存储 -> 图片缓存」容量展示与一键「清理」入口；注销账号时连同本地图片缓存一并清空。
+5. 后端 `AccountController`（带 `?v=` 版本号时）与 `StickerController` 图片读取接口补充内容 SHA-256 强 `ETag`、`If-None-Match` → `304` 与 `Cache-Control: private, max-age=31536000, immutable`。
+
+**原因**：
+1. 参考 Telegram/WeChat/QQ/Discord/Slack 桌面端普遍采用的「L1 内存解码缓存 + L2 平台缓存目录分用途落盘 + 容量上限 LRU」架构，解决每次重启或滚动重复走 Biz 代理回源 OSS 导致的带宽成本与闪烁体验问题，同时保持零重依赖（仅增官方 `path_provider`，无 SQLite/C 构建负担）。
+2. 内置 9 张头像本就随安装包打包（共约 550 KB）且平台永不删除，直读随包资源可彻底消除每个使用默认头像账号的重复网络回源，并由 `AssetImage` 全局去重。
+3. 头像与表情读取权限为「登录即可读」，磁盘仅存哈希文件名与图片字节、不含 token，跨退登/401 保留可避免会话过期重登引发集中回源风暴；设置页一键清理 + 注销清空兼顾空间管理与隐私控制。
+
 ## 客户端本地压缩、内置头像统一代理与表情包本地副本
 
 2026-12-10 01:15 CST   [2026-12-09 17:15 UTC]

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../avatars.dart';
+import '../image_cache.dart';
 import '../image_processor.dart';
 import '../session/session_store.dart';
 import '../settings/settings.dart';
@@ -111,7 +112,7 @@ class AppState extends ChangeNotifier {
     MessageNotifier? notifier,
     MessageCacheStore? cache,
     StickerCacheStore? stickerCache,
-    StickerImageCache? stickerImages,
+    LocalImageCache? imageCache,
     DateTime Function()? now,
   })  : api = api ?? ApiClient(),
         dispatch = dispatch ?? createDispatchChannel(),
@@ -120,14 +121,14 @@ class AppState extends ChangeNotifier {
         _notifier = notifier ?? const NoopNotifier(),
         _cache = cache ?? const NoopMessageCacheStore(),
         _stickerCache = stickerCache ?? const NoopStickerCacheStore(),
-        _stickerImages = stickerImages ?? const NoopStickerImageCache(),
+        _imageCache = imageCache ?? const NoopImageCache(),
         _now = now ?? DateTime.now {
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
     this.api.onUnauthenticated = logout;
     avatars = _store.loadAvatars();
     // 头像/表情图片走同一个 Biz 基地址；token 用闭包读当前值，切号与续期不用再同步。
     MediaSource.bind(this.api.baseUrl, () => loginToken);
-    StickerImageStore.bind(_stickerImages, client: this.api.httpClient);
+    MediaImageStore.bind(_imageCache, client: this.api.httpClient);
   }
 
   final ApiClient api;
@@ -135,7 +136,7 @@ class AppState extends ChangeNotifier {
   final MessageNotifier _notifier;
   final MessageCacheStore _cache;
   final StickerCacheStore _stickerCache;
-  final StickerImageCache _stickerImages;
+  final LocalImageCache _imageCache;
   final DateTime Function() _now;
   Timer? _cacheTimer;
 
@@ -1892,7 +1893,8 @@ class AppState extends ChangeNotifier {
     _stickerPacksEtag = null;
     _hasStickerCache = false;
     _stickerCache.clearAll();
-    StickerImageStore.clearAll();
+    // 退登/401 保留本地图片磁盘缓存（仅含哈希文件名与图片字节、不含 token，供重登复用）；
+    // 用户可在设置页「图片缓存 -> 清理」手动清空，注销账号也会一并清空。
     _members.clear();
     _roomMemberCounts.clear();
     _messages.clear();
@@ -1922,7 +1924,15 @@ class AppState extends ChangeNotifier {
     logout();
     _cache.clear(current.accountId);
     _syncAvatars(<(int, String?)>[(current.accountId, null)]);
+    // 注销是明确的一次性动作，等图片缓存真正删完再返回，避免刚提示成功就被关进程留下残留。
+    await MediaImageStore.clearAll();
   }
+
+  /// 当前本地图片磁盘缓存占用字节数（设置页展示用）。
+  Future<int> imageCacheBytes() => MediaImageStore.totalBytes();
+
+  /// 清空本地图片磁盘缓存与解码内存缓存（设置页「清理缓存」入口）。
+  Future<void> clearImageCache() => MediaImageStore.clearAll();
 
   void _scheduleLoginRenewal() {
     _renewTimer?.cancel();
@@ -2281,6 +2291,8 @@ class AppState extends ChangeNotifier {
     if (saved == null) {
       throw ApiException(code: 'upload_failed', message: 'avatar not saved');
     }
+    // 写穿本地图片缓存后再通知界面，确保新头像首次渲染即命中磁盘、不再回源拉一次。
+    await MediaImageStore.putAvatar(current.accountId, saved, prepared.bytes);
     _syncAvatars(<(int, String?)>[(current.accountId, saved)]);
     notifyListeners();
     return saved;
@@ -2462,7 +2474,7 @@ class AppState extends ChangeNotifier {
     if (loginToken != token || account?.accountId != meId) {
       return added.value;
     }
-    StickerImageStore.putCached(added.value.stickerId, prepared.bytes);
+    await MediaImageStore.putSticker(added.value.stickerId, prepared.bytes);
     stickerPacks = stickerPacks
         .map(
           (StickerPack p) => p.packId == packId

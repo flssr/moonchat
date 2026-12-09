@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -116,15 +115,5 @@ void main() {
 
     reopened.clearAll();
     expect(DesktopStickerCacheStore(dir: dir).load(1), isNull);
-
-    final DesktopStickerImageCache imgCache = DesktopStickerImageCache(dir: dir);
-    imgCache.writeSync(stickerId, Uint8List.fromList(<int>[1, 2, 3, 4]));
-    expect(imgCache.readSync(stickerId), orderedEquals(<int>[1, 2, 3, 4]));
-    // 非法文件名（路径穿越）被拒绝
-    imgCache.writeSync('../escape', Uint8List.fromList(<int>[9]));
-    expect(imgCache.readSync('../escape'), isNull);
-
-    imgCache.clearAll();
-    expect(imgCache.readSync(stickerId), isNull);
   });
 }

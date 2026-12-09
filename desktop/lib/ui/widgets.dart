@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../avatars.dart';
 import '../i18n/context_tr.dart';
-import '../sticker_cache.dart';
+import '../image_cache.dart';
 import '../theme.dart';
 
 /// 主按钮只有一种形状：40 高、8 圆角、0 18 内边距（docs/truth/frontend/design.md）。
@@ -229,9 +229,9 @@ class _MoonFieldState extends State<MoonField> {
   }
 }
 
-/// 头像：内置与上传头像统一走 `GET /api/accounts/{id}/avatar` 代理读取；
-/// 客户端保留内置资源作为 404/离线兜底（选择器预览可直接走资源图），`null` 仍本地生成首字头像。
-/// 详见 `docs/truth/frontend/profile-settings.md`。
+/// 头像：平台内置 9 张直接渲染随包资源（零网络、复用 `AssetImage` 内存缓存）；
+/// 用户上传头像经 `MediaImageStore` 优先命中本地磁盘缓存（`FileImage`），未命中再走鉴权代理并落盘；
+/// `null` 仍本地生成首字头像。详见 `docs/truth/frontend/profile-settings.md`。
 class MoonAvatar extends StatelessWidget {
   const MoonAvatar({
     super.key,
@@ -253,7 +253,7 @@ class MoonAvatar extends StatelessWidget {
   /// 上传中的本地预览：有它就优先于 `avatar`，失败时仍能看到刚选的图。
   final Uint8List? previewBytes;
 
-  /// 头像选择器的静态候选图：不走账号当前头像接口，直接渲染随包资源。
+  /// 头像选择器的静态候选图（保留字段以兼容现有调用方；内置头像一律直接读随包资源）。
   final bool preferAsset;
 
   @override
@@ -295,28 +295,18 @@ class MoonAvatar extends StatelessWidget {
     if (key == null) {
       return _initial(p);
     }
-    if (preferAsset && isKnownAvatar(key)) {
-      return _builtinAsset(p, key);
-    }
-    if (!MediaSource.configured) {
-      return _fallback(p, key);
-    }
-    return Image.network(
-      MediaSource.avatarUrl(seed, key).toString(),
-      headers: MediaSource.headers,
-      width: size,
-      height: size,
-      fit: BoxFit.cover,
-      errorBuilder: (BuildContext _, Object _, StackTrace? _) =>
-          _fallback(p, key),
-    );
-  }
-
-  Widget _fallback(MoonPalette p, String key) {
     if (isKnownAvatar(key)) {
       return _builtinAsset(p, key);
     }
-    return _initial(p);
+    return _CachedImageView(
+      cacheKey: ImageCacheKey.avatar(seed, key),
+      loader: () => MediaImageStore.fetchAvatar(seed, key),
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      placeholderBuilder: (_) => _initial(p),
+      errorBuilder: (_) => _initial(p),
+    );
   }
 
   Widget _builtinAsset(MoonPalette p, String key) {
@@ -342,8 +332,9 @@ class MoonAvatar extends StatelessWidget {
   }
 }
 
-/// 面板与消息气泡共用的表情图片组件：优先读本地磁盘缓存（离线可用），未命中再经鉴权代理拉取并落盘。
-class StickerImage extends StatefulWidget {
+/// 面板与消息气泡共用的表情图片组件：异步读本地持久化磁盘缓存（`FileImage` 复用 Flutter 内存缓存，
+/// 动图 GIF/WebP 原字节透传），未命中再经鉴权代理拉取并落盘。
+class StickerImage extends StatelessWidget {
   const StickerImage({
     super.key,
     required this.stickerId,
@@ -356,70 +347,132 @@ class StickerImage extends StatefulWidget {
   final WidgetBuilder errorBuilder;
 
   @override
-  State<StickerImage> createState() => _StickerImageState();
+  Widget build(BuildContext context) {
+    return _CachedImageView(
+      cacheKey: ImageCacheKey.sticker(stickerId),
+      loader: () => MediaImageStore.fetchSticker(stickerId),
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      placeholderBuilder: (_) => SizedBox(width: size, height: size),
+      errorBuilder: errorBuilder,
+    );
+  }
 }
 
-class _StickerImageState extends State<StickerImage> {
-  Uint8List? _bytes;
+/// 本地持久化缓存图片渲染器：
+/// - 异步解析磁盘缓存或去重网络拉取，不阻塞 UI 线程
+/// - 优先用 `FileImage` 渲染落盘文件，复用 Flutter `ImageCache` 避免滚动重复解码
+/// - 解码失败（如磁盘文件半截损坏）自动淘汰该条缓存并重试一次，仍失败则平稳降级到 `errorBuilder`
+class _CachedImageView extends StatefulWidget {
+  const _CachedImageView({
+    required this.cacheKey,
+    required this.loader,
+    required this.width,
+    required this.height,
+    required this.fit,
+    required this.placeholderBuilder,
+    required this.errorBuilder,
+  });
+
+  final ImageCacheKey cacheKey;
+  final Future<CachedImage?> Function() loader;
+  final double width;
+  final double height;
+  final BoxFit fit;
+  final WidgetBuilder placeholderBuilder;
+  final WidgetBuilder errorBuilder;
+
+  @override
+  State<_CachedImageView> createState() => _CachedImageViewState();
+}
+
+class _CachedImageViewState extends State<_CachedImageView> {
+  CachedImage? _image;
   bool _failed = false;
+  bool _retriedAfterDecodeError = false;
+  int _generation = 0;
 
   @override
   void initState() {
     super.initState();
-    _resolve();
+    _load();
   }
 
   @override
-  void didUpdateWidget(covariant StickerImage oldWidget) {
+  void didUpdateWidget(covariant _CachedImageView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.stickerId != widget.stickerId) {
-      _resolve();
+    if (oldWidget.cacheKey != widget.cacheKey) {
+      _retriedAfterDecodeError = false;
+      _load();
     }
   }
 
-  void _resolve() {
-    final Uint8List? cached = StickerImageStore.readCached(widget.stickerId);
-    if (cached != null) {
-      _bytes = cached;
-      _failed = false;
-      return;
-    }
-    _bytes = null;
-    if (!MediaSource.configured) {
-      _failed = true;
-      return;
-    }
+  void _load() {
+    final int gen = ++_generation;
+    _image = null;
     _failed = false;
-    final String requestedId = widget.stickerId;
-    StickerImageStore.fetch(requestedId).then((Uint8List? data) {
-      if (!mounted || widget.stickerId != requestedId) {
+    widget.loader().then((CachedImage? resolved) {
+      if (!mounted || _generation != gen) {
         return;
       }
       setState(() {
-        _bytes = data;
-        _failed = data == null;
+        _image = resolved;
+        _failed = resolved == null;
+      });
+    });
+  }
+
+  void _handleDecodeError() {
+    if (_retriedAfterDecodeError) {
+      return;
+    }
+    _retriedAfterDecodeError = true;
+    final int gen = ++_generation;
+    final ImageCacheKey key = widget.cacheKey;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await MediaImageStore.evict(key);
+      if (!mounted || _generation != gen) {
+        return;
+      }
+      final CachedImage? reloaded = await widget.loader();
+      if (!mounted || _generation != gen) {
+        return;
+      }
+      setState(() {
+        _image = reloaded;
+        _failed = reloaded == null;
       });
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final Uint8List? bytes = _bytes;
-    if (bytes != null) {
-      return Image.memory(
-        bytes,
-        width: widget.size,
-        height: widget.size,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (BuildContext ctx, Object _, StackTrace? _) =>
-            widget.errorBuilder(ctx),
-      );
+    final CachedImage? resolved = _image;
+    if (resolved != null) {
+      final ImageProvider<Object>? provider = resolved.file != null
+          ? FileImage(resolved.file!)
+          : resolved.bytes != null
+          ? MemoryImage(resolved.bytes!)
+          : null;
+      if (provider != null) {
+        return Image(
+          image: provider,
+          width: widget.width,
+          height: widget.height,
+          fit: widget.fit,
+          gaplessPlayback: true,
+          errorBuilder: (BuildContext ctx, Object _, StackTrace? _) {
+            _handleDecodeError();
+            return widget.errorBuilder(ctx);
+          },
+        );
+      }
     }
     if (_failed) {
       return widget.errorBuilder(context);
     }
-    return SizedBox(width: widget.size, height: widget.size);
+    return widget.placeholderBuilder(context);
   }
 }
 

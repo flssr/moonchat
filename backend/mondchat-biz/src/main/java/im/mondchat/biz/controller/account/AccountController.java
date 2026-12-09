@@ -5,8 +5,12 @@ import im.mondchat.biz.dto.account.AccountRequests;
 import im.mondchat.biz.dto.account.AccountResponses;
 import im.mondchat.biz.service.account.AccountService;
 import im.mondchat.biz.service.media.ObjectStorage;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HexFormat;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -64,16 +68,58 @@ public class AccountController {
 
     /** 头像读取：登录账号都能看资料页，因此这里只校验调用方已认证，不额外判好友。 */
     @GetMapping("/{accountId}/avatar")
-    public ResponseEntity<byte[]> avatar(CurrentAccount me, @PathVariable("accountId") long accountId) {
+    public ResponseEntity<byte[]> avatar(CurrentAccount me, @PathVariable("accountId") long accountId,
+            HttpServletRequest request) {
         ObjectStorage.StoredFile file = accountService.avatarImage(accountId);
+        String etag = contentEtag(file.bytes());
+        String version = request.getParameter("v");
+        CacheControl cacheControl = version != null && !version.isBlank()
+                ? CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable()
+                : CacheControl.maxAge(Duration.ofHours(1)).cachePrivate();
+        if (matchesEtag(request.getHeader(HttpHeaders.IF_NONE_MATCH), etag)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .eTag(etag)
+                    .cacheControl(cacheControl)
+                    .build();
+        }
         MediaType type = file.contentType() == null || file.contentType().isBlank()
                 ? MediaType.APPLICATION_OCTET_STREAM
                 : MediaType.parseMediaType(file.contentType());
         return ResponseEntity.ok()
                 .contentType(type)
-                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePrivate())
+                .eTag(etag)
+                .cacheControl(cacheControl)
                 .header(HttpHeaders.CONTENT_LENGTH, Long.toString(file.bytes().length))
                 .body(file.bytes());
+    }
+
+    private static String contentEtag(byte[] bytes) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
+            return "\"" + HexFormat.of().formatHex(hash) + "\"";
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private static boolean matchesEtag(String ifNoneMatch, String etag) {
+        if (ifNoneMatch == null || ifNoneMatch.isBlank()) {
+            return false;
+        }
+        String target = etag.replace("\"", "");
+        for (String part : ifNoneMatch.split(",")) {
+            String trimmed = part.trim();
+            if ("*".equals(trimmed)) {
+                return true;
+            }
+            if (trimmed.startsWith("W/")) {
+                trimmed = trimmed.substring(2).trim();
+            }
+            if (target.equals(trimmed.replace("\"", ""))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 硬删真人账号及其名下 agent 与 PG 关联数据。 */

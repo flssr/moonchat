@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:local_notifier/local_notifier.dart';
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/app.dart';
+import 'package:mondchat/image_cache.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -45,6 +46,11 @@ Future<void> main() async {
   );
 
   final DesktopSettingsStore settings = DesktopSettingsStore();
+  final DiskImageCache imageCache = DiskImageCache(
+    legacyCleanupDirs: legacyImageCacheDirs(),
+  );
+  // 启动异步完成磁盘对账、损坏清理与 LRU 裁剪，不阻塞首帧渲染。
+  unawaited(imageCache.initialize());
   // AppState 的生命周期就是进程本身，桌面入口自己持有，不交给 MondChatApp 释放。
   final AppState state = AppState(
     api: ApiClient(baseUrl: _apiBase),
@@ -52,7 +58,7 @@ Future<void> main() async {
     session: DesktopSessionStore(),
     cache: DesktopMessageCacheStore(),
     stickerCache: DesktopStickerCacheStore(),
-    stickerImages: DesktopStickerImageCache(),
+    imageCache: imageCache,
     notifier: DesktopNotifier(),
   );
   runApp(

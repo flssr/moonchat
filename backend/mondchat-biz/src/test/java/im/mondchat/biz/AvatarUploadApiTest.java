@@ -236,6 +236,33 @@ class AvatarUploadApiTest extends ApiTestSupport {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void 读头像返回ETag并支持条件请求与带版本号长期缓存() throws Exception {
+        Caller me = newCaller();
+        byte[] bytes = "avatar-etag-payload".getBytes(StandardCharsets.UTF_8);
+        String key = confirmAvatar(me, "image/webp", bytes);
+
+        String etag = mockMvc.perform(get("/api/accounts/" + me.accountId() + "/avatar")
+                        .param("v", key)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isOk())
+                .andExpect(header().exists(HttpHeaders.ETAG))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=31536000, private, immutable"))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        mockMvc.perform(get("/api/accounts/" + me.accountId() + "/avatar")
+                        .param("v", key)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isNotModified())
+                .andExpect(header().string(HttpHeaders.ETAG, etag));
+
+        mockMvc.perform(get("/api/accounts/" + me.accountId() + "/avatar")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=3600, private"));
+    }
+
     private String confirmAvatar(Caller me, String contentType, byte[] bytes) throws Exception {
         String sha = sha256(bytes);
         String ticket = postTicket(me.token(), contentType, bytes.length, sha)

@@ -129,6 +129,8 @@ class _HomeShellState extends State<HomeShell> {
                         notifyOnMessage: widget.notifyOnMessage,
                         onNotifyChanged: widget.onNotifyChanged,
                         onOpenBlocklist: () => showBlocklistDialog(context, state),
+                        onLoadImageCacheSize: state.imageCacheBytes,
+                        onClearImageCache: state.clearImageCache,
                         onDeleteAccount: state.account?.isAgent == true
                             ? null
                             : () => showDeleteAccountDialog(context, state),
