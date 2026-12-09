@@ -379,6 +379,9 @@ class _MessagesViewState extends State<MessagesView> {
         : widget.state.conversationOf(widget.state.activeConversationKey!);
     final bool typing =
         active != null && !active.isRoom && widget.state.isTyping(active.key);
+    final bool? peerOnline = active != null && !active.isRoom
+        ? widget.state.peerOnlineOf(active.targetId)
+        : null;
 
     return Row(
       children: <Widget>[
@@ -816,20 +819,32 @@ class _MessagesViewState extends State<MessagesView> {
                                   color: p.ink,
                                 ),
                               ),
-                              Text(
-                                active.isRoom
-                                    ? (active.memberCount == null
-                                          ? context.tr('群聊')
-                                          : trArgs(
-                                              context,
-                                              '群聊 · {m} 人',
-                                              <String, String>{
-                                                'm': '${active.memberCount}',
-                                              },
-                                            ))
-                                    : context.tr('私聊'),
-                                style: TextStyle(fontSize: 11, color: p.ink3),
-                              ),
+                              if (active.isRoom)
+                                Text(
+                                  active.memberCount == null
+                                      ? context.tr('群聊')
+                                      : trArgs(
+                                          context,
+                                          '群聊 · {m} 人',
+                                          <String, String>{
+                                            'm': '${active.memberCount}',
+                                          },
+                                        ),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: p.ink3,
+                                  ),
+                                )
+                              else if (peerOnline != null)
+                                _PresenceSubtitle(online: peerOnline)
+                              else
+                                Text(
+                                  context.tr('私聊'),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: p.ink3,
+                                  ),
+                                ),
                             ],
                           ),
                         ],
@@ -2078,6 +2093,115 @@ class _HoverBoxState extends State<_HoverBox> {
         ),
         child: widget.child,
       ),
+    );
+  }
+}
+
+/// 私聊标题第二行在线状态：在线为绿灯平滑呼吸 +「在线」，离线为静态灰灯 +「离线」。
+/// 离线时不运行动画控制器，避免无意义重绘。
+class _PresenceSubtitle extends StatefulWidget {
+  const _PresenceSubtitle({required this.online});
+
+  final bool online;
+
+  @override
+  State<_PresenceSubtitle> createState() => _PresenceSubtitleState();
+}
+
+class _PresenceSubtitleState extends State<_PresenceSubtitle>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.online) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _PresenceSubtitle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.online && !oldWidget.online) {
+      _pulse.repeat(reverse: true);
+    } else if (!widget.online && oldWidget.online) {
+      _pulse
+        ..stop()
+        ..reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final MoonPalette p = context.moon;
+    final Color dotColor = widget.online
+        ? p.online
+        : p.ink3.withValues(alpha: 0.45);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        SizedBox(
+          width: 12,
+          height: 12,
+          child: Center(
+            child: widget.online
+                ? AnimatedBuilder(
+                    animation: _pulse,
+                    builder: (BuildContext context, Widget? child) {
+                      final double t = Curves.easeInOut.transform(_pulse.value);
+                      return Stack(
+                        alignment: Alignment.center,
+                        children: <Widget>[
+                          Container(
+                            width: 6 + 6 * t,
+                            height: 6 + 6 * t,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: dotColor.withValues(alpha: 0.36 * (1 - t)),
+                            ),
+                          ),
+                          child!,
+                        ],
+                      );
+                    },
+                    child: Container(
+                      width: 6.5,
+                      height: 6.5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: dotColor,
+                      ),
+                    ),
+                  )
+                : Container(
+                    width: 6.5,
+                    height: 6.5,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: dotColor,
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          context.tr(widget.online ? '在线' : '离线'),
+          style: TextStyle(
+            fontSize: 11,
+            color: widget.online ? p.ink2 : p.ink3,
+          ),
+        ),
+      ],
     );
   }
 }

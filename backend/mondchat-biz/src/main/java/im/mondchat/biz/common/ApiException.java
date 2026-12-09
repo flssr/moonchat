@@ -39,7 +39,8 @@ public class ApiException extends RuntimeException {
     }
 
     public static ApiException accountFrozen() {
-        return new ApiException("account_frozen", HttpStatus.FORBIDDEN, "账号已冻结", null);
+        return new ApiException("account_frozen", HttpStatus.FORBIDDEN,
+                "当前账号或对方账号已冻结，暂时无法登录或发送消息", null);
     }
 
     public static ApiException notFound(String message) {
@@ -51,9 +52,9 @@ public class ApiException extends RuntimeException {
         return new ApiException("not_friend", HttpStatus.FORBIDDEN, "只有好友之间才能私聊", null);
     }
 
-    /** 对方把你拉黑了：私聊发送与好友申请都拿这个码，客户端要能跟 `forbidden` 区分。 */
+    /** 双方任一方存在拉黑关系：私聊发送与好友申请都拿这个码，客户端要能跟 `forbidden` 区分。 */
     public static ApiException blocked() {
-        return new ApiException("blocked", HttpStatus.FORBIDDEN, "对方已拒收你的消息或申请", null);
+        return new ApiException("blocked", HttpStatus.FORBIDDEN, "您已拉黑对方/被对方拉黑，暂时无法发送信息或申请", null);
     }
 
     /** 黑名单已满 100 人：与「已经在黑名单里」同是 409，客户端按 code 区分两种提示。 */

@@ -8,8 +8,12 @@
 
 固定顺序：认证凭据 → 发送者状态 → 会话解析 → PG 授权 → agent 限流 → 事务内分配 `conv_seq` 与插入消息 → 提交 → 返回 `201`。
 
-- 私聊要求好友关系且对端没有拉黑发送者；群聊要求有效成员。
-- 冻结账号不能发消息，但可以上报已读。
+- 私聊要求好友关系、双方均未拉黑对方且对端未冻结；群聊要求有效成员（群内某成员被冻结不影响其他正常成员发言）。授权真相只在 PG，Biz 在前面挂一层 Redis 正向缓存（`mondchat.authz-cache.*`，可开关降级）：
+  - 三组独立 key 收口于 `AuthzKeys`：`mondchat:authz:v1:account:{accountId}:active`、`mondchat:authz:v1:dm:{minAccountId}:{maxAccountId}`（数值升序）、`mondchat:authz:v1:room:{roomId}:{accountId}`。只缓存允许态 `"1"`，绝不缓存拒绝态；TTL 默认 30s±10%（27–33s），命中不续期。
+  - JWT 发送 DM 时，认证入口查 `account:{me}:active`，发送授权在校验 `id != senderId` 后 `MGET [account:{peer}:active, dm:{min}:{max}]`；群聊发送、群历史与群已读在 PG 事务外统一复用 `room:{roomId}:{accountId}` 缓存。热路径原生 `GET`/`MGET` 零 Lua、落库前 0 次授权 PG 读。
+  - 冷路径与防 Stale-Set：先用单次 Lua 原子 All-or-Nothing 抢 Lease（`L:<uuid>`，默认 5s；任一键被占则不占新 Lease，防多键死锁），未抢到时做有界抖动自旋（默认最多 3 轮，每轮 `15ms + random(0..15ms)`）后仍未果则无 Lease 直查 PG 单 SQL；PG 放行后 Lua 校验 Lease 仍属自己才写入 `"1"`，PG 拒绝则立即释放自身 Lease。
+  - 写后失效在 PG `afterCommit` 同步执行 `DEL`（异常只记 warn，不把已提交 2xx 变 500）：拉黑/取消拉黑/删好友删 `dm:{min}:{max}`；退群/踢人删 `room:{roomId}:{accountId}`；注销真人/删 agent 删整棵 `accountIds` 树的 `account:{id}:active`；加好友/入群/拉人不删。Redis 任意故障自动降级回源 PG 单 SQL（`dmSendAuthz`/`roomSendAuthz`），保持私聊错误码优先级不变：调用方不存在（`401`）→ 调用方冻结（`403 account_frozen`）→ 给自己发私聊（`400`）→ 对端不存在（`404`）→ 双向拉黑（`403 blocked`）→ 非好友（`403 not_friend`）→ 对端冻结（`403 account_frozen`，置于拉黑与非好友之后防止探测）。
+- 冻结账号在认证入口即被拦截（无法登录、换会话、发消息、读历史、上报已读或注销），一律回 `403 account_frozen`。
 - `client_message_id` 只用于 Redis 短期防重，PG 无唯一约束；重复返回冲突，不重复入库。
 - `message_id` 是数据库身份；`conv_seq` 是会话内严格可见顺序。
 - 发送可带可选 `reply_to_message_id`（十进制字符串）。只接受本会话内、当前账号可见的消息；不存在、跨会话或早于 `visibility_start_seq` 一律回 `400 invalid_reply`，不能借引用越权读取。
@@ -35,7 +39,7 @@
 
 未读快照只提供状态，不负责补齐整段消息历史。
 
-私聊历史与已读保持 V1 语义：删除好友或拉黑后，双方仍可读取既有会话并上报已读清角标；发送消息仍按当前好友与拉黑关系校验。群历史与已读要求当前有效成员。
+私聊历史与已读保持既有可见语义：删除好友、拉黑或对端被冻结后，正常用户仍可读取既有会话并上报已读清角标；发送消息仍按当前好友、拉黑与对端状态校验。群历史与已读要求当前有效成员。
 
 ## 完整 ConversationState
 
@@ -74,7 +78,7 @@ sender_id != 当前 account_id
 {"read_seq":"328","read_message_id":"91003"}
 ```
 
-Biz 校验当前用户仍有可见权限、消息属于该会话、`read_seq` 与消息匹配且消息在可见范围内。执行 `read_seq = max(old_read_seq, candidate_read_seq)`，返回完整 `ConversationState`。冻结账号可上报自己的已读。
+Biz 校验当前用户仍有可见权限、消息属于该会话、`read_seq` 与消息匹配且消息在可见范围内。执行 `read_seq = max(old_read_seq, candidate_read_seq)`，返回完整 `ConversationState`。冻结账号自身在认证入口即被拦截；正常用户仍可对与冻结好友的既有私聊上报已读。
 
 无 body 的旧调用仅在开发期兼容：它把 `read_seq` 推进到全局 `last_seq`，`latest_read_message_id` 可能指向更旧的可见消息，两者不要求对应。该字段不进入 Web 协议；上线前清理库，正式调用只使用带请求体的新契约。
 

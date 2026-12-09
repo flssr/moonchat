@@ -44,11 +44,11 @@ class ApiException implements Exception {
       case 'forbidden':
         return '这个动作当前账号没有权限';
       case 'account_frozen':
-        return '账号已冻结，暂时不能写入';
+        return '当前账号或对方账号已冻结，暂时无法登录或发送消息';
       case 'not_friend':
         return '只有好友之间才能私聊';
       case 'blocked':
-        return '对方已拒收你的消息或申请';
+        return '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请';
       case 'blocklist_full':
         return '黑名单最多 100 人';
       case 'room_full':

@@ -256,13 +256,16 @@ class AccountDeletionApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 冻结账号仍可注销() throws Exception {
+    void 冻结账号不能注销() throws Exception {
         Caller me = newCaller();
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", me.accountId());
+        freezeAccount(me.accountId());
 
-        deleteAccount(me.token(), "secret123").andExpect(status().isNoContent());
+        deleteAccount(me.token(), "secret123")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
 
-        assertAccountRowsAbsent(me.accountId());
+        assertThat(jdbc.queryForObject("select count(*) from account where id = ?", Long.class, me.accountId()))
+                .isEqualTo(1);
     }
 
     private Caller callerWithEmail(String email) throws Exception {

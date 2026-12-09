@@ -39,8 +39,8 @@ public interface AccountService {
     /** #20 登录 JWT 滑动续期。 */
     AccountResponses.TokenResponse refresh(CurrentAccount me);
 
-    /** 认证入口统一确认账号仍存在；硬删后旧 JWT 与账号密钥都不能再进业务层。 */
-    void requireExists(long accountId);
+    /** 认证入口统一确认账号存在且未冻结；硬删回 `unauthenticated`，冻结回 `account_frozen`。 */
+    void requireActive(long accountId);
 
     /** 注销真人账号：校验密码、拒绝群主、级联清理名下 agent 与 PG 关联数据。 */
     void deleteMe(CurrentAccount me, AccountRequests.DeleteAccountRequest request);

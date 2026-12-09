@@ -67,4 +67,27 @@ class LoginApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.field").value("email"));
     }
+
+    @Test
+    void 冻结账号登录回account_frozen但密码错仍回未认证() throws Exception {
+        String email = uniqueEmail();
+        long accountId = ((Number) JsonPath.read(register(email, "secret123", "冻结人"), "$.account_id")).longValue();
+        freezeAccount(accountId);
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"wrong-pass"}
+                                """.formatted(email)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("unauthenticated"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"secret123"}
+                                """.formatted(email)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
+    }
 }

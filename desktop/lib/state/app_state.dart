@@ -316,6 +316,11 @@ class AppState extends ChangeNotifier {
         if (roomId != null) {
           unawaited(loadRoomMemberCount(roomId));
         }
+      } else if (key.startsWith('dm:')) {
+        final int? peerId = int.tryParse(key.substring('dm:'.length));
+        if (peerId != null && peerOnlineOf(peerId) != null) {
+          unawaited(refreshRelations());
+        }
       }
     }
     notifyListeners();
@@ -377,9 +382,17 @@ class AppState extends ChangeNotifier {
     }
     windowFocused = value;
     final String? key = activeConversationKey;
-    if (value && key != null && unreadFor(key) > 0) {
-      unawaited(_catchUpToLatest(key));
-      _scheduleReadReport(key);
+    if (value && key != null) {
+      if (unreadFor(key) > 0) {
+        unawaited(_catchUpToLatest(key));
+        _scheduleReadReport(key);
+      }
+      if (key.startsWith('dm:')) {
+        final int? peerId = int.tryParse(key.substring('dm:'.length));
+        if (peerId != null && peerOnlineOf(peerId) != null) {
+          unawaited(refreshRelations());
+        }
+      }
     }
     notifyListeners();
   }
@@ -533,6 +546,20 @@ class AppState extends ChangeNotifier {
 
   int? roomMemberCountOf(int roomId) =>
       _roomMemberCounts[roomId] ?? _members[roomId]?.total;
+
+  /// 私聊好友在线状态（来自 `GET /api/friendships` 的 `online` 字段）；
+  /// 非好友、已删好友或已拉黑对象返回 `null`，界面不显示在线灯。
+  bool? peerOnlineOf(int accountId) {
+    if (_blocked.contains(accountId)) {
+      return null;
+    }
+    for (final Friendship f in friends) {
+      if (f.peerAccountId == accountId) {
+        return f.online;
+      }
+    }
+    return null;
+  }
 
   Profile? profileOf(int accountId) => _profiles[accountId];
 
@@ -1926,7 +1953,8 @@ class AppState extends ChangeNotifier {
     for (int i = 0; i < a.length; i++) {
       if (a[i].peerAccountId != b[i].peerAccountId ||
           a[i].displayName != b[i].displayName ||
-          a[i].avatar != b[i].avatar) {
+          a[i].avatar != b[i].avatar ||
+          a[i].online != b[i].online) {
         return false;
       }
     }
@@ -2188,7 +2216,7 @@ class AppState extends ChangeNotifier {
     await refreshAll();
   }
 
-  /// 删除好友并拉黑：被删的一方无法再主动加回来（后端拉黑拦截好友申请）。
+  /// 删除好友并拉黑：双方均不能再发起好友申请或私聊（后端拉黑对称拦截）。
   Future<void> deleteFriendAndBlock(int peerAccountId) async {
     await api.deleteFriend(token: loginToken!, peerAccountId: peerAccountId);
     try {
@@ -2274,7 +2302,8 @@ class AppState extends ChangeNotifier {
     if (!opened && draftFor(key).trim().isEmpty) {
       return;
     }
-    if (!friends.any((Friendship f) => f.peerAccountId == conv.targetId)) {
+    if (_blocked.contains(conv.targetId) ||
+        !friends.any((Friendship f) => f.peerAccountId == conv.targetId)) {
       return;
     }
     final DateTime now = _now();

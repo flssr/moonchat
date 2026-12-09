@@ -17,7 +17,8 @@ PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-di
 | 好友、群、成员、黑名单 | PG `friendship` / `room_*` / `blocklist` |
 | 消息、会话高水位、已读与可见范围 | PG `message` / `conversation` / `account_conversation_state` |
 | 连接路由与账号索引 | Redis，可随连接 TTL 过期，不是业务状态 |
-| 限流计数 | Biz Redis DB0，与 Dispatch 路由共用逻辑库；key 前缀隔离 |
+| 限流计数与去重 | Biz Redis DB0，与 Dispatch 路由共用逻辑库；key 前缀隔离 |
+| 鉴权与授权正向缓存 | Biz Redis DB0（`mondchat:authz:v1:*`），PG 派生层（Lease + Lua + 30s±10% TTL），不是业务真相 |
 
 ## 不变量
 

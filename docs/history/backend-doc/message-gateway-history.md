@@ -16,6 +16,22 @@
 <原因>：...
 ```
 
+### 鉴权与授权接入 Redis 正向缓存（Lease + Lua + 有界抖动自旋）
+
+2026-12-09 00:57 CST   [2026-12-08 16:57 UTC]
+
+决策：新增 `AuthzCacheProperties`（`mondchat.authz-cache.*`）、`AuthzKeys` 与 `AuthzCache`，以三组独立正向键（`account:{id}:active`、`dm:{min}:{max}`、`room:{roomId}:{accountId}`）覆盖 JWT 认证入口、DM/群发送授权以及群历史/已读授权（全部置于 PG 事务外）。热路径用原生 `GET`/`MGET` 零 Lua 放行；冷路径先原子 All-or-Nothing 抢 Lease（5s）再回源 PG 单 SQL，竞争方按 `15ms + random(0..15ms)` 最多自旋 3 轮后有界回退 PG；PG 放行按 Lease token 条件提交 `"1"`（TTL 30s±10%，hit 不续期），拒绝则立即释放 Lease。拉黑/取消拉黑/删好友/退群/踢人/注销/删 agent 在 PG `afterCommit` 同步 `DEL`，Redis 故障只记 warn 并回退 PG。未来管理员冻结/解冻复用 `AuthzCache.evictAccountAfterCommit`。
+
+原因：账号冻结改为全拦截语义后，允许态与三组独立键严格 1:1 对应且无需冻结扇出；Lease + Lua 条件提交从协议层堵死「读 PG 允许 → 写提交 DEL → 慢读回填」长达整个 TTL 的 Stale-Set 脏写窗口，All-or-Nothing 抢锁避免多键死锁，有界自旋防止冷启动击穿与 DENY 风暴耗尽工作线程。本机 Testcontainers 同口径 200 次串行发送实测：DM 单请求总 SELECT 从 7（单 SQL 为 4）压至 2（认证与授权 0 次 PG 读），p50 从 16.00ms 降至 9.98ms，p99 从 23.45ms 降至 16.36ms，单线程 QPS 从 61.8 升至 97.8（PG 读 QPS 降 54.8%）；群聊总 SELECT 从 7（单 SQL 为 5）压至 3，p50 从 11.91ms 降至 9.09ms，p99 从 24.53ms 降至 16.75ms（PG 读 QPS 降 44.2%）；Redis `used_memory` 仅增约 108KB（1.11MB → 1.21MB）。
+
+### 禁止向冻结账号发私聊并固定对端冻结校验顺序
+
+2026-12-09 00:45 CST   [2026-12-08 16:45 UTC]
+
+决策：`dmSendAuthz` 将 `peer_exists` 升级为查询 `peer_status`，在 `MessageServiceImpl.authorize` 的 DM 路径禁止向冻结好友发送私聊并复用 `403 account_frozen`；错误码优先级固定在双向拉黑（`blocked`）与非好友（`not_friend`）之后。正常用户仍可读取与冻结好友的既有历史与上报已读；群内某成员被冻结不影响其他正常成员发言。桌面端 `account_frozen` 提示同步为「当前账号或对方账号已冻结，暂时无法登录或发送消息」且严禁触发自动登出。
+
+原因：账号已冻结时继续接收私聊不符合封禁语义；将对端冻结校验置于拉黑与非好友之后，防止陌生人借私聊发送接口探测任意账号的冻结状态；复用 `account_frozen` 不增加新错误码，且因为正常用户也可能触发该错误码，客户端绝不能据此误踢发送方下线。
+
 ### 消息引用改为结构化 reply_to_message_id
 
 2026-12-08 23:05 CST   [2026-12-08 15:05 UTC]
@@ -23,6 +39,14 @@
 决策：`message` 增加可空 `reply_to_message_id`（V11），发送入口接受十进制字符串，只允许本会话内、当前账号 `visibility_start_seq` 之后可见的消息，失败统一回 `400 invalid_reply`。引用摘要不落库：发送响应、历史、快照与 `MessageCreated` 都带 `reply_to = {message_id, sender_id, text}`，读取时按每个账号的可见范围现算并截到 80 字；实时事件按接收人分流，看不到原文的人拿到 `reply_to = null`。
 
 原因：把 `@昵称` 拼在正文里既无法让接收端知道回复的是哪条，也无法在刷新和历史里恢复关系。只存 id、摘要现算，避免原文被复制后绕过 `visibility_start_seq`；实时 payload 按账号区分，才守得住“不能借引用越权读取”的边界。
+
+### 私聊与群发送授权合并为单条 PG 查询
+
+2026-12-08 01:13 CST   [2026-12-07 17:13 UTC]
+
+决策：`ConversationMapper` 新增 `dmSendAuthz` 与 `roomSendAuthz` 两条单行投影 SQL，把 `MessageServiceImpl.authorize` 原先的 4 次（私聊）与 3 次（群聊）PG 点查各合并为 1 次查询，同时在 `accessibleConversation` 的群路径复用 `roomSendAuthz`（跳过冻结拦截）。所有错误码与优先级保持不变。
+
+原因：此前每次发送消息在进入写事务前需多次往返 PG；合并后私聊单次发送总 SELECT 从 7 降至 4（授权读降幅 75%，压测 PG 读 QPS 降约 36.6%），群聊总 SELECT 从 7 降至 5（授权读降幅 66.7%，PG 读 QPS 降约 31.4%）。本机 Docker 同口径测量（200 次串行发送）显示单发延迟主要受写事务提交主导（p50 约 12–15ms，Redis `used_memory` 约 1.11MB），后续是否引入 Redis 授权缓存需结合线上指标与拉黑失效窗口再决定。
 
 ### Jadekaninchen：唤醒提示词瘦身
 

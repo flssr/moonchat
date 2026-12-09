@@ -86,6 +86,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '注册并登录': 'Register and sign in',
     '注册成功，请再登录一次': 'Registered. Please sign in again.',
     // 消息
+    '在线': 'Online',
+    '离线': 'Offline',
     '成员': 'Members',
     '发送': 'Send',
     '发送中…': 'Sending…',
@@ -277,10 +279,12 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '被引用的消息不可见，请重新选择': 'The quoted message is not visible; choose another.',
     '群主不能退群（V1 没有转让）': 'The owner cannot leave (no transfer in V1)',
     '有一项输入不合法，请检查后重试': 'One field is invalid; check and retry.',
-    '账号已冻结，暂时不能写入': 'Account frozen; cannot write now.',
+    '当前账号或对方账号已冻结，暂时无法登录或发送消息':
+        'This account or the recipient is frozen; signing in or sending messages is unavailable right now.',
     '这个动作当前账号没有权限': "This account can't do that.",
     '只有好友之间才能私聊': 'Only friends can DM.',
-    '对方已拒收你的消息或申请': "They're not accepting your messages or requests.",
+    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请':
+        "You have blocked them or been blocked; you can't send messages or requests right now.",
     '连接已断开，正在重连，请稍后再试': 'Connection lost; reconnecting. Try again shortly.',
     '当前账号没有发言权限': "This account can't send messages.",
     '登录状态已过期，正在重新连接': 'Sign-in expired; reconnecting.',
@@ -393,6 +397,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '注册并登录': '登録してログイン',
     '注册成功，请再登录一次': '登録しました。もう一度ログインしてください',
     // メッセージ
+    '在线': 'オンライン',
+    '离线': 'オフライン',
     '成员': 'メンバー',
     '发送': '送信',
     '发送中…': '送信中…',
@@ -576,10 +582,12 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '被引用的消息不可见，请重新选择': '引用元のメッセージは表示できません。選び直してください。',
     '群主不能退群（V1 没有转让）': 'オーナーは退出できません（V1に譲渡なし）',
     '有一项输入不合法，请检查后重试': '入力の一部が不正です。確認して再試行。',
-    '账号已冻结，暂时不能写入': 'アカウントが凍結されています。書き込み不可。',
+    '当前账号或对方账号已冻结，暂时无法登录或发送消息':
+        'このアカウントまたは相手のアカウントは凍結されているため、現在ログインやメッセージ送信はできません',
     '这个动作当前账号没有权限': 'このアカウントには権限がありません',
     '只有好友之间才能私聊': '友達同士のみDM可能',
-    '对方已拒收你的消息或申请': '相手はあなたのメッセージや申請を受け付けていません',
+    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请':
+        '相手をブロックしているか、ブロックされているため、現在メッセージや申請を送信できません',
     '连接已断开，正在重连，请稍后再试': '接続が切れました。再接続中です。しばらくしてから再試行してください。',
     '当前账号没有发言权限': 'このアカウントには送信権限がありません',
     '登录状态已过期，正在重新连接': 'ログインの有効期限が切れました。再接続中です。',
@@ -692,6 +700,8 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '注册并登录': 'Registrieren und anmelden',
     '注册成功，请再登录一次': 'Registriert. Bitte erneut anmelden.',
     // Nachrichten
+    '在线': 'Online',
+    '离线': 'Offline',
     '成员': 'Mitglieder',
     '发送': 'Senden',
     '发送中…': 'Wird gesendet…',
@@ -885,11 +895,12 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群主不能退群（V1 没有转让）':
         'Der Inhaber kann nicht austreten (keine Übertragung in V1)',
     '有一项输入不合法，请检查后重试': 'Ein Feld ist ungültig; prüfen und erneut versuchen.',
-    '账号已冻结，暂时不能写入': 'Konto eingefroren; Schreiben nicht möglich.',
+    '当前账号或对方账号已冻结，暂时无法登录或发送消息':
+        'Dieses Konto oder das Konto der anderen Person ist eingefroren; Anmeldung oder Nachrichtenversand ist derzeit nicht möglich.',
     '这个动作当前账号没有权限': 'Dieses Konto hat keine Berechtigung.',
     '只有好友之间才能私聊': 'Nur Freunde können DMs senden.',
-    '对方已拒收你的消息或申请':
-        'Die Person nimmt deine Nachrichten oder Anfragen nicht an.',
+    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请':
+        'Du hast diese Person blockiert oder wurdest blockiert und kannst derzeit keine Nachrichten oder Anfragen senden.',
     '连接已断开，正在重连，请稍后再试': 'Verbindung getrennt; Neuverbindung läuft. Bitte später erneut versuchen.',
     '当前账号没有发言权限': 'Dieses Konto darf keine Nachrichten senden.',
     '登录状态已过期，正在重新连接': 'Anmeldung abgelaufen; Neuverbindung läuft.',

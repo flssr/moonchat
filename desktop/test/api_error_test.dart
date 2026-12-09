@@ -35,5 +35,14 @@ void main() {
         );
       }
     }
+    expect(
+      ApiException(code: 'account_frozen').displayText,
+      '当前账号或对方账号已冻结，暂时无法登录或发送消息',
+    );
+    expect(
+      ApiException(code: 'blocked').displayText,
+      '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请',
+    );
+    expect(ApiException(code: 'account_frozen').isUnauthenticated, isFalse);
   });
 }

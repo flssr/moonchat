@@ -33,7 +33,9 @@ services:
   redis:
     <<: *service
     image: redis:8.0.3-alpine
-    mem_limit: 96m
+    # 留出 64m 余量给 jemalloc 碎片与连接缓冲；禁 allkeys-lru，避免淘汰 Dispatch 路由 key。
+    command: ["redis-server", "--maxmemory", "192mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 256m
     volumes:
       - redis-data:/data
     healthcheck:

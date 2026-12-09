@@ -9,7 +9,7 @@
 | 容器 | 宿主端口 | 用途 |
 | --- | --- | --- |
 | `postgres` | 无 | 业务与消息真相 |
-| `redis` | 无 | 路由/账号索引与 Biz 限流；同用 DB0，key 前缀隔离 |
+| `redis` | 无 | 路由/账号索引与 Biz 限流；同用 DB0，key 前缀隔离；`mem_limit: 256m`，`--maxmemory 192mb --maxmemory-policy noeviction` |
 | `mondchat-biz` | `127.0.0.1:8080` | Spring MVC REST、PG、提交后通知 |
 | `mondchat-dispatch` | `127.0.0.1:10510` | WS 接入；gRPC `10511` 仅在 Compose 内网 |
 
@@ -34,7 +34,7 @@
 | `MONDCHAT_DISPATCH_IMAGE` | Dispatch 镜像全名 |
 | `MONDCHAT_DISPATCH_GATEWAY_URL` | 客户端入口，例如 `wss://api.mondchat.com/im` |
 
-Compose 为 Biz 配置 `MONDCHAT_DISPATCH_TARGETS=mondchat-dispatch:10511`，与 Dispatch 路由中的 `grpc_target` 完全一致。Biz 与 Dispatch 必须使用同一个 Redis 逻辑库（DB0）才能查到路由；路由、限流与去重 key 前缀不同，互不覆盖。
+Compose 为 Biz 配置 `MONDCHAT_DISPATCH_TARGETS=mondchat-dispatch:10511`，与 Dispatch 路由中的 `grpc_target` 完全一致。Biz 与 Dispatch 必须使用同一个 Redis 逻辑库（DB0）才能查到路由；路由、限流、去重与授权正向缓存（`mondchat:authz:v1:*`）key 前缀不同，互不覆盖。
 
 ## OpenResty
 

@@ -8,6 +8,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import im.mondchat.biz.service.authz.AuthzKeys;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -40,6 +42,15 @@ abstract class ApiTestSupport {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    private StringRedisTemplate authzRedis;
+
+    /** 模拟未来管理员冻结动作：改库并同步清理该账号的授权缓存键。 */
+    void freezeAccount(long accountId) {
+        jdbc.update("update account_info set status = 'frozen' where account_id = ?", accountId);
+        authzRedis.delete(AuthzKeys.accountActive(accountId));
+    }
 
     @DynamicPropertySource
     static void stackProperties(DynamicPropertyRegistry registry) {

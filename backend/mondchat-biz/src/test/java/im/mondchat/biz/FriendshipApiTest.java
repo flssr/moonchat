@@ -7,15 +7,24 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
 /** #8–#11 好友四条：申请 → 同意 → 双方列表出现；拒绝与删除都是 tombstone，复用原行。 */
 class FriendshipApiTest extends ApiTestSupport {
+
+    @Autowired
+    StringRedisTemplate redis;
 
     @Test
     void 申请后出现在对方待处理里而我的待处理是空的() throws Exception {
@@ -193,7 +202,7 @@ class FriendshipApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 被对方拉黑后申请好友回blocked() throws Exception {
+    void 任一方拉黑后双方申请好友都回blocked() throws Exception {
         Caller a = newCaller();
         Caller b = newCaller();
         mockMvc.perform(post("/api/blocklist")
@@ -213,7 +222,20 @@ class FriendshipApiTest extends ApiTestSupport {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("blocked"));
 
-        // 反方向不拦：拉黑方主动申请仍然允许（拉黑不解除好友关系）
+        // 拉黑方主动申请同样被拦：黑名单对称切断通信
+        mockMvc.perform(post("/api/friendships")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"peer_account_id":%d}
+                                """.formatted(a.accountId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("blocked"));
+
+        // 取消拉黑后申请恢复
+        mockMvc.perform(delete("/api/blocklist/" + a.accountId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
+                .andExpect(status().isNoContent());
         requestFriend(b, a.accountId());
     }
 
@@ -272,7 +294,7 @@ class FriendshipApiTest extends ApiTestSupport {
         Caller b = newCaller();
         requestFriend(a, b.accountId());
 
-        jdbc.update("update account_info set status = 'frozen' where account_id = ?", b.accountId());
+        freezeAccount(b.accountId());
         mockMvc.perform(post("/api/friendships/" + a.accountId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(b.token()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -393,6 +415,107 @@ class FriendshipApiTest extends ApiTestSupport {
                 where account_id = ? and peer_account_id = ? and deleted_at is null
                 """, Long.class, Math.min(from.accountId(), peer.accountId()),
                 Math.max(from.accountId(), peer.accountId()))).isEqualTo(1);
+    }
+
+    @Test
+    void 好友列表带在线状态且拉黑冻结待处理与非法路由均回false() throws Exception {
+        Caller me = newCaller();
+        Caller onlineFriend = newCaller();
+        Caller offlineFriend = newCaller();
+        Caller blockedByMe = newCaller();
+        Caller blockedMe = newCaller();
+        Caller frozenFriend = newCaller();
+        Caller pendingPeer = newCaller();
+        Caller badTargetFriend = newCaller();
+
+        for (Caller friend : List.of(onlineFriend, offlineFriend, blockedByMe, blockedMe, frozenFriend,
+                badTargetFriend)) {
+            requestFriend(me, friend.accountId());
+            acceptFriend(friend, me.accountId());
+        }
+        requestFriend(pendingPeer, me.accountId());
+
+        mockMvc.perform(post("/api/blocklist")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"account_id\":" + blockedByMe.accountId() + "}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/blocklist")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(blockedMe.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"account_id\":" + me.accountId() + "}"))
+                .andExpect(status().isCreated());
+        freezeAccount(frozenFriend.accountId());
+
+        String connOnline = registerRoute(onlineFriend.accountId(), "node-1", "localhost:10511");
+        String connBlockedByMe = registerRoute(blockedByMe.accountId(), "node-1", "localhost:10511");
+        String connBlockedMe = registerRoute(blockedMe.accountId(), "node-1", "localhost:10511");
+        String connFrozen = registerRoute(frozenFriend.accountId(), "node-1", "localhost:10511");
+        String connPending = registerRoute(pendingPeer.accountId(), "node-1", "localhost:10511");
+        String connBadTarget = registerRoute(badTargetFriend.accountId(), "node-x", "unknown:10511");
+
+        try {
+            Map<Long, Boolean> onlineMap = friendshipOnlineMap(me.token(), "accepted");
+            assertThat(onlineMap.get(onlineFriend.accountId())).isTrue();
+            assertThat(onlineMap.get(offlineFriend.accountId())).isFalse();
+            assertThat(onlineMap.get(blockedByMe.accountId())).isFalse();
+            assertThat(onlineMap.get(blockedMe.accountId())).isFalse();
+            assertThat(onlineMap.get(frozenFriend.accountId())).isFalse();
+            assertThat(onlineMap.get(badTargetFriend.accountId())).isFalse();
+
+            // 待处理申请不是好友，即使在线也必须回 false
+            Map<Long, Boolean> pendingMap = friendshipOnlineMap(me.token(), "pending");
+            assertThat(pendingMap.get(pendingPeer.accountId())).isFalse();
+
+            // 断连清理路由后立即变离线
+            cleanupRoute(onlineFriend.accountId(), connOnline);
+            assertThat(friendshipOnlineMap(me.token(), "accepted").get(onlineFriend.accountId())).isFalse();
+
+            // 取消拉黑后恢复显示在线
+            mockMvc.perform(delete("/api/blocklist/" + blockedByMe.accountId())
+                            .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                    .andExpect(status().isNoContent());
+            assertThat(friendshipOnlineMap(me.token(), "accepted").get(blockedByMe.accountId())).isTrue();
+        } finally {
+            cleanupRoute(onlineFriend.accountId(), connOnline);
+            cleanupRoute(blockedByMe.accountId(), connBlockedByMe);
+            cleanupRoute(blockedMe.accountId(), connBlockedMe);
+            cleanupRoute(frozenFriend.accountId(), connFrozen);
+            cleanupRoute(pendingPeer.accountId(), connPending);
+            cleanupRoute(badTargetFriend.accountId(), connBadTarget);
+        }
+    }
+
+    private Map<Long, Boolean> friendshipOnlineMap(String token, String status) throws Exception {
+        String body = mockMvc.perform(get("/api/friendships?status=" + status)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Map<String, Object>> items = JsonPath.read(body, "$.items");
+        Map<Long, Boolean> result = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> item : items) {
+            result.put(((Number) item.get("peer_account_id")).longValue(), (Boolean) item.get("online"));
+        }
+        return result;
+    }
+
+    private String registerRoute(long accountId, String nodeId, String grpcTarget) {
+        String connectionId = UUID.randomUUID().toString();
+        String routeKey = "mondchat:route:" + connectionId;
+        String accountKey = "mondchat:account:" + accountId;
+        redis.opsForHash().putAll(routeKey, Map.of(
+                "account_id", Long.toString(accountId),
+                "node_id", nodeId,
+                "grpc_target", grpcTarget));
+        redis.expire(routeKey, Duration.ofSeconds(60));
+        redis.opsForSet().add(accountKey, connectionId);
+        redis.expire(accountKey, Duration.ofSeconds(60));
+        return connectionId;
+    }
+
+    private void cleanupRoute(long accountId, String connectionId) {
+        redis.delete("mondchat:route:" + connectionId);
+        redis.opsForSet().remove("mondchat:account:" + accountId, connectionId);
     }
 
     private void requestFriend(Caller from, long peerAccountId) throws Exception {

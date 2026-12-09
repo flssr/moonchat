@@ -16,7 +16,7 @@ public final class FriendshipResponses {
 
     @Schema(name = "FriendshipItem")
     public record Item(long peerAccountId, String displayName, String avatar, String status,
-            boolean incoming, Instant requestedAt) {
+            boolean incoming, Instant requestedAt, boolean online) {
     }
 
     @Schema(name = "FriendshipListResponse")

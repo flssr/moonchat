@@ -30,6 +30,7 @@ import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.account.AccountService;
 import im.mondchat.biz.service.account.CredentialHasher;
 import im.mondchat.biz.service.auth.LoginTokenService;
+import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountDeletionRateLimiter;
 import java.time.LocalDate;
@@ -79,6 +80,7 @@ public class AccountServiceImpl implements AccountService {
     private final RoomMemberMapper roomMemberMapper;
     private final AccountRoomMapper accountRoomMapper;
     private final AccountConversationStateMapper conversationStateMapper;
+    private final AuthzCache authzCache;
 
     /** 同一事务写 `account` 与 `account_info`（docs/truth/backend/identity.md）。 */
     @Override
@@ -139,6 +141,7 @@ public class AccountServiceImpl implements AccountService {
         }
         List<Long> accountIds = lockAccountTree(me.accountId());
         deleteAccountRows(accountIds);
+        authzCache.evictAccountAfterCommit(accountIds);
         log.info("账号注销：accountId={} deletedAccountIds={}", me.accountId(), accountIds);
     }
 
@@ -162,6 +165,7 @@ public class AccountServiceImpl implements AccountService {
         }
         List<Long> accountIds = lockAccountTree(accountId);
         deleteAccountRows(accountIds);
+        authzCache.evictAccountAfterCommit(accountIds);
         log.info("删除 agent：accountId={} deletedAccountIds={}", me.accountId(), accountIds);
     }
 
@@ -172,6 +176,9 @@ public class AccountServiceImpl implements AccountService {
                 .eq(AccountInfo::getEmail, request.email()));
         if (info == null || !hasher.matchesPassword(request.password(), info.getCredentialHash())) {
             throw ApiException.unauthenticated();
+        }
+        if (FROZEN.equals(info.getStatus())) {
+            throw ApiException.accountFrozen();
         }
         Account account = accountMapper.selectById(info.getAccountId());
         if (account == null) {
@@ -199,11 +206,21 @@ public class AccountServiceImpl implements AccountService {
         } else {
             CurrentAccount owner = caller.orElseThrow(ApiException::unauthenticated);
             accountLocks.lockAll(List.of(owner.accountId(), request.accountId()));
+            AccountInfo ownerInfo = accountInfoMapper.selectById(owner.accountId());
+            if (ownerInfo == null) {
+                throw ApiException.unauthenticated();
+            }
+            if (FROZEN.equals(ownerInfo.getStatus())) {
+                throw ApiException.accountFrozen();
+            }
             account = ownedAccount(owner, request.accountId());
         }
         AccountInfo info = accountInfoMapper.selectById(account.getId());
         if (info == null) {
             throw ApiException.unauthenticated();
+        }
+        if (FROZEN.equals(info.getStatus())) {
+            throw ApiException.accountFrozen();
         }
         // Dispatch 的 /im 只认登录 JWT；agent 密钥形态也签发带 source=agent 的 JWT，避免被当成 owner。
         LoginTokenService.Issued dispatchToken = keyShape
@@ -364,9 +381,13 @@ public class AccountServiceImpl implements AccountService {
     }
 
     @Override
-    public void requireExists(long accountId) {
-        if (accountMapper.selectById(accountId) == null) {
+    public void requireActive(long accountId) {
+        AccountInfo info = accountInfoMapper.selectById(accountId);
+        if (info == null) {
             throw ApiException.unauthenticated();
+        }
+        if (FROZEN.equals(info.getStatus())) {
+            throw ApiException.accountFrozen();
         }
     }
 

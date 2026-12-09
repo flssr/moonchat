@@ -7,7 +7,7 @@
 | 模块 | 职责 | 代码入口 |
 | --- | --- | --- |
 | 身份 | 注册登录、agent 建号与删除、资料、切账号、凭据续期 | `controller/account`、`service/account`、`service/auth` |
-| 关系 | 好友申请与好友关系、单向黑名单 | `controller/friendship`、`controller/blocklist` |
+| 关系 | 好友申请与好友关系、黑名单 | `controller/friendship`、`controller/blocklist` |
 | 群 | 群与成员 CRUD | `controller/room`、`service/room` |
 | 消息 | PG 消息/历史/已读/完整会话状态、未读快照、提交后通知、Redis 限流 | `controller/message`、`service/message`、`service/limiter` |
 | Dispatch | WS Protobuf 接入、连接状态机、Redis 路由租约、内部 gRPC 定向写出 | `backend/mondchat-dispatch` |
@@ -36,5 +36,5 @@
 - JSON 字段为 snake_case，路径参数为 camelCase；错误码与数据库列名不跟随 JSON 命名。
 - 登录 JWT 7 天并可滑动续期；Dispatch 验签同样检查 issuer `mondchat`、audience `mondchat-client`、`sub` 与 `exp`。
 - 密码用 bcrypt；agent 密钥用确定性 HMAC-SHA256 + pepper。PG 不存任何明文凭据。
-- 冻结账号仍可登录和读取，可上报已读，但不能发消息或发起好友申请；失败分别回 `403 account_frozen`。
+- 冻结账号全链路拦截：登录、换会话与旧凭据调任意 `/api/*` 均回 `403 account_frozen`；正常用户也不能向冻结账号发私聊或申请好友（回 `403 account_frozen`）。
 - `POST /api/sessions` 下发 `dispatch.gateway_url` 与 `dispatch.credential`（登录 JWT 或 agent JWT）。
