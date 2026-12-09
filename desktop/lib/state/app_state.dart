@@ -5,9 +5,11 @@ import 'package:flutter/foundation.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../avatars.dart';
+import '../image_processor.dart';
 import '../session/session_store.dart';
 import '../settings/settings.dart';
 import '../settings/settings_store.dart';
+import '../sticker_cache.dart';
 import '../account_id.dart';
 import '../dispatch/client.dart';
 import '../message_cache.dart';
@@ -108,6 +110,8 @@ class AppState extends ChangeNotifier {
     SessionStore? session,
     MessageNotifier? notifier,
     MessageCacheStore? cache,
+    StickerCacheStore? stickerCache,
+    StickerImageCache? stickerImages,
     DateTime Function()? now,
   })  : api = api ?? ApiClient(),
         dispatch = dispatch ?? createDispatchChannel(),
@@ -115,18 +119,23 @@ class AppState extends ChangeNotifier {
         _session = session ?? createSessionStore(),
         _notifier = notifier ?? const NoopNotifier(),
         _cache = cache ?? const NoopMessageCacheStore(),
+        _stickerCache = stickerCache ?? const NoopStickerCacheStore(),
+        _stickerImages = stickerImages ?? const NoopStickerImageCache(),
         _now = now ?? DateTime.now {
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
     this.api.onUnauthenticated = logout;
     avatars = _store.loadAvatars();
     // 头像/表情图片走同一个 Biz 基地址；token 用闭包读当前值，切号与续期不用再同步。
     MediaSource.bind(this.api.baseUrl, () => loginToken);
+    StickerImageStore.bind(_stickerImages, client: this.api.httpClient);
   }
 
   final ApiClient api;
   final DispatchChannel dispatch;
   final MessageNotifier _notifier;
   final MessageCacheStore _cache;
+  final StickerCacheStore _stickerCache;
+  final StickerImageCache _stickerImages;
   final DateTime Function() _now;
   Timer? _cacheTimer;
 
@@ -241,8 +250,13 @@ class AppState extends ChangeNotifier {
   List<Friendship> pending = const <Friendship>[];
   List<Room> rooms = const <Room>[];
 
-  /// 我的表情包；打开表情面板时刷新，增删后由动作自己重拉。
+  /// 我的表情包；打开表情面板时先渲染本地副本再按 ETag 静默确认，增删即时增量更新。
   List<StickerPack> stickerPacks = const <StickerPack>[];
+  String? _stickerPacksEtag;
+  bool _hasStickerCache = false;
+
+  bool get hasLocalStickerPacks => _hasStickerCache;
+  String? get stickerPacksEtag => _stickerPacksEtag;
 
   final Map<int, Paged<RoomMember>> _members = <int, Paged<RoomMember>>{};
   final Map<int, int> _roomMemberCounts = <int, int>{};
@@ -817,6 +831,7 @@ class AppState extends ChangeNotifier {
       loginExpiresAt = session.loginExpiresAt;
     }
     _restoreCache(accountId);
+    _restoreStickerCache(accountId);
     await refreshAll();
     // 列表只依赖好友/群数据；WS 握手放到后台，别让左侧栏陪着等。
     unawaited(_connectDispatch());
@@ -1874,6 +1889,10 @@ class AppState extends ChangeNotifier {
     pending = const <Friendship>[];
     rooms = const <Room>[];
     stickerPacks = const <StickerPack>[];
+    _stickerPacksEtag = null;
+    _hasStickerCache = false;
+    _stickerCache.clearAll();
+    StickerImageStore.clearAll();
     _members.clear();
     _roomMemberCounts.clear();
     _messages.clear();
@@ -2087,6 +2106,9 @@ class AppState extends ChangeNotifier {
       _historyDone.clear();
       _historyLoading.clear();
       _historyFailed.clear();
+      stickerPacks = const <StickerPack>[];
+      _stickerPacksEtag = null;
+      _hasStickerCache = false;
       _resetNavigation();
       await _openSession(accountId);
       _scheduleLoginRenewal();
@@ -2179,7 +2201,7 @@ class AppState extends ChangeNotifier {
     final Map<int, String> next = Map<int, String>.of(avatars);
     bool changed = false;
     for (final (int accountId, String? key) in entries) {
-      final String? known = key != null && isStoredAvatar(key) ? key : null;
+      final String? known = normalizeAvatarKey(key);
       if (next[accountId] == known) {
         continue;
       }
@@ -2210,29 +2232,51 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 头像上传三步：申请凭证 → 直传 OSS → 把 object_key 落库。失败时由调用方保留本地预览重试。
+  /// 头像上传三步：本地裁切压缩（512×512 WebP）+ SHA-256 → 申请凭证（命中去重则跳过 PUT）→ 确认落库。
+  /// 失败时由调用方保留本地预览重试。
   Future<String> uploadAvatar({
     required Uint8List bytes,
     required String contentType,
+    bool alreadyPrepared = false,
   }) async {
     final Account? current = account;
     final String? token = loginToken;
     if (current == null || token == null) {
       throw ApiException(code: 'unauthenticated', message: 'signed out');
     }
+    final PreparedImage prepared = alreadyPrepared
+        ? PreparedImage(
+            bytes: bytes,
+            contentType: contentType,
+            sha256: sha256Hex(bytes),
+          )
+        : prepareAvatar(bytes, contentType: contentType);
     final UploadTicket ticket = await api.createAvatarUploadTicket(
       token: token,
-      contentType: contentType,
-      sizeBytes: bytes.length,
+      contentType: prepared.contentType,
+      sizeBytes: prepared.bytes.length,
+      contentSha256: prepared.sha256,
     );
-    await api.uploadToUrl(
-      url: ticket.uploadUrl,
-      contentType: contentType,
-      bytes: bytes,
-    );
+    if (!ticket.alreadyExists) {
+      final String? uploadUrl = ticket.uploadUrl;
+      if (uploadUrl == null || uploadUrl.isEmpty) {
+        throw ApiException(
+          code: 'upload_failed',
+          message: 'missing upload_url',
+        );
+      }
+      await api.uploadToUrl(
+        url: uploadUrl,
+        contentType: prepared.contentType,
+        bytes: prepared.bytes,
+      );
+    }
     final String? saved = await api.updateAvatar(
       token: token,
       avatar: ticket.objectKey,
+      contentSha256: prepared.sha256,
+      contentType: prepared.contentType,
+      sizeBytes: prepared.bytes.length,
     );
     if (saved == null) {
       throw ApiException(code: 'upload_failed', message: 'avatar not saved');
@@ -2242,77 +2286,200 @@ class AppState extends ChangeNotifier {
     return saved;
   }
 
-  // —— 表情包 ——
+  // —— 表情包（本地副本 + ETag 懒拉取 + 增删增量更新）——
 
-  /// 打开表情面板时拉一次；失败保留旧列表，由面板显示错误并允许重试。
-  Future<void> loadStickerPacks() async {
+  void _restoreStickerCache(int accountId) {
+    final StickerCacheSnapshot? cached = _stickerCache.load(accountId);
+    if (cached == null) {
+      stickerPacks = const <StickerPack>[];
+      _stickerPacksEtag = null;
+      _hasStickerCache = false;
+      return;
+    }
+    stickerPacks = cached.packs;
+    _stickerPacksEtag = cached.etag;
+    _hasStickerCache = true;
+  }
+
+  /// 打开表情面板前尝试从磁盘恢复当前账号的本地副本；已恢复或已拉取过返回 true。
+  bool primeStickerCache() {
+    if (_hasStickerCache) {
+      return true;
+    }
+    final int? meId = account?.accountId;
+    if (meId == null) {
+      return false;
+    }
+    final StickerCacheSnapshot? cached = _stickerCache.load(meId);
+    if (cached == null) {
+      return false;
+    }
+    stickerPacks = cached.packs;
+    _stickerPacksEtag = cached.etag;
+    _hasStickerCache = true;
+    return true;
+  }
+
+  void _saveStickerCache(int accountId) {
+    _stickerCache.save(
+      accountId,
+      StickerCacheSnapshot(packs: stickerPacks, etag: _stickerPacksEtag),
+    );
+  }
+
+  /// 拉取表情包列表：`force=false` 带 `If-None-Match` 静默校验版本，
+  /// 返回 `false` 表示未变化（不调用 `notifyListeners`，界面不重绘）；`force=true` 强制拉取一次。
+  Future<bool> loadStickerPacks({bool force = false}) async {
     final String? token = loginToken;
-    if (token == null) {
-      return;
+    final int? meId = account?.accountId;
+    if (token == null || meId == null) {
+      return false;
     }
-    final List<StickerPack> packs = await api.stickerPacks(token);
-    if (loginToken != token) {
-      return;
+    final StickerPacksResult result = await api.stickerPacks(
+      token,
+      ifNoneMatch: force ? null : _stickerPacksEtag,
+    );
+    if (loginToken != token || account?.accountId != meId) {
+      return false;
     }
-    stickerPacks = packs;
-    notifyListeners();
+    if (result.notModified) {
+      if (result.etag != null && result.etag != _stickerPacksEtag) {
+        _stickerPacksEtag = result.etag;
+        _saveStickerCache(meId);
+      }
+      return false;
+    }
+    final List<StickerPack> next = result.packs ?? const <StickerPack>[];
+    final bool changed =
+        !_hasStickerCache || !_sameStickerPacks(stickerPacks, next);
+    _stickerPacksEtag = result.etag;
+    stickerPacks = next;
+    _hasStickerCache = true;
+    _saveStickerCache(meId);
+    if (changed) {
+      notifyListeners();
+    }
+    return changed;
   }
 
   Future<StickerPack> createStickerPack(String name) async {
     final String? token = loginToken;
-    if (token == null) {
+    final int? meId = account?.accountId;
+    if (token == null || meId == null) {
       throw ApiException(code: 'unauthenticated', message: 'signed out');
     }
-    final StickerPack pack = await api.createStickerPack(
+    final VersionedResult<StickerPack> created = await api.createStickerPack(
       token: token,
       name: name,
     );
-    await loadStickerPacks();
-    return pack;
+    if (loginToken != token || account?.accountId != meId) {
+      return created.value;
+    }
+    stickerPacks = <StickerPack>[...stickerPacks, created.value];
+    _stickerPacksEtag = created.etag;
+    _hasStickerCache = true;
+    _saveStickerCache(meId);
+    notifyListeners();
+    return created.value;
   }
 
   Future<void> deleteStickerPack(int packId) async {
     final String? token = loginToken;
-    if (token == null) {
+    final int? meId = account?.accountId;
+    if (token == null || meId == null) {
       throw ApiException(code: 'unauthenticated', message: 'signed out');
     }
-    await api.deleteStickerPack(token: token, packId: packId);
-    await loadStickerPacks();
+    final String? etag = await api.deleteStickerPack(
+      token: token,
+      packId: packId,
+    );
+    if (loginToken != token || account?.accountId != meId) {
+      return;
+    }
+    stickerPacks = stickerPacks
+        .where((StickerPack p) => p.packId != packId)
+        .toList(growable: false);
+    _stickerPacksEtag = etag;
+    _hasStickerCache = true;
+    _saveStickerCache(meId);
+    notifyListeners();
   }
 
-  /// 表情上传三步：申请凭证 → 直传 OSS → 确认并落库；成功后重拉列表。
+  /// 表情上传三步：本地压缩（静态缩至 ≤512 WebP，动图原样校验）+ SHA-256 → 凭证（去重跳过 PUT）→ 确认落库；
+  /// 成功后本地即时插入该表情并写入图片磁盘缓存，不再整表重拉。
   Future<Sticker> uploadSticker({
     required int packId,
     required Uint8List bytes,
     required String contentType,
+    bool alreadyPrepared = false,
   }) async {
     final String? token = loginToken;
-    if (token == null) {
+    final int? meId = account?.accountId;
+    if (token == null || meId == null) {
       throw ApiException(code: 'unauthenticated', message: 'signed out');
     }
+    final PreparedImage prepared = alreadyPrepared
+        ? PreparedImage(
+            bytes: bytes,
+            contentType: contentType,
+            sha256: sha256Hex(bytes),
+          )
+        : prepareSticker(bytes, contentType: contentType);
     final UploadTicket ticket = await api.createStickerUploadTicket(
       token: token,
       packId: packId,
-      contentType: contentType,
-      sizeBytes: bytes.length,
+      contentType: prepared.contentType,
+      sizeBytes: prepared.bytes.length,
+      contentSha256: prepared.sha256,
     );
     final String? stickerId = ticket.stickerId;
     if (stickerId == null || stickerId.isEmpty) {
       throw ApiException(code: 'upload_failed', message: 'missing sticker_id');
     }
-    await api.uploadToUrl(
-      url: ticket.uploadUrl,
-      contentType: contentType,
-      bytes: bytes,
-    );
-    final Sticker sticker = await api.addSticker(
+    if (!ticket.alreadyExists) {
+      final String? uploadUrl = ticket.uploadUrl;
+      if (uploadUrl == null || uploadUrl.isEmpty) {
+        throw ApiException(
+          code: 'upload_failed',
+          message: 'missing upload_url',
+        );
+      }
+      await api.uploadToUrl(
+        url: uploadUrl,
+        contentType: prepared.contentType,
+        bytes: prepared.bytes,
+      );
+    }
+    final VersionedResult<Sticker> added = await api.addSticker(
       token: token,
       packId: packId,
       stickerId: stickerId,
       objectKey: ticket.objectKey,
+      contentSha256: prepared.sha256,
+      contentType: prepared.contentType,
+      sizeBytes: prepared.bytes.length,
     );
-    await loadStickerPacks();
-    return sticker;
+    if (loginToken != token || account?.accountId != meId) {
+      return added.value;
+    }
+    StickerImageStore.putCached(added.value.stickerId, prepared.bytes);
+    stickerPacks = stickerPacks
+        .map(
+          (StickerPack p) => p.packId == packId
+              ? StickerPack(
+                  packId: p.packId,
+                  name: p.name,
+                  createdAt: p.createdAt,
+                  stickers: <Sticker>[...p.stickers, added.value],
+                )
+              : p,
+        )
+        .toList(growable: false);
+    _stickerPacksEtag = added.etag;
+    _hasStickerCache = true;
+    _saveStickerCache(meId);
+    notifyListeners();
+    return added.value;
   }
 
   Future<void> deleteSticker({
@@ -2320,11 +2487,57 @@ class AppState extends ChangeNotifier {
     required String stickerId,
   }) async {
     final String? token = loginToken;
-    if (token == null) {
+    final int? meId = account?.accountId;
+    if (token == null || meId == null) {
       throw ApiException(code: 'unauthenticated', message: 'signed out');
     }
-    await api.deleteSticker(token: token, packId: packId, stickerId: stickerId);
-    await loadStickerPacks();
+    final String? etag = await api.deleteSticker(
+      token: token,
+      packId: packId,
+      stickerId: stickerId,
+    );
+    if (loginToken != token || account?.accountId != meId) {
+      return;
+    }
+    stickerPacks = stickerPacks
+        .map(
+          (StickerPack p) => p.packId == packId
+              ? StickerPack(
+                  packId: p.packId,
+                  name: p.name,
+                  createdAt: p.createdAt,
+                  stickers: p.stickers
+                      .where((Sticker s) => s.stickerId != stickerId)
+                      .toList(growable: false),
+                )
+              : p,
+        )
+        .toList(growable: false);
+    _stickerPacksEtag = etag;
+    _hasStickerCache = true;
+    _saveStickerCache(meId);
+    notifyListeners();
+  }
+
+  static bool _sameStickerPacks(List<StickerPack> a, List<StickerPack> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+      if (a[i].packId != b[i].packId ||
+          a[i].name != b[i].name ||
+          a[i].stickers.length != b[i].stickers.length) {
+        return false;
+      }
+      for (int j = 0; j < a[i].stickers.length; j++) {
+        if (a[i].stickers[j].stickerId != b[i].stickers[j].stickerId ||
+            a[i].stickers[j].contentType != b[i].stickers[j].contentType ||
+            a[i].stickers[j].sizeBytes != b[i].stickers[j].sizeBytes) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   Future<CreatedAgent> createAgent(String displayName) async {

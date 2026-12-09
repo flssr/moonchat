@@ -529,28 +529,34 @@ class BlocklistPage {
   final int total;
 }
 
-/// 一次性上传凭证：`uploadUrl` 是预签名 PUT 地址，`objectKey` 上传完成后交给后端落库。
+/// 一次性上传凭证：`alreadyExists` 为 true 时表示内容去重命中，`uploadUrl` 与 `expiresAt` 为 null，
+/// 客户端跳过直传直接确认落库。
 class UploadTicket {
   const UploadTicket({
-    required this.uploadUrl,
     required this.objectKey,
-    required this.expiresAt,
+    this.uploadUrl,
+    this.expiresAt,
     this.stickerId,
+    this.alreadyExists = false,
   });
 
   factory UploadTicket.fromJson(Map<String, dynamic> j) => UploadTicket(
-        uploadUrl: _str(j['upload_url']),
+        uploadUrl: _strOrNull(j['upload_url']),
         objectKey: _str(j['object_key']),
         expiresAt: _date(j['expires_at']),
         stickerId: _strOrNull(j['sticker_id']),
+        alreadyExists: _bool(j['already_exists']),
       );
 
-  final String uploadUrl;
+  final String? uploadUrl;
   final String objectKey;
   final DateTime? expiresAt;
 
   /// 只有表情上传凭证带：客户端确认时原样回传。
   final String? stickerId;
+
+  /// 同内容对象已存在时为 true，客户端无需再次 PUT。
+  final bool alreadyExists;
 }
 
 class Sticker {
@@ -567,6 +573,13 @@ class Sticker {
         sizeBytes: _intOrNull(j['size_bytes']) ?? 0,
         createdAt: _date(j['created_at']),
       );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'sticker_id': stickerId,
+        'content_type': contentType,
+        'size_bytes': sizeBytes,
+        'created_at': createdAt?.toUtc().toIso8601String(),
+      };
 
   final String stickerId;
   final String contentType;
@@ -592,8 +605,37 @@ class StickerPack {
             .toList(growable: false),
       );
 
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'pack_id': packId,
+        'name': name,
+        'created_at': createdAt?.toUtc().toIso8601String(),
+        'stickers':
+            stickers.map((Sticker s) => s.toJson()).toList(growable: false),
+      };
+
   final int packId;
   final String name;
   final DateTime? createdAt;
   final List<Sticker> stickers;
+}
+
+/// 带 ETag 版本信息的表情包列表响应；命中 `304 Not Modified` 时 `packs` 为 null。
+class StickerPacksResult {
+  const StickerPacksResult({
+    required this.notModified,
+    this.packs,
+    this.etag,
+  });
+
+  final bool notModified;
+  final List<StickerPack>? packs;
+  final String? etag;
+}
+
+/// 增删改接口返回的业务值与最新 ETag。
+class VersionedResult<T> {
+  const VersionedResult({required this.value, this.etag});
+
+  final T value;
+  final String? etag;
 }

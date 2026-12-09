@@ -8,6 +8,7 @@ import '../api/api_client.dart';
 import '../api/models.dart';
 import '../avatars.dart';
 import '../i18n/context_tr.dart';
+import '../image_processor.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'constellation.dart';
@@ -101,7 +102,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     }
   }
 
-  /// 选一张本地图片：先按桌面扩展名校验，再走「凭证 → 直传 → 落库」。
+  /// 选一张本地图片：先裁切压缩为 512×512 WebP，再走「凭证 → 直传（去重则跳过）→ 落库」。
   Future<void> _pickUpload() async {
     if (_busy) {
       return;
@@ -116,19 +117,22 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     if (file == null) {
       return;
     }
-    final Uint8List bytes = await file.readAsBytes();
-    final String? type = imageContentTypeForName(file.name);
-    if (type == null || type == 'image/gif') {
+    final Uint8List rawBytes = await file.readAsBytes();
+    final String? rawType = imageContentTypeForName(file.name);
+    if (rawType == null || rawType == 'image/gif') {
       setState(() => _error = '只支持 JPG、PNG、WebP');
       return;
     }
-    if (bytes.length > kAvatarMaxBytes) {
-      setState(() => _error = '头像不能超过 2MB');
+    final PreparedImage prepared;
+    try {
+      prepared = prepareAvatar(rawBytes, contentType: rawType);
+    } on ApiException catch (e) {
+      setState(() => _error = e.displayText);
       return;
     }
     setState(() {
-      _pendingBytes = bytes;
-      _pendingType = type;
+      _pendingBytes = prepared.bytes;
+      _pendingType = prepared.contentType;
       _error = null;
     });
     await _uploadPending();
@@ -148,6 +152,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
       final String saved = await widget.state.uploadAvatar(
         bytes: bytes,
         contentType: type,
+        alreadyPrepared: true,
       );
       if (mounted) {
         setState(() {
@@ -641,7 +646,13 @@ class _AvatarOption extends StatelessWidget {
               color: selected ? p.ink : Colors.transparent,
             ),
           ),
-          child: MoonAvatar(name: name, seed: seed, avatar: avatar, size: 36),
+          child: MoonAvatar(
+            name: name,
+            seed: seed,
+            avatar: avatar,
+            size: 36,
+            preferAsset: true,
+          ),
         ),
       ),
     );

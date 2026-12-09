@@ -51,6 +51,8 @@ Future<void> main() async {
     store: settings,
     session: DesktopSessionStore(),
     cache: DesktopMessageCacheStore(),
+    stickerCache: DesktopStickerCacheStore(),
+    stickerImages: DesktopStickerImageCache(),
     notifier: DesktopNotifier(),
   );
   runApp(

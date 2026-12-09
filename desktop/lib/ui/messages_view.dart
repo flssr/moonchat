@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import '../account_id.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
-import '../avatars.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
 import '../stickers.dart';
@@ -2080,23 +2079,14 @@ class _HoverBubbleState extends State<_HoverBubble> {
     );
   }
 
-  /// 表情图片走 Biz 代理，带当前登录 token；加载失败只在这条气泡里降级成文字。
+  /// 表情图片优先读本地磁盘缓存，未命中走 Biz 鉴权代理并落盘；加载失败只在这条气泡里降级成文字。
   Widget _sticker(BuildContext context, String stickerId) {
-    if (!MediaSource.configured) {
-      return Text(
-        context.tr('表情加载失败'),
-        style: TextStyle(fontSize: 11.5, color: context.moon.ink3),
-      );
-    }
-    return Image.network(
-      MediaSource.stickerUrl(stickerId).toString(),
-      headers: MediaSource.headers,
-      width: 120,
-      height: 120,
-      fit: BoxFit.contain,
-      errorBuilder: (BuildContext _, Object _, StackTrace? _) => Text(
-        context.tr('表情加载失败'),
-        style: TextStyle(fontSize: 11.5, color: context.moon.ink3),
+    return StickerImage(
+      stickerId: stickerId,
+      size: 120,
+      errorBuilder: (BuildContext ctx) => Text(
+        ctx.tr('表情加载失败'),
+        style: TextStyle(fontSize: 11.5, color: ctx.moon.ink3),
       ),
     );
   }
