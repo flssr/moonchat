@@ -1,10 +1,14 @@
 (() => {
-  // Release preview 资产唯一出处：换包或换套件只改这里（两件产物独立发版，不共用版本号）；
+  // Release preview 资产唯一出处：
+  // - portable / manifest 由 CI 每次 main 构建覆盖，文件名固定（版本与 sha256 以 latest.json 为准）；
+  // - kit 与旧版 installer 独立发版，换包只改这里；
   // index.html 上的 href 仅作无 JS 兜底，指向 preview 发布页。
   const RELEASE_BASE = 'https://github.com/flssr/moonchat/releases/download/preview/';
   const RELEASE_ASSETS = {
-    installer: `${RELEASE_BASE}MondChat-Setup-1.1.2.exe`,
+    portable: `${RELEASE_BASE}MondChat-win.zip`,
+    manifest: `${RELEASE_BASE}latest.json`,
     kit: `${RELEASE_BASE}jadekaninchen-mondchat-kit-1.1.2.zip`,
+    installer: `${RELEASE_BASE}MondChat-Setup-1.1.2.exe`,
   };
 
   const root = document.documentElement;
@@ -85,7 +89,7 @@
     start();
   }
 
-  // 安装包只跑在 x64 的 Windows 10+：点「现在体验」先提醒，确认了才去下载。
+  // 绿色压缩包只跑在 x64 的 Windows 10+：点「现在体验」先提醒解压运行，确认了才去下载。
   document.querySelectorAll('a[data-release-asset]').forEach((link) => {
     const url = RELEASE_ASSETS[link.dataset.releaseAsset];
     if (url) link.href = url;
@@ -95,7 +99,7 @@
   const getBtn = document.getElementById('getBtn');
 
   getBtn?.addEventListener('click', (event) => {
-    // 没有原生 dialog 就把链接让过去；没有 JS 时退回到 preview 发布页。
+    // 没有原生 dialog 就把链接让过去（直接下载绿色压缩包）；没有 JS 时退回到 preview 发布页。
     if (typeof gate?.showModal !== 'function') return;
     event.preventDefault();
     gate.showModal();
@@ -106,7 +110,7 @@
       const target = event.target;
       if (target.closest('[data-confirm]')) {
         gate.close();
-        window.location.href = RELEASE_ASSETS.installer;
+        window.location.href = RELEASE_ASSETS.portable;
       } else if (target.closest('[data-close]')) {
         gate.close();
       } else if (target === gate) {

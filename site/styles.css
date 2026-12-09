@@ -314,6 +314,24 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
 }
 .gate__title { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
 .gate__body { margin-top: 12px; font-size: 14px; line-height: 1.8; color: var(--ink-2); }
+.gate__body a,
+.gate__note a {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  transition: color var(--d1) var(--ease), text-decoration-color var(--d1) var(--ease);
+}
+.gate__body a { color: var(--ink); }
+.gate__note a { color: var(--ink-2); }
+.gate__body a:hover,
+.gate__note a:hover { color: var(--ink); text-decoration-color: var(--ink); }
+.gate__body code {
+  font: 12.5px/1.4 var(--mono);
+  padding: 1px 5px;
+  border-radius: var(--r1);
+  background: var(--surface-2);
+  color: var(--ink);
+}
 .gate__actions {
   margin-top: 24px;
   display: flex; justify-content: flex-end; gap: 10px;
@@ -331,6 +349,14 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
   background: var(--ink); border-color: var(--ink); color: var(--bg);
 }
 .gate__btn--go:hover { color: var(--bg); opacity: .86; }
+.gate__note {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--ink-3);
+}
 
 /* ---------- footer ---------- */
 .foot { border-top: 1px solid var(--line); margin-top: 120px; }
