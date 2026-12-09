@@ -29,9 +29,9 @@
 | `MONDCHAT_AUTH_JWT_SECRET` | Biz 登录与 Dispatch WS 验签的 HMAC256 密钥，至少 32 字节，无默认值 |
 | `MONDCHAT_AUTH_ISSUER` / `MONDCHAT_AUTH_AUDIENCE` | 可选，两端必须一致；默认 `mondchat` / `mondchat-client` |
 | `MONDCHAT_AGENT_KEY_PEPPER` | agent 账号密钥 pepper，无默认值 |
-| `OSS_ACCESS_KEY_ID` | 私有 OSS 桶 AK；头像上传与表情包依赖它 |
-| `OSS_ACCESS_KEY_SECRET` | 对应 SK；不得写进镜像、配置模板或日志 |
-| `OSS_BUCKET` / `OSS_ENDPOINT` | 可选；默认 `moonchat-flssr` / `https://oss-cn-beijing.aliyuncs.com` |
+| `MONDCHAT_OSS_ACCESS_KEY_ID` / `MONDCHAT_OSS_ACCESS_KEY_SECRET` | 私有 OSS 桶 AK/SK 首选；本地用户级 `OSS_*` 不会盖过 `.env` |
+| `MONDCHAT_OSS_BUCKET` / `MONDCHAT_OSS_ENDPOINT` | 可选；默认 `moonchat-flssr` / `https://oss-cn-beijing.aliyuncs.com` |
+| `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_BUCKET` / `OSS_ENDPOINT` | 兼容旧名；`MONDCHAT_OSS_*` 存在时优先 |
 | `MONDCHAT_BIZ_IMAGE` | Biz 镜像全名 |
 | `MONDCHAT_BIZ_TAG` | 同一版本 tag，默认 `latest`；Biz 与 Dispatch 共用 |
 | `MONDCHAT_DISPATCH_IMAGE` | Dispatch 镜像全名 |

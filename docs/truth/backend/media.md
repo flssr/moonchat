@@ -6,12 +6,13 @@
 
 | 变量 | 必填 | 默认 | 用途 |
 | --- | --- | --- | --- |
-| `OSS_ACCESS_KEY_ID` | 是 | 无 | 预签名与对象读写的 AK；只从环境变量读 |
-| `OSS_ACCESS_KEY_SECRET` | 是 | 无 | 对应 SK；不得写进代码、配置模板、测试或日志 |
-| `OSS_BUCKET` | 否 | `moonchat-flssr` | 私有桶名 |
-| `OSS_ENDPOINT` | 否 | `https://oss-cn-beijing.aliyuncs.com` | 华北2（北京）地域端点 |
+| `MONDCHAT_OSS_ACCESS_KEY_ID` | 是 | 无 | 首选 AK；只从环境变量读 |
+| `MONDCHAT_OSS_ACCESS_KEY_SECRET` | 是 | 无 | 首选 SK；不得写进代码、配置模板、测试或日志 |
+| `MONDCHAT_OSS_BUCKET` | 否 | `moonchat-flssr` | 私有桶名 |
+| `MONDCHAT_OSS_ENDPOINT` | 否 | `https://oss-cn-beijing.aliyuncs.com` | 华北2（北京）地域端点 |
+| `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_BUCKET` / `OSS_ENDPOINT` | 兼容回退 | 同上 | 旧名；`MONDCHAT_OSS_*` 存在时优先 |
 
-`application.yml` 的 `mondchat.oss.*` 只做环境变量映射。缺少 AK/SK 时应用照常启动，只有需要对象存储的接口返回 `503 upstream_unavailable`；内置头像、文字消息等其它功能不受影响。预签名 PUT 默认 10 分钟过期，key 与 `Content-Type` 都参与签名。
+`application.yml` 的 `mondchat.oss.*` 先读 `MONDCHAT_OSS_*`，再回退 `OSS_*`。本机可能有用户级 `OSS_*` 环境变量（例如别的项目在用），它会盖过工作区 `.env` 的同名项；所以本地 `.env` 使用 `MONDCHAT_OSS_*`，不要依赖 `OSS_*`。缺少 AK/SK 时应用照常启动，只有需要对象存储的接口返回 `503 upstream_unavailable`；内置头像、文字消息等其它功能不受影响。预签名 PUT 默认 10 分钟过期，key 与 `Content-Type` 都参与签名。
 
 ## 头像
 

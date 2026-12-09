@@ -1,5 +1,13 @@
 # 图片与表情
 
+## OSS 变量改用 MONDCHAT_ 前缀
+
+2026-12-10 00:17 CST   [2026-12-09 16:17 UTC]
+
+**决策**：OSS 配置优先读 `MONDCHAT_OSS_ACCESS_KEY_ID` / `MONDCHAT_OSS_ACCESS_KEY_SECRET` / `MONDCHAT_OSS_BUCKET` / `MONDCHAT_OSS_ENDPOINT`，`OSS_*` 只作兼容回退；本地 `.env` 使用 `MONDCHAT_OSS_*`。
+
+**原因**：这台机器上有别的项目在用的用户级 `OSS_*` 环境变量，进程环境优先级高于工作区 `.env`，导致本地跑起来拿到失效 AK。改用仓库既有的 `MONDCHAT_*` 前缀后，专属变量不会与用户级 `OSS_*` 冲突，`.env` 里的值能稳定生效；保留 `OSS_*` 回退让已有部署不必一次性改名。
+
 ## 私有 OSS 与预签名上传
 
 2026-12-09 23:40 CST   [2026-12-09 15:40 UTC]
