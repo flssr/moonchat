@@ -10,8 +10,10 @@ import com.aliyun.oss.model.ObjectMetadata;
 import com.aliyun.oss.model.OSSObject;
 import im.mondchat.biz.common.ApiException;
 import im.mondchat.biz.config.OssProperties;
+import im.mondchat.biz.service.media.ImageRules;
 import im.mondchat.biz.service.media.ObjectStorage;
 import jakarta.annotation.PreDestroy;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
@@ -39,6 +41,11 @@ public class OssObjectStorage implements ObjectStorage {
     }
 
     @Override
+    public boolean isConfigured() {
+        return client != null;
+    }
+
+    @Override
     public PresignedUpload presignPut(String key, String contentType) {
         OSS oss = client();
         Instant expiresAt = Instant.now().plus(properties.uploadTtl());
@@ -48,6 +55,19 @@ public class OssObjectStorage implements ObjectStorage {
         // 内容类型参与签名：客户端 PUT 时必须带同一个头，换类型会让签名失效。
         request.setContentType(contentType);
         return new PresignedUpload(oss.generatePresignedUrl(request).toString(), expiresAt);
+    }
+
+    @Override
+    public void put(String key, String contentType, byte[] bytes) {
+        OSS oss = client();
+        ObjectMetadata metadata = new ObjectMetadata();
+        metadata.setContentType(contentType);
+        metadata.setContentLength(bytes.length);
+        try {
+            oss.putObject(properties.bucket(), key, new ByteArrayInputStream(bytes), metadata);
+        } catch (OSSException | ClientException e) {
+            throw unavailable(e);
+        }
     }
 
     @Override
@@ -89,10 +109,14 @@ public class OssObjectStorage implements ObjectStorage {
         }
     }
 
-    /** 清理是尽力而为：对象存储失败只记 key，不把已提交的换头像/删表情变回 500。 */
+    /** 清理是尽力而为：对象存储失败只记 key，不把已提交的换头像/删表情变回 500；内置头像永不删除。 */
     @Override
     public void delete(String key) {
         if (client == null) {
+            return;
+        }
+        if (ImageRules.isBuiltinAvatar(key)) {
+            log.warn("拒绝删除平台内置头像：key={}", key);
             return;
         }
         try {

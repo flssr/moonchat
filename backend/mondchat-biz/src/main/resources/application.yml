@@ -71,9 +71,13 @@ mondchat:
     bucket: ${MONDCHAT_OSS_BUCKET:${OSS_BUCKET:moonchat-flssr}}
     endpoint: ${MONDCHAT_OSS_ENDPOINT:${OSS_ENDPOINT:https://oss-cn-beijing.aliyuncs.com}}
     upload-ttl: 10m
+    # 启动时幂等把 9 张内置默认头像同步到私有桶（存在即跳过）；缺 AK/SK 自动跳过，不阻塞启动。
+    init-builtin-avatars: ${MONDCHAT_OSS_INIT_BUILTIN_AVATARS:true}
   limit:
     # 只作用于 agent 来源的两级桶（好友申请、发言）；速率暂定，见 docs/truth/backend/messaging.md。
     account-per-minute: ${MONDCHAT_LIMIT_ACCOUNT_PER_MINUTE:60}
     conversation-per-minute: ${MONDCHAT_LIMIT_CONVERSATION_PER_MINUTE:20}
     # 注销是 destructive 操作：按账号限制密码确认次数，包含失败尝试。
     account-deletion-per-minute: ${MONDCHAT_LIMIT_ACCOUNT_DELETION_PER_MINUTE:5}
+    # 头像与表情上传签发及确认按账号限频（所有来源生效），防刷预签名与 OSS 元数据校验。
+    media-upload-per-minute: ${MONDCHAT_LIMIT_MEDIA_UPLOAD_PER_MINUTE:60}

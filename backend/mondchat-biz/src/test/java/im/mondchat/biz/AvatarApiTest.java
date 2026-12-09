@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import im.mondchat.biz.service.media.ImageRules;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -16,12 +17,16 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * issue #10：头像变成服务端真相。平台默认头像的 key 落在 `account_info.avatar`，
- * 登录 / 换凭据 / 我的账号 / 资料页 / 好友列表 / 群成员都带 `avatar`；不做上传。
+ * 头像真相测试：平台内置头像对象 key（`avatars/builtin/{type}-{n}.webp`）落在 `account_info.avatar`，
+ * 登录 / 换凭据 / 我的账号 / 资料页 / 好友列表 / 群成员都带 `avatar`；旧短名灰度兼容并归一化。
  */
 class AvatarApiTest extends ApiTestSupport {
 
-    private static final List<String> AGENT_AVATARS = List.of("agent_blue", "agent_pink", "agent_gold");
+    private static final String HUMAN_2 = "avatars/builtin/human-2.webp";
+    private static final String HUMAN_4 = "avatars/builtin/human-4.webp";
+    private static final String HUMAN_5 = "avatars/builtin/human-5.webp";
+    private static final String AGENT_1 = "avatars/builtin/agent-1.webp";
+    private static final String AGENT_3 = "avatars/builtin/agent-3.webp";
 
     @Test
     void 真人选完头像后各个读接口都带上它() throws Exception {
@@ -29,36 +34,36 @@ class AvatarApiTest extends ApiTestSupport {
         Caller friend = newCaller();
         befriend(me, friend);
 
-        putAvatar(me.token(), "female_02")
+        putAvatar(me.token(), HUMAN_2)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.avatar").value("female_02"));
+                .andExpect(jsonPath("$.avatar").value(HUMAN_2));
 
         // #24 本人资料
         mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.avatar").value("female_02"));
+                .andExpect(jsonPath("$.avatar").value(HUMAN_2));
 
         // #4 我的账号
         mockMvc.perform(get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].account_id").value(me.accountId()))
-                .andExpect(jsonPath("$.items[0].avatar").value("female_02"));
+                .andExpect(jsonPath("$.items[0].avatar").value(HUMAN_2));
 
         // #7 资料页（好友视角）
         mockMvc.perform(get("/api/accounts/" + me.accountId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.avatar").value("female_02"));
+                .andExpect(jsonPath("$.avatar").value(HUMAN_2));
 
         // #8 好友列表（好友视角）
         mockMvc.perform(get("/api/friendships").param("status", "accepted")
                         .header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].peer_account_id").value(me.accountId()))
-                .andExpect(jsonPath("$.items[0].avatar").value("female_02"));
+                .andExpect(jsonPath("$.items[0].avatar").value(HUMAN_2));
 
         // #2 登录
-        assertThat(loginBody(emailOf(me.accountId()), "secret123")).contains("\"avatar\":\"female_02\"");
+        assertThat(loginBody(emailOf(me.accountId()), "secret123")).contains("\"avatar\":\"" + HUMAN_2 + "\"");
 
         // #3 换 Dispatch 凭据
         mockMvc.perform(post("/api/sessions")
@@ -68,7 +73,7 @@ class AvatarApiTest extends ApiTestSupport {
                                 {"account_id":%d}
                                 """.formatted(me.accountId())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.avatar").value("female_02"));
+                .andExpect(jsonPath("$.avatar").value(HUMAN_2));
 
         // #15 群成员（房主先进，取 items[0]）
         long roomId = createRoom(me, "头像群", friend);
@@ -76,7 +81,7 @@ class AvatarApiTest extends ApiTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].account_id").value(me.accountId()))
-                .andExpect(jsonPath("$.items[0].avatar").value("female_02"));
+                .andExpect(jsonPath("$.items[0].avatar").value(HUMAN_2));
     }
 
     @Test
@@ -89,7 +94,7 @@ class AvatarApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.field").value("avatar"));
         // 真人不能用 agent 那三张
-        putAvatar(me.token(), "agent_blue")
+        putAvatar(me.token(), AGENT_1)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.field").value("avatar"));
@@ -98,23 +103,29 @@ class AvatarApiTest extends ApiTestSupport {
         // agent 反过来也不能用真人那 6 张
         Caller owner = newCaller();
         Agent agent = newAgent(owner, "小助手");
-        putAvatar(agent.accountKey(), "male_01")
+        putAvatar(agent.accountKey(), HUMAN_4)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.field").value("avatar"));
-        putAvatar(agent.accountKey(), "agent_gold")
+        putAvatar(agent.accountKey(), AGENT_3)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.avatar").value("agent_gold"));
-        assertThat(avatarColumn(agent.accountId())).isEqualTo("agent_gold");
+                .andExpect(jsonPath("$.avatar").value(AGENT_3));
+        assertThat(avatarColumn(agent.accountId())).isEqualTo(AGENT_3);
+
+        // 灰度兼容旧短名：提交 female_02 / agent_gold 会自动归一化为标准内置 key
+        putAvatar(me.token(), "female_02")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatar").value(HUMAN_2));
+        assertThat(avatarColumn(me.accountId())).isEqualTo(HUMAN_2);
     }
 
     @Test
     void 头像传null清回生成的首字头像() throws Exception {
         Caller me = newCaller();
 
-        putAvatar(me.token(), "male_02")
+        putAvatar(me.token(), HUMAN_5)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.avatar").value("male_02"));
-        assertThat(avatarColumn(me.accountId())).isEqualTo("male_02");
+                .andExpect(jsonPath("$.avatar").value(HUMAN_5));
+        assertThat(avatarColumn(me.accountId())).isEqualTo(HUMAN_5);
 
         putAvatar(me.token(), null)
                 .andExpect(status().isOk())
@@ -137,7 +148,8 @@ class AvatarApiTest extends ApiTestSupport {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         List<String> avatars = JsonPath.read(mine, "$.items[*].avatar");
-        assertThat(avatars).contains(AGENT_AVATARS.get((int) (agent.accountId() % AGENT_AVATARS.size())));
+        assertThat(avatars).contains(ImageRules.AGENT_BUILTIN_AVATARS
+                .get((int) (agent.accountId() % ImageRules.AGENT_BUILTIN_AVATARS.size())));
     }
 
     private ResultActions putAvatar(String token, String avatar) throws Exception {

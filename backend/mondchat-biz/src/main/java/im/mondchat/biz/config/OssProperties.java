@@ -11,13 +11,18 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties("mondchat.oss")
 public record OssProperties(String accessKeyId, String accessKeySecret, String bucket, String endpoint,
-        Duration uploadTtl) {
+        Duration uploadTtl, Boolean initBuiltinAvatars) {
 
     public OssProperties {
         bucket = isBlank(bucket) ? "moonchat-flssr" : bucket;
         endpoint = isBlank(endpoint) ? "https://oss-cn-beijing.aliyuncs.com" : endpoint;
         uploadTtl = uploadTtl == null || uploadTtl.isNegative() || uploadTtl.isZero()
                 ? Duration.ofMinutes(10) : uploadTtl;
+        initBuiltinAvatars = initBuiltinAvatars == null ? Boolean.TRUE : initBuiltinAvatars;
+    }
+
+    public boolean shouldInitBuiltinAvatars() {
+        return Boolean.TRUE.equals(initBuiltinAvatars);
     }
 
     public boolean configured() {

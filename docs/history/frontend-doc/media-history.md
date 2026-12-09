@@ -1,5 +1,18 @@
 # 头像与表情界面
 
+## 客户端本地压缩、内置头像统一代理与表情包本地副本
+
+2026-12-10 01:15 CST   [2026-12-09 17:15 UTC]
+
+**决策**：
+1. 引入纯 Dart `image` 与 `crypto` 依赖实现本地预处理（`image_processor.dart`）：头像居中裁成 512×512 的 WebP（质量 80），静态表情长边缩到 ≤512 的 WebP（质量 80），超限时降尺寸/降质（384 / 质量 55）重试一次；GIF 与 WebP 动图保留原文件不重编码；调试日志仅记录「原大小 → 压缩后大小」。
+2. `MoonAvatar` 对内置与上传头像统一请求 `GET /api/accounts/{id}/avatar?v={key}`，保留随包本地图作为 404/离线兜底与资料选择器缩略图；首字头像继续本地生成。
+3. 表情包元数据与 `ETag` 持久化到 `%APPDATA%\MondChat\stickers.json`，图片按不可变 `sticker_id` 磁盘缓存在 `%APPDATA%\MondChat\sticker_images\`（面板与消息气泡共用 `StickerImage` 组件）；打开面板先渲染本地副本再静默 `If-None-Match` 校验（`304` 不重绘），提供主动刷新按钮；增删包/表情成功后本地即时增量更新，退出登录全部清空。
+
+**原因**：
+1. 桌面端测试在无 MSVC 的开发机与 Linux CI 运行，纯 Dart `image` 4.13 支持有损 WebP 编码且无原生构建依赖，能把数 MB 原图压到几十 KB 显著降低上传流量与失败率，同时保留动图帧完整。
+2. 跟随仓库现有 `%APPDATA%\MondChat\*.json` 存储风格（`settings.json`、`cache.json`、`session.json`），不引入原生 SQLite 插件；20 包×100 表情元数据上限可控，JSON 同步读写毫秒级完成且退出登录一键清空。
+
 ## 上传预览与可重试
 
 2026-12-09 23:40 CST   [2026-12-09 15:40 UTC]

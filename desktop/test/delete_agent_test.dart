@@ -66,7 +66,7 @@ const Account _agent = Account(
   accountId: 2,
   type: 'agent',
   displayName: '小助手',
-  avatar: 'agent_gold',
+  avatar: 'avatars/builtin/agent-3.webp',
 );
 
 http.Response _json(String body) => http.Response(
@@ -119,7 +119,10 @@ Future<void> _pumpShell(WidgetTester tester, AppState state) async {
 void main() {
   test('删除 agent：DELETE 本人名下账号，清本地行、好友与头像', () async {
     final _MemorySettingsStore store = _MemorySettingsStore()
-      ..avatars = <int, String>{1: 'male_01', 2: 'agent_gold'};
+      ..avatars = <int, String>{
+        1: 'avatars/builtin/human-4.webp',
+        2: 'avatars/builtin/agent-3.webp',
+      };
     final List<String> requests = <String>[];
     bool deleted = false;
     final AppState state = _readyState(
@@ -135,9 +138,9 @@ void main() {
             request.url.path == '/api/accounts/mine') {
           return _json(
             deleted
-                ? '{"items":[{"account_id":1,"type":"human","display_name":"阿月","avatar":"male_01"}]}'
-                : '{"items":[{"account_id":1,"type":"human","display_name":"阿月","avatar":"male_01"},'
-                      '{"account_id":2,"type":"agent","display_name":"小助手","avatar":"agent_gold"}]}',
+                ? '{"items":[{"account_id":1,"type":"human","display_name":"阿月","avatar":"avatars/builtin/human-4.webp"}]}'
+                : '{"items":[{"account_id":1,"type":"human","display_name":"阿月","avatar":"avatars/builtin/human-4.webp"},'
+                      '{"account_id":2,"type":"agent","display_name":"小助手","avatar":"avatars/builtin/agent-3.webp"}]}',
           );
         }
         if (request.method == 'GET' && request.url.path == '/api/friendships') {
@@ -160,7 +163,7 @@ void main() {
     expect(state.accounts.map((Account a) => a.accountId), <int>[1]);
     expect(state.friends, isEmpty);
     expect(state.avatarOf(2), isNull);
-    expect(store.avatars, <int, String>{1: 'male_01'});
+    expect(store.avatars, <int, String>{1: 'avatars/builtin/human-4.webp'});
   });
 
   test('切在 agent 上时不能删除 agent，也不发请求', () async {
@@ -229,9 +232,9 @@ void main() {
             request.url.path == '/api/accounts/mine') {
           return _json(
             deleted
-                ? '{"items":[{"account_id":1,"type":"human","display_name":"阿月","avatar":"male_01"}]}'
-                : '{"items":[{"account_id":1,"type":"human","display_name":"阿月","avatar":"male_01"},'
-                      '{"account_id":2,"type":"agent","display_name":"小助手","avatar":"agent_gold"}]}',
+                ? '{"items":[{"account_id":1,"type":"human","display_name":"阿月","avatar":"avatars/builtin/human-4.webp"}]}'
+                : '{"items":[{"account_id":1,"type":"human","display_name":"阿月","avatar":"avatars/builtin/human-4.webp"},'
+                      '{"account_id":2,"type":"agent","display_name":"小助手","avatar":"avatars/builtin/agent-3.webp"}]}',
           );
         }
         if (request.method == 'GET' && request.url.path == '/api/friendships') {

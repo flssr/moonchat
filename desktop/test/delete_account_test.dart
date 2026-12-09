@@ -92,7 +92,10 @@ void main() {
       ..save(const StoredSession(token: 'login-jwt', accountId: 1));
     final _MemoryCacheStore cache = _MemoryCacheStore()..saved[1] = <String, dynamic>{'active': 'dm:2'};
     final _MemorySettingsStore store = _MemorySettingsStore()
-      ..avatars = <int, String>{1: 'male_01', 2: 'female_01'};
+      ..avatars = <int, String>{
+        1: 'avatars/builtin/human-4.webp',
+        2: 'avatars/builtin/human-1.webp',
+      };
     String? seenMethod;
     String? seenPath;
     String? seenBody;
@@ -119,7 +122,7 @@ void main() {
     expect(state.loginToken, isNull);
     expect(session.load(), isNull);
     expect(cache.saved, isEmpty);
-    expect(store.avatars, <int, String>{2: 'female_01'});
+    expect(store.avatars, <int, String>{2: 'avatars/builtin/human-1.webp'});
   });
 
   test('密码错误不改本机会话', () async {

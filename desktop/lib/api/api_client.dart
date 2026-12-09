@@ -110,6 +110,9 @@ class ApiClient {
   /// 媒体地址（头像/表情）与 API 同源；`MediaSource` 用它拼可鉴权的图片 URL。
   String get baseUrl => _base;
 
+  /// 给图片缓存复用同一个 `http.Client`（测试时能走同一个 `MockClient`）。
+  http.Client get httpClient => _client;
+
   /// 注入进来的 client 归调用方所有，`close()` 不能替它关。
   final bool _ownsClient;
   static const Duration _timeout = Duration(seconds: 20);
@@ -148,13 +151,14 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> _send(
+  Future<(http.Response, Map<String, dynamic>)> _sendRaw(
     String method,
     String path, {
     String? token,
     Object? body,
     Map<String, String>? query,
     Map<String, String>? headers,
+    bool allowNotModified = false,
   }) async {
     final http.Request req = http.Request(method, _uri(path, query));
     req.headers['Accept'] = 'application/json';
@@ -182,9 +186,13 @@ class ApiClient {
       throw ApiException.network(e);
     }
 
+    if (allowNotModified && res.statusCode == 304) {
+      return (res, const <String, dynamic>{});
+    }
+
     final Map<String, dynamic> json = await _json(res);
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      return json;
+      return (res, json);
     }
     final ApiException error = ApiException(
       code: (json['code'] as String?) ?? 'internal_error',
@@ -197,6 +205,25 @@ class ApiClient {
       onUnauthenticated?.call();
     }
     throw error;
+  }
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    String? token,
+    Object? body,
+    Map<String, String>? query,
+    Map<String, String>? headers,
+  }) async {
+    final (_, Map<String, dynamic> json) = await _sendRaw(
+      method,
+      path,
+      token: token,
+      body: body,
+      query: query,
+      headers: headers,
+    );
+    return json;
   }
 
   List<Map<String, dynamic>> _items(Map<String, dynamic> json) =>
@@ -404,32 +431,51 @@ class ApiClient {
     return MyProfile.fromJson(json);
   }
 
-  /// 改本账号头像：`PUT` 是整枚替换，`null` 表示清回客户端生成的首字头像；响应回显最终值。
+  /// 改本账号头像：`PUT` 是整枚替换，`null` 表示清回客户端生成的首字头像；
+  /// 上传头像确认时可带 `contentSha256`/`contentType`/`sizeBytes` 让后端校验与对象一致。
   Future<String?> updateAvatar({
     required String token,
     required String? avatar,
+    String? contentSha256,
+    String? contentType,
+    int? sizeBytes,
   }) async {
+    final Map<String, Object?> body = <String, Object?>{'avatar': avatar};
+    if (contentSha256 != null) {
+      body['content_sha256'] = contentSha256;
+    }
+    if (contentType != null) {
+      body['content_type'] = contentType;
+    }
+    if (sizeBytes != null) {
+      body['size_bytes'] = sizeBytes;
+    }
     final json = await _send(
       'PUT',
       '/api/accounts/me/avatar',
       token: token,
-      body: {'avatar': avatar},
+      body: body,
     );
     final Object? value = json['avatar'];
     return value is String ? value : null;
   }
 
-  /// 头像上传凭证：拿到一次性 PUT 地址后直传私有桶，成功后把 `object_key` 交给 `updateAvatar`。
+  /// 头像上传凭证：上报最终内容 SHA-256、类型与大小，命中去重时跳过直传直接确认。
   Future<UploadTicket> createAvatarUploadTicket({
     required String token,
     required String contentType,
     required int sizeBytes,
+    required String contentSha256,
   }) async {
     final json = await _send(
       'POST',
       '/api/accounts/me/avatar/upload-ticket',
       token: token,
-      body: {'content_type': contentType, 'size_bytes': sizeBytes},
+      body: <String, Object?>{
+        'content_type': contentType,
+        'size_bytes': sizeBytes,
+        'content_sha256': contentSha256,
+      },
     );
     return UploadTicket.fromJson(json);
   }
@@ -467,30 +513,57 @@ class ApiClient {
 
   // —— 表情包 ——
 
-  /// 我的表情包列表；每个包里带已启用的表情。
-  Future<List<StickerPack>> stickerPacks(String token) async {
-    final json = await _send('GET', '/api/sticker-packs', token: token);
-    return _items(json).map(StickerPack.fromJson).toList(growable: false);
+  /// 我的表情包列表；带 `ifNoneMatch` 时若版本未变返回 `notModified: true`（HTTP 304）。
+  Future<StickerPacksResult> stickerPacks(
+    String token, {
+    String? ifNoneMatch,
+  }) async {
+    final (http.Response res, Map<String, dynamic> json) = await _sendRaw(
+      'GET',
+      '/api/sticker-packs',
+      token: token,
+      headers: ifNoneMatch != null && ifNoneMatch.isNotEmpty
+          ? <String, String>{'If-None-Match': ifNoneMatch}
+          : null,
+      allowNotModified: true,
+    );
+    final String? etag = res.headers['etag'] ?? ifNoneMatch;
+    if (res.statusCode == 304) {
+      return StickerPacksResult(notModified: true, etag: etag);
+    }
+    return StickerPacksResult(
+      notModified: false,
+      packs: _items(json).map(StickerPack.fromJson).toList(growable: false),
+      etag: res.headers['etag'],
+    );
   }
 
-  Future<StickerPack> createStickerPack({
+  Future<VersionedResult<StickerPack>> createStickerPack({
     required String token,
     required String name,
   }) async {
-    final json = await _send(
+    final (http.Response res, Map<String, dynamic> json) = await _sendRaw(
       'POST',
       '/api/sticker-packs',
       token: token,
       body: {'name': name},
     );
-    return StickerPack.fromJson(json);
+    return VersionedResult<StickerPack>(
+      value: StickerPack.fromJson(json),
+      etag: res.headers['etag'],
+    );
   }
 
-  Future<void> deleteStickerPack({
+  Future<String?> deleteStickerPack({
     required String token,
     required int packId,
   }) async {
-    await _send('DELETE', '/api/sticker-packs/$packId', token: token);
+    final (http.Response res, _) = await _sendRaw(
+      'DELETE',
+      '/api/sticker-packs/$packId',
+      token: token,
+    );
+    return res.headers['etag'];
   }
 
   Future<UploadTicket> createStickerUploadTicket({
@@ -498,41 +571,59 @@ class ApiClient {
     required int packId,
     required String contentType,
     required int sizeBytes,
+    required String contentSha256,
   }) async {
     final json = await _send(
       'POST',
       '/api/sticker-packs/$packId/stickers/upload-ticket',
       token: token,
-      body: {'content_type': contentType, 'size_bytes': sizeBytes},
+      body: <String, Object?>{
+        'content_type': contentType,
+        'size_bytes': sizeBytes,
+        'content_sha256': contentSha256,
+      },
     );
     return UploadTicket.fromJson(json);
   }
 
-  Future<Sticker> addSticker({
+  Future<VersionedResult<Sticker>> addSticker({
     required String token,
     required int packId,
     required String stickerId,
     required String objectKey,
+    required String contentSha256,
+    required String contentType,
+    required int sizeBytes,
   }) async {
-    final json = await _send(
+    final (http.Response res, Map<String, dynamic> json) = await _sendRaw(
       'POST',
       '/api/sticker-packs/$packId/stickers',
       token: token,
-      body: {'sticker_id': stickerId, 'object_key': objectKey},
+      body: <String, Object?>{
+        'sticker_id': stickerId,
+        'object_key': objectKey,
+        'content_sha256': contentSha256,
+        'content_type': contentType,
+        'size_bytes': sizeBytes,
+      },
     );
-    return Sticker.fromJson(json);
+    return VersionedResult<Sticker>(
+      value: Sticker.fromJson(json),
+      etag: res.headers['etag'],
+    );
   }
 
-  Future<void> deleteSticker({
+  Future<String?> deleteSticker({
     required String token,
     required int packId,
     required String stickerId,
   }) async {
-    await _send(
+    final (http.Response res, _) = await _sendRaw(
       'DELETE',
       '/api/sticker-packs/$packId/stickers/$stickerId',
       token: token,
     );
+    return res.headers['etag'];
   }
 
   /// #7 资料页。

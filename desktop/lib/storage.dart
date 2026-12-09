@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:mondchat/avatars.dart';
 import 'package:mondchat/message_cache.dart';
 import 'package:mondchat/session/session_store.dart';
 import 'package:mondchat/settings/settings.dart';
+import 'package:mondchat/sticker_cache.dart';
 
 /// Web 用 localStorage，Windows 换成本机文件，语义保持一致（见 `docs/truth/frontend/`）。
 ///
@@ -124,9 +126,11 @@ class DesktopSettingsStore implements SettingsStore {
     if (raw is Map<String, dynamic>) {
       raw.forEach((String id, Object? key) {
         final int? accountId = int.tryParse(id);
-        // 本地数据是信任边界：不认识的内置 key 或上传 key 当没选过。
-        if (accountId != null && key is String && isStoredAvatar(key)) {
-          _avatarValues[accountId] = key;
+        // 本地数据是信任边界：不认识的 key 当没选过；旧内置短名升级为标准对象 key。
+        final String? normalized =
+            key is String ? normalizeAvatarKey(key) : null;
+        if (accountId != null && normalized != null) {
+          _avatarValues[accountId] = normalized;
         }
       });
     }
@@ -239,5 +243,142 @@ class DesktopSessionStore implements SessionStore {
     _session = null;
     _loaded = true;
     _file?.delete();
+  }
+}
+
+/// 表情包本地副本（`%APPDATA%\MondChat\stickers.json`）：按账号分槽，退出登录时整份清空。
+class DesktopStickerCacheStore implements StickerCacheStore {
+  DesktopStickerCacheStore({Directory? dir}) {
+    final Directory? root = dir ?? _appDataDir();
+    if (root != null) {
+      _file = _JsonFile(
+        File('${root.path}${Platform.pathSeparator}stickers.json'),
+      );
+    }
+  }
+
+  _JsonFile? _file;
+  Map<String, dynamic> _all = <String, dynamic>{};
+  bool _loaded = false;
+
+  void _ensureLoaded() {
+    if (_loaded) {
+      return;
+    }
+    _loaded = true;
+    final Object? raw = _file?.read();
+    if (raw is Map<String, dynamic>) {
+      _all = raw;
+    }
+  }
+
+  @override
+  StickerCacheSnapshot? load(int accountId) {
+    _ensureLoaded();
+    final Object? value = _all['$accountId'];
+    if (value is! Map<String, dynamic>) {
+      return null;
+    }
+    try {
+      return StickerCacheSnapshot.fromJson(value);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  void save(int accountId, StickerCacheSnapshot snapshot) {
+    _ensureLoaded();
+    _all['$accountId'] = snapshot.toJson();
+    _file?.write(_all);
+  }
+
+  @override
+  void clear(int accountId) {
+    _ensureLoaded();
+    _all.remove('$accountId');
+    if (_all.isEmpty) {
+      _file?.delete();
+    } else {
+      _file?.write(_all);
+    }
+  }
+
+  @override
+  void clearAll() {
+    _all = <String, dynamic>{};
+    _loaded = true;
+    _file?.delete();
+  }
+}
+
+final RegExp _stickerUuidPattern = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+);
+
+/// 表情图片磁盘缓存（`%APPDATA%\MondChat\sticker_images\{stickerId}`）：
+/// 复用不可变 UUID 作为文件名，退出登录时清空目录。
+class DesktopStickerImageCache implements StickerImageCache {
+  DesktopStickerImageCache({Directory? dir}) {
+    final Directory? root = dir ?? _appDataDir();
+    if (root != null) {
+      _dir = Directory('${root.path}${Platform.pathSeparator}sticker_images');
+    }
+  }
+
+  Directory? _dir;
+
+  File? _fileFor(String stickerId) {
+    final Directory? dir = _dir;
+    if (dir == null || !_stickerUuidPattern.hasMatch(stickerId)) {
+      return null;
+    }
+    return File('${dir.path}${Platform.pathSeparator}$stickerId');
+  }
+
+  @override
+  Uint8List? readSync(String stickerId) {
+    final File? file = _fileFor(stickerId);
+    if (file == null) {
+      return null;
+    }
+    try {
+      if (!file.existsSync()) {
+        return null;
+      }
+      final Uint8List bytes = file.readAsBytesSync();
+      return bytes.isEmpty || bytes.length > kStickerMaxBytes ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  void writeSync(String stickerId, Uint8List bytes) {
+    final File? file = _fileFor(stickerId);
+    if (file == null || bytes.isEmpty || bytes.length > kStickerMaxBytes) {
+      return;
+    }
+    try {
+      file.parent.createSync(recursive: true);
+      file.writeAsBytesSync(bytes, flush: true);
+    } catch (_) {
+      // 磁盘不可写时不阻断渲染。
+    }
+  }
+
+  @override
+  void clearAll() {
+    final Directory? dir = _dir;
+    if (dir == null) {
+      return;
+    }
+    try {
+      if (dir.existsSync()) {
+        dir.deleteSync(recursive: true);
+      }
+    } catch (_) {
+      // 同上。
+    }
   }
 }

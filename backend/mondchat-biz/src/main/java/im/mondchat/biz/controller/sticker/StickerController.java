@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 表情包 CRUD 与私有表情图片读取；发送表情仍走现有消息接口的文本标记。 */
@@ -28,22 +28,36 @@ public class StickerController {
 
     private final StickerService stickerService;
 
+    /** 我的表情包列表；支持 `If-None-Match` 条件请求，未变化时返回 `304 Not Modified`。 */
     @GetMapping("/api/sticker-packs")
-    public StickerResponses.PacksResponse packs(CurrentAccount me) {
-        return stickerService.packs(me);
+    public ResponseEntity<StickerResponses.PacksResponse> packs(CurrentAccount me,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        StickerService.VersionedPacks result = stickerService.packs(me, ifNoneMatch);
+        if (result.notModified()) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .eTag(result.etag())
+                    .cacheControl(CacheControl.noCache().cachePrivate())
+                    .build();
+        }
+        return ResponseEntity.ok()
+                .eTag(result.etag())
+                .cacheControl(CacheControl.noCache().cachePrivate())
+                .body(result.body());
     }
 
     @PostMapping("/api/sticker-packs")
-    @ResponseStatus(HttpStatus.CREATED)
-    public StickerResponses.PackItem createPack(CurrentAccount me,
+    public ResponseEntity<StickerResponses.PackItem> createPack(CurrentAccount me,
             @Valid @RequestBody StickerRequests.CreatePackRequest request) {
-        return stickerService.createPack(me, request);
+        StickerService.Versioned<StickerResponses.PackItem> created = stickerService.createPack(me, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .eTag(created.etag())
+                .body(created.value());
     }
 
     @DeleteMapping("/api/sticker-packs/{packId}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deletePack(CurrentAccount me, @PathVariable("packId") long packId) {
-        stickerService.deletePack(me, packId);
+    public ResponseEntity<Void> deletePack(CurrentAccount me, @PathVariable("packId") long packId) {
+        String etag = stickerService.deletePack(me, packId);
+        return ResponseEntity.noContent().eTag(etag).build();
     }
 
     @PostMapping("/api/sticker-packs/{packId}/stickers/upload-ticket")
@@ -54,19 +68,22 @@ public class StickerController {
     }
 
     @PostMapping("/api/sticker-packs/{packId}/stickers")
-    @ResponseStatus(HttpStatus.CREATED)
-    public StickerResponses.StickerItem addSticker(CurrentAccount me,
+    public ResponseEntity<StickerResponses.StickerItem> addSticker(CurrentAccount me,
             @PathVariable("packId") long packId,
             @Valid @RequestBody StickerRequests.AddStickerRequest request) {
-        return stickerService.addSticker(me, packId, request);
+        StickerService.Versioned<StickerResponses.StickerItem> added =
+                stickerService.addSticker(me, packId, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .eTag(added.etag())
+                .body(added.value());
     }
 
     @DeleteMapping("/api/sticker-packs/{packId}/stickers/{stickerId}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteSticker(CurrentAccount me,
+    public ResponseEntity<Void> deleteSticker(CurrentAccount me,
             @PathVariable("packId") long packId,
             @PathVariable("stickerId") String stickerId) {
-        stickerService.deleteSticker(me, packId, stickerId);
+        String etag = stickerService.deleteSticker(me, packId, stickerId);
+        return ResponseEntity.noContent().eTag(etag).build();
     }
 
     /** 任何已认证账号都能按 id 读表情：会话里的接收人需要渲染发送者选的表情。 */

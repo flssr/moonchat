@@ -15,6 +15,7 @@ PostgreSQL 是业务与消息真相，持久层统一使用 MyBatis-Plus。当�
 | `V10__drop_turms_legacy.sql` | 删除 `domain_event`、`account.turms_sync_state`、`room_info.turms_group_id/turms_sync_state`，保留业务行 |
 | `V11__biz_message_reply.sql` | `message.reply_to_message_id` 与普通索引 |
 | `V12__biz_sticker.sql` | `sticker_pack`、`sticker`（个人表情包，软删） |
+| `V13__media_optimizations.sql` | `account_info.avatar` 内置 key 迁移与 `sticker_object_key_idx` 索引 |
 
 ## 消息与会话
 
@@ -28,8 +29,8 @@ PostgreSQL 是业务与消息真相，持久层统一使用 MyBatis-Plus。当�
 ## 表情包
 
 - `sticker_pack` 保存 `id`、`owner_account_id`、名字、创建时间与可空 `deleted_at`；删除是软删，列表只取 `deleted_at is null`。
-- `sticker` 以 UUID 文本 `sticker_id` 为主键，保存 `pack_id`、OSS `object_key`、内容类型、字节数与可空 `deleted_at`；`object_key` 固定 `stickers/{packId}/{stickerId}.{ext}`。
-- 软删后对象保留，历史消息仍按 `sticker_id` 读取原图；数量上限由应用层守（每账号 20 个包、每包 100 个表情）。
+- `sticker` 以 UUID 文本 `sticker_id` 为主键，保存 `pack_id`、OSS `object_key`、内容类型、字节数与可空 `deleted_at`；`object_key` 按内容寻址为 `stickers/{packId}/{sha256}.{ext}`，带 `sticker_object_key_idx` 索引支撑按引用计数清理。
+- 软删记录仍计入对象引用，历史消息仍按 `sticker_id` 读取原图；数量上限由应用层守（每账号 20 个包、每包 100 个表情）。
 
 Biz 在同一个短事务内 `UPDATE conversation SET last_seq = last_seq + 1 ... RETURNING last_seq` 并插入消息。回滚不会产生可见序号空洞。Redis、gRPC、WS 全在事务外。
 

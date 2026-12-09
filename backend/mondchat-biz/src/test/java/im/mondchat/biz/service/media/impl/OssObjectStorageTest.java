@@ -15,7 +15,7 @@ class OssObjectStorageTest {
 
     private static OssProperties properties() {
         return new OssProperties("test-access-key", "test-access-secret", "moonchat-flssr",
-                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10));
+                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false);
     }
 
     @Test
@@ -39,11 +39,23 @@ class OssObjectStorageTest {
     @Test
     void 没配AKSK时签名直接回upstream_unavailable() {
         OssObjectStorage storage = new OssObjectStorage(new OssProperties("", "", "bucket",
-                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10)));
+                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false));
         try {
+            assertThat(storage.isConfigured()).isFalse();
             assertThatThrownBy(() -> storage.presignPut("avatars/1/a.png", "image/png"))
                     .isInstanceOf(ApiException.class)
                     .extracting("code").isEqualTo("upstream_unavailable");
+        } finally {
+            storage.shutdown();
+        }
+    }
+
+    @Test
+    void 平台内置头像绝不触发删除() {
+        OssObjectStorage storage = new OssObjectStorage(properties());
+        try {
+            // 传入无效凭证配置下若调用真实 deleteObject 会打外网，这里内置头像在入口被拦截直接返回。
+            storage.delete("avatars/builtin/human-1.webp");
         } finally {
             storage.shutdown();
         }

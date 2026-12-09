@@ -1,5 +1,6 @@
 package im.mondchat.biz.dto.account;
 
+import im.mondchat.biz.service.media.ImageRules;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -95,19 +96,37 @@ public final class AccountRequests {
     /**
      * 改头像：`PUT /api/accounts/me/avatar`，整枚替换语义——`null` 就是清回客户端生成的首字头像。
      *
-     * <p>正则只挡「平台默认 key」与「本人上传的对象 key」两种形状；跨账号、跨类型与对象是否真的
-     * 上传完成由 service 判（docs/truth/backend/media.md）。
+     * <p>正则挡住「平台内置 key（含灰度兼容旧短名）」与「本人内容寻址上传的对象 key」之外的形状；
+     * 跨账号、跨类型、声明字段一致性与对象是否真的上传完成由 service 判（docs/truth/backend/media.md）。
      */
     public record AvatarRequest(
-            @Pattern(regexp = "female_0[1-3]|male_0[1-3]|agent_(blue|pink|gold)"
-                    + "|avatars/\\d{1,18}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)",
+            @Pattern(regexp = "avatars/builtin/(human-[1-6]|agent-[1-3])\\.webp"
+                    + "|female_0[1-3]|male_0[1-3]|agent_(blue|pink|gold)"
+                    + "|avatars/\\d{1,18}/[0-9a-f]{64}\\.(jpg|png|webp)",
                     message = "avatar 只能是平台默认头像 key 或本人上传的对象 key")
-            String avatar) {
+            String avatar,
+
+            @Pattern(regexp = ImageRules.SHA256_REGEX,
+                    message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
+            String contentSha256,
+
+            String contentType,
+
+            @Positive(message = "size_bytes 必须大于 0")
+            Long sizeBytes) {
+
+        public AvatarRequest {
+            contentSha256 = ImageRules.normalizeSha256(contentSha256);
+        }
+
+        public AvatarRequest(String avatar) {
+            this(avatar, null, null, null);
+        }
     }
 
     /**
-     * 头像上传凭证：客户端先报内容类型与字节数，后端按头像规则校验后签发一次性 PUT 地址。
-     * 真正上传完再调 `PUT /api/accounts/me/avatar` 落库。
+     * 头像上传凭证：客户端先对最终字节算 SHA-256 并上报类型与字节数，后端按内容寻址 key 去重或签发一次性 PUT 地址。
+     * 真正上传完（或命中去重）再调 `PUT /api/accounts/me/avatar` 确认落库。
      */
     public record AvatarUploadRequest(
             @NotBlank(message = "content_type 不能为空")
@@ -115,7 +134,16 @@ public final class AccountRequests {
 
             @NotNull(message = "size_bytes 不能为空")
             @Positive(message = "size_bytes 必须大于 0")
-            Long sizeBytes) {
+            Long sizeBytes,
+
+            @NotBlank(message = "content_sha256 不能为空")
+            @Pattern(regexp = ImageRules.SHA256_REGEX,
+                    message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
+            String contentSha256) {
+
+        public AvatarUploadRequest {
+            contentSha256 = ImageRules.normalizeSha256(contentSha256);
+        }
     }
 
     private static String normalizeEmail(String email) {

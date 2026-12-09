@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -11,7 +12,8 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
-/// 会话输入框旁的表情面板：选一个表情后关闭面板并把 `[sticker:uuid]` 发给当前会话。
+/// 会话输入框旁的表情面板：打开先渲染本地副本，再按 ETag 静默确认版本（未变化不重绘）；
+/// 选一个表情后关闭面板并把 `[sticker:uuid]` 发给当前会话。
 Future<void> showStickerPanel(
   BuildContext context,
   AppState state, {
@@ -36,32 +38,76 @@ class StickerPanel extends StatefulWidget {
 
 class _StickerPanelState extends State<StickerPanel> {
   int? _selectedPackId;
-  bool _loading = true;
+  bool _loading = false;
+  bool _refreshing = false;
   String? _error;
+  late List<StickerPack> _observedPacks;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    final bool hasLocal = widget.state.primeStickerCache();
+    _observedPacks = widget.state.stickerPacks;
+    _loading = !hasLocal;
+    widget.state.addListener(_onStateChanged);
+    unawaited(_sync(silent: hasLocal, force: false));
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    widget.state.removeListener(_onStateChanged);
+    super.dispose();
+  }
+
+  void _onStateChanged() {
+    if (!mounted) {
+      return;
+    }
+    // 只有表情包数据本身变化时才重绘，避免消息/输入态等无关事件引发面板重画。
+    if (!identical(_observedPacks, widget.state.stickerPacks)) {
+      _observedPacks = widget.state.stickerPacks;
+      setState(() {});
+    }
+  }
+
+  Future<void> _sync({required bool silent, required bool force}) async {
+    if (force) {
+      setState(() {
+        _refreshing = true;
+        _error = null;
+      });
+    } else if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      await widget.state.loadStickerPacks();
-      if (mounted) {
-        setState(() => _loading = false);
+      await widget.state.loadStickerPacks(force: force);
+      if (!mounted) {
+        return;
       }
-    } on ApiException catch (e) {
-      if (mounted) {
+      if (!silent || force) {
+        _observedPacks = widget.state.stickerPacks;
         setState(() {
           _loading = false;
-          _error = e.displayText;
+          _refreshing = false;
+          _error = null;
         });
       }
+    } on ApiException catch (e) {
+      if (!mounted) {
+        return;
+      }
+      if (silent && !force) {
+        // 静默版本检查离线/失败时保留本地副本，不打断用户选表情。
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _refreshing = false;
+        _error = e.displayText;
+      });
     }
   }
 
@@ -84,9 +130,6 @@ class _StickerPanelState extends State<StickerPanel> {
       builder: (BuildContext context) =>
           StickerManagerDialog(state: widget.state),
     );
-    if (mounted) {
-      await _load();
-    }
   }
 
   Future<void> _send(String stickerId) async {
@@ -121,6 +164,24 @@ class _StickerPanelState extends State<StickerPanel> {
                     ),
                   ),
                   const Spacer(),
+                  IconButton(
+                    key: const ValueKey<String>('sticker-refresh'),
+                    tooltip: context.tr('刷新'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _refreshing || _loading
+                        ? null
+                        : () => _sync(silent: false, force: true),
+                    icon: _refreshing
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.5,
+                              color: p.ink3,
+                            ),
+                          )
+                        : Icon(Icons.refresh, size: 16, color: p.ink3),
+                  ),
                   MoonButton(
                     label: context.tr('管理'),
                     kind: MoonButtonKind.text,
@@ -137,6 +198,17 @@ class _StickerPanelState extends State<StickerPanel> {
               ),
             ),
             Divider(height: 1, color: p.line),
+            if (_error != null && widget.state.hasLocalStickerPacks)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    context.tr(_error!),
+                    style: TextStyle(fontSize: 11.5, color: p.accent),
+                  ),
+                ),
+              ),
             Expanded(child: _body(context, p)),
           ],
         ),
@@ -150,7 +222,7 @@ class _StickerPanelState extends State<StickerPanel> {
         child: CircularProgressIndicator(strokeWidth: 1.5, color: p.ink3),
       );
     }
-    if (_error != null) {
+    if (_error != null && !widget.state.hasLocalStickerPacks) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -160,7 +232,11 @@ class _StickerPanelState extends State<StickerPanel> {
               style: TextStyle(fontSize: 12, color: p.accent),
             ),
             const SizedBox(height: 10),
-            MoonButton(label: context.tr('重试'), small: true, onPressed: _load),
+            MoonButton(
+              label: context.tr('重试'),
+              small: true,
+              onPressed: () => _sync(silent: false, force: true),
+            ),
           ],
         ),
       );
@@ -247,9 +323,14 @@ class _StickerPanelState extends State<StickerPanel> {
                           border: Border.all(color: p.line),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: _StickerImage(
+                        child: StickerImage(
                           stickerId: sticker.stickerId,
                           size: 56,
+                          errorBuilder: (BuildContext ctx) => Icon(
+                            Icons.broken_image_outlined,
+                            size: 28,
+                            color: ctx.moon.ink3,
+                          ),
                         ),
                       ),
                     );
@@ -261,7 +342,7 @@ class _StickerPanelState extends State<StickerPanel> {
   }
 }
 
-/// 表情管理：新建/删除包，给选中的包加表情或删表情。
+/// 表情管理：新建/删除包，给选中的包加表情或删表情；成功后本地增量更新，不再整表重拉。
 class StickerManagerDialog extends StatefulWidget {
   const StickerManagerDialog({super.key, required this.state});
 
@@ -273,33 +354,75 @@ class StickerManagerDialog extends StatefulWidget {
 
 class _StickerManagerDialogState extends State<StickerManagerDialog> {
   int? _selectedPackId;
-  bool _loading = true;
+  bool _loading = false;
+  bool _refreshing = false;
   bool _busy = false;
   String? _error;
+  late List<StickerPack> _observedPacks;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    final bool hasLocal = widget.state.primeStickerCache();
+    _observedPacks = widget.state.stickerPacks;
+    _loading = !hasLocal;
+    widget.state.addListener(_onStateChanged);
+    unawaited(_sync(silent: hasLocal, force: false));
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    widget.state.removeListener(_onStateChanged);
+    super.dispose();
+  }
+
+  void _onStateChanged() {
+    if (!mounted) {
+      return;
+    }
+    if (!identical(_observedPacks, widget.state.stickerPacks)) {
+      _observedPacks = widget.state.stickerPacks;
+      setState(() {});
+    }
+  }
+
+  Future<void> _sync({required bool silent, required bool force}) async {
+    if (force) {
+      setState(() {
+        _refreshing = true;
+        _error = null;
+      });
+    } else if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      await widget.state.loadStickerPacks();
-      if (mounted) {
-        setState(() => _loading = false);
+      await widget.state.loadStickerPacks(force: force);
+      if (!mounted) {
+        return;
       }
-    } on ApiException catch (e) {
-      if (mounted) {
+      if (!silent || force) {
+        _observedPacks = widget.state.stickerPacks;
         setState(() {
           _loading = false;
-          _error = e.displayText;
+          _refreshing = false;
+          _error = null;
         });
       }
+    } on ApiException catch (e) {
+      if (!mounted) {
+        return;
+      }
+      if (silent && !force) {
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _refreshing = false;
+        _error = e.displayText;
+      });
     }
   }
 
@@ -365,10 +488,6 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
     final String? type = imageContentTypeForName(file.name);
     if (type == null) {
       setState(() => _error = '只支持 JPG、PNG、WebP、GIF');
-      return;
-    }
-    if (bytes.length > kStickerMaxBytes) {
-      setState(() => _error = '表情不能超过 1MB');
       return;
     }
     setState(() {
@@ -513,6 +632,24 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                   ),
                   const Spacer(),
                   IconButton(
+                    key: const ValueKey<String>('sticker-manager-refresh'),
+                    tooltip: context.tr('刷新'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _refreshing || _loading || _busy
+                        ? null
+                        : () => _sync(silent: false, force: true),
+                    icon: _refreshing
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.5,
+                              color: p.ink3,
+                            ),
+                          )
+                        : Icon(Icons.refresh, size: 16, color: p.ink3),
+                  ),
+                  IconButton(
                     tooltip: context.tr('关闭'),
                     visualDensity: VisualDensity.compact,
                     onPressed: () => Navigator.of(context).pop(),
@@ -651,9 +788,14 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                                       border: Border.all(color: p.line),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: _StickerImage(
+                                    child: StickerImage(
                                       stickerId: sticker.stickerId,
                                       size: 52,
+                                      errorBuilder: (BuildContext ctx) => Icon(
+                                        Icons.broken_image_outlined,
+                                        size: 26,
+                                        color: ctx.moon.ink3,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -735,36 +877,6 @@ class _NewPackDialogState extends State<_NewPackDialog> {
           onPressed: () => Navigator.of(context).pop(_controller.text),
         ),
       ],
-    );
-  }
-}
-
-class _StickerImage extends StatelessWidget {
-  const _StickerImage({required this.stickerId, required this.size});
-
-  final String stickerId;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!MediaSource.configured) {
-      return Icon(
-        Icons.broken_image_outlined,
-        size: size * 0.5,
-        color: context.moon.ink3,
-      );
-    }
-    return Image.network(
-      MediaSource.stickerUrl(stickerId).toString(),
-      headers: MediaSource.headers,
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      errorBuilder: (BuildContext _, Object _, StackTrace? _) => Icon(
-        Icons.broken_image_outlined,
-        size: size * 0.5,
-        color: context.moon.ink3,
-      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../avatars.dart';
 import '../i18n/context_tr.dart';
+import '../sticker_cache.dart';
 import '../theme.dart';
 
 /// 主按钮只有一种形状：40 高、8 圆角、0 18 内边距（docs/truth/frontend/design.md）。
@@ -228,7 +229,8 @@ class _MoonFieldState extends State<MoonField> {
   }
 }
 
-/// 头像：选过内置头像就显示资源图，上传头像走后端代理图，否则按账号 id 取色、首字占位。
+/// 头像：内置与上传头像统一走 `GET /api/accounts/{id}/avatar` 代理读取；
+/// 客户端保留内置资源作为 404/离线兜底（选择器预览可直接走资源图），`null` 仍本地生成首字头像。
 /// 详见 `docs/truth/frontend/profile-settings.md`。
 class MoonAvatar extends StatelessWidget {
   const MoonAvatar({
@@ -238,17 +240,21 @@ class MoonAvatar extends StatelessWidget {
     this.size = 34,
     this.avatar,
     this.previewBytes,
+    this.preferAsset = false,
   });
 
   final String name;
   final int seed;
   final double size;
 
-  /// 内置头像 key 或本人上传的对象 key；null 时用生成的首字头像。
+  /// 内置头像对象 key 或本人上传的对象 key；null 时用生成的首字头像。
   final String? avatar;
 
   /// 上传中的本地预览：有它就优先于 `avatar`，失败时仍能看到刚选的图。
   final Uint8List? previewBytes;
+
+  /// 头像选择器的静态候选图：不走账号当前头像接口，直接渲染随包资源。
+  final bool preferAsset;
 
   @override
   Widget build(BuildContext context) {
@@ -289,24 +295,37 @@ class MoonAvatar extends StatelessWidget {
     if (key == null) {
       return _initial(p);
     }
-    if (isUploadedAvatar(key)) {
-      if (!MediaSource.configured) {
-        return _initial(p);
-      }
-      return Image.network(
-        MediaSource.avatarUrl(seed, key).toString(),
-        headers: MediaSource.headers,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (BuildContext _, Object _, StackTrace? _) => _initial(p),
-      );
+    if (preferAsset && isKnownAvatar(key)) {
+      return _builtinAsset(p, key);
     }
+    if (!MediaSource.configured) {
+      return _fallback(p, key);
+    }
+    return Image.network(
+      MediaSource.avatarUrl(seed, key).toString(),
+      headers: MediaSource.headers,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (BuildContext _, Object _, StackTrace? _) =>
+          _fallback(p, key),
+    );
+  }
+
+  Widget _fallback(MoonPalette p, String key) {
+    if (isKnownAvatar(key)) {
+      return _builtinAsset(p, key);
+    }
+    return _initial(p);
+  }
+
+  Widget _builtinAsset(MoonPalette p, String key) {
     return Image.asset(
       avatarAsset(key),
       width: size,
       height: size,
       fit: BoxFit.cover,
+      errorBuilder: (BuildContext _, Object _, StackTrace? _) => _initial(p),
     );
   }
 
@@ -320,6 +339,87 @@ class MoonAvatar extends StatelessWidget {
         fontWeight: FontWeight.w500,
       ),
     );
+  }
+}
+
+/// 面板与消息气泡共用的表情图片组件：优先读本地磁盘缓存（离线可用），未命中再经鉴权代理拉取并落盘。
+class StickerImage extends StatefulWidget {
+  const StickerImage({
+    super.key,
+    required this.stickerId,
+    required this.size,
+    required this.errorBuilder,
+  });
+
+  final String stickerId;
+  final double size;
+  final WidgetBuilder errorBuilder;
+
+  @override
+  State<StickerImage> createState() => _StickerImageState();
+}
+
+class _StickerImageState extends State<StickerImage> {
+  Uint8List? _bytes;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant StickerImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stickerId != widget.stickerId) {
+      _resolve();
+    }
+  }
+
+  void _resolve() {
+    final Uint8List? cached = StickerImageStore.readCached(widget.stickerId);
+    if (cached != null) {
+      _bytes = cached;
+      _failed = false;
+      return;
+    }
+    _bytes = null;
+    if (!MediaSource.configured) {
+      _failed = true;
+      return;
+    }
+    _failed = false;
+    final String requestedId = widget.stickerId;
+    StickerImageStore.fetch(requestedId).then((Uint8List? data) {
+      if (!mounted || widget.stickerId != requestedId) {
+        return;
+      }
+      setState(() {
+        _bytes = data;
+        _failed = data == null;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Uint8List? bytes = _bytes;
+    if (bytes != null) {
+      return Image.memory(
+        bytes,
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (BuildContext ctx, Object _, StackTrace? _) =>
+            widget.errorBuilder(ctx),
+      );
+    }
+    if (_failed) {
+      return widget.errorBuilder(context);
+    }
+    return SizedBox(width: widget.size, height: widget.size);
   }
 }
 
