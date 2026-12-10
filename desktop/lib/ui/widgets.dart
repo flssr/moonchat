@@ -240,7 +240,6 @@ class MoonAvatar extends StatelessWidget {
     this.size = 34,
     this.avatar,
     this.previewBytes,
-    this.preferAsset = false,
   });
 
   final String name;
@@ -252,9 +251,6 @@ class MoonAvatar extends StatelessWidget {
 
   /// 上传中的本地预览：有它就优先于 `avatar`，失败时仍能看到刚选的图。
   final Uint8List? previewBytes;
-
-  /// 头像选择器的静态候选图（保留字段以兼容现有调用方；内置头像一律直接读随包资源）。
-  final bool preferAsset;
 
   @override
   Widget build(BuildContext context) {
