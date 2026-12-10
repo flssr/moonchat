@@ -775,6 +775,75 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('解码失败重试会重新下载并真正重新解码', (WidgetTester tester) async {
+      const String stickerId = '11111111-2222-3333-4444-555555555555';
+      final ImageCacheKey key = ImageCacheKey.sticker(stickerId);
+      // 合法 PNG 头 + 垃圾字节：能通过磁盘文件校验，但解码必然失败。
+      final Uint8List corrupt = Uint8List.fromList(<int>[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        1, 2, 3, 4, 5, 6, 7, 8,
+      ]);
+      final Directory stickersDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}stickers',
+      )..createSync(recursive: true);
+      final File cachedFile = File(
+        '${stickersDir.path}${Platform.pathSeparator}${key.fileName}',
+      )..writeAsBytesSync(corrupt);
+      final DiskImageCache disk = DiskImageCache(
+        rootDir: tempDir,
+        indexPersistDelay: Duration.zero,
+      );
+      await tester.runAsync(() => disk.initialize());
+
+      final Uint8List good = _pngBytes(r: 30, g: 160, b: 90);
+      int requests = 0;
+      MediaSource.bind('http://mock.local', () => 'jwt');
+      // 与 app.dart 相同：淘汰磁盘文件时同步清掉 Flutter 解码缓存，重试才能重新解码。
+      MediaImageStore.bindImageCacheCallbacks(
+        onEvictFile: (File file) =>
+            PaintingBinding.instance.imageCache.evict(FileImage(file)),
+        onClearMemoryCache: () => PaintingBinding.instance.imageCache.clear(),
+      );
+      addTearDown(() => PaintingBinding.instance.imageCache.clear());
+      MediaImageStore.bind(
+        disk,
+        client: MockClient((http.Request req) async {
+          requests++;
+          return http.Response.bytes(good, 200);
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMoonTheme(Brightness.light),
+          home: Scaffold(
+            body: StickerImage(
+              stickerId: stickerId,
+              size: 64,
+              errorBuilder: (_) => const Text('failed'),
+            ),
+          ),
+        ),
+      );
+      for (int i = 0; i < 30; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      // 重试的 setState 可能落在最后一帧之后，再补几帧确保重建。
+      for (int i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+
+      // 第一次磁盘命中解码失败 -> 淘汰并下载一次；新文件必须真正重新解码。
+      expect(requests, 1);
+      expect(find.text('failed'), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(cachedFile.existsSync(), isTrue);
+      expect(cachedFile.readAsBytesSync(), orderedEquals(good));
+    });
+
     testWidgets('图片加载抛异常时落到错误占位且不产生未处理异常', (WidgetTester tester) async {
       MediaImageStore.bind(_ThrowingImageCache());
 

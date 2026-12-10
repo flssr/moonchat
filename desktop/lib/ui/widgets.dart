@@ -476,6 +476,9 @@ class _CachedImageViewState extends State<_CachedImageView> {
           : null;
       if (provider != null) {
         return Image(
+          // 解码失败重试会换回同一路径的新文件；FileImage 相等性只比路径，
+          // 必须换 key 重建 Image 状态，才会真正重新 resolve 并解码。
+          key: ValueKey<int>(_generation),
           image: provider,
           width: widget.width,
           height: widget.height,
