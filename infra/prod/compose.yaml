@@ -113,6 +113,16 @@ services:
       MONDCHAT_OSS_ACCESS_KEY_SECRET: ${MONDCHAT_OSS_ACCESS_KEY_SECRET:-${OSS_ACCESS_KEY_SECRET:-}}
       MONDCHAT_OSS_BUCKET: ${MONDCHAT_OSS_BUCKET:-${OSS_BUCKET:-}}
       MONDCHAT_OSS_ENDPOINT: ${MONDCHAT_OSS_ENDPOINT:-${OSS_ENDPOINT:-}}
+      # 注册邮箱验证码发信（DirectMail SMTP）：优先 MONDCHAT_MAIL_*，为空时回退 MAIL_*。
+      # 必须嵌套回退，理由同 OSS：未设置的变量会被 Compose 以空串注入，而 Biz 只认
+      # MONDCHAT_MAIL_*，只写 ${MONDCHAT_MAIL_X:-} 会让服务器 .env 里的旧名 MAIL_* 失效。
+      # mode 默认 log（只写日志）；生产必须 directmail，SMTP 为 smtpdm.aliyun.com:465(SSL)。
+      MONDCHAT_MAIL_MODE: ${MONDCHAT_MAIL_MODE:-${MAIL_MODE:-log}}
+      MONDCHAT_MAIL_HOST: ${MONDCHAT_MAIL_HOST:-${MAIL_HOST:-smtpdm.aliyun.com}}
+      MONDCHAT_MAIL_PORT: ${MONDCHAT_MAIL_PORT:-${MAIL_PORT:-465}}
+      MONDCHAT_MAIL_USERNAME: ${MONDCHAT_MAIL_USERNAME:-${MAIL_USERNAME:-}}
+      MONDCHAT_MAIL_PASSWORD: ${MONDCHAT_MAIL_PASSWORD:-${MAIL_PASSWORD:-}}
+      MONDCHAT_MAIL_FROM: ${MONDCHAT_MAIL_FROM:-${MAIL_FROM:-}}
     healthcheck:
       # JRE 镜像没有 curl；Alpine busybox wget 直接读 actuator 响应。
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/actuator/health | grep -q UP"]

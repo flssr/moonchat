@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 补上生产 DirectMail 发信配置管道
+
+2026-12-11 02:30 CST   [2026-12-10 18:30 UTC]
+
+决策：照 PR #133 的 OSS 管道，为注册邮箱验证码补生产发信配置。`infra/prod/compose.yaml` 把六个 `MONDCHAT_MAIL_*` 传给 Biz，并做与 OSS 相同的嵌套回退（`${MONDCHAT_MAIL_X:-${MAIL_X:-default}}`），`mode` 默认 `log`，`host` / `port` 默认 `smtpdm.aliyun.com` / `465`；`cd.yml` 在 `docker compose pull/up` 前通过 SSH 把 GitHub secrets `MONDCHAT_MAIL_MODE`、`MONDCHAT_MAIL_HOST`、`MONDCHAT_MAIL_PORT`、`MONDCHAT_MAIL_USERNAME`、`MONDCHAT_MAIL_PASSWORD`、`MONDCHAT_MAIL_FROM` 中已设置的键补进服务器 `/opt/mondchat/.env`：只追加缺失键，不覆盖已有值与其它行，改前备份、改后 `chmod 600`；某个 secret 缺失时跳过该键并打印提示，六个都缺失时整步跳过，都不让部署失败。`.env.example` 与部署文档写清默认 `log`、生产必须 `directmail`、SMTP 固定 `smtpdm.aliyun.com:465(SSL)`，以及 `From` 必须是登录的发信地址本身。
+
+原因：注册验证码业务代码（PR #136）只读 `MONDCHAT_MAIL_*`，而生产此前没有把任何 MAIL 变量送进容器，也没有 CD 补齐步骤；直接合入会让 `mode` 停在 `log`，用户注册收不到验证码。嵌套回退沿用 #133 的结论：`${VAR:-}` 会把空串注入，Spring 认为「存在但为空」，服务器 `.env` 里的旧名 `MAIL_*` 不会生效。阿里云侧发信域名与发信地址已就绪，实测带显示名的 `MoonChat <noreply@mondchat.com>` 会被 535 拒绝，因此 `From` 只能是裸地址。该 PR 必须与 #136 同批或更早上线；#136 的 `compose.yaml` / `.env.example` 里已有同名变量，合并时以本 PR 的嵌套回退版本为准，避免 YAML 重复键。
+
 ## 修复生产 OSS 配置：嵌套回退与 CD 补齐
 
 2026-12-10 02:15 CST   [2026-12-09 18:15 UTC]
