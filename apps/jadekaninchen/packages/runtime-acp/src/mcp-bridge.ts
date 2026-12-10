@@ -1,0 +1,157 @@
+import { randomBytes } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { ConversationKey, RuntimeToolHandlers } from '@jadekaninchen/core';
+
+export interface ActiveTurnTools {
+  handlers: RuntimeToolHandlers;
+  sentViaTool: boolean;
+  sentCount: number;
+}
+
+/**
+ * Ephemeral loopback-only HTTP bridge (`127.0.0.1:0`) authenticated with a per-session
+ * random bearer token. The spawned narrow MCP stdio server calls this bridge so it NEVER
+ * touches MondChat account_key or any other conversation's state.
+ */
+export class McpTurnBridge {
+  readonly conversationKey: ConversationKey;
+  readonly token: string;
+  private server: http.Server | null = null;
+  private baseUrl = '';
+  private activeTurn: ActiveTurnTools | null = null;
+
+  constructor(conversationKey: ConversationKey) {
+    this.conversationKey = conversationKey;
+    this.token = randomBytes(24).toString('hex');
+  }
+
+  get url(): string {
+    return this.baseUrl;
+  }
+
+  setActiveTurn(handlers: RuntimeToolHandlers | null): ActiveTurnTools | null {
+    if (!handlers) {
+      const prev = this.activeTurn;
+      this.activeTurn = null;
+      return prev;
+    }
+    this.activeTurn = { handlers, sentViaTool: false, sentCount: 0 };
+    return this.activeTurn;
+  }
+
+  getActiveTurnStats(): { sentViaTool: boolean; sentCount: number } {
+    return {
+      sentViaTool: this.activeTurn?.sentViaTool ?? false,
+      sentCount: this.activeTurn?.sentCount ?? 0,
+    };
+  }
+
+  async start(): Promise<string> {
+    if (this.server) return this.baseUrl;
+    const server = http.createServer((req, res) => {
+      void this.handleRequest(req, res);
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address() as AddressInfo;
+    this.server = server;
+    this.baseUrl = `http://127.0.0.1:${addr.port}`;
+    return this.baseUrl;
+  }
+
+  async stop(): Promise<void> {
+    this.activeTurn = null;
+    const srv = this.server;
+    this.server = null;
+    if (!srv) return;
+    await new Promise<void>((resolve) => {
+      srv.close(() => resolve());
+    });
+  }
+
+  private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const sendJson = (status: number, body: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(body));
+    };
+
+    if (req.method !== 'POST' || req.url !== '/tool') {
+      sendJson(404, { error: 'not_found' });
+      return;
+    }
+
+    const tokenHeader = req.headers['x-jk-bridge-token'];
+    if (tokenHeader !== this.token) {
+      sendJson(401, { error: 'unauthorized' });
+      return;
+    }
+
+    if (!this.activeTurn) {
+      sendJson(409, { error: 'no_active_turn' });
+      return;
+    }
+
+    let payload: { tool?: string; args?: Record<string, unknown> };
+    try {
+      const raw = await readBody(req, 256 * 1024);
+      payload = JSON.parse(raw) as { tool?: string; args?: Record<string, unknown> };
+    } catch {
+      sendJson(400, { error: 'invalid_json' });
+      return;
+    }
+
+    const tool = String(payload.tool ?? '');
+    const args = (payload.args ?? {}) as Record<string, unknown>;
+
+    try {
+      if (tool === 'mondchat_unread') {
+        const result = await this.activeTurn.handlers.getUnread();
+        sendJson(200, { ok: true, result });
+        return;
+      }
+
+      if (tool === 'mondchat_send') {
+        const text = typeof args.text === 'string' ? args.text : '';
+        if (!text.trim()) {
+          sendJson(400, { ok: false, error: 'text must be a non-empty string' });
+          return;
+        }
+        const replyToMessageId =
+          typeof args.reply_to_message_id === 'string' && args.reply_to_message_id.trim()
+            ? args.reply_to_message_id.trim()
+            : undefined;
+
+        const result = await this.activeTurn.handlers.sendMessage({ text, replyToMessageId });
+        this.activeTurn.sentViaTool = true;
+        this.activeTurn.sentCount += result.sentCount;
+        sendJson(200, { ok: true, result });
+        return;
+      }
+
+      sendJson(403, { ok: false, error: `Tool not permitted in Phase 0 narrow MCP: ${tool}` });
+    } catch (err) {
+      sendJson(500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+}
+
+function readBody(req: http.IncomingMessage, maxBytes: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}

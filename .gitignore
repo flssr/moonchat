@@ -16,6 +16,7 @@ target/
 
 # 本地生成的密钥
 *.key
+secrets.json
 
 # Flutter（desktop/）
 .dart_tool/

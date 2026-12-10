@@ -1,0 +1,308 @@
+import { NoopCompanionService } from '../companion/noop-companion.js';
+import { ConfigStore } from '../storage/config-store.js';
+import { getAccountPaths } from '../storage/paths.js';
+import { MondChatTransport } from '../transport/mondchat-transport.js';
+import type {
+  AccountConfig,
+  AccountPublicView,
+  AgentPresetConfig,
+  CompanionPort,
+  ConversationRuntime,
+  LogEntry,
+  SyncState,
+  TransportPort,
+} from '../types.js';
+import { ConversationCoordinator } from './conversation-coordinator.js';
+import { OutboundRateLimiter } from './rate-limiter.js';
+
+export type RuntimeFactory = (params: {
+  account: AccountConfig;
+  preset: AgentPresetConfig;
+  llmApiKey?: string;
+  onLog: (entry: Omit<LogEntry, 'ts'>) => void;
+}) => ConversationRuntime;
+
+export type TransportFactory = (params: {
+  account: AccountConfig;
+  accountKey: string;
+  cursorsFile: string;
+  backlogThresholdMs: number;
+}) => TransportPort;
+
+export interface AccountRuntimeStatus {
+  id: string;
+  label: string;
+  presetId: string;
+  running: boolean;
+  syncState: SyncState;
+  platformAccountId: string | null;
+  displayName: string | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  startedAt: string | null;
+  stats: ReturnType<ConversationCoordinator['getStats']> | null;
+}
+
+interface ManagedAccount {
+  account: AccountConfig;
+  transport: TransportPort;
+  runtime: ConversationRuntime;
+  coordinator: ConversationCoordinator;
+  syncState: SyncState;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  startedAt: string;
+}
+
+export class AccountManager {
+  private readonly store: ConfigStore;
+  private readonly runtimeFactory: RuntimeFactory;
+  private readonly transportFactory: TransportFactory;
+  private readonly companion: CompanionPort;
+  private readonly rateLimiter: OutboundRateLimiter;
+  private readonly managed = new Map<string, ManagedAccount>();
+  private readonly ownPlatformAccountIds = new Set<string>();
+  private readonly logs: LogEntry[] = [];
+  private readonly maxLogEntries: number;
+  private readonly onLogSink?: (entry: LogEntry) => void;
+
+  constructor(options: {
+    store: ConfigStore;
+    runtimeFactory: RuntimeFactory;
+    transportFactory?: TransportFactory;
+    companion?: CompanionPort;
+    rateLimiter?: OutboundRateLimiter;
+    maxLogEntries?: number;
+    onLogSink?: (entry: LogEntry) => void;
+  }) {
+    this.store = options.store;
+    this.runtimeFactory = options.runtimeFactory;
+    this.transportFactory =
+      options.transportFactory ??
+      (({ account, accountKey, cursorsFile, backlogThresholdMs }) =>
+        new MondChatTransport({
+          apiBase: account.apiBase,
+          accountKey,
+          cursorsFile,
+          backlogThresholdMs,
+        }));
+    this.companion = options.companion ?? new NoopCompanionService(options.store.homeDir);
+    this.rateLimiter = options.rateLimiter ?? new OutboundRateLimiter();
+    this.maxLogEntries = options.maxLogEntries ?? 500;
+    this.onLogSink = options.onLogSink;
+  }
+
+  log(entry: Omit<LogEntry, 'ts'>): void {
+    const full: LogEntry = { ts: new Date().toISOString(), ...entry };
+    this.logs.push(full);
+    if (this.logs.length > this.maxLogEntries) {
+      this.logs.splice(0, this.logs.length - this.maxLogEntries);
+    }
+    this.onLogSink?.(full);
+  }
+
+  getLogs(options: { limit?: number; accountId?: string } = {}): LogEntry[] {
+    const limit = Math.max(1, Math.min(500, options.limit ?? 100));
+    const filtered = options.accountId
+      ? this.logs.filter((l) => l.accountId === options.accountId)
+      : this.logs;
+    return filtered.slice(-limit);
+  }
+
+  async startAllEnabled(): Promise<void> {
+    const accounts = this.store.listAccounts().filter((a) => a.enabled);
+    for (const acc of accounts) {
+      try {
+        await this.startAccount(acc.id);
+      } catch (err) {
+        this.log({
+          level: 'error',
+          accountId: acc.id,
+          scope: 'account-manager',
+          message: `启动账号 ${acc.label} 失败: ${(err as Error).message}`,
+        });
+      }
+    }
+  }
+
+  async startAccount(accountId: string): Promise<AccountRuntimeStatus> {
+    if (this.managed.has(accountId)) {
+      return this.getAccountStatus(accountId)!;
+    }
+
+    const account = this.store.getAccount(accountId);
+    if (!account) {
+      throw new Error(`账号不存在: ${accountId}`);
+    }
+    const secrets = this.store.readSecrets(accountId);
+    if (!secrets?.accountKey?.trim()) {
+      throw new Error(`账号 ${account.label} 缺少 account_key，请先配置密钥`);
+    }
+    const preset = this.store.getPreset(account.presetId);
+    if (!preset) {
+      throw new Error(`找不到 Agent 预设: ${account.presetId}`);
+    }
+
+    const globalCfg = this.store.getGlobalConfig();
+    const accPaths = getAccountPaths(this.store.homeDir, accountId);
+
+    const transport = this.transportFactory({
+      account,
+      accountKey: secrets.accountKey,
+      cursorsFile: accPaths.syncCursorsFile,
+      backlogThresholdMs: globalCfg.backlogThresholdMs,
+    });
+
+    const runtime = this.runtimeFactory({
+      account,
+      preset,
+      llmApiKey: secrets.llmApiKey,
+      onLog: (entry) => this.log({ ...entry, accountId }),
+    });
+
+    const coordinator = new ConversationCoordinator({
+      accountId,
+      homeDir: this.store.homeDir,
+      transport,
+      runtime,
+      companion: this.companion,
+      rateLimiter: this.rateLimiter,
+      groupPolicy: account.groupPolicy,
+      ownAccountIds: this.ownPlatformAccountIds,
+      debounceMs: account.debounceMs ?? globalCfg.debounceMs,
+      chunkPauseMs: account.chunkPauseMs ?? globalCfg.chunkPauseMs,
+      onLog: (entry) => this.log(entry),
+      onTurnError: (_convKey, err) => {
+        const entry = this.managed.get(accountId);
+        if (entry) {
+          entry.lastError = err.message;
+          entry.lastErrorAt = new Date().toISOString();
+        }
+      },
+    });
+
+    const record: ManagedAccount = {
+      account,
+      transport,
+      runtime,
+      coordinator,
+      syncState: 'CONNECTING',
+      lastError: null,
+      lastErrorAt: null,
+      startedAt: new Date().toISOString(),
+    };
+    this.managed.set(accountId, record);
+
+    this.log({
+      level: 'info',
+      accountId,
+      scope: 'account-manager',
+      message: `正在启动账号 ${account.label} (preset=${preset.id})`,
+    });
+
+    try {
+      await transport.start({
+        onStateChange: (state, detail) => {
+          record.syncState = state;
+          if (transport.accountId) {
+            this.ownPlatformAccountIds.add(transport.accountId);
+            coordinator.syncIdentity(transport.accountId, transport.displayName ?? account.label);
+          }
+          this.log({
+            level: 'info',
+            accountId,
+            scope: 'transport',
+            message: `状态切换 -> ${state}${detail ? ` (${detail})` : ''}`,
+          });
+        },
+        onMessage: (msg) => {
+          void coordinator.handleInboundMessage(msg);
+        },
+        onRateLimited: (retryAfterMs) => {
+          this.rateLimiter.freezeLowPriority(accountId, Math.max(retryAfterMs, 5 * 60 * 1000));
+          record.lastError = `HTTP 429 限流，已退避 ${retryAfterMs}ms`;
+          record.lastErrorAt = new Date().toISOString();
+          this.log({
+            level: 'warn',
+            accountId,
+            scope: 'transport',
+            message: record.lastError,
+          });
+        },
+        onError: (err) => {
+          record.lastError = err.message;
+          record.lastErrorAt = new Date().toISOString();
+          this.log({
+            level: 'error',
+            accountId,
+            scope: 'transport',
+            message: err.message,
+          });
+        },
+      });
+
+      if (transport.accountId) {
+        this.ownPlatformAccountIds.add(transport.accountId);
+        coordinator.syncIdentity(transport.accountId, transport.displayName ?? account.label);
+      }
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      record.syncState = 'DISCONNECTED';
+      record.lastError = error.message;
+      record.lastErrorAt = new Date().toISOString();
+      this.managed.delete(accountId);
+      coordinator.stop();
+      await runtime.shutdown().catch(() => {});
+      await transport.stop().catch(() => {});
+      throw error;
+    }
+
+    return this.getAccountStatus(accountId)!;
+  }
+
+  async stopAccount(accountId: string): Promise<void> {
+    const entry = this.managed.get(accountId);
+    if (!entry) return;
+    this.managed.delete(accountId);
+    entry.coordinator.stop();
+    await entry.runtime.shutdown().catch(() => {});
+    await entry.transport.stop().catch(() => {});
+    this.log({
+      level: 'info',
+      accountId,
+      scope: 'account-manager',
+      message: `账号 ${entry.account.label} 已停止`,
+    });
+  }
+
+  async stopAll(): Promise<void> {
+    const ids = [...this.managed.keys()];
+    await Promise.all(ids.map((id) => this.stopAccount(id)));
+  }
+
+  getAccountStatus(accountId: string): AccountRuntimeStatus | null {
+    const acc = this.store.getAccount(accountId);
+    if (!acc) return null;
+    const running = this.managed.get(accountId);
+    return {
+      id: acc.id,
+      label: acc.label,
+      presetId: acc.presetId,
+      running: Boolean(running),
+      syncState: running ? running.syncState : 'DISCONNECTED',
+      platformAccountId: running?.transport.accountId ?? null,
+      displayName: running?.transport.displayName ?? null,
+      lastError: running?.lastError ?? null,
+      lastErrorAt: running?.lastErrorAt ?? null,
+      startedAt: running?.startedAt ?? null,
+      stats: running ? running.coordinator.getStats() : null,
+    };
+  }
+
+  listStatuses(): Array<AccountPublicView & { runtime: AccountRuntimeStatus }> {
+    return this.store.listAccountPublicViews().map((view) => ({
+      ...view,
+      runtime: this.getAccountStatus(view.id)!,
+    }));
+  }
+}

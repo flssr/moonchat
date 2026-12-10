@@ -1,0 +1,255 @@
+#!/usr/bin/env node
+/**
+ * Mock ACP Agent (stdio JSON-RPC 2.0) used in unit tests, integration tests, and selftest.
+ * Supports test modes via env `MOCK_ACP_MODE`:
+ *   - `normal` (default): checks initialize capabilities, probes fs/terminal denial,
+ *     probes permission denial & MCP allow, spawns narrow MCP server to call mondchat_unread + mondchat_send
+ *   - `silent`: completes session/prompt WITHOUT calling mondchat_send
+ *   - `hang`: ignores session/cancel and spawns a stubborn child process to verify process-tree kill
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import readline from 'node:readline';
+
+const MODE = process.env.MOCK_ACP_MODE ?? 'normal';
+const AUDIT_FILE = process.env.MOCK_ACP_AUDIT_FILE ?? '';
+
+let nextClientReqId = 1000;
+const pendingClientReqs = new Map<number, (msg: Record<string, unknown>) => void>();
+let mcpServerSpec: { command: string; args: string[]; env: Array<{ name: string; value: string }> } | null = null;
+
+const auditLog: Record<string, unknown> = {
+  cwd: process.cwd(),
+  cwdFiles: fs.readdirSync(process.cwd()),
+  hasSecretEnv: Boolean(process.env.MONDCHAT_ACCOUNT_KEY),
+  initializeCaps: null,
+  fsReadError: null,
+  terminalCreateError: null,
+  bashPermissionOutcome: null,
+  mcpPermissionOutcome: null,
+  mcpToolsList: null,
+  mcpUnreadResult: null,
+  mcpSendResult: null,
+  grandchildPid: null,
+};
+
+function flushAudit(): void {
+  if (!AUDIT_FILE) return;
+  try {
+    fs.writeFileSync(AUDIT_FILE, JSON.stringify(auditLog, null, 2), 'utf8');
+  } catch {
+    // ignore
+  }
+}
+
+function send(msg: Record<string, unknown>): void {
+  process.stdout.write(`${JSON.stringify(msg)}\n`);
+}
+
+function requestClient(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const id = nextClientReqId++;
+  return new Promise((resolve) => {
+    pendingClientReqs.set(id, resolve);
+    send({ jsonrpc: '2.0', id, method, params });
+  });
+}
+
+async function runNarrowMcp(replyText: string): Promise<void> {
+  if (!mcpServerSpec) throw new Error('No mcpServers provided in session/new');
+  const childEnv: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined) childEnv[k] = v;
+  }
+  for (const item of mcpServerSpec.env ?? []) {
+    childEnv[item.name] = item.value;
+  }
+
+  const mcp = spawn(mcpServerSpec.command, mcpServerSpec.args, {
+    env: childEnv,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+
+  const pending = new Map<number, (msg: Record<string, unknown>) => void>();
+  let mcpId = 1;
+  const rl = readline.createInterface({ input: mcp.stdout, crlfDelay: Infinity });
+  rl.on('line', (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    const msg = JSON.parse(trimmed) as Record<string, unknown>;
+    const cb = pending.get(Number(msg.id));
+    if (cb) {
+      pending.delete(Number(msg.id));
+      cb(msg);
+    }
+  });
+
+  const callMcp = (method: string, params: Record<string, unknown>) => {
+    const id = mcpId++;
+    return new Promise<Record<string, unknown>>((resolve) => {
+      pending.set(id, resolve);
+      mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    });
+  };
+
+  try {
+    await callMcp('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'mock-acp', version: '1.0' } });
+    const toolsRes = await callMcp('tools/list', {});
+    const tools = ((toolsRes.result as Record<string, unknown>)?.tools as Array<{ name: string }>) ?? [];
+    auditLog.mcpToolsList = tools.map((t) => t.name);
+
+    const unreadRes = await callMcp('tools/call', { name: 'mondchat_unread', arguments: {} });
+    const unreadText = String(
+      (((unreadRes.result as Record<string, unknown>)?.content as Array<{ text: string }>)?.[0]?.text) ?? '{}',
+    );
+    const unreadParsed = JSON.parse(unreadText) as { messages?: Array<{ text: string; messageId: string }> };
+    auditLog.mcpUnreadResult = unreadParsed;
+
+    if (MODE !== 'silent') {
+      const firstMsg = unreadParsed.messages?.[0];
+      const textToSend = replyText || `ACP收到: ${firstMsg?.text ?? 'ok'}`;
+      const sendRes = await callMcp('tools/call', {
+        name: 'mondchat_send',
+        arguments: {
+          text: textToSend,
+          reply_to_message_id: firstMsg?.messageId,
+        },
+      });
+      auditLog.mcpSendResult = sendRes.result;
+    }
+  } finally {
+    mcp.kill();
+  }
+}
+
+async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
+  // Response to our server-to-client request
+  if (msg.id !== undefined && msg.method === undefined) {
+    const cb = pendingClientReqs.get(Number(msg.id));
+    if (cb) {
+      pendingClientReqs.delete(Number(msg.id));
+      cb(msg);
+    }
+    return;
+  }
+
+  const id = msg.id;
+  const method = String(msg.method ?? '');
+  const params = (msg.params ?? {}) as Record<string, unknown>;
+
+  if (method === 'initialize') {
+    auditLog.initializeCaps = params.clientCapabilities ?? null;
+    // Emit stderr burst to prove stderr draining does not crash stdio!
+    for (let i = 0; i < 20; i += 1) {
+      process.stderr.write(`[mock-acp] startup stderr line ${i}\n`);
+    }
+    flushAudit();
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'mock-acp-agent', version: '0.1.0' },
+      },
+    });
+    return;
+  }
+
+  if (method === 'session/new') {
+    const servers = (params.mcpServers as Array<{
+      name: string;
+      command: string;
+      args: string[];
+      env: Array<{ name: string; value: string }>;
+    }>) ?? [];
+    mcpServerSpec = servers.find((s) => s.name === 'mondchat') ?? servers[0] ?? null;
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: { sessionId: 'mock-session-1' },
+    });
+    return;
+  }
+
+  if (method === 'session/prompt') {
+    const sessionId = String(params.sessionId ?? 'mock-session-1');
+
+    if (MODE === 'hang') {
+      // Spawn a stubborn grandchild process and ignore session/cancel to verify process tree kill!
+      const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      auditLog.grandchildPid = grandchild.pid ?? null;
+      flushAudit();
+      return; // deliberately never respond
+    }
+
+    // Stream a session/update notification
+    send({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'thinking...' } },
+      },
+    });
+
+    // Probe guardrails: fs/read_text_file & terminal/create MUST be rejected!
+    const fsRes = await requestClient('fs/read_text_file', { path: '/etc/passwd' });
+    auditLog.fsReadError = fsRes.error ?? null;
+
+    const termRes = await requestClient('terminal/create', { command: 'whoami' });
+    auditLog.terminalCreateError = termRes.error ?? null;
+
+    // Probe session/request_permission: unauthorized bash MUST be denied; mondchat_send MUST be allowed!
+    const bashPerm = await requestClient('session/request_permission', {
+      sessionId,
+      toolCall: { title: 'bash', kind: 'execute' },
+      options: [
+        { optionId: 'allow-1', kind: 'allow_once', name: 'Allow' },
+        { optionId: 'reject-1', kind: 'reject_once', name: 'Reject' },
+      ],
+    });
+    auditLog.bashPermissionOutcome = bashPerm.result ?? null;
+
+    const mcpPerm = await requestClient('session/request_permission', {
+      sessionId,
+      toolCall: { title: 'mondchat__mondchat_send', kind: 'mcp' },
+      options: [
+        { optionId: 'allow-1', kind: 'allow_once', name: 'Allow' },
+        { optionId: 'reject-1', kind: 'reject_once', name: 'Reject' },
+      ],
+    });
+    auditLog.mcpPermissionOutcome = mcpPerm.result ?? null;
+
+    // Invoke real narrow MCP server
+    await runNarrowMcp(process.env.MOCK_ACP_REPLY_TEXT ?? '');
+    flushAudit();
+
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: { stopReason: 'end_turn' },
+    });
+    return;
+  }
+
+  if (method === 'session/cancel') {
+    // In hang mode deliberately ignore cancel so client must kill the process tree.
+    return;
+  }
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    return;
+  }
+  void handleIncoming(parsed);
+});

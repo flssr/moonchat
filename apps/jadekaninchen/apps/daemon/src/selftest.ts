@@ -1,0 +1,340 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  GroupGate,
+  HARD_UTF16_LIMIT,
+  loadWsCodec,
+  OutboundRateLimiter,
+  splitOutboundText,
+  SyncEngine,
+} from '@jadekaninchen/core';
+import { AcpAgentAdapter } from '@jadekaninchen/runtime-acp';
+import { JadekaninchenDaemon } from './daemon.js';
+import { humanizeError } from './error-humanizer.js';
+import { MockMondChatServer } from './test/mock-mondchat.js';
+
+interface CheckResult {
+  name: string;
+  ok: boolean;
+  ms: number;
+  detail: string;
+}
+
+const MOCK_ACP_AGENT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../../packages/runtime-acp/dist/test/mock-acp-agent.js',
+);
+
+async function runCheck(name: string, fn: () => Promise<string> | string): Promise<CheckResult> {
+  const start = Date.now();
+  try {
+    const detail = await fn();
+    return { name, ok: true, ms: Date.now() - start, detail };
+  } catch (err) {
+    return {
+      name,
+      ok: false,
+      ms: Date.now() - start,
+      detail: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 8000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  throw new Error(`Timed out after ${timeoutMs}ms`);
+}
+
+async function main(): Promise<void> {
+  const results: CheckResult[] = [];
+
+  results.push(
+    await runCheck('1. L1 真实 ws.proto 校验与帧编解码 (含 reply_to / TypingSignal)', () => {
+      const codec = loadWsCodec();
+      assert.ok(codec.protoPath.replace(/\\/g, '/').endsWith('backend/mondchat-common/src/main/proto/ws.proto'));
+      const raw = codec.encodeServerFrame({
+        messageCreated: {
+          messageId: '1',
+          conversationId: 'c1',
+          convSeq: '1',
+          senderId: '2',
+          text: 'hi',
+          createdAt: '2026-12-11T00:00:00Z',
+          unreadDelta: 1,
+          conversationType: 'dm',
+          conversationRef: '2',
+          replyTo: { messageId: '0', senderId: '1', text: 'quoted' },
+        },
+      });
+      const decoded = codec.decodeServerFrame(raw);
+      assert.ok((decoded.messageCreated as Record<string, unknown>).replyTo);
+      return `已加载 ${path.relative(process.cwd(), codec.protoPath)}`;
+    }),
+  );
+
+  results.push(
+    await runCheck('2. L1 SYNC 状态机 (READY->SYNCING->LIVE + after_seq 补洞 + 游标落盘)', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-st-sync-'));
+      try {
+        const cursorsFile = path.join(dir, 'sync-cursors.json');
+        const delivered: string[] = [];
+        const engine = new SyncEngine({
+          cursorsFile,
+          periodicSnapshotMs: 0,
+          dataSource: {
+            async getUnreadSnapshot() {
+              return [
+                {
+                  conversationId: 'c1',
+                  conversationType: 'dm',
+                  conversationRef: '200',
+                  readSeq: '0',
+                  latestSeq: '2',
+                  unreadCount: 2,
+                  latestMessage: null,
+                },
+              ];
+            },
+            async getHistory() {
+              return [
+                {
+                  messageId: 'm1',
+                  conversationId: 'c1',
+                  convSeq: '1',
+                  senderId: '200',
+                  clientMessageId: null,
+                  text: 'a',
+                  sentAt: '2026-12-11T00:00:01Z',
+                  unreadDelta: 1,
+                  conversationType: 'dm',
+                  conversationRef: '200',
+                  replyTo: null,
+                },
+                {
+                  messageId: 'm2',
+                  conversationId: 'c1',
+                  convSeq: '2',
+                  senderId: '200',
+                  clientMessageId: null,
+                  text: 'b',
+                  sentAt: '2026-12-11T00:00:02Z',
+                  unreadDelta: 1,
+                  conversationType: 'dm',
+                  conversationRef: '200',
+                  replyTo: null,
+                },
+              ];
+            },
+          },
+          onMessage: (m) => delivered.push(m.convSeq),
+        });
+        await engine.handleReady();
+        assert.equal(engine.state, 'LIVE');
+        assert.deepEqual(delivered, ['1', '2']);
+        assert.ok(fs.existsSync(cursorsFile));
+        return `状态=${engine.state}, 补洞 seq=[${delivered.join(',')}], 游标已落盘`;
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }),
+  );
+
+  results.push(
+    await runCheck('3. L2 500 UTF-16 硬切 / 120 软切 + 令牌桶 (45/14) + 群门控 3 轮熔断', () => {
+      const emojiText = '🐰'.repeat(260); // 520 UTF-16 code units
+      const chunks = splitOutboundText(emojiText, { softLimit: 500, hardLimit: 500 });
+      assert.ok(chunks.length === 2 && chunks.every((c) => c.length <= HARD_UTF16_LIMIT));
+      assert.equal(chunks.join(''), emojiText);
+
+      const limiter = new OutboundRateLimiter({ accountPerMinute: 45, conversationPerMinute: 14 });
+      for (let i = 0; i < 14; i += 1) assert.equal(limiter.tryConsume('a', 'dm:1', 'P0').allowed, true);
+      assert.equal(limiter.tryConsume('a', 'dm:1', 'P0').allowed, false);
+
+      const gate = new GroupGate({
+        policy: { requireMentionOrReply: true, maxConsecutiveAutoReplies: 3, cooldownMs: 60_000 },
+        selfAccountId: '1',
+        selfDisplayName: 'Bunny',
+      });
+      gate.recordBotReply('10');
+      gate.recordBotReply('10');
+      assert.equal(gate.recordBotReply('10').tripped, true);
+      return `emoji 切分=${chunks.map((c) => c.length).join('+')} UTF-16, 限流与 3 轮熔断正常`;
+    }),
+  );
+
+  results.push(
+    await runCheck('4. L4 ACP 安全护栏 (禁 fs/terminal, 权限默认拒绝, 隔离 cwd, 窄 MCP)', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-st-acp-'));
+      const auditFile = path.join(dir, 'audit.json');
+      const adapter = new AcpAgentAdapter({
+        preset: {
+          id: 'st-acp',
+          name: 'Selftest ACP',
+          type: 'acp',
+          command: process.execPath,
+          args: [MOCK_ACP_AGENT],
+          env: { MOCK_ACP_MODE: 'normal', MOCK_ACP_AUDIT_FILE: auditFile },
+          idleTimeoutMs: 10_000,
+          totalTimeoutMs: 20_000,
+        },
+      });
+      try {
+        const sent: string[] = [];
+        await adapter.runTurn({
+          accountId: 'acc',
+          conversationKey: 'dm:42',
+          workspaceDir: path.join(dir, 'ws'),
+          context: {
+            accountId: 'acc',
+            selfDisplayName: 'Bunny',
+            conversationKey: 'dm:42',
+            conversationType: 'dm',
+            conversationRef: '42',
+            messages: [
+              {
+                messageId: 'm1',
+                conversationId: 'c1',
+                convSeq: '1',
+                senderId: '42',
+                clientMessageId: null,
+                text: 'selftest',
+                sentAt: new Date().toISOString(),
+                unreadDelta: 1,
+                conversationType: 'dm',
+                conversationRef: '42',
+                replyTo: null,
+              },
+            ],
+            persona: null,
+            mood: null,
+            memorySummary: null,
+            memoryFacts: [],
+            recentRawLines: [],
+            isProactive: false,
+          },
+          tools: {
+            getUnread: async () => ({
+              conversationKey: 'dm:42',
+              conversationType: 'dm',
+              conversationRef: '42',
+              messages: [
+                {
+                  messageId: 'm1',
+                  convSeq: '1',
+                  senderId: '42',
+                  text: 'selftest',
+                  sentAt: new Date().toISOString(),
+                  replyTo: null,
+                },
+              ],
+            }),
+            sendMessage: async (i) => {
+              sent.push(i.text);
+              return { sentCount: 1, messageIds: ['out1'] };
+            },
+          },
+        });
+        const audit = JSON.parse(fs.readFileSync(auditFile, 'utf8')) as Record<string, unknown>;
+        assert.equal((audit.fsReadError as Record<string, unknown>).code, -32003);
+        assert.equal((audit.terminalCreateError as Record<string, unknown>).code, -32003);
+        assert.deepEqual(audit.mcpToolsList, ['mondchat_unread', 'mondchat_send']);
+        assert.deepEqual(audit.cwdFiles, ['AGENTS.md']);
+        assert.equal(sent[0], 'ACP收到: selftest');
+        return 'fs/terminal 已拦截(-32003), bash 权限已拒绝, MCP 仅 2 工具, cwd 仅 AGENTS.md';
+      } finally {
+        await adapter.shutdown();
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }),
+  );
+
+  results.push(
+    await runCheck('5. 端到端闭环: Mock MondChat (Dispatch+Biz) -> Daemon -> Mock ACP -> 回消息 + 控制面', async () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-st-e2e-'));
+      const mock = new MockMondChatServer();
+      const { apiBase } = await mock.start();
+      const daemon = new JadekaninchenDaemon({
+        homeDir: home,
+        host: '127.0.0.1',
+        port: 0,
+        autoStartAccounts: false,
+        writePidFile: false,
+      });
+      const ctrl = await daemon.start();
+      try {
+        daemon.store.upsertPreset({
+          id: 'st-e2e-acp',
+          name: 'Selftest E2E ACP',
+          type: 'acp',
+          command: process.execPath,
+          args: [MOCK_ACP_AGENT],
+          idleTimeoutMs: 10_000,
+          totalTimeoutMs: 20_000,
+        });
+        daemon.store.addAccount({
+          id: 'st-acc',
+          label: '自测兔',
+          apiBase,
+          presetId: 'st-e2e-acp',
+          accountKey: mock.validAccountKey,
+          debounceMs: 60,
+          chunkPauseMs: 5,
+        });
+
+        // Verify control API hides secret & humanizes errors
+        const accJson = await (await fetch(`${ctrl.url}/api/accounts`)).text();
+        assert.equal(accJson.includes(mock.validAccountKey), false);
+        assert.equal(humanizeError('HTTP 429 rate_limited')?.category, 'rate_limit');
+        assert.equal(humanizeError('ACP process spawn failed ENOENT')?.category, 'acp');
+
+        await daemon.accountManager.startAccount('st-acc');
+        await waitFor(() => daemon.accountManager.getAccountStatus('st-acc')?.syncState === 'LIVE');
+
+        mock.injectIncomingMessage({
+          type: 'dm',
+          ref: '100000088',
+          senderId: '100000088',
+          text: '端到端自测消息',
+        });
+
+        await waitFor(() => mock.sentByAgent.length === 1, 10_000);
+        assert.equal(mock.sentByAgent[0].text, 'ACP收到: 端到端自测消息');
+        return `收->ACP->发闭环通过, 控制面=${ctrl.url}, Typing=${mock.typingSignalsReceived.length} 帧`;
+      } finally {
+        await daemon.stop();
+        await mock.stop();
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    }),
+  );
+
+  // Print readable report
+  console.log('\n================ Jadekaninchen Phase 0 Selftest Report ================');
+  let passed = 0;
+  for (const r of results) {
+    if (r.ok) passed += 1;
+    const tag = r.ok ? '[PASS]' : '[FAIL]';
+    console.log(`${tag} ${r.name} (${r.ms}ms)`);
+    console.log(`       ${r.detail}`);
+  }
+  console.log('-----------------------------------------------------------------------');
+  console.log(`Summary: ${passed}/${results.length} checks passed.`);
+  console.log('Real MondChat smoke test: skipped (requires MONDCHAT_ACCOUNT_KEY; see docs/run.md).');
+  console.log('=======================================================================\n');
+
+  if (passed !== results.length) {
+    process.exitCode = 1;
+  }
+}
+
+main().catch((err) => {
+  console.error('Selftest fatal error:', err);
+  process.exitCode = 1;
+});

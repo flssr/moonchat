@@ -1,0 +1,20 @@
+{
+  "name": "@jadekaninchen/daemon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "jk": "./dist/cli.js"
+  },
+  "dependencies": {
+    "@jadekaninchen/core": "workspace:*",
+    "@jadekaninchen/runtime-acp": "workspace:*",
+    "@jadekaninchen/runtime-direct-llm": "workspace:*",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.14"
+  }
+}

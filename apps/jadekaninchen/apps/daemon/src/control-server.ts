@@ -1,0 +1,283 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { AccountManager, AgentPresetConfig, ConfigStore } from '@jadekaninchen/core';
+import { humanizeError } from './error-humanizer.js';
+import { renderWebPanelHtml } from './web-panel.js';
+
+export interface ControlHttpServerOptions {
+  host?: string;
+  port?: number;
+  store: ConfigStore;
+  accountManager: AccountManager;
+  startedAtMs?: number;
+  onShutdownRequested?: () => Promise<void>;
+}
+
+const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+export class ControlHttpServer {
+  private readonly host: string;
+  private readonly requestedPort: number;
+  private readonly store: ConfigStore;
+  private readonly accountManager: AccountManager;
+  private readonly startedAtMs: number;
+  private readonly onShutdownRequested?: () => Promise<void>;
+  private server: http.Server | null = null;
+  private actualPort = 0;
+
+  constructor(options: ControlHttpServerOptions) {
+    const host = options.host ?? '127.0.0.1';
+    if (!ALLOWED_LOOPBACK_HOSTS.has(host)) {
+      throw new Error(`Control API only allows loopback binding (127.0.0.1 / localhost / ::1), got: ${host}`);
+    }
+    this.host = host;
+    this.requestedPort = options.port ?? 17890;
+    this.store = options.store;
+    this.accountManager = options.accountManager;
+    this.startedAtMs = options.startedAtMs ?? Date.now();
+    this.onShutdownRequested = options.onShutdownRequested;
+  }
+
+  get address(): { host: string; port: number; url: string } {
+    return {
+      host: this.host,
+      port: this.actualPort,
+      url: `http://${this.host}:${this.actualPort}`,
+    };
+  }
+
+  async start(): Promise<{ host: string; port: number; url: string }> {
+    if (this.server) return this.address;
+    const server = http.createServer((req, res) => {
+      void this.handle(req, res);
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(this.requestedPort, this.host, () => resolve());
+    });
+    const addr = server.address() as AddressInfo;
+    this.server = server;
+    this.actualPort = addr.port;
+    return this.address;
+  }
+
+  async stop(): Promise<void> {
+    const srv = this.server;
+    this.server = null;
+    if (!srv) return;
+    await new Promise<void>((resolve) => {
+      srv.close(() => resolve());
+    });
+  }
+
+  private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', `http://${this.host}`);
+    const pathname = url.pathname;
+    const method = (req.method ?? 'GET').toUpperCase();
+
+    const json = (status: number, body: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(body));
+    };
+
+    try {
+      // Minimal Web Panel
+      if (method === 'GET' && pathname === '/') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(renderWebPanelHtml());
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/health') {
+        json(200, { ok: true, pid: process.pid });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/status') {
+        const accounts = this.accountManager.listStatuses().map((item) => ({
+          ...item,
+          runtime: {
+            ...item.runtime,
+            humanError: humanizeError(item.runtime.lastError),
+          },
+        }));
+        json(200, {
+          ok: true,
+          pid: process.pid,
+          homeDir: this.store.homeDir,
+          uptimeSec: (Date.now() - this.startedAtMs) / 1000,
+          accounts,
+        });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/accounts') {
+        // Public views only: account_key is NEVER returned.
+        json(200, { accounts: this.store.listAccountPublicViews() });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/accounts') {
+        const body = await readJsonBody(req);
+        const created = this.store.addAccount({
+          id: typeof body.id === 'string' ? body.id : undefined,
+          label: String(body.label ?? ''),
+          apiBase: typeof body.apiBase === 'string' ? body.apiBase : undefined,
+          presetId: String(body.presetId ?? 'opencode-acp'),
+          accountKey: String(body.accountKey ?? ''),
+          llmApiKey: typeof body.llmApiKey === 'string' ? body.llmApiKey : undefined,
+          enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
+          persona: typeof body.persona === 'string' ? body.persona : undefined,
+          groupPolicy:
+            body.groupPolicy && typeof body.groupPolicy === 'object'
+              ? (body.groupPolicy as Record<string, unknown>)
+              : undefined,
+        });
+
+        let startError = null;
+        if (body.autoStart) {
+          try {
+            await this.accountManager.startAccount(created.id);
+          } catch (err) {
+            startError = humanizeError(err instanceof Error ? err.message : String(err));
+          }
+        }
+        json(201, { account: created, startError });
+        return;
+      }
+
+      const accMatch = pathname.match(/^\/api\/accounts\/([^/]+)$/);
+      if (accMatch) {
+        const id = decodeURIComponent(accMatch[1]);
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          const updated = this.store.updateAccount(id, body);
+          json(200, { account: updated });
+          return;
+        }
+        if (method === 'DELETE') {
+          await this.accountManager.stopAccount(id);
+          const deleted = this.store.deleteAccount(id);
+          json(deleted ? 200 : 404, { ok: deleted });
+          return;
+        }
+      }
+
+      const accActionMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/(start|stop)$/);
+      if (accActionMatch && method === 'POST') {
+        const id = decodeURIComponent(accActionMatch[1]);
+        const action = accActionMatch[2];
+        if (action === 'start') {
+          const status = await this.accountManager.startAccount(id);
+          json(200, { ok: true, status });
+        } else {
+          await this.accountManager.stopAccount(id);
+          json(200, { ok: true });
+        }
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/presets') {
+        json(200, { presets: this.store.listPresets() });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/presets') {
+        const body = await readJsonBody(req);
+        const type = body.type === 'direct-llm' ? 'direct-llm' : 'acp';
+        const preset: AgentPresetConfig =
+          type === 'acp'
+            ? {
+                id: String(body.id ?? ''),
+                name: String(body.name ?? ''),
+                type: 'acp',
+                description: typeof body.description === 'string' ? body.description : undefined,
+                command: String(body.command ?? ''),
+                args: Array.isArray(body.args) ? body.args.map(String) : [],
+                env:
+                  body.env && typeof body.env === 'object'
+                    ? (body.env as Record<string, string>)
+                    : undefined,
+                idleTimeoutMs:
+                  typeof body.idleTimeoutMs === 'number' ? body.idleTimeoutMs : 45_000,
+                totalTimeoutMs:
+                  typeof body.totalTimeoutMs === 'number' ? body.totalTimeoutMs : 180_000,
+                allowInBandFallback: Boolean(body.allowInBandFallback),
+              }
+            : {
+                id: String(body.id ?? ''),
+                name: String(body.name ?? ''),
+                type: 'direct-llm',
+                description: typeof body.description === 'string' ? body.description : undefined,
+                baseUrl: String(body.baseUrl ?? ''),
+                model: String(body.model ?? ''),
+                apiKeyEnv:
+                  typeof body.apiKeyEnv === 'string' ? body.apiKeyEnv : 'JADEKANINCHEN_LLM_API_KEY',
+                timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : 45_000,
+              };
+        const saved = this.store.upsertPreset(preset);
+        json(200, { preset: saved });
+        return;
+      }
+
+      const presetMatch = pathname.match(/^\/api\/presets\/([^/]+)$/);
+      if (presetMatch && method === 'DELETE') {
+        const id = decodeURIComponent(presetMatch[1]);
+        const deleted = this.store.deletePreset(id);
+        json(deleted ? 200 : 404, { ok: deleted });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/logs') {
+        const limit = Number(url.searchParams.get('limit') ?? 100);
+        const accountId = url.searchParams.get('accountId') || undefined;
+        json(200, { logs: this.accountManager.getLogs({ limit, accountId }) });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/shutdown') {
+        json(200, { ok: true, message: 'Shutting down daemon' });
+        if (this.onShutdownRequested) {
+          setTimeout(() => {
+            void this.onShutdownRequested!();
+          }, 50).unref?.();
+        }
+        return;
+      }
+
+      json(404, { error: 'Not Found' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      json(400, { error: msg, human: humanizeError(msg) });
+    }
+  }
+}
+
+function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > 512 * 1024) {
+        reject(new Error('Request body exceeds 512KB'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8').trim();
+      if (!text) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(text) as Record<string, unknown>);
+      } catch {
+        reject(new Error('请求体不是合法的 JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}

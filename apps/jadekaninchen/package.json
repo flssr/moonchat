@@ -1,0 +1,21 @@
+{
+  "name": "jadekaninchen-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "tsc -b packages/core packages/runtime-acp packages/runtime-direct-llm apps/daemon",
+    "typecheck": "tsc -b --noEmit packages/core packages/runtime-acp packages/runtime-direct-llm apps/daemon",
+    "test": "npm run build && node --test packages/core/dist/test/*.test.js packages/runtime-acp/dist/test/*.test.js packages/runtime-direct-llm/dist/test/*.test.js apps/daemon/dist/test/*.test.js",
+    "selftest": "npm run build && node apps/daemon/dist/selftest.js",
+    "jk": "node apps/daemon/dist/cli.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  }
+}

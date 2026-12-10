@@ -1,0 +1,384 @@
+import { randomUUID } from 'node:crypto';
+import { getAccountPaths } from '../storage/paths.js';
+import {
+  makeConversationKey,
+  parseConversationKey,
+  type ChatMessage,
+  type CompanionPort,
+  type ConversationKey,
+  type ConversationRuntime,
+  type GroupPolicyConfig,
+  type LogEntry,
+  type OutboundPriority,
+  type TransportPort,
+} from '../types.js';
+import { GroupGate } from './group-gate.js';
+import { OutboundRateLimiter } from './rate-limiter.js';
+import { splitOutboundText } from './text-splitter.js';
+
+export interface ConversationCoordinatorOptions {
+  accountId: string;
+  homeDir: string;
+  transport: TransportPort;
+  runtime: ConversationRuntime;
+  companion: CompanionPort;
+  rateLimiter: OutboundRateLimiter;
+  groupPolicy: GroupPolicyConfig;
+  ownAccountIds?: Set<string>;
+  debounceMs?: number;
+  chunkPauseMs?: number;
+  typingIntervalMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
+  onTurnError?: (convKey: ConversationKey, error: Error) => void;
+}
+
+interface ConvQueueState {
+  inFlight: boolean;
+  pending: ChatMessage[];
+  debounceTimer: NodeJS.Timeout | null;
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    t.unref?.();
+  });
+}
+
+/**
+ * Layer 2 per-account ConversationCoordinator:
+ * - Echo filter (never replies to self or other managed accounts)
+ * - Group chat gate (mention/reply default + 3-turn consecutive auto-reply circuit breaker)
+ * - Per-conversation serial lock + 3s inbound debounce batching
+ * - DM TypingSignal keepalive while runtime executes
+ * - Outbound semantic/120 soft split + 500 UTF-16 hard split + 400ms pause + token bucket
+ * - STRICTLY NEVER retries `session/prompt` (`runtime.runTurn`) on failure/timeout
+ */
+export class ConversationCoordinator {
+  private readonly accountId: string;
+  private readonly homeDir: string;
+  private readonly transport: TransportPort;
+  private readonly runtime: ConversationRuntime;
+  private readonly companion: CompanionPort;
+  private readonly rateLimiter: OutboundRateLimiter;
+  private readonly ownAccountIds: Set<string>;
+  private readonly debounceMs: number;
+  private readonly chunkPauseMs: number;
+  private readonly typingIntervalMs: number;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
+  private readonly onTurnError?: (convKey: ConversationKey, error: Error) => void;
+
+  private groupGate: GroupGate;
+  private readonly queues = new Map<ConversationKey, ConvQueueState>();
+  private stopped = false;
+
+  // Observable counters
+  private stats = {
+    inboundReceived: 0,
+    inboundFilteredEcho: 0,
+    inboundFilteredBacklog: 0,
+    inboundFilteredGroupGate: 0,
+    turnsExecuted: 0,
+    turnsFailed: 0,
+    turnsSilent: 0,
+    outboundSent: 0,
+  };
+
+  constructor(options: ConversationCoordinatorOptions) {
+    this.accountId = options.accountId;
+    this.homeDir = options.homeDir;
+    this.transport = options.transport;
+    this.runtime = options.runtime;
+    this.companion = options.companion;
+    this.rateLimiter = options.rateLimiter;
+    this.ownAccountIds = options.ownAccountIds ?? new Set();
+    this.debounceMs = options.debounceMs ?? 3000;
+    this.chunkPauseMs = options.chunkPauseMs ?? 400;
+    this.typingIntervalMs = options.typingIntervalMs ?? 1500;
+    this.sleep = options.sleep ?? defaultSleep;
+    this.onLog = options.onLog;
+    this.onTurnError = options.onTurnError;
+
+    this.groupGate = new GroupGate({
+      policy: options.groupPolicy,
+      selfAccountId: options.transport.accountId ?? options.accountId,
+      selfDisplayName: options.transport.displayName ?? '',
+      ownAccountIds: this.ownAccountIds,
+    });
+  }
+
+  syncIdentity(selfAccountId: string, selfDisplayName: string): void {
+    this.ownAccountIds.add(selfAccountId);
+    this.groupGate = new GroupGate({
+      policy: (this.groupGate as unknown as { policy: GroupPolicyConfig }).policy,
+      selfAccountId,
+      selfDisplayName,
+      ownAccountIds: this.ownAccountIds,
+    });
+  }
+
+  getStats() {
+    return { ...this.stats };
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const q of this.queues.values()) {
+      if (q.debounceTimer) {
+        clearTimeout(q.debounceTimer);
+        q.debounceTimer = null;
+      }
+      q.pending = [];
+    }
+  }
+
+  /**
+   * Entry point for every inbound message delivered by L1 Transport.
+   */
+  async handleInboundMessage(message: ChatMessage): Promise<void> {
+    if (this.stopped) return;
+    this.stats.inboundReceived += 1;
+
+    const selfId = this.transport.accountId ?? this.accountId;
+    const convKey = makeConversationKey(message.conversationType, message.conversationRef);
+
+    // 1. Echo filter: never reply to own messages or other managed accounts.
+    if (message.senderId === selfId || this.ownAccountIds.has(message.senderId)) {
+      this.stats.inboundFilteredEcho += 1;
+      return;
+    }
+
+    // Always persist inbound message to raw JSONL via L3 CompanionPort immediately.
+    try {
+      await this.companion.recordInbound(this.accountId, convKey, message);
+    } catch (err) {
+      this.log('warn', 'companion', `记录原话失败 (${convKey}): ${(err as Error).message}`);
+    }
+
+    // 2. Long-disconnect backlog messages are recorded only, not auto-replied.
+    if (message.isBacklog) {
+      this.stats.inboundFilteredBacklog += 1;
+      this.log('info', 'orchestrator', `跳过长断线积压消息自动回复 (${convKey}, seq=${message.convSeq})`);
+      return;
+    }
+
+    // 3. Group chat gating & circuit breaker.
+    if (message.conversationType === 'room') {
+      const decision = this.groupGate.evaluate(message);
+      if (!decision.allow) {
+        this.stats.inboundFilteredGroupGate += 1;
+        this.log('debug', 'group-gate', `群消息已门控过滤 (${convKey}): ${decision.reason}`);
+        return;
+      }
+    }
+
+    // 4. Enqueue for per-conversation serial execution + 3s inbound debounce batching.
+    const queue = this.getQueue(convKey);
+    queue.pending.push(message);
+
+    if (queue.inFlight) {
+      // Turn currently running: stay queued and flush after turn completes.
+      return;
+    }
+
+    this.scheduleDebounce(convKey, queue);
+  }
+
+  private getQueue(convKey: ConversationKey): ConvQueueState {
+    let q = this.queues.get(convKey);
+    if (!q) {
+      q = { inFlight: false, pending: [], debounceTimer: null };
+      this.queues.set(convKey, q);
+    }
+    return q;
+  }
+
+  private scheduleDebounce(convKey: ConversationKey, queue: ConvQueueState): void {
+    if (queue.debounceTimer) {
+      clearTimeout(queue.debounceTimer);
+      queue.debounceTimer = null;
+    }
+    if (this.debounceMs <= 0) {
+      void this.drainConversation(convKey);
+      return;
+    }
+    queue.debounceTimer = setTimeout(() => {
+      queue.debounceTimer = null;
+      void this.drainConversation(convKey);
+    }, this.debounceMs);
+    queue.debounceTimer.unref?.();
+  }
+
+  private async drainConversation(convKey: ConversationKey): Promise<void> {
+    if (this.stopped) return;
+    const queue = this.getQueue(convKey);
+    if (queue.inFlight || queue.pending.length === 0) return;
+
+    queue.inFlight = true;
+    const batch = queue.pending.splice(0, queue.pending.length);
+    const { type, ref } = parseConversationKey(convKey);
+
+    // Start DM TypingSignal keepalive while runtime runs.
+    let typingTimer: NodeJS.Timeout | null = null;
+    if (type === 'dm') {
+      this.transport.sendTyping(ref);
+      typingTimer = setInterval(() => {
+        if (!this.stopped) {
+          this.transport.sendTyping(ref);
+        }
+      }, this.typingIntervalMs);
+      typingTimer.unref?.();
+    }
+
+    let sentInTurn = 0;
+
+    try {
+      this.stats.turnsExecuted += 1;
+      const context = await this.companion.buildContext({
+        accountId: this.accountId,
+        selfDisplayName: this.transport.displayName ?? this.accountId,
+        conversationKey: convKey,
+        conversationType: type,
+        conversationRef: ref,
+        messages: batch,
+      });
+
+      const workspaceDir = getAccountPaths(this.homeDir, this.accountId).workspaceDirFor(convKey);
+
+      // STRICT RULE: Never retry runtime.runTurn (session/prompt) on failure or timeout!
+      const result = await this.runtime.runTurn({
+        accountId: this.accountId,
+        conversationKey: convKey,
+        workspaceDir,
+        context,
+        tools: {
+          getUnread: async () => ({
+            conversationKey: convKey,
+            conversationType: type,
+            conversationRef: ref,
+            messages: batch.map((m) => ({
+              messageId: m.messageId,
+              convSeq: m.convSeq,
+              senderId: m.senderId,
+              text: m.text,
+              sentAt: m.sentAt,
+              replyTo: m.replyTo,
+            })),
+          }),
+          sendMessage: async (input) => {
+            const res = await this.sendOutbound(convKey, input.text, {
+              replyToMessageId: input.replyToMessageId,
+              priority: 'P0',
+            });
+            sentInTurn += res.sentCount;
+            return res;
+          },
+          recall: this.companion.recall
+            ? (query, limit) => this.companion.recall!(this.accountId, convKey, query, limit)
+            : undefined,
+          remember: this.companion.remember
+            ? (fact, topic) => this.companion.remember!(this.accountId, convKey, fact, topic)
+            : undefined,
+        },
+      });
+
+      // Handle optional in-band text fallback only when runtime explicitly returned non-silent text
+      // without having already invoked mondchat_send.
+      if (!result.sentViaTool && !result.silent && result.inBandText?.trim()) {
+        const res = await this.sendOutbound(convKey, result.inBandText, { priority: 'P0' });
+        sentInTurn += res.sentCount;
+      }
+
+      if (sentInTurn === 0) {
+        this.stats.turnsSilent += 1;
+      } else if (type === 'room') {
+        const breaker = this.groupGate.recordBotReply(ref);
+        if (breaker.tripped) {
+          this.log(
+            'warn',
+            'group-gate',
+            `群 ${ref} 连续自动回复达到 ${breaker.consecutiveAutoReplies} 轮，已进入静默冷却`,
+          );
+        }
+      }
+
+      // Report read receipt for the latest message in the processed batch.
+      const lastMsg = batch[batch.length - 1];
+      if (lastMsg?.convSeq && lastMsg?.messageId) {
+        try {
+          await this.transport.markRead(type, ref, lastMsg.convSeq, lastMsg.messageId);
+        } catch (err) {
+          this.log('warn', 'transport', `上报已读失败 (${convKey}): ${(err as Error).message}`);
+        }
+      }
+    } catch (err) {
+      this.stats.turnsFailed += 1;
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.log('error', 'runtime', `会话 ${convKey} 回合执行失败（按安全策略不重试）: ${error.message}`);
+      this.onTurnError?.(convKey, error);
+    } finally {
+      if (typingTimer) {
+        clearInterval(typingTimer);
+      }
+      queue.inFlight = false;
+      // If new messages arrived while inFlight, debounce and process them sequentially.
+      if (!this.stopped && queue.pending.length > 0) {
+        this.scheduleDebounce(convKey, queue);
+      }
+    }
+  }
+
+  /**
+   * Splits outbound text (soft 120, hard 500 UTF-16), enforces token bucket (45/min account,
+   * 14/min conversation), sends via L1 with 400ms inter-chunk pause, and persists raw JSONL.
+   */
+  async sendOutbound(
+    convKey: ConversationKey,
+    text: string,
+    options: { replyToMessageId?: string; priority?: OutboundPriority } = {},
+  ): Promise<{ sentCount: number; messageIds: string[] }> {
+    const chunks = splitOutboundText(text);
+    if (chunks.length === 0) {
+      return { sentCount: 0, messageIds: [] };
+    }
+
+    const { type, ref } = parseConversationKey(convKey);
+    const priority = options.priority ?? 'P0';
+    const messageIds: string[] = [];
+
+    for (let i = 0; i < chunks.length; i += 1) {
+      const allowed = await this.rateLimiter.acquire(this.accountId, convKey, priority);
+      if (!allowed) {
+        this.log('warn', 'rate-limiter', `出站限流已拒绝消息发送 (${convKey}, priority=${priority})`);
+        break;
+      }
+
+      const sent = await this.transport.sendMessage(type, ref, {
+        text: chunks[i],
+        clientMessageId: `jk_${randomUUID()}`,
+        replyToMessageId: i === 0 ? options.replyToMessageId : undefined,
+      });
+
+      messageIds.push(sent.messageId);
+      this.stats.outboundSent += 1;
+
+      try {
+        await this.companion.recordOutbound(this.accountId, convKey, sent);
+      } catch {
+        // non-fatal
+      }
+
+      if (i < chunks.length - 1 && this.chunkPauseMs > 0) {
+        await this.sleep(this.chunkPauseMs);
+      }
+    }
+
+    return { sentCount: messageIds.length, messageIds };
+  }
+
+  private log(level: LogEntry['level'], scope: string, message: string): void {
+    this.onLog?.({ level, accountId: this.accountId, scope, message });
+  }
+}
