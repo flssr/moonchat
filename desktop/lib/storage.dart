@@ -80,12 +80,18 @@ class _JsonFile {
 class DesktopSettingsStore implements SettingsStore {
   DesktopSettingsStore({Directory? dir}) {
     final Directory? root = dir ?? _appDataDir();
+    _root = root;
     if (root != null) {
       _settings = _JsonFile(File('${root.path}\\settings.json'));
       _avatars = _JsonFile(File('${root.path}\\avatars.json'));
       _lastEmail = _JsonFile(File('${root.path}\\last_email.json'));
     }
   }
+
+  Directory? _root;
+
+  /// 本机数据目录（设置、会话、头像映射与图片缓存都写这里）；一个都写不了时为 null。
+  Directory? get dataDir => _root;
 
   _JsonFile? _settings;
   _JsonFile? _avatars;
