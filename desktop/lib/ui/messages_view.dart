@@ -2041,15 +2041,21 @@ class _HoverBubbleState extends State<_HoverBubble> {
   @override
   Widget build(BuildContext context) {
     final String? stickerId = stickerIdOf(widget.text);
+    // 表情本身就是一张图，不套气泡底色/边框/内边距；只有文字消息需要气泡。
+    final bool bare = stickerId != null;
     return Container(
       constraints: BoxConstraints(maxWidth: widget.maxWidth),
-      decoration: BoxDecoration(
-        color: _hover ? widget.hoverColor : widget.color,
-        borderRadius: widget.radius,
-        border: Border.all(color: widget.borderColor),
-      ),
+      decoration: bare
+          ? null
+          : BoxDecoration(
+              color: _hover ? widget.hoverColor : widget.color,
+              borderRadius: widget.radius,
+              border: Border.all(color: widget.borderColor),
+            ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+        padding: bare
+            ? EdgeInsets.zero
+            : const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
         child: MouseRegion(
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),
