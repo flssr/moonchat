@@ -815,6 +815,35 @@
         "security" : [ ]
       }
     },
+    "/api/auth/email-code" : {
+      "post" : {
+        "tags" : [ "auth-controller" ],
+        "operationId" : "sendEmailCode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SendEmailCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailCodeResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ ]
+      }
+    },
     "/api/agent-accounts" : {
       "post" : {
         "tags" : [ "agent-account-controller" ],
@@ -995,6 +1024,25 @@
             }
           }
         }
+      }
+    },
+    "/api/auth/captcha-config" : {
+      "get" : {
+        "tags" : [ "auth-controller" ],
+        "operationId" : "captchaConfig",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaptchaConfigResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ ]
       }
     },
     "/api/accounts/{accountId}" : {
@@ -1750,7 +1798,7 @@
             "type" : "string",
             "maxLength" : 254,
             "minLength" : 0,
-            "pattern" : "^[^@]+@.+$"
+            "pattern" : "^[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+$"
           },
           "password" : {
             "type" : "string",
@@ -1762,9 +1810,14 @@
             "type" : "string",
             "maxLength" : 20,
             "minLength" : 0
+          },
+          "email_code" : {
+            "type" : "string",
+            "minLength" : 1,
+            "pattern" : "^\\d{6}$"
           }
         },
-        "required" : [ "display_name", "email", "password" ]
+        "required" : [ "display_name", "email", "email_code", "password" ]
       },
       "RegisterResponse" : {
         "type" : "object",
@@ -1827,6 +1880,36 @@
           }
         },
         "required" : [ "email", "password" ]
+      },
+      "SendEmailCodeRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "maxLength" : 254,
+            "minLength" : 0,
+            "pattern" : "^[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+$"
+          },
+          "captcha_verify_param" : {
+            "type" : "string",
+            "maxLength" : 8192,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "captcha_verify_param", "email" ]
+      },
+      "EmailCodeResponse" : {
+        "type" : "object",
+        "properties" : {
+          "ttl_seconds" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "cooldown_seconds" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
       },
       "DisplayNameRequest" : {
         "type" : "object",
@@ -2122,6 +2205,20 @@
           "total" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }
+      },
+      "CaptchaConfigResponse" : {
+        "type" : "object",
+        "properties" : {
+          "prefix" : {
+            "type" : "string"
+          },
+          "scene_id" : {
+            "type" : "string"
+          },
+          "region" : {
+            "type" : "string"
           }
         }
       },

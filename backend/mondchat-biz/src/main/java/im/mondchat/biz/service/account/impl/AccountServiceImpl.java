@@ -29,11 +29,15 @@ import im.mondchat.biz.service.account.AccountKeyService;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.account.AccountService;
 import im.mondchat.biz.service.account.CredentialHasher;
+import im.mondchat.biz.service.account.EmailVerificationCodeService;
 import im.mondchat.biz.service.auth.LoginTokenService;
 import im.mondchat.biz.service.authz.AuthzCache;
+import im.mondchat.biz.service.captcha.CaptchaVerifier;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountDeletionRateLimiter;
+import im.mondchat.biz.service.limiter.EmailCodeRateLimiter;
 import im.mondchat.biz.service.limiter.MediaUploadRateLimiter;
+import im.mondchat.biz.service.mail.MailSender;
 import im.mondchat.biz.service.media.ImageRules;
 import im.mondchat.biz.service.media.MediaEtags;
 import im.mondchat.biz.service.media.ObjectStorage;
@@ -84,11 +88,47 @@ public class AccountServiceImpl implements AccountService {
     private final AccountConversationStateMapper conversationStateMapper;
     private final AuthzCache authzCache;
     private final ObjectStorage objectStorage;
+    private final CaptchaVerifier captchaVerifier;
+    private final MailSender mailSender;
+    private final EmailCodeRateLimiter emailCodeRateLimiter;
+    private final EmailVerificationCodeService emailVerificationCodes;
 
-    /** 同一事务写 `account` 与 `account_info`（docs/truth/backend/identity.md）。 */
+    @Override
+    public AccountResponses.CaptchaConfigResponse captchaConfig() {
+        CaptchaVerifier.ClientConfig config = captchaVerifier.clientConfig();
+        return new AccountResponses.CaptchaConfigResponse(config.prefix(), config.sceneId(), config.region());
+    }
+
+    /** 发送注册邮箱验证码：IP 限频 -> 邮箱预检 -> 阿里云人机验证 -> 邮箱占用检查 -> 占槽并写 Redis -> 发信。 */
+    @Override
+    public AccountResponses.EmailCodeResponse sendRegisterEmailCode(AccountRequests.SendEmailCodeRequest request,
+            String clientIp) {
+        emailCodeRateLimiter.checkIp(clientIp);
+        emailCodeRateLimiter.ensureEmailNotLimited(request.email());
+        captchaVerifier.verify(request.captchaVerifyParam());
+        if (accountInfoMapper.selectCount(new LambdaQueryWrapper<AccountInfo>()
+                .eq(AccountInfo::getEmail, request.email())) > 0) {
+            throw ApiException.conflict("这个邮箱已经注册过");
+        }
+        emailCodeRateLimiter.acquireEmailSlot(request.email());
+        String code = emailVerificationCodes.issueRegisterCode(request.email());
+        int ttlSeconds = emailVerificationCodes.ttlSeconds();
+        int ttlMinutes = Math.max(1, (ttlSeconds + 59) / 60);
+        try {
+            mailSender.sendVerificationCode(request.email(), code, ttlMinutes);
+        } catch (RuntimeException e) {
+            emailVerificationCodes.revokeRegisterCode(request.email());
+            emailCodeRateLimiter.releaseCooldown(request.email());
+            throw e;
+        }
+        return new AccountResponses.EmailCodeResponse(ttlSeconds, emailCodeRateLimiter.cooldownSeconds());
+    }
+
+    /** 先原子校验并消费注册邮箱验证码，再在同一事务写 `account` 与 `account_info`（docs/truth/backend/identity.md）。 */
     @Override
     @Transactional
     public AccountResponses.RegisterResponse register(AccountRequests.RegisterRequest request) {
+        emailVerificationCodes.verifyAndConsumeRegisterCode(request.email(), request.emailCode());
         if (accountInfoMapper.selectCount(new LambdaQueryWrapper<AccountInfo>()
                 .eq(AccountInfo::getEmail, request.email())) > 0) {
             throw ApiException.conflict("这个邮箱已经注册过");

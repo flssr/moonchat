@@ -76,6 +76,23 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- 阿里云验证码 2.0：服务端二次校验 VerifyIntelligentCaptcha；缺 AK/SK 时降级回 captcha_unavailable。 -->
+        <dependency>
+            <groupId>com.aliyun</groupId>
+            <artifactId>captcha20230305</artifactId>
+            <version>${aliyun-captcha.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- 注册邮箱验证码 SMTP 发信（directmail 模式）；log 模式只写日志不连外部网络。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-crypto</artifactId>
