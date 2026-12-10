@@ -12,10 +12,13 @@ import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
 import 'package:mondchat/avatars.dart';
 import 'package:mondchat/image_processor.dart';
+import 'package:mondchat/session/session_store.dart';
 import 'package:mondchat/settings/settings.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/home_shell.dart';
+import 'package:mondchat/ui/login_screen.dart';
+import 'package:mondchat/ui/widgets.dart';
 
 class _MemoryStore implements SettingsStore {
   MoonSettings settings = MoonSettings.defaults;
@@ -370,4 +373,75 @@ void main() {
     expect(second, key);
     expect(requests.where((String r) => r == 'PUT /oss/$key').length, 1);
   });
+
+  testWidgets('登录页用记住的登录 JWT 拉上传头像，不靠本地图片缓存', (WidgetTester tester) async {
+    final String key = 'avatars/1/${'a' * 64}.webp';
+    final _MemoryStore store = _MemoryStore()..avatars = <int, String>{1: key};
+    final _MemorySessionStore session = _MemorySessionStore()
+      ..session = const StoredSession(
+        token: 'remembered-jwt',
+        accountId: 1,
+        displayName: 'Regen',
+      );
+    final Uint8List png = _samplePng();
+    String? authHeader;
+    final AppState state = AppState(
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient((http.Request req) async {
+          if (req.method == 'GET' && req.url.path == '/api/accounts/1/avatar') {
+            authHeader = req.headers['Authorization'];
+            expect(req.url.queryParameters['v'], key);
+            if (authHeader != 'Bearer remembered-jwt') {
+              return http.Response('', 401);
+            }
+            return http.Response.bytes(
+              png,
+              200,
+              headers: <String, String>{'content-type': 'image/png'},
+            );
+          }
+          return http.Response('{}', 404);
+        }),
+      ),
+      store: store,
+      session: session,
+    );
+    addTearDown(state.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMoonTheme(Brightness.light),
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const <Locale>[Locale('zh', 'CN')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: LoginScreen(state: state),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(authHeader, 'Bearer remembered-jwt');
+    expect(
+      find.descendant(
+        of: find.byType(MoonAvatar),
+        matching: find.byType(Image),
+      ),
+      findsOneWidget,
+      reason: '拿到头像字节后应渲染图片，而不是首字占位',
+    );
+  });
+}
+
+/// 假的会话存储：登录页「记住我」卡片只读这里的令牌。
+class _MemorySessionStore implements SessionStore {
+  StoredSession? session;
+
+  @override
+  StoredSession? load() => session;
+
+  @override
+  void save(StoredSession value) => session = value;
+
+  @override
+  void clear() => session = null;
 }
