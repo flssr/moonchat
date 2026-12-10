@@ -29,7 +29,9 @@ enum ImageCacheCategory {
   final String dirName;
 }
 
-/// 常见的短期签名 / 临时鉴权查询参数（小写比较）。
+/// 明确的短期签名 / 临时鉴权查询参数（小写比较）。
+/// 只收 OSS/S3/CloudFront 这类有固定语义的签名参数；`token`、`policy`、`exp`、`sig`、`sign`
+/// 等通用名字可能表示图片变体或业务参数，剥掉会把不同图片折叠成同一个缓存 key。
 /// 规范化图片 URL 生成缓存 key 时剥离这些参数，确保预签名过期换新后仍命中同一份本地缓存，
 /// 并且不把任何临时令牌带进缓存 key。
 const Set<String> _transientUrlQueryParams = <String>{
@@ -51,13 +53,6 @@ const Set<String> _transientUrlQueryParams = <String>{
   'x-amz-security-token',
   'x-amz-algorithm',
   'x-amz-signedheaders',
-  'token',
-  'access_token',
-  'auth_key',
-  'sig',
-  'sign',
-  'exp',
-  'policy',
   'key-pair-id',
 };
 

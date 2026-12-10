@@ -131,10 +131,11 @@ void main() {
       expect(byObj1, byObj2);
     });
 
-    test('聊天图片剥离预签名与临时令牌查询参数，相同对象不同签名命中同一 key', () {
+    test('聊天图片只剥离明确的签名参数，通用参数保留为缓存键差异', () {
       final Uri signed1 = Uri.parse(
         'https://OSS.Example.com:443/chat/pic-1.webp?v=2&Expires=1700000000'
-        '&OSSAccessKeyId=LTAI5tSecret&Signature=abc123&token=jwt-secret#frag',
+        '&OSSAccessKeyId=LTAI5tSecret&Signature=abc123'
+        '&x-oss-security-token=jwt-secret#frag',
       );
       final Uri signed2 = Uri.parse(
         'https://oss.example.com/chat/pic-1.webp?Signature=xyz999'
@@ -156,6 +157,20 @@ void main() {
       expect(k1, k2);
       expect(k1, isNot(k3));
       expect(k1.category, ImageCacheCategory.images);
+
+      // 通用参数的语义不一定是鉴权，不能把不同变体折叠成同一个 key。
+      for (final String param in <String>['token', 'policy', 'exp', 'sig', 'sign']) {
+        final ImageCacheKey first = ImageCacheKey.image(
+          url: Uri.parse('https://cdn.example.com/pic.webp?$param=variant-a&v=1'),
+        );
+        final ImageCacheKey second = ImageCacheKey.image(
+          url: Uri.parse('https://cdn.example.com/pic.webp?$param=variant-b&v=1'),
+        );
+        expect(first, isNot(second), reason: '$param 不应被当作鉴权参数剥离');
+        expect(normalizeImageCacheUrl(
+          Uri.parse('https://cdn.example.com/pic.webp?$param=variant-a&v=1'),
+        ), contains('$param=variant-a'));
+      }
 
       // 优先使用内容 SHA-256，与 URL 变化解耦。
       final ImageCacheKey shaKey1 = ImageCacheKey.image(
