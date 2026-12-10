@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -18,6 +19,10 @@ class _FakeImageCache implements LocalImageCache {
 
   int bytes;
   bool cleared = false;
+  int clearCalls = 0;
+  Completer<int>? totalBytesGate;
+  Object? totalBytesError;
+  Object? clearError;
 
   @override
   Future<void> initialize() async {}
@@ -38,12 +43,27 @@ class _FakeImageCache implements LocalImageCache {
 
   @override
   Future<void> clearAll() async {
+    clearCalls++;
+    final Object? error = clearError;
+    if (error != null) {
+      throw error;
+    }
     cleared = true;
     bytes = 0;
   }
 
   @override
-  Future<int> totalBytes() async => bytes;
+  Future<int> totalBytes() {
+    final Object? error = totalBytesError;
+    if (error != null) {
+      return Future<int>.error(error);
+    }
+    final Completer<int>? gate = totalBytesGate;
+    if (gate != null) {
+      return gate.future;
+    }
+    return Future<int>.value(bytes);
+  }
 
   @override
   Future<void> flush() async {}
@@ -297,8 +317,86 @@ void main() {
     await tester.tap(clearBtn);
     await tester.pumpAndSettle();
 
-    expect(find.text('已清理'), findsOneWidget);
+    expect(find.text('0 B · 已清理'), findsOneWidget);
     expect(fakeCache.cleared, isTrue);
     expect(await fakeCache.totalBytes(), 0);
+  });
+
+  testWidgets('图片缓存大小加载中显示占位，完成后显示实际大小', (WidgetTester tester) async {
+    final _FakeImageCache fakeCache = _FakeImageCache(0)
+      ..totalBytesGate = Completer<int>();
+    final AppState state = AppState(
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient(
+          (_) async => throw StateError('no request expected'),
+        ),
+      ),
+      imageCache: fakeCache,
+    )
+      ..loginToken = 'login-jwt'
+      ..identityToken = 'login-jwt'
+      ..phase = AuthPhase.ready
+      ..account = const Account(accountId: 1, type: 'human', displayName: '阿月')
+      ..accounts = const <Account>[
+        Account(accountId: 1, type: 'human', displayName: '阿月'),
+      ];
+    addTearDown(state.dispose);
+
+    await _pumpShell(tester, state, onTextScale: (_) {}, onLanguage: (_) {});
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+
+    // 首次统计完成前不能把「0 B」当成真实占用。
+    expect(find.text('加载中'), findsOneWidget);
+    expect(find.text('0 B'), findsNothing);
+
+    fakeCache.totalBytesGate!.complete(1024);
+    await tester.pumpAndSettle();
+    expect(find.text('1.0 KB'), findsOneWidget);
+  });
+
+  testWidgets('图片缓存大小读取失败显示未知，清理失败提示并恢复按钮',
+      (WidgetTester tester) async {
+    final _FakeImageCache fakeCache = _FakeImageCache(1024)
+      ..totalBytesError = StateError('io');
+    final AppState state = AppState(
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient(
+          (_) async => throw StateError('no request expected'),
+        ),
+      ),
+      imageCache: fakeCache,
+    )
+      ..loginToken = 'login-jwt'
+      ..identityToken = 'login-jwt'
+      ..phase = AuthPhase.ready
+      ..account = const Account(accountId: 1, type: 'human', displayName: '阿月')
+      ..accounts = const <Account>[
+        Account(accountId: 1, type: 'human', displayName: '阿月'),
+      ];
+    addTearDown(state.dispose);
+
+    await _pumpShell(tester, state, onTextScale: (_) {}, onLanguage: (_) {});
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('未知'), findsOneWidget);
+
+    fakeCache
+      ..totalBytesError = null
+      ..clearError = StateError('clear failed');
+    final Finder clearBtn = find.byKey(
+      const ValueKey<String>('settings-clear-image-cache'),
+    );
+    await tester.ensureVisible(clearBtn);
+    await tester.tap(clearBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('操作失败，请重试'), findsOneWidget);
+    expect(fakeCache.clearCalls, 1);
+    final TextButton button = tester.widget<TextButton>(clearBtn);
+    expect(button.onPressed, isNotNull);
   });
 }

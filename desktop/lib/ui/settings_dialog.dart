@@ -90,6 +90,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   String? _updateText;
   bool _updateReady = false;
   int? _imageCacheBytes;
+  bool _cacheSizeError = false;
+  String? _cacheError;
   bool _clearingCache = false;
   bool _cacheCleared = false;
 
@@ -105,9 +107,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     try {
       final int bytes = await widget.onLoadImageCacheSize!();
       if (mounted) {
-        setState(() => _imageCacheBytes = bytes);
+        setState(() {
+          _imageCacheBytes = bytes;
+          _cacheSizeError = false;
+          // 清理后又有新图片落盘时，恢复显示真实大小而不是一直停在「已清理」。
+          if (bytes > 0) {
+            _cacheCleared = false;
+          }
+        });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        setState(() => _cacheSizeError = true);
+      }
+    }
   }
 
   Future<void> _clearImageCache() async {
@@ -117,6 +130,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     setState(() {
       _clearingCache = true;
       _cacheCleared = false;
+      _cacheError = null;
     });
     try {
       await widget.onClearImageCache!();
@@ -126,13 +140,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       if (mounted) {
         setState(() {
           _imageCacheBytes = bytes;
+          _cacheSizeError = false;
           _clearingCache = false;
           _cacheCleared = true;
         });
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _clearingCache = false);
+        setState(() {
+          _clearingCache = false;
+          _cacheCleared = false;
+          _cacheError = _t('操作失败，请重试');
+        });
       }
     }
   }
@@ -343,9 +362,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       Text(
-                        _cacheCleared
-                            ? _t('已清理')
-                            : formatByteSize(_imageCacheBytes ?? 0),
+                        _imageCacheBytes == null
+                            ? _t(_cacheSizeError ? '未知' : '加载中')
+                            : _cacheCleared
+                            ? '${formatByteSize(_imageCacheBytes!)} · ${_t('已清理')}'
+                            : formatByteSize(_imageCacheBytes!),
                         style: TextStyle(fontSize: 12, color: p.ink3),
                       ),
                       const SizedBox(width: 8),
@@ -361,6 +382,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     ],
                   ),
                 ),
+                if (_cacheError != null)
+                  Text(
+                    _cacheError!,
+                    style: TextStyle(fontSize: 12, color: p.accent),
+                  ),
               ],
               if (widget.onDeleteAccount != null) ...<Widget>[
                 const SizedBox(height: 12),
