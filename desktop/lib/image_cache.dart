@@ -1075,7 +1075,8 @@ class MediaImageStore {
     _generation++;
     _inFlight.clear();
     _memoryFallback.clear();
-    await _serializedWrite<void>(() => _cache.clearAll());
+    final LocalImageCache cache = _cache;
+    await _serializedWrite<void>(() => cache.clearAll());
     _onClearMemoryCache?.call();
   }
 
