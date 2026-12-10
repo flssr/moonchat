@@ -56,6 +56,73 @@ Uint8List _sizedPngPayload(int totalBytes, int seed) {
   return out;
 }
 
+/// 读缓存直接抛异常的测试替身：验证加载异常会落到错误占位。
+class _ThrowingImageCache implements LocalImageCache {
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<File?> getFile(ImageCacheKey key) async =>
+      throw FileSystemException('disk unavailable');
+
+  @override
+  Future<File?> put(
+    ImageCacheKey key,
+    Uint8List bytes, {
+    int? maxEntryBytes,
+  }) async =>
+      null;
+
+  @override
+  Future<void> evict(ImageCacheKey key) async {}
+
+  @override
+  Future<void> clearAll() async {}
+
+  @override
+  Future<int> totalBytes() async => 0;
+
+  @override
+  Future<void> flush() async {}
+}
+
+/// 返回坏文件、淘汰时抛异常的测试替身：验证解码重试路径异常也有兜底。
+class _RetryThrowingImageCache implements LocalImageCache {
+  _RetryThrowingImageCache(this.file);
+
+  final File file;
+  int evictCalls = 0;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<File?> getFile(ImageCacheKey key) async => file;
+
+  @override
+  Future<File?> put(
+    ImageCacheKey key,
+    Uint8List bytes, {
+    int? maxEntryBytes,
+  }) async =>
+      file;
+
+  @override
+  Future<void> evict(ImageCacheKey key) async {
+    evictCalls++;
+    throw FileSystemException('evict failed');
+  }
+
+  @override
+  Future<void> clearAll() async {}
+
+  @override
+  Future<int> totalBytes() async => 0;
+
+  @override
+  Future<void> flush() async {}
+}
+
 void main() {
   late Directory tempDir;
   final List<DiskImageCache> openedCaches = <DiskImageCache>[];
@@ -705,6 +772,70 @@ void main() {
       );
       await settleIo(maxRounds: 10);
       expect(avatarRequests, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('图片加载抛异常时落到错误占位且不产生未处理异常', (WidgetTester tester) async {
+      MediaImageStore.bind(_ThrowingImageCache());
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMoonTheme(Brightness.light),
+          home: Scaffold(
+            body: StickerImage(
+              stickerId: '11111111-2222-3333-4444-555555555555',
+              size: 64,
+              errorBuilder: (_) => const Text('failed'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('failed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('解码失败重试路径抛异常时保持错误占位而不是未处理异常',
+        (WidgetTester tester) async {
+      final Directory dir =
+          Directory.systemTemp.createTempSync('mondchat-retry-throw-test-');
+      addTearDown(() {
+        if (dir.existsSync()) {
+          dir.deleteSync(recursive: true);
+        }
+      });
+      final File bad = File(
+        '${dir.path}${Platform.pathSeparator}bad.bin',
+      )..writeAsBytesSync(<int>[
+          0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+          1, 2, 3, 4, 5, 6, 7, 8,
+        ]);
+      final _RetryThrowingImageCache cache = _RetryThrowingImageCache(bad);
+      MediaImageStore.bind(cache);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMoonTheme(Brightness.light),
+          home: Scaffold(
+            body: StickerImage(
+              stickerId: '11111111-2222-3333-4444-555555555555',
+              size: 64,
+              errorBuilder: (_) => const Text('failed'),
+            ),
+          ),
+        ),
+      );
+      for (int i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+
+      expect(cache.evictCalls, greaterThan(0));
+      expect(find.text('failed'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

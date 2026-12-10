@@ -412,13 +412,22 @@ class _CachedImageViewState extends State<_CachedImageView> {
     final int gen = ++_generation;
     _image = null;
     _failed = false;
-    widget.loader().then((CachedImage? resolved) {
+    widget.loader().then<void>((CachedImage? resolved) {
       if (!mounted || _generation != gen) {
         return;
       }
       setState(() {
         _image = resolved;
         _failed = resolved == null;
+      });
+    }, onError: (Object error, StackTrace stack) {
+      // 自定义缓存或未覆盖的 I/O 异常：落到错误占位，不能留成未处理异步错误。
+      if (!mounted || _generation != gen) {
+        return;
+      }
+      setState(() {
+        _image = null;
+        _failed = true;
       });
     });
   }
@@ -431,18 +440,28 @@ class _CachedImageViewState extends State<_CachedImageView> {
     final int gen = ++_generation;
     final ImageCacheKey key = widget.cacheKey;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await MediaImageStore.evict(key);
-      if (!mounted || _generation != gen) {
-        return;
+      try {
+        await MediaImageStore.evict(key);
+        if (!mounted || _generation != gen) {
+          return;
+        }
+        final CachedImage? reloaded = await widget.loader();
+        if (!mounted || _generation != gen) {
+          return;
+        }
+        setState(() {
+          _image = reloaded;
+          _failed = reloaded == null;
+        });
+      } catch (_) {
+        if (!mounted || _generation != gen) {
+          return;
+        }
+        setState(() {
+          _image = null;
+          _failed = true;
+        });
       }
-      final CachedImage? reloaded = await widget.loader();
-      if (!mounted || _generation != gen) {
-        return;
-      }
-      setState(() {
-        _image = reloaded;
-        _failed = reloaded == null;
-      });
     });
   }
 
