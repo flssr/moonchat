@@ -283,6 +283,17 @@ export function createBridge() {
             case 'send_message':
                 return sendMessage(params)
 
+            case 'send_typing': {
+                // 只有私聊有输入状态；群聊没有唯一对端，Dispatch 也不转发。
+                if (params.detail_type !== undefined && params.detail_type !== 'private') {
+                    throw fail(1400, '只支持私聊的输入状态')
+                }
+                const userId = String(params.user_id ?? '')
+                if (!/^\d+$/.test(userId)) throw fail(1400, '缺少合法的 user_id')
+                if (!connection?.sendTyping(userId)) throw fail(1500, 'Dispatch 未连接，输入状态没发出去')
+                return null
+            }
+
             case 'get_self_info':
                 return {
                     user_id: String(session.account_id),

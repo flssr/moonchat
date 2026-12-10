@@ -46,11 +46,14 @@ import {
     normalizeOverrides,
     zoneOf,
 } from './model/settings.js'
-import { inboundReason, proactiveReason } from './model/wake.js'
+import { inboundReason, isProactive, proactiveReason } from './model/wake.js'
 import { oneBotText } from './tools/present.js'
 import { registerTools } from './tools.js'
 
 const WAKE_DEBOUNCE_MS = 3_000
+// 私聊「正在输入」：对端 2 秒没收到新帧就隐藏，1.5 秒续一帧；生成超过 2 分钟就不再续。
+const TYPING_INTERVAL_MS = 1_500
+const TYPING_MAX_MS = 120_000
 const TICK_MS = 60_000
 // 同一会话一分钟内最多让模型判一次心情，连发几条也只算一轮。
 const MOOD_JUDGE_COOLDOWN_MS = 60_000
@@ -147,6 +150,7 @@ export class MondChatService {
         /** 运行态里和 agent 绑定的东西，不进实体。 */
         this.agents = new Map()
         this.timers = new Map()
+        this.typingTimers = new Map()
         this.proactiveLog = new Map()
         this.nameCache = new Map()
         this.registeredAgents = new WeakSet()
@@ -195,6 +199,7 @@ export class MondChatService {
         clearInterval(this.timer)
         for (const handle of this.timers.values()) clearTimeout(handle)
         this.timers.clear()
+        for (const key of [...this.typingTimers.keys()]) this.stopTyping(key)
         for (const dispose of this.toolDisposers) dispose()
         this.toolDisposers.length = 0
         this.agents.clear()
@@ -521,6 +526,34 @@ export class MondChatService {
     }
 
     /**
+     * 私聊「正在输入」：唤醒时开始，每 1.5 秒续一帧（对端 2 秒没新帧就隐藏），
+     * 发出回复或超过上限就停。桥没连上时下一拍再试，不影响本轮生成。
+     */
+    startTyping(key) {
+        const parsed = parseConversation(key)
+        if (!parsed || parsed.kind !== 'private') return
+        this.stopTyping(key)
+        const tick = () => {
+            this.bridge.call('send_typing', { detail_type: 'private', user_id: parsed.id })
+                .catch(() => {})
+        }
+        tick()
+        const interval = setInterval(tick, TYPING_INTERVAL_MS)
+        interval.unref?.()
+        const deadline = setTimeout(() => this.stopTyping(key), TYPING_MAX_MS)
+        deadline.unref?.()
+        this.typingTimers.set(key, { interval, deadline })
+    }
+
+    stopTyping(key) {
+        const handles = this.typingTimers.get(key)
+        if (!handles) return
+        clearInterval(handles.interval)
+        clearTimeout(handles.deadline)
+        this.typingTimers.delete(key)
+    }
+
+    /**
      * 出错时先写日志，再按 global.errors.mode 决定要不要在该会话里提醒用户：
      * full = 完整报错，code = 只给错误码，silent = 不打扰（日志照写）。
      */
@@ -536,6 +569,9 @@ export class MondChatService {
     }
 
     async wake(key, reason) {
+        // 私聊里有人在等回复：从准备会话开始就让对端看到「正在输入」。
+        // 主动起话头不确定会不会发，就不亮这个灯。
+        if (!isProactive(reason)) this.startTyping(key)
         const entry = await this.ensureSession(this.conversationFor(key))
         const conversation = this.conversationFor(key)
         const name = await this.displayName(conversation.kind, conversation.id)
@@ -583,6 +619,7 @@ export class MondChatService {
             }
         } catch (error) {
             // 排队失败时消息还在队列里；补一次重试，否则这个会话可能永远安静下去。
+            this.stopTyping(key)
             this.log(`唤醒 ${key} 失败，15 秒后重试：`, error.message)
             this.reportError(key, 'wake', error)
             const retryKey = `retry:${key}`
@@ -756,6 +793,8 @@ export class MondChatService {
     }
 
     async send(key, segments, { split = false, delayMs = REPLY_CHUNK_DELAY_MS } = {}) {
+        // 回复开始落地：输入状态到此为止，消息到达后接收端也会立即清掉。
+        this.stopTyping(key)
         const conversation = this.conversationFor(key)
         const text = textOfSegments(segments).trim()
         const chunks = split && text ? splitReplyText(text) : []
