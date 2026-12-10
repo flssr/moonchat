@@ -353,8 +353,24 @@ async function main(): Promise<void> {
     }),
   );
 
+  results.push(
+    await runCheck('7. Phase 2 桌面薄壳隔离: Electron 仅限 apps/desktop, Headless 零依赖', () => {
+      const wsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+      const daemonPkg = JSON.parse(fs.readFileSync(path.join(wsRoot, 'apps/daemon/package.json'), 'utf8')) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      const desktopPkg = JSON.parse(fs.readFileSync(path.join(wsRoot, 'apps/desktop/package.json'), 'utf8')) as {
+        devDependencies?: Record<string, string>;
+      };
+      assert.equal(Boolean(daemonPkg.dependencies?.electron || daemonPkg.devDependencies?.electron), false);
+      assert.ok(desktopPkg.devDependencies?.electron);
+      return `apps/daemon 零 Electron 依赖, apps/desktop 声明 electron=${desktopPkg.devDependencies.electron}`;
+    }),
+  );
+
   // Print readable report
-  console.log('\n================ Jadekaninchen Phase 0+1 Selftest Report ================');
+  console.log('\n=============== Jadekaninchen Phase 0+1+2 Selftest Report ===============');
   let passed = 0;
   for (const r of results) {
     if (r.ok) passed += 1;
