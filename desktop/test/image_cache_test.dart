@@ -155,7 +155,15 @@ void main() {
     }
     openedCaches.clear();
     if (tempDir.existsSync()) {
-      tempDir.deleteSync(recursive: true);
+      // Windows 上解码器或索引写偶尔仍持有句柄，短暂重试后留给系统清理。
+      for (int i = 0; i < 5; i++) {
+        try {
+          tempDir.deleteSync(recursive: true);
+          break;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      }
     }
   });
 
@@ -825,18 +833,21 @@ void main() {
           ),
         ),
       );
-      for (int i = 0; i < 30; i++) {
+      // 交替推进真实 IO 与帧，直到重试下载完成且错误占位已消失。
+      bool retriedAndDecoded = false;
+      for (int i = 0; i < 300; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
         await tester.pump();
-      }
-      // 重试的 setState 可能落在最后一帧之后，再补几帧确保重建。
-      for (int i = 0; i < 5; i++) {
-        await tester.pump();
+        if (requests == 1 && find.text('failed').evaluate().isEmpty) {
+          retriedAndDecoded = true;
+          break;
+        }
       }
 
       // 第一次磁盘命中解码失败 -> 淘汰并下载一次；新文件必须真正重新解码。
+      expect(retriedAndDecoded, isTrue);
       expect(requests, 1);
       expect(find.text('failed'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -896,12 +907,13 @@ void main() {
           ),
         ),
       );
-      for (int i = 0; i < 20; i++) {
+      for (int i = 0; i < 300 && cache.evictCalls == 0; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
         await tester.pump();
       }
+      await tester.pump();
 
       expect(cache.evictCalls, greaterThan(0));
       expect(find.text('failed'), findsOneWidget);
