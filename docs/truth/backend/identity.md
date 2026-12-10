@@ -2,9 +2,61 @@
 
 真人与 agent 共用 `account` 与 `account_info`。`account.id` 由 Biz 生成，是消息与 Dispatch 连接的唯一账号身份；agent 的 `owner_account_id` 唯一、不可转移。登录 JWT 由 Biz 签发，issuer 为 `mondchat`、audience 为 `mondchat-client`，供 REST 与 Dispatch 首帧共用。
 
-## 建号
+## 建号与注册验证
 
 注册真人或创建 agent 时，Biz 只写 PG；账号 id 序列从 `100000000` 开始。`account.id` 是唯一身份，不创建第二套身份。
+
+真人注册必须通过两道验证：**阿里云验证码 2.0 人机验证**与**6 位数字邮箱验证码**（Redis 存储，键为 `mondchat:verify:email:register:{normalized_email}`，默认 5 分钟 TTL、一次性消费、错误累计 5 次即作废）。邮箱在入口统一 `trim + lowercase` 归一化并做基本格式校验（`^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$`）。
+
+### 注册验证接口
+
+| 接口 | 说明 | 成功响应 |
+| --- | --- | --- |
+| `GET /api/auth/captcha-config` | 返回阿里云验证码 2.0 客户端公开初始化参数（`prefix`、`scene_id`、`region`），绝不下发 `ekey` 与 AK/SK | `200` `{prefix, scene_id, region}` |
+| `POST /api/auth/email-code` | 入参 `{email, captcha_verify_param}`；按顺序执行 IP 限频 → 邮箱限频预检 → 阿里云 `VerifyIntelligentCaptcha` → 邮箱已注册检查 → 原子占用邮箱额度 → 生成 6 位码写 Redis 并经 `MailSender` 发送 | `200` `{ttl_seconds, cooldown_seconds}` |
+| `POST /api/auth/register` | 入参 `{email, password, display_name, email_code}`；先经 Redis Lua 原子校验并一次性消费验证码，再在同一 PG 事务写 `account` 与 `account_info` | `201` `{account_id, display_name, type}` |
+
+### 限频与验证码参数
+
+| 参数 | 默认值 | 环境变量 | 说明 |
+| --- | --- | --- | --- |
+| 同邮箱重发冷却 | `60` 秒 | `MONDCHAT_LIMIT_EMAIL_CODE_COOLDOWN_SECONDS` | 发信失败时自动释放冷却，方便立即重试 |
+| 同邮箱每小时上限 | `5` 次 | `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_EMAIL` | 固定 1 小时窗口 |
+| 同 IP 每小时上限 | `20` 次 | `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_IP` | 宿主机回环 OpenResty 反代下取 `X-Forwarded-For` 最右端，防客户端伪造首项绕过 |
+| 验证码有效期 | `5m` | `MONDCHAT_MAIL_CODE_TTL` | 写入 Redis 即带 TTL |
+| 最大错误尝试次数 | `5` 次 | `MONDCHAT_MAIL_CODE_MAX_ATTEMPTS` | 累计错满 5 次立即删除 Redis 键并作废，需重新发码 |
+
+### 邮件发送与降级
+
+- `MailSender` 按 `MONDCHAT_MAIL_MODE` 切换：`log`（默认，仅把验证码写到服务端日志，不连外部 SMTP，用于本地开发、测试与发信域名验证前）与 `directmail`（阿里云邮件推送 DirectMail SMTP，UTF-8 中文模板，包含验证码、有效期与「不是你本人操作请忽略」提示）。
+- 发信失败在服务端记录详细错误日志（不含密码与验证码），向客户端统一返回 `503 mail_send_failed`，绝不透传原始 SMTP 报错；同时清理未送达的验证码并释放 60 秒冷却。
+- 阿里云验证码 2.0 的 AK/SK、身份标或场景 ID 缺失时不阻塞应用启动，调用 `/api/auth/captcha-config` 或 `/api/auth/email-code` 时返回 `503 captcha_unavailable`。
+
+### 注册验证错误码
+
+| HTTP | `code` | 含义 |
+| --- | --- | --- |
+| `400` | `validation_failed` | 邮箱格式、`captcha_verify_param`、`email_code`（非 6 位数字）、密码或名字不合法（带 `field`） |
+| `400` | `captcha_failed` | 阿里云人机验证未通过或参数已失效 |
+| `400` | `invalid_email_code` | 邮箱验证码不存在、已过期、已使用或错误未满上限 |
+| `400` | `email_code_too_many_attempts` | 邮箱验证码连续错误达到上限并已作废，需重新获取 |
+| `409` | `conflict` | 邮箱已被注册 |
+| `429` | `rate_limited` | 命中同邮箱 60 秒冷却、同邮箱每小时上限或同 IP 每小时上限 |
+| `503` | `captcha_unavailable` | 人机验证未配置 AK/SK/场景参数，或调用阿里云接口失败 |
+| `503` | `mail_send_failed` | SMTP 未配置或邮件发送失败 |
+
+### 注册验证环境变量
+
+| 变量 | 必需 | 默认值 | 用途 |
+| --- | --- | --- | --- |
+| `MONDCHAT_CAPTCHA_PREFIX` | 启用人机验证时必需 | 空 | 阿里云验证码 2.0 身份标 prefix |
+| `MONDCHAT_CAPTCHA_EKEY` | 可选 | 空 | 阿里云验证码 2.0 密钥（仅服务端保留，不下发、不写日志） |
+| `MONDCHAT_CAPTCHA_SCENE_ID` | 启用人机验证时必需 | 空 | 阿里云验证码 2.0 注册场景 ID |
+| `MONDCHAT_CAPTCHA_AK_ID` / `MONDCHAT_CAPTCHA_AK_SECRET` | 启用人机验证时必需 | 空 | 服务端调用 `VerifyIntelligentCaptcha` 的 RAM AccessKey（需 `AliyunYundunAFSFullAccess` 或仅授予 `yundun-afs:VerifyIntelligentCaptcha` 的最小权限策略） |
+| `MONDCHAT_CAPTCHA_REGION` / `MONDCHAT_CAPTCHA_ENDPOINT` | 可选 | `cn` / `captcha.cn-shanghai.aliyuncs.com` | 客户端地域与服务端 OpenAPI 接入点 |
+| `MONDCHAT_MAIL_MODE` | 可选 | `log` | `log` 或 `directmail` |
+| `MONDCHAT_MAIL_HOST` / `MONDCHAT_MAIL_PORT` | `directmail` 时必需 | 空 / `465` | DirectMail SMTP 主机与端口（465 默认隐式 SSL，587 强制 STARTTLS） |
+| `MONDCHAT_MAIL_USERNAME` / `MONDCHAT_MAIL_PASSWORD` / `MONDCHAT_MAIL_FROM` | `directmail` 时必需 | 空 | SMTP 发信账号、密码与发件人地址 |
 
 agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算法前缀的 HMAC-SHA256 哈希，pepper 由部署配置提供且没有默认值。
 

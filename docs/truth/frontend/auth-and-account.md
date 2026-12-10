@@ -1,6 +1,6 @@
 # 登录、会话与切账号
 
-登录页同时承载登录与注册。注册成功后仍需登录；登录返回 Biz 使用的 7 天 JWT，随后调用 `POST /api/sessions` 获取当前账号的 Dispatch 网关地址与首帧认证凭据。
+登录页同时承载登录与注册。注册模式需先点击「获取验证码」通过人机验证并收取 6 位数字邮箱验证码（发送成功后进入服务端返回的 60 秒倒计时），再提交名字、邮箱、6 位验证码与密码完成注册。桌面端通过纯 `dart:io` 本地回环 HTTP 服务（`127.0.0.1` 随机端口 + 一次性 `nonce`）唤起系统默认浏览器加载阿里云验证码 2.0 H5 SDK（公开参数由 `GET /api/auth/captcha-config` 下发），完成「一点即过」后回传 `captchaVerifyParam` 并调用 `POST /api/auth/email-code`，不引入原生 WebView 插件。注册成功后仍需登录；登录返回 Biz 使用的 7 天 JWT，随后调用 `POST /api/sessions` 获取当前账号的 Dispatch 网关地址与首帧认证凭据。
 
 ## 登录流程
 
