@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 补上生产 CAPTCHA 环境变量 CD 写入
+
+2026-12-11 02:50 CST   [2026-12-10 18:50 UTC]
+
+决策：在 `.github/workflows/cd.yml` 中新增「补齐服务器 CAPTCHA 配置」步骤，照 `MONDCHAT_MAIL_*` 同一模式将仓库 secrets `MONDCHAT_CAPTCHA_PREFIX`、`MONDCHAT_CAPTCHA_EKEY`、`MONDCHAT_CAPTCHA_SCENE_ID`、`MONDCHAT_CAPTCHA_AK_ID`、`MONDCHAT_CAPTCHA_AK_SECRET` 幂等追加进服务器 `/opt/mondchat/.env`（只追加缺失键、不覆盖已有值、改前备份、补齐尾换行、`chmod 600`、`trap` 清理临时文件、单个或全部缺失跳过不失败）。`MONDCHAT_CAPTCHA_REGION` 与 `MONDCHAT_CAPTCHA_ENDPOINT` 由 `infra/prod/compose.yaml` 默认值（`cn` / `captcha.cn-shanghai.aliyuncs.com`）兜底，仅当设置了同名 secret 时才写入 `.env`；`MONDCHAT_LIMIT_EMAIL_CODE_*` 与 `MONDCHAT_MAIL_CODE_*` 均有安全默认值，不经 CD 写入。
+
+原因：PR #136 合并并部署后，`GET /api/auth/captcha-config` 返回 `503 captcha_unavailable`。`compose.yaml` 已声明传递 `MONDCHAT_CAPTCHA_*`，但此前 CD 只补齐了 OSS 与 MAIL，服务器 `/opt/mondchat/.env` 缺少这组键导致容器内全空。补上 CAPTCHA 的 CD 写入步骤即可让下次部署自动生效，同时保持 `.env` 不覆盖已有人工值。
+
 ## 补上生产 DirectMail 发信配置管道
 
 2026-12-11 02:30 CST   [2026-12-10 18:30 UTC]
