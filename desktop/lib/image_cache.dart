@@ -962,6 +962,13 @@ class MediaImageStore {
   static final Map<String, Future<CachedImage?>> _inFlight =
       <String, Future<CachedImage?>>{};
 
+  /// 缓存代：`bind` 与 `clearAll` 都会推进。旧代任务即使下载完成，也不得再写盘或写内存兜底。
+  static int _generation = 0;
+
+  /// 串行化缓存写入与清空：`clearAll` 与旧任务写盘按同一顺序执行，
+  /// 旧任务要么先写完被清掉，要么排到清空之后因代已过期而跳过。
+  static Future<void> _writeBarrier = Future<void>.value();
+
   /// 仅当磁盘缓存返回 null（例如 `NoopImageCache` 或只读环境）时使用的有界内存兜底。
   static const int _memoryFallbackMaxEntries = 64;
   static final Map<String, Uint8List> _memoryFallback = <String, Uint8List>{};
@@ -969,8 +976,11 @@ class MediaImageStore {
   static void bind(LocalImageCache cache, {http.Client? client}) {
     _cache = cache;
     _client = client;
+    _generation++;
     _inFlight.clear();
     _memoryFallback.clear();
+    // 换缓存后旧队列不再有意义；旧代任务的写动作会因代过期直接跳过。
+    _writeBarrier = Future<void>.value();
     if (cache is DiskImageCache && _onEvictFile != null) {
       cache.onEvictFile = _onEvictFile;
     }
@@ -1056,9 +1066,10 @@ class MediaImageStore {
   static Future<int> totalBytes() => _cache.totalBytes();
 
   static Future<void> clearAll() async {
+    _generation++;
     _inFlight.clear();
     _memoryFallback.clear();
-    await _cache.clearAll();
+    await _serializedWrite<void>(() => _cache.clearAll());
     _onClearMemoryCache?.call();
   }
 
@@ -1070,7 +1081,16 @@ class MediaImageStore {
     if (bytes.isEmpty || bytes.length > maxBytes || !isValidImageHeader(bytes)) {
       return;
     }
-    final File? written = await _cache.put(key, bytes, maxEntryBytes: maxBytes);
+    final int gen = _generation;
+    final File? written = await _serializedWrite<File?>(() {
+      if (gen != _generation) {
+        return Future<File?>.value(null);
+      }
+      return _cache.put(key, bytes, maxEntryBytes: maxBytes);
+    });
+    if (gen != _generation) {
+      return;
+    }
     if (written == null) {
       _putMemoryFallback(key.storageId, bytes);
     } else {
@@ -1089,14 +1109,18 @@ class MediaImageStore {
     if (running != null) {
       return running;
     }
-    final Future<CachedImage?> task = _resolveOrDownload(
+    late final Future<CachedImage?> task;
+    task = _resolveOrDownload(
       key: key,
       urlBuilder: urlBuilder,
       authenticated: authenticated,
       maxBytes: maxBytes,
       requireMediaSource: requireMediaSource,
     ).whenComplete(() {
-      _inFlight.remove(key.storageId);
+      // 按任务身份移除：bind/clearAll 清空后同 key 可能已有新任务，不能被旧完成误删。
+      if (identical(_inFlight[key.storageId], task)) {
+        _inFlight.remove(key.storageId);
+      }
     });
     _inFlight[key.storageId] = task;
     return task;
@@ -1109,8 +1133,12 @@ class MediaImageStore {
     required int maxBytes,
     required bool requireMediaSource,
   }) async {
+    final int gen = _generation;
     // 1. 先查磁盘缓存（离线也可用）。
     final File? cachedFile = await _cache.getFile(key);
+    if (gen != _generation) {
+      return null;
+    }
     if (cachedFile != null) {
       return CachedImage.file(cachedFile);
     }
@@ -1142,7 +1170,16 @@ class MediaImageStore {
           !isValidImageHeader(bytes)) {
         return null;
       }
-      final File? file = await _cache.put(key, bytes, maxEntryBytes: maxBytes);
+      final File? file = await _serializedWrite<File?>(() {
+        if (gen != _generation) {
+          return Future<File?>.value(null);
+        }
+        return _cache.put(key, bytes, maxEntryBytes: maxBytes);
+      });
+      // 下载期间发生过 bind/clearAll：旧图片不得再落盘或进入内存兜底。
+      if (gen != _generation) {
+        return null;
+      }
       if (file != null) {
         return CachedImage.file(file);
       }
@@ -1155,6 +1192,19 @@ class MediaImageStore {
         client.close();
       }
     }
+  }
+
+  /// 让所有磁盘写入与清空排队执行；队列自身吞掉错误，异常由各自的 `Completer` 交给调用方。
+  static Future<T> _serializedWrite<T>(Future<T> Function() action) {
+    final Completer<T> completer = Completer<T>();
+    _writeBarrier = _writeBarrier.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
   }
 
   static void _putMemoryFallback(String storageId, Uint8List bytes) {

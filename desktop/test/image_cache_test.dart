@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -403,6 +404,124 @@ void main() {
       expect(await healed!.file!.readAsBytes(), orderedEquals(goodPng));
     });
 
+    test('清空缓存后旧任务不得再把下载图片写回磁盘', () async {
+      const String stickerId = '11111111-2222-3333-4444-555555555555';
+      final DiskImageCache disk = openCache();
+      final Completer<void> started = Completer<void>();
+      final Completer<void> gate = Completer<void>();
+
+      MediaSource.bind('http://mock.local', () => 'jwt');
+      MediaImageStore.bind(
+        disk,
+        client: MockClient((http.Request req) async {
+          started.complete();
+          await gate.future;
+          return http.Response.bytes(_pngBytes(), 200);
+        }),
+      );
+
+      final Future<CachedImage?> pending =
+          MediaImageStore.fetchSticker(stickerId);
+      await started.future;
+
+      // 注销/清理缓存发生在下载完成之前：清空后旧任务不得落盘。
+      await MediaImageStore.clearAll();
+      gate.complete();
+
+      expect(await pending, isNull);
+      expect(await disk.totalBytes(), 0);
+      expect(await disk.getFile(ImageCacheKey.sticker(stickerId)), isNull);
+    });
+
+    test('bind 换缓存后旧任务不得写入新缓存', () async {
+      const String stickerId = '11111111-2222-3333-4444-555555555555';
+      final DiskImageCache oldDisk = openCache();
+      final Directory newDir =
+          Directory.systemTemp.createTempSync('mondchat-image-cache-bind-');
+      final DiskImageCache newDisk = DiskImageCache(
+        rootDir: newDir,
+        indexPersistDelay: Duration.zero,
+      );
+      openedCaches.add(newDisk);
+      addTearDown(() {
+        if (newDir.existsSync()) {
+          newDir.deleteSync(recursive: true);
+        }
+      });
+
+      final Completer<void> started = Completer<void>();
+      final Completer<void> gate = Completer<void>();
+      MediaSource.bind('http://mock.local', () => 'jwt');
+      MediaImageStore.bind(
+        oldDisk,
+        client: MockClient((http.Request req) async {
+          started.complete();
+          await gate.future;
+          return http.Response.bytes(_pngBytes(), 200);
+        }),
+      );
+
+      final Future<CachedImage?> pending =
+          MediaImageStore.fetchSticker(stickerId);
+      await started.future;
+      MediaImageStore.bind(newDisk);
+      gate.complete();
+
+      expect(await pending, isNull);
+      expect(await newDisk.totalBytes(), 0);
+      expect(await oldDisk.totalBytes(), 0);
+    });
+
+    test('清空后旧任务完成不会移除同 key 的新任务，并发去重仍有效', () async {
+      const String stickerId = '11111111-2222-3333-4444-555555555555';
+      final DiskImageCache disk = openCache();
+      final List<Completer<void>> gates = <Completer<void>>[
+        Completer<void>(),
+        Completer<void>(),
+      ];
+      final List<Completer<void>> started = <Completer<void>>[
+        Completer<void>(),
+        Completer<void>(),
+      ];
+      int calls = 0;
+
+      MediaSource.bind('http://mock.local', () => 'jwt');
+      MediaImageStore.bind(
+        disk,
+        client: MockClient((http.Request req) async {
+          final int index = calls++;
+          started[index].complete();
+          await gates[index].future;
+          return http.Response.bytes(_pngBytes(r: 20 + index * 20), 200);
+        }),
+      );
+
+      final Future<CachedImage?> first =
+          MediaImageStore.fetchSticker(stickerId);
+      await started[0].future;
+      await MediaImageStore.clearAll();
+
+      final Future<CachedImage?> second =
+          MediaImageStore.fetchSticker(stickerId);
+      await started[1].future;
+      expect(calls, 2);
+
+      gates[0].complete();
+      expect(await first, isNull);
+
+      // 旧任务完成时不能按 key 误删新任务的在途记录：第三次读取必须复用第二次。
+      final Future<CachedImage?> third =
+          MediaImageStore.fetchSticker(stickerId);
+      expect(identical(second, third), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(calls, 2);
+
+      gates[1].complete();
+      expect((await second)?.file, isNotNull);
+      expect((await third)?.file, isNotNull);
+      expect(await disk.totalBytes(), greaterThan(0));
+    });
+
     testWidgets('内置头像零网络请求；上传头像落盘后二次渲染零网络；坏图降级不崩 UI',
         (WidgetTester tester) async {
       final DiskImageCache disk = DiskImageCache(
@@ -499,8 +618,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    test('注销账号会清空图片缓存，退出登录保留图片缓存', () async {
-      final DiskImageCache disk = openCache();
+    test('注销账号会清空图片缓存，退出登录保留图片缓存', () async {      final DiskImageCache disk = openCache();
       final AppState state = AppState(
         api: ApiClient(
           baseUrl: 'http://mock.local',
