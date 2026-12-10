@@ -17,6 +17,9 @@ importers:
 
   apps/daemon:
     dependencies:
+      '@jadekaninchen/companion':
+        specifier: workspace:*
+        version: link:../../packages/companion
       '@jadekaninchen/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -33,6 +36,12 @@ importers:
       '@types/ws':
         specifier: ^8.5.14
         version: 8.18.2
+
+  packages/companion:
+    dependencies:
+      '@jadekaninchen/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/core:
     dependencies:

@@ -1,6 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { AccountManager, AgentPresetConfig, ConfigStore } from '@jadekaninchen/core';
+import type { CompanionService } from '@jadekaninchen/companion';
+import type { AccountManager, AgentPresetConfig, ConfigStore, ConversationKey } from '@jadekaninchen/core';
 import { humanizeError } from './error-humanizer.js';
 import { renderWebPanelHtml } from './web-panel.js';
 
@@ -9,6 +10,7 @@ export interface ControlHttpServerOptions {
   port?: number;
   store: ConfigStore;
   accountManager: AccountManager;
+  companion?: CompanionService | null;
   startedAtMs?: number;
   onShutdownRequested?: () => Promise<void>;
 }
@@ -20,6 +22,7 @@ export class ControlHttpServer {
   private readonly requestedPort: number;
   private readonly store: ConfigStore;
   private readonly accountManager: AccountManager;
+  private readonly companion: CompanionService | null;
   private readonly startedAtMs: number;
   private readonly onShutdownRequested?: () => Promise<void>;
   private server: http.Server | null = null;
@@ -34,6 +37,7 @@ export class ControlHttpServer {
     this.requestedPort = options.port ?? 17890;
     this.store = options.store;
     this.accountManager = options.accountManager;
+    this.companion = options.companion ?? null;
     this.startedAtMs = options.startedAtMs ?? Date.now();
     this.onShutdownRequested = options.onShutdownRequested;
   }
@@ -174,6 +178,77 @@ export class ControlHttpServer {
           await this.accountManager.stopAccount(id);
           json(200, { ok: true });
         }
+        return;
+      }
+
+      // ---- Phase 1 Companion Control APIs (consumed by Web Panel & Phase 2 Desktop) ----
+      const moodMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/mood$/);
+      if (moodMatch && this.companion) {
+        const id = decodeURIComponent(moodMatch[1]);
+        if (method === 'GET') {
+          json(200, {
+            mood: this.companion.mood.getSnapshot(id),
+            history: this.companion.mood.getHistory(id),
+          });
+          return;
+        }
+        if (method === 'POST') {
+          const body = await readJsonBody(req);
+          const value = Number(body.value);
+          const reason = typeof body.reason === 'string' ? body.reason : 'manual adjustment';
+          const mood = this.companion.mood.setMood(id, value, reason);
+          json(200, { ok: true, mood });
+          return;
+        }
+      }
+
+      const costMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/cost$/);
+      if (costMatch && method === 'GET' && this.companion) {
+        const id = decodeURIComponent(costMatch[1]);
+        json(200, { cost: this.companion.costGuard.getSummary(id) });
+        return;
+      }
+
+      const proactiveMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/proactive$/);
+      if (proactiveMatch && method === 'GET' && this.companion) {
+        const id = decodeURIComponent(proactiveMatch[1]);
+        json(200, { proactive: this.companion.proactive.getStateSnapshot(id) });
+        return;
+      }
+
+      const memListMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/memory$/);
+      if (memListMatch && method === 'GET' && this.companion) {
+        const id = decodeURIComponent(memListMatch[1]);
+        json(200, { conversations: this.companion.memory.listConversations(id) });
+        return;
+      }
+
+      const memConvMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/memory\/([^/]+)$/);
+      if (memConvMatch && this.companion) {
+        const id = decodeURIComponent(memConvMatch[1]);
+        const convKey = decodeURIComponent(memConvMatch[2]) as ConversationKey;
+        if (method === 'GET') {
+          json(200, this.companion.memory.readEditableFiles(id, convKey));
+          return;
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          this.companion.memory.writeEditableFiles(id, convKey, {
+            memoryMd: typeof body.memoryMd === 'string' ? body.memoryMd : undefined,
+            summaryMd: typeof body.summaryMd === 'string' ? body.summaryMd : undefined,
+          });
+          json(200, { ok: true, ...this.companion.memory.readEditableFiles(id, convKey) });
+          return;
+        }
+      }
+
+      const memRecallMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/memory\/([^/]+)\/recall$/);
+      if (memRecallMatch && method === 'GET' && this.companion) {
+        const id = decodeURIComponent(memRecallMatch[1]);
+        const convKey = decodeURIComponent(memRecallMatch[2]) as ConversationKey;
+        const q = url.searchParams.get('q') ?? '';
+        const limit = Number(url.searchParams.get('limit') ?? 6);
+        json(200, { snippets: this.companion.memory.recall(id, convKey, q, limit) });
         return;
       }
 

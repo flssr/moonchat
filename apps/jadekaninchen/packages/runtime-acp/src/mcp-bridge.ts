@@ -131,7 +131,27 @@ export class McpTurnBridge {
         return;
       }
 
-      sendJson(403, { ok: false, error: `Tool not permitted in Phase 0 narrow MCP: ${tool}` });
+      if (tool === 'mondchat_recall' && this.activeTurn.handlers.recall) {
+        const query = typeof args.query === 'string' ? args.query : '';
+        const limit = typeof args.limit === 'number' ? args.limit : 6;
+        const result = await this.activeTurn.handlers.recall(query, limit);
+        sendJson(200, { ok: true, result });
+        return;
+      }
+
+      if (tool === 'mondchat_remember' && this.activeTurn.handlers.remember) {
+        const fact = typeof args.fact === 'string' ? args.fact : '';
+        if (!fact.trim()) {
+          sendJson(400, { ok: false, error: 'fact must be a non-empty string' });
+          return;
+        }
+        const topic = typeof args.topic === 'string' && args.topic.trim() ? args.topic.trim() : undefined;
+        await this.activeTurn.handlers.remember(fact, topic);
+        sendJson(200, { ok: true, result: { saved: true } });
+        return;
+      }
+
+      sendJson(403, { ok: false, error: `Tool not permitted in narrow MCP: ${tool}` });
     } catch (err) {
       sendJson(500, { ok: false, error: err instanceof Error ? err.message : String(err) });
     }

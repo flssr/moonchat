@@ -331,6 +331,95 @@ export class ConversationCoordinator {
   }
 
   /**
+   * Executes a proactive wake turn (Phase 1 ProactiveEngine) through the same per-conversation
+   * serial lock, priority token bucket (`P1` reminder / `P2` silence), and silence semantics.
+   */
+  async triggerProactiveTurn(params: {
+    convKey: ConversationKey;
+    priority: OutboundPriority;
+    promptHint: string;
+  }): Promise<{ sentCount: number; skippedBusy: boolean }> {
+    if (this.stopped) return { sentCount: 0, skippedBusy: true };
+    const queue = this.getQueue(params.convKey);
+    if (queue.inFlight || queue.pending.length > 0) {
+      return { sentCount: 0, skippedBusy: true };
+    }
+
+    queue.inFlight = true;
+    const { type, ref } = parseConversationKey(params.convKey);
+    let sentInTurn = 0;
+
+    try {
+      const baseContext = await this.companion.buildContext({
+        accountId: this.accountId,
+        selfDisplayName: this.transport.displayName ?? this.accountId,
+        conversationKey: params.convKey,
+        conversationType: type,
+        conversationRef: ref,
+        messages: [
+          {
+            messageId: `proactive_${Date.now()}`,
+            conversationId: params.convKey,
+            convSeq: '0',
+            senderId: 'system',
+            clientMessageId: null,
+            text: params.promptHint,
+            sentAt: new Date().toISOString(),
+            unreadDelta: 0,
+            conversationType: type,
+            conversationRef: ref,
+            replyTo: null,
+          },
+        ],
+      });
+      const context = { ...baseContext, isProactive: true };
+      const workspaceDir = getAccountPaths(this.homeDir, this.accountId).workspaceDirFor(params.convKey);
+
+      const result = await this.runtime.runTurn({
+        accountId: this.accountId,
+        conversationKey: params.convKey,
+        workspaceDir,
+        context,
+        tools: {
+          getUnread: async () => ({
+            conversationKey: params.convKey,
+            conversationType: type,
+            conversationRef: ref,
+            messages: [],
+          }),
+          sendMessage: async (input) => {
+            const res = await this.sendOutbound(params.convKey, input.text, {
+              replyToMessageId: input.replyToMessageId,
+              priority: params.priority,
+            });
+            sentInTurn += res.sentCount;
+            return res;
+          },
+          recall: this.companion.recall
+            ? (query, limit) => this.companion.recall!(this.accountId, params.convKey, query, limit)
+            : undefined,
+          remember: this.companion.remember
+            ? (fact, topic) => this.companion.remember!(this.accountId, params.convKey, fact, topic)
+            : undefined,
+        },
+      });
+
+      if (!result.sentViaTool && !result.silent && result.inBandText?.trim()) {
+        const res = await this.sendOutbound(params.convKey, result.inBandText, {
+          priority: params.priority,
+        });
+        sentInTurn += res.sentCount;
+      }
+      return { sentCount: sentInTurn, skippedBusy: false };
+    } finally {
+      queue.inFlight = false;
+      if (!this.stopped && queue.pending.length > 0) {
+        this.scheduleDebounce(params.convKey, queue);
+      }
+    }
+  }
+
+  /**
    * Splits outbound text (soft 120, hard 500 UTF-16), enforces token bucket (45/min account,
    * 14/min conversation), sends via L1 with 400ms inter-chunk pause, and persists raw JSONL.
    */

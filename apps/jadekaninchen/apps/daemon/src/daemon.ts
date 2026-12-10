@@ -1,9 +1,13 @@
 import fs from 'node:fs';
+import { CompanionService } from '@jadekaninchen/companion';
 import {
   AccountManager,
   ConfigStore,
   getGlobalPaths,
+  NoopCompanionService,
   type AgentPresetConfig,
+  type BackgroundLlmPort,
+  type CompanionPort,
   type ConversationRuntime,
   type LogEntry,
   type TransportFactory,
@@ -18,6 +22,10 @@ export interface DaemonOptions {
   port?: number;
   autoStartAccounts?: boolean;
   writePidFile?: boolean;
+  /** Enable Phase 1 companion capabilities (default true; false degrades to pure ACP bridge). */
+  companionEnabled?: boolean;
+  /** Proactive engine tick interval in ms (default 60s; 0 disables background timer). */
+  proactiveTickMs?: number;
   transportFactory?: TransportFactory;
   onLog?: (entry: LogEntry) => void;
 }
@@ -41,10 +49,13 @@ export function createRuntimeFromPreset(params: {
 
 export class JadekaninchenDaemon {
   readonly store: ConfigStore;
+  readonly companion: CompanionService | null;
   readonly accountManager: AccountManager;
   readonly controlServer: ControlHttpServer;
   private readonly writePidFile: boolean;
   private readonly autoStartAccounts: boolean;
+  private readonly proactiveTickMs: number;
+  private proactiveTimer: NodeJS.Timeout | null = null;
   private stopped = false;
 
   constructor(options: DaemonOptions = {}) {
@@ -53,9 +64,24 @@ export class JadekaninchenDaemon {
     const globalPaths = getGlobalPaths(this.store.homeDir);
     this.writePidFile = options.writePidFile ?? true;
     this.autoStartAccounts = options.autoStartAccounts ?? true;
+    this.proactiveTickMs = options.proactiveTickMs ?? 60_000;
+
+    const companionEnabled = options.companionEnabled ?? true;
+    const companionService = companionEnabled
+      ? new CompanionService({
+          homeDir: this.store.homeDir,
+          personaIdProvider: (accountId) => this.store.getAccount(accountId)?.persona || 'default',
+          backgroundLlmProvider: (accountId) => this.resolveBackgroundLlm(accountId),
+        })
+      : null;
+    this.companion = companionService;
+
+    const companionPort: CompanionPort =
+      companionService ?? new NoopCompanionService(this.store.homeDir);
 
     this.accountManager = new AccountManager({
       store: this.store,
+      companion: companionPort,
       transportFactory: options.transportFactory,
       runtimeFactory: ({ preset, llmApiKey, onLog }) =>
         createRuntimeFromPreset({ preset, llmApiKey, onLog }),
@@ -78,11 +104,63 @@ export class JadekaninchenDaemon {
       port: options.port ?? cfg.controlPort,
       store: this.store,
       accountManager: this.accountManager,
+      companion: companionService,
       onShutdownRequested: async () => {
         await this.stop();
         process.exit(0);
       },
     });
+  }
+
+  private resolveBackgroundLlm(accountId: string): BackgroundLlmPort | null {
+    const secrets = this.store.readSecrets(accountId);
+    const acc = this.store.getAccount(accountId);
+    const accPreset = acc ? this.store.getPreset(acc.presetId) : undefined;
+    const llmPreset =
+      accPreset?.type === 'direct-llm'
+        ? accPreset
+        : this.store.listPresets().find((p) => p.type === 'direct-llm');
+    if (!llmPreset || llmPreset.type !== 'direct-llm') return null;
+
+    const apiKey =
+      secrets?.llmApiKey ||
+      llmPreset.apiKey ||
+      (llmPreset.apiKeyEnv ? process.env[llmPreset.apiKeyEnv] : undefined);
+    if (!apiKey) return null;
+
+    return new DirectLlmAdapter({ preset: llmPreset, apiKey });
+  }
+
+  async runProactiveTick(): Promise<number> {
+    if (!this.companion || this.stopped) return 0;
+    let triggeredCount = 0;
+    for (const acc of this.store.listAccounts()) {
+      if (!this.accountManager.isAccountLive(acc.id)) continue;
+      const triggers = this.companion.proactive.evaluateAccount(acc.id, true);
+      for (const t of triggers) {
+        try {
+          const res = await this.accountManager.triggerProactiveTurn(acc.id, {
+            convKey: t.conversationKey,
+            priority: t.priority,
+            promptHint: t.promptHint,
+          });
+          if (res.skippedBusy) continue;
+          if (res.sentCount > 0) {
+            this.companion.proactive.recordProactiveSent(acc.id, t.conversationKey, t.reminderId);
+            triggeredCount += 1;
+          }
+        } catch (err) {
+          this.companion.proactive.recordProactiveFailure(acc.id, t.conversationKey);
+          this.accountManager.log({
+            level: 'warn',
+            accountId: acc.id,
+            scope: 'proactive',
+            message: `主动触发失败 (${t.conversationKey}): ${(err as Error).message}`,
+          });
+        }
+      }
+    }
+    return triggeredCount;
   }
 
   async start(): Promise<{ host: string; port: number; url: string }> {
@@ -107,13 +185,25 @@ export class JadekaninchenDaemon {
       await this.accountManager.startAllEnabled();
     }
 
+    if (this.companion && this.proactiveTickMs > 0) {
+      this.proactiveTimer = setInterval(() => {
+        void this.runProactiveTick();
+      }, this.proactiveTickMs);
+      this.proactiveTimer.unref?.();
+    }
+
     return addr;
   }
 
   async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    if (this.proactiveTimer) {
+      clearInterval(this.proactiveTimer);
+      this.proactiveTimer = null;
+    }
     await this.accountManager.stopAll();
+    this.companion?.shutdown();
     await this.controlServer.stop();
     if (this.writePidFile) {
       const pidFile = getGlobalPaths(this.store.homeDir).pidFile;

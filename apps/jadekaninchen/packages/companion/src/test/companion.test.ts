@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import type { BackgroundLlmPort, ChatMessage } from '@jadekaninchen/core';
+import {
+  CostGuard,
+  formatMoodPromptBlock,
+  isInQuietHours,
+  MemoryService,
+  MoodService,
+  PersonaService,
+  ProactiveEngine,
+} from '../index.js';
+
+function makeMsg(seq: number, text: string, convRef = 'alice'): ChatMessage {
+  return {
+    messageId: `m_${seq}`,
+    conversationId: `c_${convRef}`,
+    convSeq: String(seq),
+    senderId: convRef,
+    clientMessageId: null,
+    text,
+    sentAt: new Date(1_700_000_000_000 + seq * 1000).toISOString(),
+    unreadDelta: 1,
+    conversationType: 'dm',
+    conversationRef: convRef,
+    replyTo: null,
+  };
+}
+
+describe('Phase 1: MemoryService (4-tier text + FTS5 + strict isolation + CostGuard)', () => {
+  it('guarantees zero cross-conversation leakage, immediate manual edit reindex, conflict archive, and compaction with CostGuard fallback', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p1-mem-'));
+    const costGuard = new CostGuard({
+      homeDir: tmp,
+      config: { dailyBudgetUsd: 0.002, dailyCallCap: 1 },
+    });
+    const remindersCaptured: Array<{ text: string; dueAt: string }> = [];
+    const memory = new MemoryService({
+      homeDir: tmp,
+      costGuard,
+      compactThresholdMessages: 20,
+      onReminderExtracted: (_acc, _conv, rem) => remindersCaptured.push(rem),
+    });
+
+    try {
+      // 1. Privacy isolation: Alice's peanut allergy MUST NOT leak to Bob or Room 99!
+      memory.remember('acc1', 'dm:alice', '对方对花生过敏，吃东西必须避开花生制品', {
+        topic: 'diet',
+        importance: 0.9,
+      });
+      memory.remember('acc1', 'dm:bob', '对方喜欢喝美式咖啡', { importance: 0.7 });
+
+      const aliceHits = memory.recall('acc1', 'dm:alice', '花生过敏');
+      assert.ok(aliceHits.some((h) => h.text.includes('花生过敏')));
+
+      const bobHits = memory.recall('acc1', 'dm:bob', '花生过敏');
+      assert.equal(bobHits.length, 0, 'Private chat A fact leaked into private chat B!');
+
+      const roomHits = memory.recall('acc1', 'room:99', '花生过敏');
+      assert.equal(roomHits.length, 0, 'Private chat A fact leaked into group room!');
+
+      // 2. Manual human edit to MEMORY.md is immediately indexed and searchable!
+      const files = memory.readEditableFiles('acc1', 'dm:alice');
+      memory.writeEditableFiles('acc1', 'dm:alice', {
+        memoryMd: `${files.memoryMd}\n- 对方最喜欢的乐队是五月天\n`,
+      });
+      const editedHits = memory.recall('acc1', 'dm:alice', '五月天');
+      assert.ok(editedHits.some((h) => h.text.includes('五月天')));
+
+      // 3. Conflicting fact archives old line into archive.md!
+      memory.remember('acc1', 'dm:bob', '对方每天喝2杯咖啡', { importance: 0.8 });
+      memory.remember('acc1', 'dm:bob', '对方每天喝5杯咖啡', { importance: 0.8 });
+      const bobFiles = memory.readEditableFiles('acc1', 'dm:bob');
+      assert.ok(bobFiles.memoryMd.includes('5杯咖啡'));
+      assert.ok(bobFiles.archiveMd.includes('2杯咖啡'), 'Superseded fact must be archived');
+
+      // 4. Delete index.sqlite and verify automatic rebuild from Markdown truth!
+      memory.closeAll();
+      const dbPath = path.join(tmp, 'accounts', 'acc1', 'memory', 'index.sqlite');
+      if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
+      const rebuiltHits = memory.recall('acc1', 'dm:alice', '五月天');
+      assert.ok(rebuiltHits.some((h) => h.text.includes('五月天')), 'Index must rebuild from Markdown');
+
+      // 5. Compaction after 35 raw messages (keeps 12 tail uncompressed -> 23 eligible >= 20):
+      // First compaction uses BackgroundLlmPort; second compaction hits CostGuard cap and degrades to heuristic!
+      for (let i = 1; i <= 35; i += 1) {
+        memory.appendInbound('acc1', 'dm:alice', makeMsg(i, `聊了第${i}条关于周六看电影的计划`));
+      }
+      const mockLlm: BackgroundLlmPort = {
+        async complete() {
+          return {
+            text: JSON.stringify({
+              summary: '和 Alice 约好了周六晚上一起看电影，避开花生零食。',
+              facts: [{ text: '约好周六晚八点一起看电影', importance: 0.9 }],
+              reminders: [{ text: '周六看电影提醒', dueAt: '2026-12-13T20:00:00+08:00' }],
+            }),
+            usage: { promptTokens: 800, completionTokens: 120 },
+          };
+        },
+      };
+
+      const c1 = await memory.maybeCompact('acc1', 'dm:alice', mockLlm);
+      assert.equal(c1.compacted, true);
+      assert.equal(c1.mode, 'llm');
+      assert.equal(c1.throughSeq, 23); // 35 - 12 tail kept!
+      assert.equal(remindersCaptured.length, 1);
+      assert.equal(costGuard.getDailyUsage('acc1').calls, 1);
+
+      // Push 25 more messages -> CostGuard dailyCallCap=1 exhausted -> auto heuristic fallback!
+      for (let i = 36; i <= 60; i += 1) {
+        memory.appendInbound('acc1', 'dm:alice', makeMsg(i, `补充喜欢喝抹茶拿铁 第${i}条`));
+      }
+      const c2 = await memory.maybeCompact('acc1', 'dm:alice', mockLlm);
+      assert.equal(c2.compacted, true);
+      assert.equal(c2.mode, 'heuristic', 'Expected CostGuard cap to degrade compaction to heuristic');
+    } finally {
+      memory.closeAll();
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    }
+  });
+});
+
+describe('Phase 1: MoodService & PersonaService', () => {
+  it('updates mood via keywords & judge, persists atomically, decays by half-life on restart, and formats prompt only when non-normal', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p1-mood-'));
+    try {
+      let nowMs = 1_700_000_000_000;
+      const mood1 = new MoodService({ homeDir: tmp, halfLifeHours: 3, now: () => nowMs });
+
+      // Neutral baseline = 60 (normal -> no prompt block)
+      const base = mood1.getSnapshot('acc1');
+      assert.equal(base.value, 60);
+      assert.equal(base.level, 'normal');
+      assert.equal(formatMoodPromptBlock(base), null);
+
+      // Warm messages boost mood
+      mood1.applyInboundMessage('acc1', '好喜欢你呀，你真棒谢谢你！', 1.0);
+      mood1.applyInboundMessage('acc1', '晚安抱抱可爱小兔', 1.0);
+      const boosted = mood1.getSnapshot('acc1');
+      assert.ok(boosted.value >= 80, `Expected high mood, got ${boosted.value}`);
+      assert.ok(formatMoodPromptBlock(boosted)?.includes('<mood'));
+
+      // Low-confidence judge delta is ignored
+      assert.equal(mood1.applyJudgeDelta('acc1', { delta: -10, confidence: 0.4 }), null);
+
+      // Restart after 3 hours (= 1 half-life): value decays halfway back to baseline 60!
+      nowMs += 3 * 3_600_000;
+      const moodAfterRestart = new MoodService({ homeDir: tmp, halfLifeHours: 3, now: () => nowMs });
+      const decayed = moodAfterRestart.getSnapshot('acc1');
+      const expected = Math.round(60 + (boosted.value - 60) * 0.5);
+      assert.equal(decayed.value, expected);
+
+      // Persona is stored separately from mood
+      const personas = new PersonaService(tmp);
+      personas.savePersona('acc1', 'default', 'name: 玉兔\n温柔但毒舌一点点');
+      assert.equal(personas.getPersona('acc1', 'default').name, '玉兔');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Phase 1: ProactiveEngine (quiet hours, 2-unanswered breaker, reminders, disconnect freeze)', () => {
+  it('enforces quiet hours wrap, doubles idle on streak=1, pauses at streak=2, and resets on user reply', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p1-proactive-'));
+    try {
+      // 2026-12-11 10:00:00+08:00 (outside quiet hours 23:00-08:00)
+      let nowMs = Date.parse('2026-12-11T10:00:00+08:00');
+      assert.equal(isInQuietHours('23:00-08:00', nowMs, 8), false);
+      assert.equal(isInQuietHours('23:00-08:00', Date.parse('2026-12-11T01:30:00+08:00'), 8), true);
+      assert.equal(isInQuietHours('23:00-08:00', Date.parse('2026-12-11T23:30:00+08:00'), 8), true);
+
+      const engine = new ProactiveEngine({
+        homeDir: tmp,
+        config: {
+          quietHours: '23:00-08:00',
+          idleMinutes: 60,
+          maxUnansweredStreak: 2,
+          maxPerHourPerConv: 2,
+          maxPerDayPerConv: 5,
+          utcOffsetHours: 8,
+        },
+        now: () => nowMs,
+      });
+
+      engine.recordUserActivity('acc1', 'dm:alice');
+      // Disconnected transport -> 0 triggers even after idle
+      nowMs += 65 * 60_000;
+      assert.equal(engine.evaluateAccount('acc1', false).length, 0);
+
+      // Live transport after 65m >= 60m -> 1 silence trigger!
+      const t1 = engine.evaluateAccount('acc1', true);
+      assert.equal(t1.length, 1);
+      assert.equal(t1[0].kind, 'silence');
+      engine.recordProactiveSent('acc1', 'dm:alice'); // unansweredStreak = 1
+
+      // After 70m (< 60 * 2^1 = 120m) -> NOT triggered yet!
+      nowMs += 70 * 60_000;
+      assert.equal(engine.evaluateAccount('acc1', true).length, 0);
+
+      // After 125m total -> triggers 2nd time!
+      nowMs += 55 * 60_000;
+      const t2 = engine.evaluateAccount('acc1', true);
+      assert.equal(t2.length, 1);
+      engine.recordProactiveSent('acc1', 'dm:alice'); // unansweredStreak = 2 -> PAUSED!
+
+      // Even after 5 hours, unansweredStreak === 2 blocks silence trigger!
+      nowMs += 300 * 60_000;
+      assert.equal(engine.evaluateAccount('acc1', true).length, 0);
+
+      // User finally replies -> streak resets to 0 -> after 65m triggers again (outside quiet hours)!
+      nowMs = Date.parse('2026-12-12T10:00:00+08:00');
+      engine.recordUserActivity('acc1', 'dm:alice');
+      nowMs += 65 * 60_000;
+      assert.equal(engine.evaluateAccount('acc1', true).length, 1);
+
+      // Quiet hours (23:30+08:00) -> 0 triggers!
+      nowMs = Date.parse('2026-12-12T23:30:00+08:00');
+      assert.equal(engine.evaluateAccount('acc1', true).length, 0);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

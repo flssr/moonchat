@@ -4,6 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CostGuard,
+  MemoryService,
+  MoodService,
+  ProactiveEngine,
+} from '@jadekaninchen/companion';
+import {
   GroupGate,
   HARD_UTF16_LIMIT,
   loadWsCodec,
@@ -315,8 +321,40 @@ async function main(): Promise<void> {
     }),
   );
 
+  results.push(
+    await runCheck('6. Phase 1 陪伴能力: 四级记忆+FTS5 隔离、心情半衰期、主动防骚扰与 CostGuard', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-st-p1-'));
+      const cost = new CostGuard({ homeDir: dir, config: { dailyBudgetUsd: 0.1, dailyCallCap: 5 } });
+      const mem = new MemoryService({ homeDir: dir, costGuard: cost });
+      try {
+        mem.remember('acc', 'dm:a', '对方对芒果过敏', { importance: 0.9 });
+        assert.ok(mem.recall('acc', 'dm:a', '芒果').length >= 1);
+        assert.equal(mem.recall('acc', 'dm:b', '芒果').length, 0);
+
+        let nowMs = Date.parse('2026-12-11T10:00:00+08:00');
+        const mood = new MoodService({ homeDir: dir, halfLifeHours: 3, now: () => nowMs });
+        mood.applyInboundMessage('acc', '谢谢你你真棒喜欢你', 1.0);
+        const hi = mood.getSnapshot('acc').value;
+        nowMs += 3 * 3_600_000;
+        assert.ok(mood.getSnapshot('acc').value < hi);
+
+        const pro = new ProactiveEngine({
+          homeDir: dir,
+          config: { quietHours: '23:00-08:00', idleMinutes: 60, maxUnansweredStreak: 2 },
+          now: () => Date.parse('2026-12-11T23:30:00+08:00'),
+        });
+        pro.recordUserActivity('acc', 'dm:a');
+        assert.equal(pro.evaluateAccount('acc', true).length, 0);
+        return `FTS5 命中且 0 跨会话泄露, 心情半衰期回落正常, 免打扰 0 误触发`;
+      } finally {
+        mem.closeAll();
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+      }
+    }),
+  );
+
   // Print readable report
-  console.log('\n================ Jadekaninchen Phase 0 Selftest Report ================');
+  console.log('\n================ Jadekaninchen Phase 0+1 Selftest Report ================');
   let passed = 0;
   for (const r of results) {
     if (r.ok) passed += 1;

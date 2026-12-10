@@ -9,6 +9,7 @@
     "jk": "./dist/cli.js"
   },
   "dependencies": {
+    "@jadekaninchen/companion": "workspace:*",
     "@jadekaninchen/core": "workspace:*",
     "@jadekaninchen/runtime-acp": "workspace:*",
     "@jadekaninchen/runtime-direct-llm": "workspace:*",

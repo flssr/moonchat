@@ -275,6 +275,21 @@ export class AccountManager {
     });
   }
 
+  isAccountLive(accountId: string): boolean {
+    return this.managed.get(accountId)?.syncState === 'LIVE';
+  }
+
+  async triggerProactiveTurn(
+    accountId: string,
+    params: { convKey: `${'dm' | 'room'}:${string}`; priority: 'P0' | 'P1' | 'P2'; promptHint: string },
+  ): Promise<{ sentCount: number; skippedBusy: boolean }> {
+    const entry = this.managed.get(accountId);
+    if (!entry || entry.syncState !== 'LIVE') {
+      return { sentCount: 0, skippedBusy: true };
+    }
+    return entry.coordinator.triggerProactiveTurn(params);
+  }
+
   async stopAll(): Promise<void> {
     const ids = [...this.managed.keys()];
     await Promise.all(ids.map((id) => this.stopAccount(id)));

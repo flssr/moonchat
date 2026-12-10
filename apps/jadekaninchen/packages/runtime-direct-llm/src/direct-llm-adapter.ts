@@ -113,13 +113,27 @@ export class DirectLlmAdapter implements ConversationRuntime, BackgroundLlmPort 
     if (input.context.persona?.content) {
       systemParts.push(`\nPersona:\n${input.context.persona.content}`);
     }
-    if (input.context.memorySummary) {
-      systemParts.push(`\n<memory data-only="true">\n${input.context.memorySummary}\n</memory>`);
+    if (input.context.mood && input.context.mood.level !== 'normal') {
+      systemParts.push(
+        `\n<mood level="${input.context.mood.level}"${input.context.mood.toneTag ? ` tone="${input.context.mood.toneTag}"` : ''}${input.context.mood.reason ? ` reason="${input.context.mood.reason}"` : ''}>\nReflect this tone naturally; never announce your numeric mood score.\n</mood>`,
+      );
+    }
+    if (input.context.memorySummary || input.context.memoryFacts.length > 0) {
+      const memLines: string[] = ['\n<memory data-only="true">'];
+      if (input.context.memorySummary) memLines.push(`Summary: ${input.context.memorySummary}`);
+      if (input.context.memoryFacts.length > 0) {
+        memLines.push('Facts:', ...input.context.memoryFacts.map((f) => `- ${f}`));
+      }
+      memLines.push('</memory>');
+      systemParts.push(memLines.join('\n'));
+    }
+    if (history.length === 0 && input.context.recentRawLines.length > 0) {
+      systemParts.push(`\nRecent history:\n${input.context.recentRawLines.slice(-12).join('\n')}`);
     }
 
-    const userText = input.context.messages
-      .map((m) => `[${m.senderId}] ${m.text}`)
-      .join('\n');
+    const userText = input.context.messages.length
+      ? input.context.messages.map((m) => `[${m.senderId}] ${m.text}`).join('\n')
+      : '[Proactive check-in] Decide naturally whether to send a short message via mondchat_send or stay silent with <silence/>.';
 
     const messages: BackgroundLlmMessage[] = [
       { role: 'system', content: systemParts.join('\n') },
@@ -127,28 +141,47 @@ export class DirectLlmAdapter implements ConversationRuntime, BackgroundLlmPort 
       { role: 'user', content: userText },
     ];
 
+    const toolSpecs: Array<Record<string, unknown>> = [
+      {
+        type: 'function',
+        function: {
+          name: 'mondchat_send',
+          description: 'Send a text message to the current MondChat conversation.',
+          parameters: {
+            type: 'object',
+            properties: {
+              text: { type: 'string' },
+              reply_to_message_id: { type: 'string' },
+            },
+            required: ['text'],
+          },
+        },
+      },
+    ];
+    if (input.tools.remember) {
+      toolSpecs.push({
+        type: 'function',
+        function: {
+          name: 'mondchat_remember',
+          description: 'Save a long-term fact for this conversation.',
+          parameters: {
+            type: 'object',
+            properties: {
+              fact: { type: 'string' },
+              topic: { type: 'string' },
+            },
+            required: ['fact'],
+          },
+        },
+      });
+    }
+
     const response = await this.postChat({
       model: this.preset.model,
       messages,
       temperature: this.preset.temperature ?? 0.7,
       max_tokens: this.preset.maxTokens ?? 800,
-      tools: [
-        {
-          type: 'function',
-          function: {
-            name: 'mondchat_send',
-            description: 'Send a text message to the current MondChat conversation.',
-            parameters: {
-              type: 'object',
-              properties: {
-                text: { type: 'string' },
-                reply_to_message_id: { type: 'string' },
-              },
-              required: ['text'],
-            },
-          },
-        },
-      ],
+      tools: toolSpecs,
     });
 
     const assistantMsg = response.choices?.[0]?.message;
@@ -158,24 +191,29 @@ export class DirectLlmAdapter implements ConversationRuntime, BackgroundLlmPort 
 
     if (assistantMsg?.tool_calls?.length) {
       for (const tc of assistantMsg.tool_calls) {
-        if (tc.function?.name !== 'mondchat_send') continue;
-        let parsed: { text?: string; reply_to_message_id?: string };
+        let parsed: Record<string, unknown>;
         try {
-          parsed = JSON.parse(tc.function.arguments || '{}') as {
-            text?: string;
-            reply_to_message_id?: string;
-          };
+          parsed = JSON.parse(tc.function?.arguments || '{}') as Record<string, unknown>;
         } catch {
           continue;
         }
-        if (parsed.text && parsed.text.trim()) {
+        if (tc.function?.name === 'mondchat_remember' && input.tools.remember) {
+          const fact = typeof parsed.fact === 'string' ? parsed.fact.trim() : '';
+          const topic = typeof parsed.topic === 'string' ? parsed.topic.trim() || undefined : undefined;
+          if (fact) await input.tools.remember(fact, topic);
+          continue;
+        }
+        if (tc.function?.name !== 'mondchat_send') continue;
+        const text = typeof parsed.text === 'string' ? parsed.text : '';
+        const replyTo = typeof parsed.reply_to_message_id === 'string' ? parsed.reply_to_message_id : undefined;
+        if (text.trim()) {
           const sent = await input.tools.sendMessage({
-            text: parsed.text,
-            replyToMessageId: parsed.reply_to_message_id,
+            text,
+            replyToMessageId: replyTo,
           });
           sentViaTool = true;
           sentCount += sent.sentCount;
-          assistantReplyForHistory = parsed.text;
+          assistantReplyForHistory = text;
         }
       }
     }

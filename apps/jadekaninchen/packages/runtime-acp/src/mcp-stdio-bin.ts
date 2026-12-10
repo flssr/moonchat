@@ -12,8 +12,9 @@ import readline from 'node:readline';
 const BRIDGE_URL = process.env.JK_BRIDGE_URL ?? '';
 const BRIDGE_TOKEN = process.env.JK_BRIDGE_TOKEN ?? '';
 const CONV_KEY = process.env.JK_CONV_KEY ?? 'unknown';
+const ENABLE_MEMORY_TOOLS = process.env.JK_ENABLE_MEMORY_TOOLS === '1';
 
-const TOOLS = [
+const BASE_TOOLS = [
   {
     name: 'mondchat_unread',
     description:
@@ -45,6 +46,40 @@ const TOOLS = [
     },
   },
 ];
+
+const MEMORY_TOOLS = [
+  {
+    name: 'mondchat_recall',
+    description:
+      'Search persistent memory (MEMORY.md, topic notes, raw logs) strictly for the current conversation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Keywords to search in this conversation memory.' },
+        limit: { type: 'number', description: 'Max snippets to return (default 6).' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'mondchat_remember',
+    description:
+      'Save an explicit long-term fact for the current conversation when the user asks you to remember something.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fact: { type: 'string', description: 'Single concise fact to remember.' },
+        topic: { type: 'string', description: 'Optional short topic slug.' },
+      },
+      required: ['fact'],
+      additionalProperties: false,
+    },
+  },
+];
+
+const TOOLS = ENABLE_MEMORY_TOOLS ? [...BASE_TOOLS, ...MEMORY_TOOLS] : BASE_TOOLS;
+const ALLOWED_TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
 
 function sendJsonRpc(message: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -111,7 +146,7 @@ async function handleRequest(msg: Record<string, unknown>): Promise<void> {
     if (method === 'tools/call') {
       const name = String(params.name ?? '');
       const args = (params.arguments ?? {}) as Record<string, unknown>;
-      if (name !== 'mondchat_unread' && name !== 'mondchat_send') {
+      if (!ALLOWED_TOOL_NAMES.has(name)) {
         sendJsonRpc({
           jsonrpc: '2.0',
           id,

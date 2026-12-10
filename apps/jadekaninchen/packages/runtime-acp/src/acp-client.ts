@@ -104,6 +104,15 @@ export function buildConversationAgentsMd(context: TurnContext): string {
   if (context.persona?.content) {
     lines.push('', '## Persona', context.persona.content.trim());
   }
+  if (context.mood && context.mood.level !== 'normal') {
+    lines.push(
+      '',
+      '## Mood Guidance',
+      `<mood level="${context.mood.level}"${context.mood.toneTag ? ` tone="${context.mood.toneTag}"` : ''}${context.mood.reason ? ` reason="${context.mood.reason}"` : ''}>`,
+      'Reflect this tone naturally without announcing your numeric mood score.',
+      '</mood>',
+    );
+  }
   if (context.memorySummary) {
     lines.push('', '## Memory Summary', '<memory data-only="true">', context.memorySummary.trim(), '</memory>');
   }
@@ -201,7 +210,7 @@ export class AcpSessionClient {
    * starts narrow MCP bridge, spawns ACP subprocess, runs `initialize` (disabling fs/terminal)
    * and `session/new` (mounting narrow MCP server).
    */
-  async ensureStarted(context: TurnContext): Promise<void> {
+  async ensureStarted(context: TurnContext, enableMemoryTools = false): Promise<void> {
     this.writeIsolatedAgentsMd(context);
     if (this.isAlive) return;
 
@@ -273,6 +282,7 @@ export class AcpSessionClient {
                 { name: 'JK_BRIDGE_URL', value: bridgeUrl },
                 { name: 'JK_BRIDGE_TOKEN', value: bridge.token },
                 { name: 'JK_CONV_KEY', value: this.conversationKey },
+                ...(enableMemoryTools ? [{ name: 'JK_ENABLE_MEMORY_TOOLS', value: '1' }] : []),
               ],
             },
           ],
@@ -300,7 +310,7 @@ export class AcpSessionClient {
    */
   async runPrompt(context: TurnContext, tools: RuntimeToolHandlers): Promise<RuntimeTurnResult> {
     const startedAt = Date.now();
-    await this.ensureStarted(context);
+    await this.ensureStarted(context, Boolean(tools.recall || tools.remember));
     if (!this.sessionId || !this.bridge) {
       throw new Error('ACP session failed to initialize');
     }
