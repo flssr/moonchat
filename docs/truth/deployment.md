@@ -21,7 +21,7 @@
 
 ## 环境变量
 
-服务器 `/opt/mondchat/.env`（CD 只追加缺失的 `MONDCHAT_OSS_*`，不覆盖已有值）：
+服务器 `/opt/mondchat/.env`（CD 只追加缺失的 `MONDCHAT_OSS_*` 与 `MONDCHAT_MAIL_*`，不覆盖已有值）：
 
 | 变量 | 用途 |
 | --- | --- |
@@ -32,14 +32,17 @@
 | `MONDCHAT_OSS_ACCESS_KEY_ID` / `MONDCHAT_OSS_ACCESS_KEY_SECRET` | 私有 OSS 桶 AK/SK 首选；本地用户级 `OSS_*` 不会盖过 `.env` |
 | `MONDCHAT_OSS_BUCKET` / `MONDCHAT_OSS_ENDPOINT` | 可选；默认 `moonchat-flssr` / `https://oss-cn-beijing.aliyuncs.com` |
 | `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_BUCKET` / `OSS_ENDPOINT` | 兼容旧名；`MONDCHAT_OSS_*` 存在时优先 |
+| `MONDCHAT_MAIL_MODE` | 注册验证码发信模式：`log`（默认，只写日志）或 `directmail`（阿里云 DirectMail SMTP）；生产必须是 `directmail` |
+| `MONDCHAT_MAIL_HOST` / `MONDCHAT_MAIL_PORT` | DirectMail 固定 `smtpdm.aliyun.com` / `465`（SSL）；默认值已写在编排里 |
+| `MONDCHAT_MAIL_USERNAME` / `MONDCHAT_MAIL_PASSWORD` | 登录的发信地址（如 `noreply@mondchat.com`）与该地址的 SMTP 密码 |
+| `MONDCHAT_MAIL_FROM` | 发件人；必须就是上面的发信地址本身，带显示名会被 DirectMail 以 535 拒绝 |
+| `MAIL_MODE` / `MAIL_HOST` / `MAIL_PORT` / `MAIL_USERNAME` / `MAIL_PASSWORD` / `MAIL_FROM` | 兼容旧名；`MONDCHAT_MAIL_*` 未设置或为空时由生产 Compose 映射，直接跑 Biz 不认这组旧名 |
 | `MONDCHAT_BIZ_IMAGE` | Biz 镜像全名 |
 | `MONDCHAT_BIZ_TAG` | 同一版本 tag，默认 `latest`；Biz 与 Dispatch 共用 |
 | `MONDCHAT_DISPATCH_IMAGE` | Dispatch 镜像全名 |
 | `MONDCHAT_DISPATCH_GATEWAY_URL` | 客户端入口，例如 `wss://api.mondchat.com/im` |
 | `MONDCHAT_CAPTCHA_PREFIX` / `MONDCHAT_CAPTCHA_EKEY` / `MONDCHAT_CAPTCHA_SCENE_ID` | 阿里云验证码 2.0 场景配置；缺省不阻塞启动，发码接口回 `503 captcha_unavailable` |
 | `MONDCHAT_CAPTCHA_AK_ID` / `MONDCHAT_CAPTCHA_AK_SECRET` | 服务端调用 `VerifyIntelligentCaptcha` 的 RAM AK/SK；缺省回 `503 captcha_unavailable` |
-| `MONDCHAT_MAIL_MODE` | 注册验证码发信模式：`log`（默认，仅打日志）或 `directmail`（阿里云 DirectMail SMTP） |
-| `MONDCHAT_MAIL_HOST` / `MONDCHAT_MAIL_PORT` / `MONDCHAT_MAIL_USERNAME` / `MONDCHAT_MAIL_PASSWORD` / `MONDCHAT_MAIL_FROM` | `directmail` 模式下的 SMTP 连接与发件人配置 |
 | `MONDCHAT_LIMIT_EMAIL_CODE_COOLDOWN_SECONDS` / `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_EMAIL` / `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_IP` | 可选；注册发码限频，默认 `60` 秒、`5` 次/邮箱/小时、`20` 次/IP/小时 |
 
 Compose 为 Biz 配置 `MONDCHAT_DISPATCH_TARGETS=mondchat-dispatch:10511`，与 Dispatch 路由中的 `grpc_target` 完全一致。Biz 与 Dispatch 必须使用同一个 Redis 逻辑库（DB0）才能查到路由；路由、限流、去重与授权正向缓存（`mondchat:authz:v1:*`）key 前缀不同，互不覆盖。
@@ -49,6 +52,14 @@ Compose 为 Biz 配置 `MONDCHAT_DISPATCH_TARGETS=mondchat-dispatch:10511`，与
 CD 用仓库 secrets `MONDCHAT_OSS_ACCESS_KEY_ID`、`MONDCHAT_OSS_ACCESS_KEY_SECRET` 补齐服务器 `.env`；可选 `MONDCHAT_OSS_BUCKET`、`MONDCHAT_OSS_ENDPOINT`，secret 未设置时分别写默认 `moonchat-flssr` 与 `https://oss-cn-beijing.aliyuncs.com`。AK/SK secret 缺失时跳过补齐，部署继续，图片接口仍回 `503 upstream_unavailable`。
 
 生产编排对四个 `MONDCHAT_OSS_*` 做嵌套回退（如 `${MONDCHAT_OSS_ACCESS_KEY_ID:-${OSS_ACCESS_KEY_ID:-}}`）：服务器 `.env` 只写旧名 `OSS_*` 也能进 Biz，不会被「变量存在但为空」遮蔽。
+
+注册邮箱验证码走同一套管道：编排把六个 `MONDCHAT_MAIL_*` 以嵌套回退传入 Biz（如 `${MONDCHAT_MAIL_HOST:-${MAIL_HOST:-smtpdm.aliyun.com}}`），`mode` 缺省 `log`，`host` / `port` 缺省 `smtpdm.aliyun.com` / `465`。`mode=log` 只把验证码写日志，注册仍能完成但不发信；**生产必须是 `directmail`，否则注册用户收不到验证码**。
+
+阿里云侧已就绪：发信域名 `mondchat.com` 已验证，发信地址 `noreply@mondchat.com` 已建好并单独设了 SMTP 密码。DirectMail 硬性要求 `MONDCHAT_MAIL_FROM` 就是登录的发信地址本身（`noreply@mondchat.com`）；写成带显示名的 `MoonChat <noreply@mondchat.com>` 会被 535 拒绝，这一点已实测。SMTP 凭据缺失或错误时 Biz 照常启动，发码接口回 `503 mail_send_failed`，启动日志不打印密码。
+
+CD 用仓库 secrets `MONDCHAT_MAIL_MODE`、`MONDCHAT_MAIL_HOST`、`MONDCHAT_MAIL_PORT`、`MONDCHAT_MAIL_USERNAME`、`MONDCHAT_MAIL_PASSWORD`、`MONDCHAT_MAIL_FROM` 补齐服务器 `.env`。只追加缺失的键：某个 secret 没配就跳过对应键并打印提示，六个都没配时整步跳过，都不让部署失败。注意 CD 不覆盖已有键，服务器上已有的空值或旧值（例如早先写入的 `MONDCHAT_MAIL_MODE=log`）需要人工改成生产值。
+
+注册发信的配置管道必须与注册验证码业务代码同批或更早上线：业务代码先上而管道没到位时 `mode` 会停在 `log`，注册流程看似正常但用户收不到验证码；管道先上、业务代码未上时这些变量只是闲置。上线后先用真实邮箱跑一次注册，确认能收到 `noreply@mondchat.com` 的验证码。
 
 ## OpenResty
 
@@ -80,7 +91,7 @@ location /im {
 `push` 到 `main` 触发 [`cd.yml`](../../.github/workflows/cd.yml)：
 
 1. 构建并推送 Biz、Dispatch 两个镜像的 `latest` 与提交 sha tag；部署时显式把 `MONDCHAT_BIZ_TAG` 设为本次提交的 sha，使两个容器使用同一版本，不靠 `latest` 隐式对齐。
-2. 从 GitHub secrets 读取 OSS 配置，SSH 把 `.env` 中缺失的 `MONDCHAT_OSS_*` 追加进去：已有 key 不覆盖、其它行不动；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不进日志。
+2. 从 GitHub secrets 读取 OSS 与 MAIL 配置，SSH 把 `.env` 中缺失的 `MONDCHAT_OSS_*`、`MONDCHAT_MAIL_*` 追加进去：已有 key 不覆盖、其它行不动；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不进日志。MAIL 某个 secret 缺失时只跳过那个键，全部缺失时整步跳过。
 3. 将最新 `compose.yaml` 复制到 `/opt/mondchat/compose.yaml`。
 4. SSH 上机 `docker compose pull` 与 `docker compose up -d --wait --wait-timeout 300 --remove-orphans`。
 5. 宿主轮询 Biz `/actuator/health` 与 Dispatch `/health`；`10511` 不发布宿主端口，也不需要宿主探测。两分钟内失败则部署失败。
@@ -109,5 +120,7 @@ Windows 客户端不靠安装包升级：[`ci.yml`](../../.github/workflows/ci.y
 ```
 
 Biz 需要 PostgreSQL、Redis 与 `MONDCHAT_AUTH_JWT_SECRET`、`MONDCHAT_AGENT_KEY_PEPPER`。Dispatch 需要 Redis 与同一 JWT 密钥。接口测试由 Testcontainers 注入依赖地址，不依赖生产编排。
+
+本地直接运行 Biz 不需要 SMTP：`MONDCHAT_MAIL_MODE` 默认 `log`，验证码只写日志；只有生产 Compose 需要配 `directmail` 与真实凭据。
 
 Turms 已从仓库与生产移除，旧 Turms 数据不迁移；CD 在部署前幂等清理旧 Turms 环境变量、容器、镜像与 Mongo 卷，PostgreSQL/Redis 数据卷保留。系统不包含 Pub/Sub、Streams、Transactional Outbox、持久通知队列、通知 ACK/重试、全局 `dispatch_id`、路由全库扫描、服务发现、全局锁或 mTLS。

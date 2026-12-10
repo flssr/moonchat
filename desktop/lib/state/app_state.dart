@@ -130,7 +130,12 @@ class AppState extends ChangeNotifier {
     this.api.onUnauthenticated = logout;
     avatars = _store.loadAvatars();
     // 头像/表情图片走同一个 Biz 基地址；token 用闭包读当前值，切号与续期不用再同步。
-    MediaSource.bind(this.api.baseUrl, () => loginToken);
+    // 登录页的「记住我」卡片还没换到账号会话：本地图片缓存未命中时用记住的登录 JWT 现拉
+    // 头像（媒体接口只校验已认证），否则只能退回首字头像。
+    MediaSource.bind(
+      this.api.baseUrl,
+      () => loginToken ?? _session.load()?.token,
+    );
     MediaImageStore.bind(_imageCache, client: this.api.httpClient);
   }
 
