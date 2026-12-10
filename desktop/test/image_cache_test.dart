@@ -321,6 +321,54 @@ void main() {
       expect(await cache.totalBytes(), 0);
     });
 
+    test('启动对账后相同访问时间的 LRU 淘汰按文件名稳定排序', () async {
+      final DiskImageCache first = openCache();
+      final List<ImageCacheKey> keys = <ImageCacheKey>[
+        ImageCacheKey.image(stableId: 'tie-1'),
+        ImageCacheKey.image(stableId: 'tie-2'),
+        ImageCacheKey.image(stableId: 'tie-3'),
+      ];
+      for (int i = 0; i < keys.length; i++) {
+        await first.put(keys[i], _sizedPngPayload(100, i + 1));
+      }
+      await first.flush();
+
+      // 三个文件同一 mtime 且索引丢失：对账只能从磁盘时间恢复访问序，必须再按文件名兜底。
+      final DateTime sameTime = DateTime.utc(2026, 6, 1);
+      final Directory imagesDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}images',
+      );
+      for (final FileSystemEntity entity in imagesDir.listSync()) {
+        if (entity is File) {
+          entity.setLastModifiedSync(sameTime);
+        }
+      }
+      final File indexFile = File(
+        '${tempDir.path}${Platform.pathSeparator}index.json',
+      );
+      if (indexFile.existsSync()) {
+        indexFile.deleteSync();
+      }
+
+      String storageId(ImageCacheKey key) =>
+          '${key.category.dirName}/${key.fileName}';
+      final List<ImageCacheKey> sorted = List<ImageCacheKey>.of(keys)
+        ..sort((ImageCacheKey a, ImageCacheKey b) =>
+            storageId(a).compareTo(storageId(b)));
+      final ImageCacheKey kept = sorted.last;
+
+      final DiskImageCache restarted = openCache(maxBytes: 150);
+      await restarted.initialize();
+
+      for (final ImageCacheKey key in keys) {
+        expect(
+          await restarted.getFile(key),
+          key == kept ? isNotNull : isNull,
+        );
+      }
+      expect(await restarted.totalBytes(), 100);
+    });
+
     test('单次 maxEntryBytes 只能收紧不能放宽缓存硬上限', () async {
       final DiskImageCache cache = DiskImageCache(
         rootDir: tempDir,

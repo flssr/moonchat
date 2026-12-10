@@ -575,7 +575,8 @@ class DiskImageCache implements LocalImageCache {
           storageId: storageId,
           sizeBytes: validSize,
           lastAccessedMs: atime,
-          accessSeq: ++_accessSeq,
+          // 启动对账没有真实访问顺序；相同时间戳的条目在淘汰时按文件名稳定排序。
+          accessSeq: 0,
         );
         _totalBytes += validSize;
       }
@@ -855,7 +856,8 @@ class DiskImageCache implements LocalImageCache {
     }
   }
 
-  /// LRU 淘汰：按 `(lastAccessedMs, accessSeq)` 从旧到新删除，直到总容量 ≤ `maxBytes`。
+  /// LRU 淘汰：按 `(lastAccessedMs, accessSeq, storageId)` 从旧到新删除，直到总容量 ≤ `maxBytes`。
+  /// 时间戳与访问序号都相同时用文件名兜底，避免按文件系统枚举顺序淘汰导致跨重启结果不稳定。
   Future<bool> _evictIfNeeded(Directory root, {String? protectId}) async {
     if (_totalBytes <= maxBytes) {
       return false;
@@ -864,8 +866,12 @@ class DiskImageCache implements LocalImageCache {
         .where((_CacheEntry e) => e.storageId != protectId)
         .toList()
       ..sort((_CacheEntry a, _CacheEntry b) {
-        final int cmp = a.lastAccessedMs.compareTo(b.lastAccessedMs);
-        return cmp != 0 ? cmp : a.accessSeq.compareTo(b.accessSeq);
+        final int byTime = a.lastAccessedMs.compareTo(b.lastAccessedMs);
+        if (byTime != 0) {
+          return byTime;
+        }
+        final int bySeq = a.accessSeq.compareTo(b.accessSeq);
+        return bySeq != 0 ? bySeq : a.storageId.compareTo(b.storageId);
       });
 
     bool evicted = false;
