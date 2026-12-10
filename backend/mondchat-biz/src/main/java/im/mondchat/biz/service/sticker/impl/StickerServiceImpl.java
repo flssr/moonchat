@@ -230,16 +230,26 @@ public class StickerServiceImpl implements StickerService {
     }
 
     @Override
-    public ObjectStorage.StoredFile stickerImage(String stickerId) {
+    public StickerImage stickerImage(String stickerId, String ifNoneMatch) {
         Sticker sticker = stickerMapper.selectById(stickerId);
         if (sticker == null) {
             throw ApiException.notFound("表情不存在");
+        }
+        Long packId = sticker.getPackId();
+        ImageRules.StickerKey key = packId == null ? null
+                : ImageRules.stickerKey(sticker.getObjectKey(), packId);
+        String etag = key == null ? null : MediaEtags.ofSha256(key.sha256());
+        if (etag != null && MediaEtags.matches(ifNoneMatch, etag)) {
+            return new StickerImage(etag, null, null, true);
         }
         ObjectStorage.StoredFile file = objectStorage.read(sticker.getObjectKey(), ImageRules.STICKER_MAX_BYTES);
         if (file == null) {
             throw ApiException.notFound("表情不存在");
         }
-        return file;
+        if (etag == null) {
+            etag = MediaEtags.ofContent(file.bytes());
+        }
+        return new StickerImage(etag, file.contentType(), file.bytes(), false);
     }
 
     @Override

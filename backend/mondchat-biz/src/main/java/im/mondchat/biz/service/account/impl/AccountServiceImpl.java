@@ -35,6 +35,7 @@ import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountDeletionRateLimiter;
 import im.mondchat.biz.service.limiter.MediaUploadRateLimiter;
 import im.mondchat.biz.service.media.ImageRules;
+import im.mondchat.biz.service.media.MediaEtags;
 import im.mondchat.biz.service.media.ObjectStorage;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -345,9 +346,9 @@ public class AccountServiceImpl implements AccountService {
         return new AccountResponses.AvatarUploadTicket(upload.url(), key, upload.expiresAt(), false);
     }
 
-    /** 头像读取统一代理上传头像与平台内置头像；首字头像（null）仍由客户端本地生成，这里回 404。 */
+    /** 头像代理读取：上传头像先由内容寻址 key 得到 ETag，条件命中时完全跳过 OSS 读取。 */
     @Override
-    public ObjectStorage.StoredFile avatarImage(long accountId) {
+    public AvatarImage avatarImage(long accountId, String ifNoneMatch) {
         AccountInfo info = accountInfoMapper.selectById(accountId);
         if (info == null) {
             throw ApiException.notFound("账号不存在");
@@ -356,11 +357,20 @@ public class AccountServiceImpl implements AccountService {
         if (key == null) {
             throw ApiException.notFound("头像不存在");
         }
+        // 上传头像的 key 已含内容 SHA-256；内置头像不是内容寻址，只能读字节后再算。
+        ImageRules.AvatarKey uploaded = ImageRules.avatarKey(key, accountId);
+        String etag = uploaded == null ? null : MediaEtags.ofSha256(uploaded.sha256());
+        if (etag != null && MediaEtags.matches(ifNoneMatch, etag)) {
+            return new AvatarImage(etag, null, null, true);
+        }
         ObjectStorage.StoredFile file = objectStorage.read(key, ImageRules.AVATAR_MAX_BYTES);
         if (file == null) {
             throw ApiException.notFound("头像不存在");
         }
-        return file;
+        if (etag == null) {
+            etag = MediaEtags.ofContent(file.bytes());
+        }
+        return new AvatarImage(etag, file.contentType(), file.bytes(), false);
     }
 
     /** 上传完成确认：对象必须存在、大小在头像上限内，且与 key 及声明的 SHA-256/类型/大小一致。 */

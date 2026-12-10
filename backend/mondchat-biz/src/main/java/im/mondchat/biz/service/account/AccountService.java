@@ -3,7 +3,6 @@ package im.mondchat.biz.service.account;
 import im.mondchat.biz.auth.CurrentAccount;
 import im.mondchat.biz.dto.account.AccountRequests;
 import im.mondchat.biz.dto.account.AccountResponses;
-import im.mondchat.biz.service.media.ObjectStorage;
 import java.util.Optional;
 
 /** 账号与归属的行为（docs/truth/backend/identity.md）。 */
@@ -35,8 +34,12 @@ public interface AccountService {
     AccountResponses.AvatarUploadTicket avatarUploadTicket(CurrentAccount me,
             AccountRequests.AvatarUploadRequest request);
 
-    /** 读取账号头像字节；只有上传的头像有对象，平台默认头像与首字头像不走这里。 */
-    ObjectStorage.StoredFile avatarImage(long accountId);
+    /** 读取账号头像：上传头像按内容寻址 key 先出 ETag，`If-None-Match` 命中时不读取 OSS 对象。 */
+    AvatarImage avatarImage(long accountId, String ifNoneMatch);
+
+    /** 头像代理读取结果；`notModified` 为真时 `bytes` 为空，控制器只回 304。 */
+    record AvatarImage(String etag, String contentType, byte[] bytes, boolean notModified) {
+    }
 
     /** #24 本人完整资料：编辑页回填用，与 #6 的响应同形。 */
     AccountResponses.AccountProfileResponse myProfile(CurrentAccount me);

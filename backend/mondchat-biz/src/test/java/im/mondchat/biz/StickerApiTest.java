@@ -79,11 +79,14 @@ class StickerApiTest extends ApiTestSupport {
                 .andExpect(content().bytes(bytes))
                 .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
 
+        int readsAfterFirst = storage.readCalls.get();
         mockMvc.perform(get("/api/stickers/" + stickerId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(friend.token()))
                         .header(HttpHeaders.IF_NONE_MATCH, imgEtag))
                 .andExpect(status().isNotModified())
                 .andExpect(header().string(HttpHeaders.ETAG, imgEtag));
+        // 表情 key 内容寻址：命中条件请求就不再读 OSS 对象。
+        assertThat(storage.readCalls.get()).isEqualTo(readsAfterFirst);
 
         String marker = "[sticker:" + stickerId + "]";
         mockMvc.perform(post("/api/conversations/dm/" + friend.accountId() + "/messages")

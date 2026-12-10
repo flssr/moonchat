@@ -250,12 +250,22 @@ class AvatarUploadApiTest extends ApiTestSupport {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=31536000, private, immutable"))
                 .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
 
+        int readsAfterFirst = storage.readCalls.get();
         mockMvc.perform(get("/api/accounts/" + me.accountId() + "/avatar")
                         .param("v", key)
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                         .header(HttpHeaders.IF_NONE_MATCH, etag))
                 .andExpect(status().isNotModified())
                 .andExpect(header().string(HttpHeaders.ETAG, etag));
+        // 命中条件请求时只比对 key 里的内容摘要，不再读取 OSS 对象。
+        assertThat(storage.readCalls.get()).isEqualTo(readsAfterFirst);
+
+        // 只有首尾成对引号才是合法标签；缺尾引号的畸形值不能被折叠成摘要而误回 304。
+        mockMvc.perform(get("/api/accounts/" + me.accountId() + "/avatar")
+                        .param("v", key)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .header(HttpHeaders.IF_NONE_MATCH, etag.substring(0, etag.length() - 1)))
+                .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/accounts/" + me.accountId() + "/avatar")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))

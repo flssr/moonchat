@@ -16,6 +16,7 @@ public class FakeObjectStorage implements ObjectStorage {
     public final List<String> deleted = new CopyOnWriteArrayList<>();
     public final AtomicInteger putCalls = new AtomicInteger();
     public final AtomicInteger presignCalls = new AtomicInteger();
+    public final AtomicInteger readCalls = new AtomicInteger();
     public volatile boolean configured = true;
 
     @Override
@@ -44,6 +45,7 @@ public class FakeObjectStorage implements ObjectStorage {
 
     @Override
     public StoredFile read(String key, long maxBytes) {
+        readCalls.incrementAndGet();
         StoredFile file = objects.get(key);
         return file == null || file.bytes().length > maxBytes ? null : file;
     }

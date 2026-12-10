@@ -4,8 +4,6 @@ import im.mondchat.biz.auth.CurrentAccount;
 import im.mondchat.biz.dto.account.AccountRequests;
 import im.mondchat.biz.dto.account.AccountResponses;
 import im.mondchat.biz.service.account.AccountService;
-import im.mondchat.biz.service.media.MediaEtags;
-import im.mondchat.biz.service.media.ObjectStorage;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.Duration;
@@ -68,27 +66,27 @@ public class AccountController {
     @GetMapping("/{accountId}/avatar")
     public ResponseEntity<byte[]> avatar(CurrentAccount me, @PathVariable("accountId") long accountId,
             HttpServletRequest request) {
-        ObjectStorage.StoredFile file = accountService.avatarImage(accountId);
-        String etag = MediaEtags.ofContent(file.bytes());
+        AccountService.AvatarImage image =
+                accountService.avatarImage(accountId, request.getHeader(HttpHeaders.IF_NONE_MATCH));
         String version = request.getParameter("v");
         CacheControl cacheControl = version != null && !version.isBlank()
                 ? CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable()
                 : CacheControl.maxAge(Duration.ofHours(1)).cachePrivate();
-        if (MediaEtags.matches(request.getHeader(HttpHeaders.IF_NONE_MATCH), etag)) {
+        if (image.notModified()) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
-                    .eTag(etag)
+                    .eTag(image.etag())
                     .cacheControl(cacheControl)
                     .build();
         }
-        MediaType type = file.contentType() == null || file.contentType().isBlank()
+        MediaType type = image.contentType() == null || image.contentType().isBlank()
                 ? MediaType.APPLICATION_OCTET_STREAM
-                : MediaType.parseMediaType(file.contentType());
+                : MediaType.parseMediaType(image.contentType());
         return ResponseEntity.ok()
                 .contentType(type)
-                .eTag(etag)
+                .eTag(image.etag())
                 .cacheControl(cacheControl)
-                .header(HttpHeaders.CONTENT_LENGTH, Long.toString(file.bytes().length))
-                .body(file.bytes());
+                .header(HttpHeaders.CONTENT_LENGTH, Long.toString(image.bytes().length))
+                .body(image.bytes());
     }
 
     /** 硬删真人账号及其名下 agent 与 PG 关联数据。 */
