@@ -20,8 +20,9 @@ dependencies:
   local_notifier: ^0.1.6
   tray_manager: 0.5.0
   file_selector: ^1.1.0
-  # 平台标准缓存目录（Windows/macOS/Linux），无原生 C 构建负担。
-  path_provider: ^2.1.5
+  # 只依赖 Windows 实现取平台缓存目录。聚合包 path_provider 会同时解析
+  # path_provider_android，后者引入 jni FFI 插件，让 Windows 原生构建凭空要求 JDK。
+  path_provider_windows: ^2.3.0
   crypto: ^3.0.6
   image: ^4.13.0
 

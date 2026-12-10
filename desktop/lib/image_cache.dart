@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
+import 'package:path_provider_windows/path_provider_windows.dart';
 
 import 'avatars.dart';
 
@@ -423,12 +423,17 @@ class DiskImageCache implements LocalImageCache {
       }
     }
     try {
-      final Directory platformCache = await getApplicationCacheDirectory();
-      final Directory candidate = Directory(
-        '${platformCache.path}${Platform.pathSeparator}image_cache',
-      );
-      if (await _probeDir(candidate)) {
-        return candidate;
+      // 只取 Windows 实现：聚合包 path_provider 会同时解析 Android 实现，
+      // 后者把 jni FFI 插件带进 Windows 原生构建并要求 JDK。
+      final String? platformCache =
+          await PathProviderWindows().getApplicationCachePath();
+      if (platformCache != null) {
+        final Directory candidate = Directory(
+          '$platformCache${Platform.pathSeparator}image_cache',
+        );
+        if (await _probeDir(candidate)) {
+          return candidate;
+        }
       }
     } catch (_) {
       // 无平台通道（如纯 Dart 单元测试）时走环境变量兜底。
