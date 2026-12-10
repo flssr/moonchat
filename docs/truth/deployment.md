@@ -21,7 +21,7 @@
 
 ## 环境变量
 
-服务器 `/opt/mondchat/.env`（CD 只追加缺失的 `MONDCHAT_OSS_*` 与 `MONDCHAT_MAIL_*`，不覆盖已有值）：
+服务器 `/opt/mondchat/.env`（CD 只追加缺失的 `MONDCHAT_OSS_*`、`MONDCHAT_MAIL_*` 与 `MONDCHAT_CAPTCHA_*`，不覆盖已有值）：
 
 | 变量 | 用途 |
 | --- | --- |
@@ -61,6 +61,8 @@ CD 用仓库 secrets `MONDCHAT_MAIL_MODE`、`MONDCHAT_MAIL_HOST`、`MONDCHAT_MAI
 
 注册发信的配置管道必须与注册验证码业务代码同批或更早上线：业务代码先上而管道没到位时 `mode` 会停在 `log`，注册流程看似正常但用户收不到验证码；管道先上、业务代码未上时这些变量只是闲置。上线后先用真实邮箱跑一次注册，确认能收到 `noreply@mondchat.com` 的验证码。
 
+注册人机验证（阿里云验证码 2.0）走同样的 CD 补齐管道：从仓库 secrets `MONDCHAT_CAPTCHA_PREFIX`、`MONDCHAT_CAPTCHA_EKEY`、`MONDCHAT_CAPTCHA_SCENE_ID`、`MONDCHAT_CAPTCHA_AK_ID`、`MONDCHAT_CAPTCHA_AK_SECRET` 追加服务器 `.env` 中缺失的键，已有键不覆盖；单个 secret 缺失跳过并提示，均缺失时整步跳过，不阻塞部署。`MONDCHAT_CAPTCHA_REGION` 与 `MONDCHAT_CAPTCHA_ENDPOINT` 由编排默认值（`cn` / `captcha.cn-shanghai.aliyuncs.com`）兜底，仅在配置了同名 secret 时才写入 `.env`。`MONDCHAT_LIMIT_EMAIL_CODE_*` 与 `MONDCHAT_MAIL_CODE_*` 均有安全默认值，不经 CD 写入。
+
 ## OpenResty
 
 站点 `api.mondchat.com` 保留两个 location：
@@ -91,7 +93,7 @@ location /im {
 `push` 到 `main` 触发 [`cd.yml`](../../.github/workflows/cd.yml)：
 
 1. 构建并推送 Biz、Dispatch 两个镜像的 `latest` 与提交 sha tag；部署时显式把 `MONDCHAT_BIZ_TAG` 设为本次提交的 sha，使两个容器使用同一版本，不靠 `latest` 隐式对齐。
-2. 从 GitHub secrets 读取 OSS 与 MAIL 配置，SSH 把 `.env` 中缺失的 `MONDCHAT_OSS_*`、`MONDCHAT_MAIL_*` 追加进去：已有 key 不覆盖、其它行不动；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不进日志。MAIL 某个 secret 缺失时只跳过那个键，全部缺失时整步跳过。
+2. 从 GitHub secrets 读取 OSS、MAIL 与 CAPTCHA 配置，SSH 把 `.env` 中缺失的 `MONDCHAT_OSS_*`、`MONDCHAT_MAIL_*`、`MONDCHAT_CAPTCHA_*` 追加进去：已有 key 不覆盖、其它行不动；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不进日志。MAIL 与 CAPTCHA 某个 secret 缺失时只跳过那个键，全部缺失时整步跳过。
 3. 将最新 `compose.yaml` 复制到 `/opt/mondchat/compose.yaml`。
 4. SSH 上机 `docker compose pull` 与 `docker compose up -d --wait --wait-timeout 300 --remove-orphans`。
 5. 宿主轮询 Biz `/actuator/health` 与 Dispatch `/health`；`10511` 不发布宿主端口，也不需要宿主探测。两分钟内失败则部署失败。

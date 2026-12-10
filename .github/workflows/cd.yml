@@ -213,6 +213,67 @@ jobs:
             chmod 600 .env
           '
 
+      - name: 补齐服务器 CAPTCHA 配置
+        # 服务器 .env 不在仓库里：只追加缺失的 MONDCHAT_CAPTCHA_*，已有值与其它行一律不动。
+        # 某个必填 secret 没配就跳过那个键并打印提示，不报错；均未配时整步跳过。
+        # REGION / ENDPOINT 由 compose 默认值（cn / captcha.cn-shanghai.aliyuncs.com）兜底，仅在设置了同名 secret 时才写入。
+        # 密钥只经 step env 与 stdin 传输，不进命令行参数，也不回显。
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          CAPTCHA_PREFIX: ${{ secrets.MONDCHAT_CAPTCHA_PREFIX }}
+          CAPTCHA_EKEY: ${{ secrets.MONDCHAT_CAPTCHA_EKEY }}
+          CAPTCHA_SCENE_ID: ${{ secrets.MONDCHAT_CAPTCHA_SCENE_ID }}
+          CAPTCHA_AK_ID: ${{ secrets.MONDCHAT_CAPTCHA_AK_ID }}
+          CAPTCHA_AK_SECRET: ${{ secrets.MONDCHAT_CAPTCHA_AK_SECRET }}
+          CAPTCHA_REGION: ${{ secrets.MONDCHAT_CAPTCHA_REGION }}
+          CAPTCHA_ENDPOINT: ${{ secrets.MONDCHAT_CAPTCHA_ENDPOINT }}
+        run: |
+          set -eu
+          umask 077
+          incoming=$(mktemp)
+          trap 'rm -f "$incoming"' EXIT
+          if [ -n "${CAPTCHA_PREFIX:-}" ]; then printf 'MONDCHAT_CAPTCHA_PREFIX=%s\n' "$CAPTCHA_PREFIX" >> "$incoming"; fi
+          if [ -n "${CAPTCHA_EKEY:-}" ]; then printf 'MONDCHAT_CAPTCHA_EKEY=%s\n' "$CAPTCHA_EKEY" >> "$incoming"; fi
+          if [ -n "${CAPTCHA_SCENE_ID:-}" ]; then printf 'MONDCHAT_CAPTCHA_SCENE_ID=%s\n' "$CAPTCHA_SCENE_ID" >> "$incoming"; fi
+          if [ -n "${CAPTCHA_AK_ID:-}" ]; then printf 'MONDCHAT_CAPTCHA_AK_ID=%s\n' "$CAPTCHA_AK_ID" >> "$incoming"; fi
+          if [ -n "${CAPTCHA_AK_SECRET:-}" ]; then printf 'MONDCHAT_CAPTCHA_AK_SECRET=%s\n' "$CAPTCHA_AK_SECRET" >> "$incoming"; fi
+          if [ -n "${CAPTCHA_REGION:-}" ]; then printf 'MONDCHAT_CAPTCHA_REGION=%s\n' "$CAPTCHA_REGION" >> "$incoming"; fi
+          if [ -n "${CAPTCHA_ENDPOINT:-}" ]; then printf 'MONDCHAT_CAPTCHA_ENDPOINT=%s\n' "$CAPTCHA_ENDPOINT" >> "$incoming"; fi
+          if [ ! -s "$incoming" ]; then
+            echo "MONDCHAT_CAPTCHA_* secrets 均未设置，跳过补齐；人机验证接口将按服务器现有配置运行。"
+            exit 0
+          fi
+          for key in MONDCHAT_CAPTCHA_PREFIX MONDCHAT_CAPTCHA_EKEY MONDCHAT_CAPTCHA_SCENE_ID MONDCHAT_CAPTCHA_AK_ID MONDCHAT_CAPTCHA_AK_SECRET; do
+            grep -q "^${key}=" "$incoming" || echo "未设置 secret ${key}，保持服务器现有值"
+          done
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
+            'umask 077; cat > /opt/mondchat/.env.captcha.incoming' < "$incoming"
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" 'set -eu
+            umask 077
+            missing=""
+            trap "rm -f /opt/mondchat/.env.captcha.incoming \${missing:+\"\$missing\"}" EXIT
+            cd /opt/mondchat
+            touch .env
+            chmod 600 .env .env.captcha.incoming
+            missing=$(mktemp)
+            while IFS= read -r line; do
+              key=${line%%=*}
+              grep -q "^${key}=" .env || printf "%s\n" "$line" >> "$missing"
+            done < .env.captcha.incoming
+            if [ -s "$missing" ]; then
+              cp -a .env ".env.bak.$(date +%Y%m%d%H%M%S)"
+              if [ -s .env ] && [ "$(tail -c 1 .env | wc -l)" -eq 0 ]; then
+                printf "\n" >> .env
+              fi
+              cat "$missing" >> .env
+              echo "已补入 CAPTCHA 配置：$(cut -d= -f1 "$missing" | tr "\n" " ")"
+            else
+              echo "CAPTCHA 配置已存在，未改动 .env"
+            fi
+            chmod 600 .env
+          '
+
       - name: 上机 pull + up
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
