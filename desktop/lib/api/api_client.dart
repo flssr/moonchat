@@ -79,6 +79,16 @@ class ApiException implements Exception {
         return '数量已达上限';
       case 'upstream_unavailable':
         return '服务暂时不可用，请重试';
+      case 'captcha_unavailable':
+        return '人机验证服务暂不可用，请稍后再试';
+      case 'captcha_failed':
+        return '人机验证未通过，请重试';
+      case 'mail_send_failed':
+        return '验证码邮件发送失败，请稍后重试';
+      case 'invalid_email_code':
+        return '邮箱验证码无效或已过期';
+      case 'email_code_too_many_attempts':
+        return '验证码错误次数过多，已失效，请重新获取';
       case 'network':
         return '连不上服务器';
       default:
@@ -232,16 +242,44 @@ class ApiClient {
 
   // —— 认证与凭据 ——
 
+  /// 获取阿里云验证码 2.0 客户端公开配置；后端未配置 AK/SK 时回 `503 captcha_unavailable`。
+  Future<CaptchaConfig> captchaConfig() async {
+    final json = await _send('GET', '/api/auth/captcha-config');
+    return CaptchaConfig.fromJson(json);
+  }
+
+  /// 发送注册邮箱验证码：携带前端人机验证返回的 `captchaVerifyParam`。
+  Future<EmailCodeResult> sendEmailCode({
+    required String email,
+    required String captchaVerifyParam,
+  }) async {
+    final json = await _send(
+      'POST',
+      '/api/auth/email-code',
+      body: <String, Object?>{
+        'email': email,
+        'captcha_verify_param': captchaVerifyParam,
+      },
+    );
+    return EmailCodeResult.fromJson(json);
+  }
+
   /// #1 注册真人账号。不签发 JWT。
   Future<RegisteredAccount> register({
     required String email,
     required String password,
     required String displayName,
+    required String emailCode,
   }) async {
     final json = await _send(
       'POST',
       '/api/auth/register',
-      body: {'email': email, 'password': password, 'display_name': displayName},
+      body: <String, Object?>{
+        'email': email,
+        'password': password,
+        'display_name': displayName,
+        'email_code': emailCode,
+      },
     );
     return RegisteredAccount.fromJson(json);
   }

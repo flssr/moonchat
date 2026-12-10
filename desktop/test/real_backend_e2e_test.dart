@@ -18,15 +18,18 @@ void main() {
     addTearDown(api.close);
 
     final String suffix = DateTime.now().microsecondsSinceEpoch.toString();
+    final String e2eCode = (Platform.environment['MONDCHAT_E2E_EMAIL_CODE'] ?? '000000').trim();
     final RegisteredAccount first = await api.register(
       email: 'client-e2e-$suffix-a@example.com',
       password: 'password1',
       displayName: 'client-a',
+      emailCode: e2eCode,
     );
     final RegisteredAccount second = await api.register(
       email: 'client-e2e-$suffix-b@example.com',
       password: 'password1',
       displayName: 'client-b',
+      emailCode: e2eCode,
     );
     final LoginResult firstLogin = await api.login(
       email: 'client-e2e-$suffix-a@example.com',
@@ -220,10 +223,12 @@ void main() {
     addTearDown(api.close);
 
     final String suffix = DateTime.now().microsecondsSinceEpoch.toString();
+    final String e2eCode = (Platform.environment['MONDCHAT_E2E_EMAIL_CODE'] ?? '000000').trim();
     await api.register(
       email: 'client-agent-e2e-$suffix@example.com',
       password: 'password1',
       displayName: 'agent-owner',
+      emailCode: e2eCode,
     );
     final LoginResult login = await api.login(
       email: 'client-agent-e2e-$suffix@example.com',
