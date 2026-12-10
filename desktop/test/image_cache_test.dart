@@ -320,6 +320,33 @@ void main() {
       expect(file.existsSync(), isFalse);
       expect(await cache.totalBytes(), 0);
     });
+
+    test('单次 maxEntryBytes 只能收紧不能放宽缓存硬上限', () async {
+      final DiskImageCache cache = DiskImageCache(
+        rootDir: tempDir,
+        maxEntryBytes: 100,
+        indexPersistDelay: Duration.zero,
+      );
+      openedCaches.add(cache);
+
+      final ImageCacheKey tooBig = ImageCacheKey.image(stableId: 'too-big');
+      expect(
+        await cache.put(
+          tooBig,
+          _sizedPngPayload(200, 1),
+          maxEntryBytes: 4096,
+        ),
+        isNull,
+      );
+      expect(await cache.getFile(tooBig), isNull);
+
+      final ImageCacheKey fits = ImageCacheKey.image(stableId: 'fits');
+      expect(
+        await cache.put(fits, _sizedPngPayload(80, 2), maxEntryBytes: 4096),
+        isNotNull,
+      );
+      expect(await cache.getFile(fits), isNotNull);
+    });
   });
 
   group('MediaImageStore 鉴权下载、并发去重、损坏自愈与 UI 集成', () {

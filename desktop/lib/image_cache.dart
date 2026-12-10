@@ -668,32 +668,35 @@ class DiskImageCache implements LocalImageCache {
     if (root == null) {
       return null;
     }
-    final File file = _fileFor(root, key);
-    final int? size = await _validateDiskFile(file);
-    if (size == null) {
-      // 文件不存在或已损坏：清理残留与索引，按未命中处理。
-      await _removeCorrupted(root, key, file);
-      return null;
-    }
+    // 与 put/evict/clearAll 共用同一条写队列：读校验不会撞上半写文件，也不会与淘汰互相误删。
+    return _enqueue<File?>(() async {
+      final File file = _fileFor(root, key);
+      final int? size = await _validateDiskFile(file);
+      if (size == null) {
+        // 文件不存在或已损坏：清理残留与索引，按未命中处理。
+        await _removeCorrupted(root, key, file);
+        return null;
+      }
 
-    final int nowMs = _now().toUtc().millisecondsSinceEpoch;
-    final _CacheEntry? existing = _entries[key.storageId];
-    if (existing != null) {
-      _totalBytes += size - existing.sizeBytes;
-      existing.sizeBytes = size;
-      existing.lastAccessedMs = nowMs;
-      existing.accessSeq = ++_accessSeq;
-    } else {
-      _entries[key.storageId] = _CacheEntry(
-        storageId: key.storageId,
-        sizeBytes: size,
-        lastAccessedMs: nowMs,
-        accessSeq: ++_accessSeq,
-      );
-      _totalBytes += size;
-    }
-    _scheduleIndexPersist(root);
-    return file;
+      final int nowMs = _now().toUtc().millisecondsSinceEpoch;
+      final _CacheEntry? existing = _entries[key.storageId];
+      if (existing != null) {
+        _totalBytes += size - existing.sizeBytes;
+        existing.sizeBytes = size;
+        existing.lastAccessedMs = nowMs;
+        existing.accessSeq = ++_accessSeq;
+      } else {
+        _entries[key.storageId] = _CacheEntry(
+          storageId: key.storageId,
+          sizeBytes: size,
+          lastAccessedMs: nowMs,
+          accessSeq: ++_accessSeq,
+        );
+        _totalBytes += size;
+      }
+      _scheduleIndexPersist(root);
+      return file;
+    });
   }
 
   Future<void> _removeCorrupted(
@@ -721,7 +724,9 @@ class DiskImageCache implements LocalImageCache {
     if (root == null) {
       return null;
     }
-    final int limit = maxEntryBytes ?? this.maxEntryBytes;
+    final int limit = maxEntryBytes == null || maxEntryBytes > this.maxEntryBytes
+        ? this.maxEntryBytes
+        : maxEntryBytes;
     if (bytes.isEmpty || bytes.length > limit || !isValidImageHeader(bytes)) {
       return null;
     }
