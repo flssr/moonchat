@@ -31,6 +31,7 @@ function makeHost(options = {}) {
         created: 0,
         live: new Set(),
         sends: [],
+        typings: [],
         renames: [],
         registrations: 0,
         disposers: [],
@@ -136,6 +137,10 @@ function makeHost(options = {}) {
     const callBridge = async (action, params) => {
         if (action === 'get_user_info') return { user_id: params.user_id, user_name: '张三' }
         if (action === 'get_group_info') return { group_id: params.group_id, group_name: '测试群' }
+        if (action === 'send_typing') {
+            state.typings.push({ action, params })
+            return null
+        }
         state.sends.push({ action, params })
         return { message_id: '1882482168775573500', time: 1795274895 }
     }
@@ -582,6 +587,8 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     rt.ingest(message())
     await settle()
     assert.equal(state.prompts.length, 1, '一条消息唤醒一次')
+    assert.deepEqual(state.typings.at(-1)?.params, { detail_type: 'private', user_id: '100000004' }, '私聊唤醒要发输入状态')
+    assert.equal(rt.service.engine().typingTimers.size, 1, '生成期间持续续帧')
     assert.match(state.prompts[0].content[0].text, /^<wake /, '协议存在时走短唤醒')
     assert.match(state.prompts[0].content[0].text, /<task>/, '短唤醒带结构化任务')
     assert.doesNotMatch(state.prompts[0].content[0].text, /<context>/, '人格与上下文由 AGENTS.md 承载')
@@ -606,6 +613,7 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     const send = state.tools.get('mondchat_send')
     const sent = await send.execute({ text: '在的' }, {})
     assert.equal(sent.message_id, '1882482168775573500')
+    assert.equal(rt.service.engine().typingTimers.size, 0, '发出回复就停输入状态')
     assert.deepEqual(state.sends[0].params.detail_type, 'private')
     assert.equal(state.sends[0].params.user_id, '100000004')
     assert.equal(state.sends[0].params.message[0].data.text, '在的')
@@ -721,6 +729,7 @@ assert.equal(inQuietHours(Date.now(), '乱写'), false, '配错就当没有安�
     assert.equal(state.sends[0].params.detail_type, 'group')
     assert.equal(state.sends[0].params.group_id, '7')
     assert.ok(!('user_id' in state.sends[0].params))
+    assert.equal(state.typings.length, 0, '群聊没有输入状态')
 }
 
 {

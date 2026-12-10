@@ -251,6 +251,17 @@ export function createDispatchConnection({
         }
     }
 
+    /** 私聊输入状态：只发一帧，连接没 READY 就丢掉。Dispatch 按连接 1 秒节流。 */
+    function sendTyping(peerAccountId) {
+        if (stopped || !ready) return false
+        try {
+            socket?.send(encodeClientFrame({ typing: { peerAccountId: String(peerAccountId) } }))
+            return true
+        } catch {
+            return false
+        }
+    }
+
     function stop() {
         stopped = true
         closeSocket()
@@ -261,5 +272,6 @@ export function createDispatchConnection({
         start,
         stop,
         isReady: () => ready,
+        sendTyping,
     }
 }
