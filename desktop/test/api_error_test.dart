@@ -27,6 +27,11 @@ void main() {
       'upload_failed',
       'limit_exceeded',
       'upstream_unavailable',
+      'captcha_unavailable',
+      'captcha_failed',
+      'mail_send_failed',
+      'invalid_email_code',
+      'email_code_too_many_attempts',
       'network',
     ];
     for (final String code in codes) {

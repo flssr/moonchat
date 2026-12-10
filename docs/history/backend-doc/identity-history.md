@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 注册增加阿里云人机验证 2.0 与邮箱验证码双闸
+
+2026-12-10 20:40 CST   [2026-12-10 12:40 UTC]
+
+决策：新增 `GET /api/auth/captcha-config` 与 `POST /api/auth/email-code`，并在 `POST /api/auth/register` 强制要求 6 位数字 `email_code`。发码链路按「IP 限频 → 邮箱限频预检 → 阿里云 `VerifyIntelligentCaptcha` → 邮箱已注册检查 → 原子占用邮箱额度 → Redis 写入验证码（5 分钟 TTL）→ `MailSender` 发送」执行；注册时通过单条 Redis Lua 脚本原子校验并一次性消费验证码，错满 5 次立即作废删除。`MailSender` 按 `MONDCHAT_MAIL_MODE` 提供 `log`（默认）与 `directmail`（DirectMail SMTP）两种实现；人机验证缺 AK/SK 或场景参数时不阻塞启动，统一回 `503 captcha_unavailable`。
+
+原因：开放注册缺少人机验证与邮箱归属核验容易遭批量脚本注册和接口刷量。将 IP 限频与邮箱只读预检放在调用阿里云 `VerifyIntelligentCaptcha` 之前可防止恶意流量空耗按量付费配额，将邮箱是否已注册检查放在人机验证之后可防未认证枚举；日志模式让本地开发、CI 与发信域名尚未验证完成的阶段都能无阻塞运行，同时不把任何原始 SMTP 报错暴露给客户端。
+
 ### 账号冻结改为全拦截语义
 
 2026-12-09 00:45 CST   [2026-12-08 16:45 UTC]

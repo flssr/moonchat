@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../avatars.dart';
+import '../captcha/captcha_challenge.dart';
 import '../image_cache.dart';
 import '../image_processor.dart';
 import '../session/session_store.dart';
@@ -113,6 +114,7 @@ class AppState extends ChangeNotifier {
     MessageCacheStore? cache,
     StickerCacheStore? stickerCache,
     LocalImageCache? imageCache,
+    CaptchaChallenge? captcha,
     DateTime Function()? now,
   })  : api = api ?? ApiClient(),
         dispatch = dispatch ?? createDispatchChannel(),
@@ -122,6 +124,7 @@ class AppState extends ChangeNotifier {
         _cache = cache ?? const NoopMessageCacheStore(),
         _stickerCache = stickerCache ?? const NoopStickerCacheStore(),
         _imageCache = imageCache ?? const NoopImageCache(),
+        _captcha = captcha ?? BrowserCaptchaChallenge(),
         _now = now ?? DateTime.now {
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
     this.api.onUnauthenticated = logout;
@@ -142,6 +145,7 @@ class AppState extends ChangeNotifier {
   final MessageCacheStore _cache;
   final StickerCacheStore _stickerCache;
   final LocalImageCache _imageCache;
+  final CaptchaChallenge _captcha;
   final DateTime Function() _now;
   Timer? _cacheTimer;
 
@@ -697,16 +701,36 @@ class AppState extends ChangeNotifier {
 
   // —— 认证 ——
 
+  /// 发送注册邮箱验证码：先向后端取阿里云公开配置，再唤起本地回环页完成人机验证，最后调发码接口。
+  Future<EmailCodeResult> requestRegisterEmailCode({
+    required String email,
+  }) async {
+    final CaptchaConfig config = await api.captchaConfig();
+    final String verifyParam = await _captcha.verify(
+      config: config,
+      languageCode: languageCode,
+    );
+    return api.sendEmailCode(
+      email: email,
+      captchaVerifyParam: verifyParam,
+    );
+  }
+
+  /// 取消进行中的注册人机验证。
+  void cancelCaptcha() => _captcha.cancel();
+
   /// 注册成功后不自动登录（#1 不签发 JWT），调用方自己再调 [login]。
   Future<void> register({
     required String email,
     required String password,
     required String displayName,
+    required String emailCode,
   }) async {
     await api.register(
       email: email,
       password: password,
       displayName: displayName,
+      emailCode: emailCode,
     );
   }
 
@@ -2949,6 +2973,7 @@ class AppState extends ChangeNotifier {
     _stopSync();
     _clearTypingState();
     _stopPolling();
+    _captcha.cancel();
     flushCache();
     // 先摘掉回调再关连接：晚到的 401 或推送不能对已 dispose 的 notifier 调 notifyListeners。
     api.onUnauthenticated = null;

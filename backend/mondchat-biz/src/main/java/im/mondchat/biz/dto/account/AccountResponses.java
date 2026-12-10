@@ -21,6 +21,14 @@ public final class AccountResponses {
     public record AccountSummary(long accountId, String type, String displayName, String avatar) {
     }
 
+    /** 阿里云验证码 2.0 客户端公开参数（绝不下发 ekey 或 AK/SK）。 */
+    public record CaptchaConfigResponse(String prefix, String sceneId, String region) {
+    }
+
+    /** 发送注册邮箱验证码成功响应：返回验证码有效期与重发冷却秒数。 */
+    public record EmailCodeResponse(int ttlSeconds, int cooldownSeconds) {
+    }
+
     public record RegisterResponse(long accountId, String displayName, String type) {
     }
 

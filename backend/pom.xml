@@ -46,6 +46,8 @@
         <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
         <!-- OSS SDK 3.x 是与阿里云对象存储兼容的稳定线；只用于私有桶的预签名与对象读写。 -->
         <aliyun-oss.version>3.18.5</aliyun-oss.version>
+        <!-- 阿里云验证码 2.0 服务端 SDK：仅用于注册发码前调用 VerifyIntelligentCaptcha 二次校验。 -->
+        <aliyun-captcha.version>1.2.0</aliyun-captcha.version>
         <archunit.version>1.5.1</archunit.version>
         <grpc.version>1.76.0</grpc.version>
         <protobuf.version>4.31.1</protobuf.version>

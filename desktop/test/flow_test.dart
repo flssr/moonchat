@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
+import 'package:mondchat/captcha/captcha_challenge.dart';
 import 'package:mondchat/dispatch/client.dart';
 import 'package:mondchat/app.dart';
 import 'package:mondchat/message_cache.dart';
@@ -19,6 +20,25 @@ import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/home_shell.dart';
 import 'package:mondchat/ui/messages_view.dart';
 import 'package:mondchat/ui/profile_panel.dart';
+
+class _StubCaptcha implements CaptchaChallenge {
+  _StubCaptcha(this.token);
+
+  final String token;
+  int calls = 0;
+
+  @override
+  Future<String> verify({
+    required CaptchaConfig config,
+    required String languageCode,
+  }) async {
+    calls++;
+    return token;
+  }
+
+  @override
+  void cancel() {}
+}
 
 /// 实时通道在测试里不连 WebSocket：只喂事件、看状态归并。
 class _FakeDispatch implements DispatchChannel {
@@ -180,6 +200,8 @@ class _FakeBiz {
 
     final bool needsAuth = path != '/api/auth/login' &&
         path != '/api/auth/register' &&
+        path != '/api/auth/captcha-config' &&
+        path != '/api/auth/email-code' &&
         !(path == '/api/sessions' && body.containsKey('account_key'));
     if (needsAuth) {
       final String? auth = req.headers['authorization'] ?? req.headers['Authorization'];
@@ -277,10 +299,24 @@ class _FakeBiz {
       }
     }
 
+    if (method == 'GET' && path == '/api/auth/captcha-config') {
+      return _json(<String, Object?>{
+        'prefix': 'pfx',
+        'scene_id': 'scene',
+        'region': 'cn',
+      }, 200);
+    }
+    if (method == 'POST' && path == '/api/auth/email-code') {
+      return _json(<String, Object?>{
+        'ttl_seconds': 300,
+        'cooldown_seconds': 60,
+      }, 200);
+    }
     if (method == 'POST' && path == '/api/auth/register') {
       registered.add(<String, Object?>{
         'email': body['email'],
         'display_name': body['display_name'],
+        'email_code': body['email_code'],
       });
       return _json(<String, Object?>{
         'account_id': 5,
@@ -880,14 +916,32 @@ void main() {
     expect(dispatch.connected, isFalse);
   });
 
-  test('注册不签发 JWT，注册后自己再登录', () async {
+  test('注册不签发 JWT，先过人机验证取邮箱验证码再注册与登录', () async {
     final _FakeBiz biz = _FakeBiz();
-    final AppState state = _stateOn(biz);
+    final _StubCaptcha captcha = _StubCaptcha('captcha-token-1');
+    final AppState state = AppState(
+      api: ApiClient(baseUrl: 'http://mock.local', client: biz.client),
+      dispatch: _FakeDispatch(),
+      captcha: captcha,
+    );
     addTearDown(state.dispose);
 
-    await state.register(email: 'new@b.c', password: 'password1', displayName: '新人');
+    final EmailCodeResult codeRes = await state.requestRegisterEmailCode(
+      email: 'new@b.c',
+    );
+    expect(codeRes.ttlSeconds, 300);
+    expect(codeRes.cooldownSeconds, 60);
+    expect(captcha.calls, 1);
+
+    await state.register(
+      email: 'new@b.c',
+      password: 'password1',
+      displayName: '新人',
+      emailCode: '123456',
+    );
     expect(state.isReady, isFalse);
     expect(biz.registered.single['email'], 'new@b.c');
+    expect(biz.registered.single['email_code'], '123456');
 
     await state.login(email: 'new@b.c', password: 'password1');
     expect(state.isReady, isTrue);

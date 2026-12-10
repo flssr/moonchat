@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 桌面端注册人机验证采用本地回环页 + 系统浏览器加载 H5 SDK
+
+2026-12-10 20:40 CST   [2026-12-10 12:40 UTC]
+
+决策：Windows Flutter 桌面端注册时，不引入 `webview_windows` 等原生 WebView2 插件，也不做伪服务端无痕降级，而是采用纯 `dart:io` 临时本地回环 HTTP 服务（`127.0.0.1` 随机端口 + 一次性随机 `nonce`）唤起系统默认浏览器渲染阿里云验证码 2.0 H5 SDK（`mode: 'embed'` + `immediate: true`），`prefix` 与 `scene_id` 从 `GET /api/auth/captcha-config` 获取，验证完成后通过 `/callback` 回传 `captchaVerifyParam` 并立即关闭监听。
+
+原因：MondChat 仅有 Windows 桌面客户端，`site/` 只是静态官网；阿里云验证码 2.0 必须由前端 JS SDK 产出 `captchaVerifyParam`，服务端无法独立完成无痕校验。引入 `webview_windows` 会绑定 WebView2/NuGet 原生工具链，破坏 `ubuntu-latest` 上的 `flutter test` CI 并增加绿色压缩包维护风险；而 RFC 8252 风格的本地回环 + 默认浏览器零原生依赖、浏览器指纹真实、便于单测全链路覆盖，且用户只需在「一点即过」页面轻点一次即可返回客户端继续注册。
+
 ### 空白处右键不再出菜单
 
 2026-12-06 16:01 CET   [2026-12-06 15:01 UTC]
