@@ -12,6 +12,7 @@ import im.mondchat.biz.mapper.sticker.StickerMapper;
 import im.mondchat.biz.mapper.sticker.StickerPackMapper;
 import im.mondchat.biz.service.limiter.MediaUploadRateLimiter;
 import im.mondchat.biz.service.media.ImageRules;
+import im.mondchat.biz.service.media.MediaEtags;
 import im.mondchat.biz.service.media.ObjectStorage;
 import im.mondchat.biz.service.sticker.StickerService;
 import java.nio.charset.StandardCharsets;
@@ -47,7 +48,7 @@ public class StickerServiceImpl implements StickerService {
     @Override
     public VersionedPacks packs(CurrentAccount me, String ifNoneMatch) {
         String etag = computeEtag(me.accountId());
-        if (matchesEtag(ifNoneMatch, etag)) {
+        if (MediaEtags.matches(ifNoneMatch, etag)) {
             return new VersionedPacks(null, etag, true);
         }
         List<StickerPack> packs = packMapper.selectList(new LambdaQueryWrapper<StickerPack>()
@@ -229,16 +230,26 @@ public class StickerServiceImpl implements StickerService {
     }
 
     @Override
-    public ObjectStorage.StoredFile stickerImage(String stickerId) {
+    public StickerImage stickerImage(String stickerId, String ifNoneMatch) {
         Sticker sticker = stickerMapper.selectById(stickerId);
         if (sticker == null) {
             throw ApiException.notFound("表情不存在");
+        }
+        Long packId = sticker.getPackId();
+        ImageRules.StickerKey key = packId == null ? null
+                : ImageRules.stickerKey(sticker.getObjectKey(), packId);
+        String etag = key == null ? null : MediaEtags.ofSha256(key.sha256());
+        if (etag != null && MediaEtags.matches(ifNoneMatch, etag)) {
+            return new StickerImage(etag, null, null, true);
         }
         ObjectStorage.StoredFile file = objectStorage.read(sticker.getObjectKey(), ImageRules.STICKER_MAX_BYTES);
         if (file == null) {
             throw ApiException.notFound("表情不存在");
         }
-        return file;
+        if (etag == null) {
+            etag = MediaEtags.ofContent(file.bytes());
+        }
+        return new StickerImage(etag, file.contentType(), file.bytes(), false);
     }
 
     @Override
@@ -283,31 +294,6 @@ public class StickerServiceImpl implements StickerService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }
-    }
-
-    private static boolean matchesEtag(String ifNoneMatch, String currentEtag) {
-        if (ifNoneMatch == null || ifNoneMatch.isBlank()) {
-            return false;
-        }
-        String target = stripWeakAndQuotes(currentEtag);
-        for (String candidate : ifNoneMatch.split(",")) {
-            String trimmed = candidate.trim();
-            if ("*".equals(trimmed) || target.equals(stripWeakAndQuotes(trimmed))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static String stripWeakAndQuotes(String value) {
-        String s = value.trim();
-        if (s.startsWith("W/") || s.startsWith("w/")) {
-            s = s.substring(2).trim();
-        }
-        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
-            s = s.substring(1, s.length() - 1);
-        }
-        return s;
     }
 
     private StickerPack ownedPack(CurrentAccount me, long packId) {

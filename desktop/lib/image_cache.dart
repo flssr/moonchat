@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
+import 'package:path_provider_windows/path_provider_windows.dart';
 
 import 'avatars.dart';
 
@@ -29,7 +29,9 @@ enum ImageCacheCategory {
   final String dirName;
 }
 
-/// 常见的短期签名 / 临时鉴权查询参数（小写比较）。
+/// 明确的短期签名 / 临时鉴权查询参数（小写比较）。
+/// 只收 OSS/S3/CloudFront 这类有固定语义的签名参数；`token`、`policy`、`exp`、`sig`、`sign`
+/// 等通用名字可能表示图片变体或业务参数，剥掉会把不同图片折叠成同一个缓存 key。
 /// 规范化图片 URL 生成缓存 key 时剥离这些参数，确保预签名过期换新后仍命中同一份本地缓存，
 /// 并且不把任何临时令牌带进缓存 key。
 const Set<String> _transientUrlQueryParams = <String>{
@@ -51,13 +53,6 @@ const Set<String> _transientUrlQueryParams = <String>{
   'x-amz-security-token',
   'x-amz-algorithm',
   'x-amz-signedheaders',
-  'token',
-  'access_token',
-  'auth_key',
-  'sig',
-  'sign',
-  'exp',
-  'policy',
   'key-pair-id',
 };
 
@@ -423,12 +418,17 @@ class DiskImageCache implements LocalImageCache {
       }
     }
     try {
-      final Directory platformCache = await getApplicationCacheDirectory();
-      final Directory candidate = Directory(
-        '${platformCache.path}${Platform.pathSeparator}image_cache',
-      );
-      if (await _probeDir(candidate)) {
-        return candidate;
+      // 只取 Windows 实现：聚合包 path_provider 会同时解析 Android 实现，
+      // 后者把 jni FFI 插件带进 Windows 原生构建并要求 JDK。
+      final String? platformCache =
+          await PathProviderWindows().getApplicationCachePath();
+      if (platformCache != null) {
+        final Directory candidate = Directory(
+          '$platformCache${Platform.pathSeparator}image_cache',
+        );
+        if (await _probeDir(candidate)) {
+          return candidate;
+        }
       }
     } catch (_) {
       // 无平台通道（如纯 Dart 单元测试）时走环境变量兜底。
@@ -570,7 +570,8 @@ class DiskImageCache implements LocalImageCache {
           storageId: storageId,
           sizeBytes: validSize,
           lastAccessedMs: atime,
-          accessSeq: ++_accessSeq,
+          // 启动对账没有真实访问顺序；相同时间戳的条目在淘汰时按文件名稳定排序。
+          accessSeq: 0,
         );
         _totalBytes += validSize;
       }
@@ -663,32 +664,35 @@ class DiskImageCache implements LocalImageCache {
     if (root == null) {
       return null;
     }
-    final File file = _fileFor(root, key);
-    final int? size = await _validateDiskFile(file);
-    if (size == null) {
-      // 文件不存在或已损坏：清理残留与索引，按未命中处理。
-      await _removeCorrupted(root, key, file);
-      return null;
-    }
+    // 与 put/evict/clearAll 共用同一条写队列：读校验不会撞上半写文件，也不会与淘汰互相误删。
+    return _enqueue<File?>(() async {
+      final File file = _fileFor(root, key);
+      final int? size = await _validateDiskFile(file);
+      if (size == null) {
+        // 文件不存在或已损坏：清理残留与索引，按未命中处理。
+        await _removeCorrupted(root, key, file);
+        return null;
+      }
 
-    final int nowMs = _now().toUtc().millisecondsSinceEpoch;
-    final _CacheEntry? existing = _entries[key.storageId];
-    if (existing != null) {
-      _totalBytes += size - existing.sizeBytes;
-      existing.sizeBytes = size;
-      existing.lastAccessedMs = nowMs;
-      existing.accessSeq = ++_accessSeq;
-    } else {
-      _entries[key.storageId] = _CacheEntry(
-        storageId: key.storageId,
-        sizeBytes: size,
-        lastAccessedMs: nowMs,
-        accessSeq: ++_accessSeq,
-      );
-      _totalBytes += size;
-    }
-    _scheduleIndexPersist(root);
-    return file;
+      final int nowMs = _now().toUtc().millisecondsSinceEpoch;
+      final _CacheEntry? existing = _entries[key.storageId];
+      if (existing != null) {
+        _totalBytes += size - existing.sizeBytes;
+        existing.sizeBytes = size;
+        existing.lastAccessedMs = nowMs;
+        existing.accessSeq = ++_accessSeq;
+      } else {
+        _entries[key.storageId] = _CacheEntry(
+          storageId: key.storageId,
+          sizeBytes: size,
+          lastAccessedMs: nowMs,
+          accessSeq: ++_accessSeq,
+        );
+        _totalBytes += size;
+      }
+      _scheduleIndexPersist(root);
+      return file;
+    });
   }
 
   Future<void> _removeCorrupted(
@@ -716,7 +720,9 @@ class DiskImageCache implements LocalImageCache {
     if (root == null) {
       return null;
     }
-    final int limit = maxEntryBytes ?? this.maxEntryBytes;
+    final int limit = maxEntryBytes == null || maxEntryBytes > this.maxEntryBytes
+        ? this.maxEntryBytes
+        : maxEntryBytes;
     if (bytes.isEmpty || bytes.length > limit || !isValidImageHeader(bytes)) {
       return null;
     }
@@ -845,7 +851,8 @@ class DiskImageCache implements LocalImageCache {
     }
   }
 
-  /// LRU 淘汰：按 `(lastAccessedMs, accessSeq)` 从旧到新删除，直到总容量 ≤ `maxBytes`。
+  /// LRU 淘汰：按 `(lastAccessedMs, accessSeq, storageId)` 从旧到新删除，直到总容量 ≤ `maxBytes`。
+  /// 时间戳与访问序号都相同时用文件名兜底，避免按文件系统枚举顺序淘汰导致跨重启结果不稳定。
   Future<bool> _evictIfNeeded(Directory root, {String? protectId}) async {
     if (_totalBytes <= maxBytes) {
       return false;
@@ -854,8 +861,12 @@ class DiskImageCache implements LocalImageCache {
         .where((_CacheEntry e) => e.storageId != protectId)
         .toList()
       ..sort((_CacheEntry a, _CacheEntry b) {
-        final int cmp = a.lastAccessedMs.compareTo(b.lastAccessedMs);
-        return cmp != 0 ? cmp : a.accessSeq.compareTo(b.accessSeq);
+        final int byTime = a.lastAccessedMs.compareTo(b.lastAccessedMs);
+        if (byTime != 0) {
+          return byTime;
+        }
+        final int bySeq = a.accessSeq.compareTo(b.accessSeq);
+        return bySeq != 0 ? bySeq : a.storageId.compareTo(b.storageId);
       });
 
     bool evicted = false;
@@ -957,6 +968,13 @@ class MediaImageStore {
   static final Map<String, Future<CachedImage?>> _inFlight =
       <String, Future<CachedImage?>>{};
 
+  /// 缓存代：`bind` 与 `clearAll` 都会推进。旧代任务即使下载完成，也不得再写盘或写内存兜底。
+  static int _generation = 0;
+
+  /// 串行化缓存写入与清空：`clearAll` 与旧任务写盘按同一顺序执行，
+  /// 旧任务要么先写完被清掉，要么排到清空之后因代已过期而跳过。
+  static Future<void> _writeBarrier = Future<void>.value();
+
   /// 仅当磁盘缓存返回 null（例如 `NoopImageCache` 或只读环境）时使用的有界内存兜底。
   static const int _memoryFallbackMaxEntries = 64;
   static final Map<String, Uint8List> _memoryFallback = <String, Uint8List>{};
@@ -964,8 +982,11 @@ class MediaImageStore {
   static void bind(LocalImageCache cache, {http.Client? client}) {
     _cache = cache;
     _client = client;
+    _generation++;
     _inFlight.clear();
     _memoryFallback.clear();
+    // 换缓存后旧队列不再有意义；旧代任务的写动作会因代过期直接跳过。
+    _writeBarrier = Future<void>.value();
     if (cache is DiskImageCache && _onEvictFile != null) {
       cache.onEvictFile = _onEvictFile;
     }
@@ -1051,9 +1072,11 @@ class MediaImageStore {
   static Future<int> totalBytes() => _cache.totalBytes();
 
   static Future<void> clearAll() async {
+    _generation++;
     _inFlight.clear();
     _memoryFallback.clear();
-    await _cache.clearAll();
+    final LocalImageCache cache = _cache;
+    await _serializedWrite<void>(() => cache.clearAll());
     _onClearMemoryCache?.call();
   }
 
@@ -1065,7 +1088,16 @@ class MediaImageStore {
     if (bytes.isEmpty || bytes.length > maxBytes || !isValidImageHeader(bytes)) {
       return;
     }
-    final File? written = await _cache.put(key, bytes, maxEntryBytes: maxBytes);
+    final int gen = _generation;
+    final File? written = await _serializedWrite<File?>(() {
+      if (gen != _generation) {
+        return Future<File?>.value(null);
+      }
+      return _cache.put(key, bytes, maxEntryBytes: maxBytes);
+    });
+    if (gen != _generation) {
+      return;
+    }
     if (written == null) {
       _putMemoryFallback(key.storageId, bytes);
     } else {
@@ -1084,14 +1116,18 @@ class MediaImageStore {
     if (running != null) {
       return running;
     }
-    final Future<CachedImage?> task = _resolveOrDownload(
+    late final Future<CachedImage?> task;
+    task = _resolveOrDownload(
       key: key,
       urlBuilder: urlBuilder,
       authenticated: authenticated,
       maxBytes: maxBytes,
       requireMediaSource: requireMediaSource,
     ).whenComplete(() {
-      _inFlight.remove(key.storageId);
+      // 按任务身份移除：bind/clearAll 清空后同 key 可能已有新任务，不能被旧完成误删。
+      if (identical(_inFlight[key.storageId], task)) {
+        _inFlight.remove(key.storageId);
+      }
     });
     _inFlight[key.storageId] = task;
     return task;
@@ -1104,8 +1140,12 @@ class MediaImageStore {
     required int maxBytes,
     required bool requireMediaSource,
   }) async {
+    final int gen = _generation;
     // 1. 先查磁盘缓存（离线也可用）。
     final File? cachedFile = await _cache.getFile(key);
+    if (gen != _generation) {
+      return null;
+    }
     if (cachedFile != null) {
       return CachedImage.file(cachedFile);
     }
@@ -1137,7 +1177,16 @@ class MediaImageStore {
           !isValidImageHeader(bytes)) {
         return null;
       }
-      final File? file = await _cache.put(key, bytes, maxEntryBytes: maxBytes);
+      final File? file = await _serializedWrite<File?>(() {
+        if (gen != _generation) {
+          return Future<File?>.value(null);
+        }
+        return _cache.put(key, bytes, maxEntryBytes: maxBytes);
+      });
+      // 下载期间发生过 bind/clearAll：旧图片不得再落盘或进入内存兜底。
+      if (gen != _generation) {
+        return null;
+      }
       if (file != null) {
         return CachedImage.file(file);
       }
@@ -1150,6 +1199,19 @@ class MediaImageStore {
         client.close();
       }
     }
+  }
+
+  /// 让所有磁盘写入与清空排队执行；队列自身吞掉错误，异常由各自的 `Completer` 交给调用方。
+  static Future<T> _serializedWrite<T>(Future<T> Function() action) {
+    final Completer<T> completer = Completer<T>();
+    _writeBarrier = _writeBarrier.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
   }
 
   static void _putMemoryFallback(String storageId, Uint8List bytes) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -55,6 +56,73 @@ Uint8List _sizedPngPayload(int totalBytes, int seed) {
   return out;
 }
 
+/// 读缓存直接抛异常的测试替身：验证加载异常会落到错误占位。
+class _ThrowingImageCache implements LocalImageCache {
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<File?> getFile(ImageCacheKey key) async =>
+      throw FileSystemException('disk unavailable');
+
+  @override
+  Future<File?> put(
+    ImageCacheKey key,
+    Uint8List bytes, {
+    int? maxEntryBytes,
+  }) async =>
+      null;
+
+  @override
+  Future<void> evict(ImageCacheKey key) async {}
+
+  @override
+  Future<void> clearAll() async {}
+
+  @override
+  Future<int> totalBytes() async => 0;
+
+  @override
+  Future<void> flush() async {}
+}
+
+/// 返回坏文件、淘汰时抛异常的测试替身：验证解码重试路径异常也有兜底。
+class _RetryThrowingImageCache implements LocalImageCache {
+  _RetryThrowingImageCache(this.file);
+
+  final File file;
+  int evictCalls = 0;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<File?> getFile(ImageCacheKey key) async => file;
+
+  @override
+  Future<File?> put(
+    ImageCacheKey key,
+    Uint8List bytes, {
+    int? maxEntryBytes,
+  }) async =>
+      file;
+
+  @override
+  Future<void> evict(ImageCacheKey key) async {
+    evictCalls++;
+    throw FileSystemException('evict failed');
+  }
+
+  @override
+  Future<void> clearAll() async {}
+
+  @override
+  Future<int> totalBytes() async => 0;
+
+  @override
+  Future<void> flush() async {}
+}
+
 void main() {
   late Directory tempDir;
   final List<DiskImageCache> openedCaches = <DiskImageCache>[];
@@ -87,7 +155,15 @@ void main() {
     }
     openedCaches.clear();
     if (tempDir.existsSync()) {
-      tempDir.deleteSync(recursive: true);
+      // Windows 上解码器或索引写偶尔仍持有句柄，短暂重试后留给系统清理。
+      for (int i = 0; i < 5; i++) {
+        try {
+          tempDir.deleteSync(recursive: true);
+          break;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      }
     }
   });
 
@@ -130,10 +206,11 @@ void main() {
       expect(byObj1, byObj2);
     });
 
-    test('聊天图片剥离预签名与临时令牌查询参数，相同对象不同签名命中同一 key', () {
+    test('聊天图片只剥离明确的签名参数，通用参数保留为缓存键差异', () {
       final Uri signed1 = Uri.parse(
         'https://OSS.Example.com:443/chat/pic-1.webp?v=2&Expires=1700000000'
-        '&OSSAccessKeyId=LTAI5tSecret&Signature=abc123&token=jwt-secret#frag',
+        '&OSSAccessKeyId=LTAI5tSecret&Signature=abc123'
+        '&x-oss-security-token=jwt-secret#frag',
       );
       final Uri signed2 = Uri.parse(
         'https://oss.example.com/chat/pic-1.webp?Signature=xyz999'
@@ -155,6 +232,20 @@ void main() {
       expect(k1, k2);
       expect(k1, isNot(k3));
       expect(k1.category, ImageCacheCategory.images);
+
+      // 通用参数的语义不一定是鉴权，不能把不同变体折叠成同一个 key。
+      for (final String param in <String>['token', 'policy', 'exp', 'sig', 'sign']) {
+        final ImageCacheKey first = ImageCacheKey.image(
+          url: Uri.parse('https://cdn.example.com/pic.webp?$param=variant-a&v=1'),
+        );
+        final ImageCacheKey second = ImageCacheKey.image(
+          url: Uri.parse('https://cdn.example.com/pic.webp?$param=variant-b&v=1'),
+        );
+        expect(first, isNot(second), reason: '$param 不应被当作鉴权参数剥离');
+        expect(normalizeImageCacheUrl(
+          Uri.parse('https://cdn.example.com/pic.webp?$param=variant-a&v=1'),
+        ), contains('$param=variant-a'));
+      }
 
       // 优先使用内容 SHA-256，与 URL 变化解耦。
       final ImageCacheKey shaKey1 = ImageCacheKey.image(
@@ -319,6 +410,81 @@ void main() {
       expect(file.existsSync(), isFalse);
       expect(await cache.totalBytes(), 0);
     });
+
+    test('启动对账后相同访问时间的 LRU 淘汰按文件名稳定排序', () async {
+      final DiskImageCache first = openCache();
+      final List<ImageCacheKey> keys = <ImageCacheKey>[
+        ImageCacheKey.image(stableId: 'tie-1'),
+        ImageCacheKey.image(stableId: 'tie-2'),
+        ImageCacheKey.image(stableId: 'tie-3'),
+      ];
+      for (int i = 0; i < keys.length; i++) {
+        await first.put(keys[i], _sizedPngPayload(100, i + 1));
+      }
+      await first.flush();
+
+      // 三个文件同一 mtime 且索引丢失：对账只能从磁盘时间恢复访问序，必须再按文件名兜底。
+      final DateTime sameTime = DateTime.utc(2026, 6, 1);
+      final Directory imagesDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}images',
+      );
+      for (final FileSystemEntity entity in imagesDir.listSync()) {
+        if (entity is File) {
+          entity.setLastModifiedSync(sameTime);
+        }
+      }
+      final File indexFile = File(
+        '${tempDir.path}${Platform.pathSeparator}index.json',
+      );
+      if (indexFile.existsSync()) {
+        indexFile.deleteSync();
+      }
+
+      String storageId(ImageCacheKey key) =>
+          '${key.category.dirName}/${key.fileName}';
+      final List<ImageCacheKey> sorted = List<ImageCacheKey>.of(keys)
+        ..sort((ImageCacheKey a, ImageCacheKey b) =>
+            storageId(a).compareTo(storageId(b)));
+      final ImageCacheKey kept = sorted.last;
+
+      final DiskImageCache restarted = openCache(maxBytes: 150);
+      await restarted.initialize();
+
+      for (final ImageCacheKey key in keys) {
+        expect(
+          await restarted.getFile(key),
+          key == kept ? isNotNull : isNull,
+        );
+      }
+      expect(await restarted.totalBytes(), 100);
+    });
+
+    test('单次 maxEntryBytes 只能收紧不能放宽缓存硬上限', () async {
+      final DiskImageCache cache = DiskImageCache(
+        rootDir: tempDir,
+        maxEntryBytes: 100,
+        indexPersistDelay: Duration.zero,
+      );
+      openedCaches.add(cache);
+
+      final ImageCacheKey tooBig = ImageCacheKey.image(stableId: 'too-big');
+      expect(
+        await cache.put(
+          tooBig,
+          _sizedPngPayload(200, 1),
+          maxEntryBytes: 4096,
+        ),
+        isNull,
+      );
+      expect(await cache.getFile(tooBig), isNull);
+
+      final ImageCacheKey fits = ImageCacheKey.image(stableId: 'fits');
+      expect(
+        await cache.put(fits, _sizedPngPayload(80, 2), maxEntryBytes: 4096),
+        isNotNull,
+      );
+      expect(await cache.getFile(fits), isNotNull);
+    });
   });
 
   group('MediaImageStore 鉴权下载、并发去重、损坏自愈与 UI 集成', () {
@@ -401,6 +567,124 @@ void main() {
       expect(healed?.file, isNotNull);
       expect(calls, 3);
       expect(await healed!.file!.readAsBytes(), orderedEquals(goodPng));
+    });
+
+    test('清空缓存后旧任务不得再把下载图片写回磁盘', () async {
+      const String stickerId = '11111111-2222-3333-4444-555555555555';
+      final DiskImageCache disk = openCache();
+      final Completer<void> started = Completer<void>();
+      final Completer<void> gate = Completer<void>();
+
+      MediaSource.bind('http://mock.local', () => 'jwt');
+      MediaImageStore.bind(
+        disk,
+        client: MockClient((http.Request req) async {
+          started.complete();
+          await gate.future;
+          return http.Response.bytes(_pngBytes(), 200);
+        }),
+      );
+
+      final Future<CachedImage?> pending =
+          MediaImageStore.fetchSticker(stickerId);
+      await started.future;
+
+      // 注销/清理缓存发生在下载完成之前：清空后旧任务不得落盘。
+      await MediaImageStore.clearAll();
+      gate.complete();
+
+      expect(await pending, isNull);
+      expect(await disk.totalBytes(), 0);
+      expect(await disk.getFile(ImageCacheKey.sticker(stickerId)), isNull);
+    });
+
+    test('bind 换缓存后旧任务不得写入新缓存', () async {
+      const String stickerId = '11111111-2222-3333-4444-555555555555';
+      final DiskImageCache oldDisk = openCache();
+      final Directory newDir =
+          Directory.systemTemp.createTempSync('mondchat-image-cache-bind-');
+      final DiskImageCache newDisk = DiskImageCache(
+        rootDir: newDir,
+        indexPersistDelay: Duration.zero,
+      );
+      openedCaches.add(newDisk);
+      addTearDown(() {
+        if (newDir.existsSync()) {
+          newDir.deleteSync(recursive: true);
+        }
+      });
+
+      final Completer<void> started = Completer<void>();
+      final Completer<void> gate = Completer<void>();
+      MediaSource.bind('http://mock.local', () => 'jwt');
+      MediaImageStore.bind(
+        oldDisk,
+        client: MockClient((http.Request req) async {
+          started.complete();
+          await gate.future;
+          return http.Response.bytes(_pngBytes(), 200);
+        }),
+      );
+
+      final Future<CachedImage?> pending =
+          MediaImageStore.fetchSticker(stickerId);
+      await started.future;
+      MediaImageStore.bind(newDisk);
+      gate.complete();
+
+      expect(await pending, isNull);
+      expect(await newDisk.totalBytes(), 0);
+      expect(await oldDisk.totalBytes(), 0);
+    });
+
+    test('清空后旧任务完成不会移除同 key 的新任务，并发去重仍有效', () async {
+      const String stickerId = '11111111-2222-3333-4444-555555555555';
+      final DiskImageCache disk = openCache();
+      final List<Completer<void>> gates = <Completer<void>>[
+        Completer<void>(),
+        Completer<void>(),
+      ];
+      final List<Completer<void>> started = <Completer<void>>[
+        Completer<void>(),
+        Completer<void>(),
+      ];
+      int calls = 0;
+
+      MediaSource.bind('http://mock.local', () => 'jwt');
+      MediaImageStore.bind(
+        disk,
+        client: MockClient((http.Request req) async {
+          final int index = calls++;
+          started[index].complete();
+          await gates[index].future;
+          return http.Response.bytes(_pngBytes(r: 20 + index * 20), 200);
+        }),
+      );
+
+      final Future<CachedImage?> first =
+          MediaImageStore.fetchSticker(stickerId);
+      await started[0].future;
+      await MediaImageStore.clearAll();
+
+      final Future<CachedImage?> second =
+          MediaImageStore.fetchSticker(stickerId);
+      await started[1].future;
+      expect(calls, 2);
+
+      gates[0].complete();
+      expect(await first, isNull);
+
+      // 旧任务完成时不能按 key 误删新任务的在途记录：第三次读取必须复用第二次。
+      final Future<CachedImage?> third =
+          MediaImageStore.fetchSticker(stickerId);
+      expect(identical(second, third), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(calls, 2);
+
+      gates[1].complete();
+      expect((await second)?.file, isNotNull);
+      expect((await third)?.file, isNotNull);
+      expect(await disk.totalBytes(), greaterThan(0));
     });
 
     testWidgets('内置头像零网络请求；上传头像落盘后二次渲染零网络；坏图降级不崩 UI',
@@ -499,8 +783,144 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    test('注销账号会清空图片缓存，退出登录保留图片缓存', () async {
-      final DiskImageCache disk = openCache();
+    testWidgets('解码失败重试会重新下载并真正重新解码', (WidgetTester tester) async {
+      const String stickerId = '11111111-2222-3333-4444-555555555555';
+      final ImageCacheKey key = ImageCacheKey.sticker(stickerId);
+      // 合法 PNG 头 + 垃圾字节：能通过磁盘文件校验，但解码必然失败。
+      final Uint8List corrupt = Uint8List.fromList(<int>[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        1, 2, 3, 4, 5, 6, 7, 8,
+      ]);
+      final Directory stickersDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}stickers',
+      )..createSync(recursive: true);
+      final File cachedFile = File(
+        '${stickersDir.path}${Platform.pathSeparator}${key.fileName}',
+      )..writeAsBytesSync(corrupt);
+      final DiskImageCache disk = DiskImageCache(
+        rootDir: tempDir,
+        indexPersistDelay: Duration.zero,
+      );
+      await tester.runAsync(() => disk.initialize());
+
+      final Uint8List good = _pngBytes(r: 30, g: 160, b: 90);
+      int requests = 0;
+      MediaSource.bind('http://mock.local', () => 'jwt');
+      // 与 app.dart 相同：淘汰磁盘文件时同步清掉 Flutter 解码缓存，重试才能重新解码。
+      MediaImageStore.bindImageCacheCallbacks(
+        onEvictFile: (File file) =>
+            PaintingBinding.instance.imageCache.evict(FileImage(file)),
+        onClearMemoryCache: () => PaintingBinding.instance.imageCache.clear(),
+      );
+      addTearDown(() => PaintingBinding.instance.imageCache.clear());
+      MediaImageStore.bind(
+        disk,
+        client: MockClient((http.Request req) async {
+          requests++;
+          return http.Response.bytes(good, 200);
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMoonTheme(Brightness.light),
+          home: Scaffold(
+            body: StickerImage(
+              stickerId: stickerId,
+              size: 64,
+              errorBuilder: (_) => const Text('failed'),
+            ),
+          ),
+        ),
+      );
+      // 交替推进真实 IO 与帧，直到重试下载完成且错误占位已消失。
+      bool retriedAndDecoded = false;
+      for (int i = 0; i < 300; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+        if (requests == 1 && find.text('failed').evaluate().isEmpty) {
+          retriedAndDecoded = true;
+          break;
+        }
+      }
+
+      // 第一次磁盘命中解码失败 -> 淘汰并下载一次；新文件必须真正重新解码。
+      expect(retriedAndDecoded, isTrue);
+      expect(requests, 1);
+      expect(find.text('failed'), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(cachedFile.existsSync(), isTrue);
+      expect(cachedFile.readAsBytesSync(), orderedEquals(good));
+    });
+
+    testWidgets('图片加载抛异常时落到错误占位且不产生未处理异常', (WidgetTester tester) async {
+      MediaImageStore.bind(_ThrowingImageCache());
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMoonTheme(Brightness.light),
+          home: Scaffold(
+            body: StickerImage(
+              stickerId: '11111111-2222-3333-4444-555555555555',
+              size: 64,
+              errorBuilder: (_) => const Text('failed'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('failed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('解码失败重试路径抛异常时保持错误占位而不是未处理异常',
+        (WidgetTester tester) async {
+      final Directory dir =
+          Directory.systemTemp.createTempSync('mondchat-retry-throw-test-');
+      addTearDown(() {
+        if (dir.existsSync()) {
+          dir.deleteSync(recursive: true);
+        }
+      });
+      final File bad = File(
+        '${dir.path}${Platform.pathSeparator}bad.bin',
+      )..writeAsBytesSync(<int>[
+          0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+          1, 2, 3, 4, 5, 6, 7, 8,
+        ]);
+      final _RetryThrowingImageCache cache = _RetryThrowingImageCache(bad);
+      MediaImageStore.bind(cache);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMoonTheme(Brightness.light),
+          home: Scaffold(
+            body: StickerImage(
+              stickerId: '11111111-2222-3333-4444-555555555555',
+              size: 64,
+              errorBuilder: (_) => const Text('failed'),
+            ),
+          ),
+        ),
+      );
+      for (int i = 0; i < 300 && cache.evictCalls == 0; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      await tester.pump();
+
+      expect(cache.evictCalls, greaterThan(0));
+      expect(find.text('failed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('注销账号会清空图片缓存，退出登录保留图片缓存', () async {      final DiskImageCache disk = openCache();
       final AppState state = AppState(
         api: ApiClient(
           baseUrl: 'http://mock.local',

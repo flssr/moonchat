@@ -3,14 +3,10 @@ package im.mondchat.biz.controller.sticker;
 import im.mondchat.biz.auth.CurrentAccount;
 import im.mondchat.biz.dto.sticker.StickerRequests;
 import im.mondchat.biz.dto.sticker.StickerResponses;
-import im.mondchat.biz.service.media.ObjectStorage;
 import im.mondchat.biz.service.sticker.StickerService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
-import java.util.HexFormat;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -94,52 +90,23 @@ public class StickerController {
     @GetMapping("/api/stickers/{stickerId}")
     public ResponseEntity<byte[]> image(CurrentAccount me, @PathVariable("stickerId") String stickerId,
             HttpServletRequest request) {
-        ObjectStorage.StoredFile file = stickerService.stickerImage(stickerId);
-        String etag = contentEtag(file.bytes());
+        StickerService.StickerImage image =
+                stickerService.stickerImage(stickerId, request.getHeader(HttpHeaders.IF_NONE_MATCH));
         CacheControl cacheControl = CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable();
-        if (matchesEtag(request.getHeader(HttpHeaders.IF_NONE_MATCH), etag)) {
+        if (image.notModified()) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
-                    .eTag(etag)
+                    .eTag(image.etag())
                     .cacheControl(cacheControl)
                     .build();
         }
-        MediaType type = file.contentType() == null || file.contentType().isBlank()
+        MediaType type = image.contentType() == null || image.contentType().isBlank()
                 ? MediaType.APPLICATION_OCTET_STREAM
-                : MediaType.parseMediaType(file.contentType());
+                : MediaType.parseMediaType(image.contentType());
         return ResponseEntity.ok()
                 .contentType(type)
-                .eTag(etag)
+                .eTag(image.etag())
                 .cacheControl(cacheControl)
-                .header(HttpHeaders.CONTENT_LENGTH, Long.toString(file.bytes().length))
-                .body(file.bytes());
-    }
-
-    private static String contentEtag(byte[] bytes) {
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
-            return "\"" + HexFormat.of().formatHex(hash) + "\"";
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
-    }
-
-    private static boolean matchesEtag(String ifNoneMatch, String etag) {
-        if (ifNoneMatch == null || ifNoneMatch.isBlank()) {
-            return false;
-        }
-        String target = etag.replace("\"", "");
-        for (String part : ifNoneMatch.split(",")) {
-            String trimmed = part.trim();
-            if ("*".equals(trimmed)) {
-                return true;
-            }
-            if (trimmed.startsWith("W/")) {
-                trimmed = trimmed.substring(2).trim();
-            }
-            if (target.equals(trimmed.replace("\"", ""))) {
-                return true;
-            }
-        }
-        return false;
+                .header(HttpHeaders.CONTENT_LENGTH, Long.toString(image.bytes().length))
+                .body(image.bytes());
     }
 }

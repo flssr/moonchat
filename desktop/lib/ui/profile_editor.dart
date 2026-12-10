@@ -651,7 +651,6 @@ class _AvatarOption extends StatelessWidget {
             seed: seed,
             avatar: avatar,
             size: 36,
-            preferAsset: true,
           ),
         ),
       ),

@@ -1,5 +1,20 @@
 # 头像与表情界面
 
+## 图片缓存审查修正：构建依赖、清空竞态、解码重试与设置页反馈
+
+2026-12-10 15:45 CST   [2026-12-10 07:45 UTC]
+
+**决策**：
+1. 桌面端不再直接依赖聚合包 `path_provider`，改为只依赖 `path_provider_windows` 并调用 `PathProviderWindows().getApplicationCachePath()`；重新生成 `windows/flutter/generated_plugins.cmake` 后 `FLUTTER_FFI_PLUGIN_LIST` 为空，Windows 原生构建不再要求 JDK。
+2. `MediaImageStore` 增加缓存代与写清空串行队列：`bind` / `clearAll` 推进代，旧代下载完成后不再落盘、不写内存兜底；`clearAll` 等待清空队列完成；`whenComplete` 按任务身份移除在途记录。`DiskImageCache.getFile` 的校验/删除/索引更新进同一条写队列；`put` 的单次 `maxEntryBytes` 只能收紧缓存硬上限；启动对账的相同时间戳条目按 `storageId` 稳定淘汰。
+3. 图片 URL 缓存键只剥离 OSS/S3/CloudFront 的明确签名参数，不再全局剥离 `token`、`policy`、`exp`、`sig`、`sign` 等可能有变体语义的通用参数。
+4. `_CachedImageView` 解码失败重试时用 `_generation` 作为 `Image` 的 key 强制重建解析状态；`loader` 与 `evict + 重载` 都兜住异常并落到 `errorBuilder`；移除 `MoonAvatar.preferAsset` 死参数。
+5. 设置页图片缓存大小在统计完成前显示「加载中」、失败显示「未知」，清理后继续显示实际字节数并标注「已清理」，清理失败提示并恢复按钮；表情面板测试替身的 `evict` / `clearAll` 同步删除磁盘文件。
+
+**原因**：
+1. `path_provider_android` 2.3.x 依赖 `jni` / `jni_flutter`，虽然桌面端从不使用 Android 实现，Flutter 仍会把 jni 当 Windows FFI 插件编译；只在生成文件里删一行会在下次构建被覆盖，必须从依赖树移除。
+2. 注销账号后旧下载仍可能把头像/表情重新写回磁盘，破坏「注销即清空」的隐私承诺；读校验与写入/淘汰不在同一队列时还会把半写文件误判为损坏。解码重试只换 provider 实例不会触发 `FileImage` 重新 resolve，必须换 widget key。设置页原来把未知大小硬显示为 `0 B`，且清理失败只静默恢复按钮。
+
 ## 持久化本地图片缓存、内置头像直出资源与缓存清理策略
 
 2026-12-10 02:18 CST   [2026-12-09 18:18 UTC]

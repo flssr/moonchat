@@ -240,7 +240,6 @@ class MoonAvatar extends StatelessWidget {
     this.size = 34,
     this.avatar,
     this.previewBytes,
-    this.preferAsset = false,
   });
 
   final String name;
@@ -252,9 +251,6 @@ class MoonAvatar extends StatelessWidget {
 
   /// 上传中的本地预览：有它就优先于 `avatar`，失败时仍能看到刚选的图。
   final Uint8List? previewBytes;
-
-  /// 头像选择器的静态候选图（保留字段以兼容现有调用方；内置头像一律直接读随包资源）。
-  final bool preferAsset;
 
   @override
   Widget build(BuildContext context) {
@@ -412,13 +408,22 @@ class _CachedImageViewState extends State<_CachedImageView> {
     final int gen = ++_generation;
     _image = null;
     _failed = false;
-    widget.loader().then((CachedImage? resolved) {
+    widget.loader().then<void>((CachedImage? resolved) {
       if (!mounted || _generation != gen) {
         return;
       }
       setState(() {
         _image = resolved;
         _failed = resolved == null;
+      });
+    }, onError: (Object error, StackTrace stack) {
+      // 自定义缓存或未覆盖的 I/O 异常：落到错误占位，不能留成未处理异步错误。
+      if (!mounted || _generation != gen) {
+        return;
+      }
+      setState(() {
+        _image = null;
+        _failed = true;
       });
     });
   }
@@ -431,18 +436,28 @@ class _CachedImageViewState extends State<_CachedImageView> {
     final int gen = ++_generation;
     final ImageCacheKey key = widget.cacheKey;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await MediaImageStore.evict(key);
-      if (!mounted || _generation != gen) {
-        return;
+      try {
+        await MediaImageStore.evict(key);
+        if (!mounted || _generation != gen) {
+          return;
+        }
+        final CachedImage? reloaded = await widget.loader();
+        if (!mounted || _generation != gen) {
+          return;
+        }
+        setState(() {
+          _image = reloaded;
+          _failed = reloaded == null;
+        });
+      } catch (_) {
+        if (!mounted || _generation != gen) {
+          return;
+        }
+        setState(() {
+          _image = null;
+          _failed = true;
+        });
       }
-      final CachedImage? reloaded = await widget.loader();
-      if (!mounted || _generation != gen) {
-        return;
-      }
-      setState(() {
-        _image = reloaded;
-        _failed = reloaded == null;
-      });
     });
   }
 
@@ -457,6 +472,9 @@ class _CachedImageViewState extends State<_CachedImageView> {
           : null;
       if (provider != null) {
         return Image(
+          // 解码失败重试会换回同一路径的新文件；FileImage 相等性只比路径，
+          // 必须换 key 重建 Image 状态，才会真正重新 resolve 并解码。
+          key: ValueKey<int>(_generation),
           image: provider,
           width: widget.width,
           height: widget.height,

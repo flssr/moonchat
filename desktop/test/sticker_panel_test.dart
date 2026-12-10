@@ -61,11 +61,19 @@ class _FakeFileImageCache implements LocalImageCache {
 
   @override
   Future<void> evict(ImageCacheKey key) async {
-    _files.remove(key.storageId);
+    final File? file = _files.remove(key.storageId);
+    if (file != null && file.existsSync()) {
+      file.deleteSync();
+    }
   }
 
   @override
   Future<void> clearAll() async {
+    for (final File file in _files.values) {
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+    }
     _files.clear();
   }
 
