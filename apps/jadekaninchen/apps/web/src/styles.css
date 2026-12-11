@@ -2873,3 +2873,236 @@ body {
 .jk-danger-zone .jk-note {
   margin: 0;
 }
+
+/* ── S8: preset groups + 420px drawer ────────────────────────────────────── */
+.jk-preset-view {
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+  min-width: 0;
+}
+
+.jk-preset-head {
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.jk-preset-head-text {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.jk-preset-group {
+  border: 1px solid var(--border-l1);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.jk-preset-group-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-l1);
+  background: var(--bg-subtle);
+}
+
+.jk-preset-group-head h2 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 650;
+}
+
+.jk-preset-list {
+  display: grid;
+}
+
+.jk-preset-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.6fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h-preset);
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border-l1);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.jk-preset-row:last-child {
+  border-bottom: 0;
+}
+
+.jk-preset-row:hover,
+.jk-preset-row:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+
+.jk-preset-row:focus-visible {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.jk-preset-row.is-confirming {
+  grid-template-columns: 1fr;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  cursor: default;
+}
+
+.jk-preset-row.is-confirming:hover {
+  background: transparent;
+}
+
+.jk-preset-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.jk-preset-main strong {
+  font-size: var(--text-base);
+  font-weight: 610;
+  color: var(--text-primary);
+}
+
+.jk-preset-main .jk-note {
+  font-size: var(--text-sm);
+}
+
+.jk-ellipsis {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jk-preset-command {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.jk-preset-command .jk-ellipsis {
+  flex: 1;
+  min-width: 0;
+}
+
+.jk-preset-command .jk-btn {
+  flex: none;
+}
+
+.jk-preset-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.jk-preset-empty-row {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.jk-preset-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  border: 1px dashed var(--border-l2);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  text-align: center;
+}
+
+.jk-preset-empty h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+/* Drawer: single-column form, advanced block collapsed by default. */
+.jk-preset-form {
+  grid-template-columns: 1fr;
+}
+
+.jk-preset-form .jk-field.wide {
+  grid-column: auto;
+}
+
+.jk-preset-advanced {
+  grid-column: 1 / -1;
+  margin-top: var(--space-1);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-l1);
+}
+
+.jk-preset-advanced > summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.jk-preset-advanced-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+  padding-top: var(--space-3);
+}
+
+.jk-preset-advanced-body .jk-field.wide,
+.jk-preset-advanced-body .jk-secret-row,
+.jk-preset-advanced-body .jk-callout {
+  grid-column: 1 / -1;
+}
+
+.jk-preset-foot {
+  margin: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+@media (max-width: 900px) {
+  .jk-preset-row {
+    gap: var(--space-2);
+    padding: 0 var(--space-3);
+  }
+
+  .jk-preset-row-actions {
+    gap: 4px;
+  }
+}
+
+@media (max-width: 779px) {
+  .jk-preset-row {
+    grid-template-columns: 1fr;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .jk-preset-row-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .jk-preset-advanced-body {
+    grid-template-columns: 1fr;
+  }
+}

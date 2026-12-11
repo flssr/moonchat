@@ -16,7 +16,7 @@ import { ConversationsSection } from './components/ConversationsSection.js';
 import { MemoryEditorCard } from './components/MemoryAndPersonaSection.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { OverviewView } from './components/OverviewView.js';
-import { PresetsSection } from './components/PresetsSection.js';
+import { PresetListView } from './components/PresetListView.js';
 import { SettingsView } from './components/SettingsView.js';
 import { LogsDrawer } from './components/LogsDrawer.js';
 import { Btn, Card, Field, type ToastAction, type ToastItem } from './components/ui.js';
@@ -1048,9 +1048,14 @@ export function App() {
   );
 
   const presetsContent = (
-    <div className="jk-view">
-      <PresetsSection t={t} presets={presets} onChanged={() => refreshAll()} />
-    </div>
+    <PresetListView
+      t={t}
+      platform={platform}
+      presets={presets}
+      accounts={accounts}
+      onChanged={() => refreshAll()}
+      onToast={pushToast}
+    />
   );
 
   const settingsContent = (
@@ -1136,7 +1141,7 @@ export function App() {
       >
         {loading ? null : (
           <>
-            {view === 'settings' || view === 'overview' ? null : (
+            {view === 'settings' || view === 'overview' || view === 'presets' ? null : (
               <div className="jk-page-head">
                 <h1>{viewLabel[view]}</h1>
               </div>

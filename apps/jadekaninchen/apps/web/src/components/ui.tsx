@@ -356,6 +356,7 @@ export function Drawer({
   onClose,
   closeLabel = 'Close',
   footer,
+  initialFocusRef,
   children,
 }: {
   open: boolean;
@@ -366,6 +367,8 @@ export function Drawer({
   onClose: () => void;
   closeLabel?: string;
   footer?: ReactNode;
+  /** Focus this control on open instead of the drawer's first focusable node. */
+  initialFocusRef?: RefObject<HTMLElement | null>;
   children?: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -375,12 +378,13 @@ export function Drawer({
     if (!open) return;
     triggerRef.current = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
-    const firstFocusable = panel?.querySelector<HTMLElement>(FOCUSABLE);
+    const target = initialFocusRef?.current;
+    const firstFocusable = target ?? panel?.querySelector<HTMLElement>(FOCUSABLE);
     (firstFocusable ?? panel)?.focus();
     return () => {
       triggerRef.current?.focus?.();
     };
-  }, [open]);
+  }, [open, initialFocusRef]);
 
   useEffect(() => {
     if (!open) return;
