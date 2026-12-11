@@ -90,7 +90,20 @@ export class MondChatTransport implements TransportPort {
       onError: (err) => this.events.onError?.(err),
     });
 
-    await this.connectOnce();
+    try {
+      await this.connectOnce();
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      // S3: Hard auth/frozen failures (401/403) fail fast; transient startup failures
+      // keep the transport active and enter exponential backoff reconnect!
+      if (error instanceof BizHttpError && (error.status === 401 || error.status === 403)) {
+        this.syncEngine.handleDisconnected(error.message);
+        throw error;
+      }
+      this.syncEngine.handleDisconnected(error.message);
+      this.events.onError?.(error);
+      this.scheduleReconnect(error);
+    }
   }
 
   async stop(): Promise<void> {
@@ -124,7 +137,11 @@ export class MondChatTransport implements TransportPort {
       codec: this.options.codec,
       onReady: () => {
         this.reconnectAttempt = 0;
-        void this.syncEngine?.handleReady();
+        if (this.syncEngine) {
+          this.syncEngine.handleReady().catch((err) => {
+            this.events.onError?.(err instanceof Error ? err : new Error(String(err)));
+          });
+        }
       },
       onMessageCreated: (msg) => this.syncEngine?.handleMessageCreated(msg),
       onConversationRead: (st) => this.syncEngine?.handleConversationRead(st),

@@ -39,6 +39,7 @@ export class CompanionService implements CompanionPort {
 
   private readonly backgroundLlmProvider?: (accountId: string) => BackgroundLlmPort | null;
   private readonly personaIdProvider?: (accountId: string) => string;
+  private readonly lastPrunedAt = new Map<string, number>();
 
   constructor(options: CompanionServiceOptions) {
     this.backgroundLlmProvider = options.backgroundLlmProvider;
@@ -152,6 +153,19 @@ export class CompanionService implements CompanionPort {
 
   async getMood(accountId: string): Promise<MoodSnapshot> {
     return this.mood.getSnapshot(accountId);
+  }
+
+  /**
+   * N5: Periodic maintenance enforcing 30-day raw JSONL retention (throttled to every 6h per account).
+   */
+  runPeriodicMaintenance(accountId: string, force = false): number {
+    const now = Date.now();
+    const prev = this.lastPrunedAt.get(accountId) ?? 0;
+    if (!force && now - prev < 6 * 3_600_000) {
+      return 0;
+    }
+    this.lastPrunedAt.set(accountId, now);
+    return this.memory.pruneAllConversations(accountId, 30);
   }
 
   shutdown(): void {

@@ -294,8 +294,12 @@ async function main(): Promise<void> {
           chunkPauseMs: 5,
         });
 
-        // Verify control API hides secret & humanizes errors
-        const accJson = await (await fetch(`${ctrl.url}/api/accounts`)).text();
+        // Verify control API hides secret, requires X-JK-Token on GET, & humanizes errors
+        const unauthRes = await fetch(`${ctrl.url}/api/accounts`);
+        assert.equal(unauthRes.status, 401);
+        const accJson = await (
+          await fetch(`${ctrl.url}/api/accounts`, { headers: { 'x-jk-token': ctrl.token } })
+        ).text();
         assert.equal(accJson.includes(mock.validAccountKey), false);
         assert.equal(humanizeError('HTTP 429 rate_limited')?.category, 'rate_limit');
         assert.equal(humanizeError('ACP process spawn failed ENOENT')?.category, 'acp');

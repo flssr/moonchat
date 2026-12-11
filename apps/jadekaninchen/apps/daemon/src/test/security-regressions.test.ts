@@ -73,7 +73,7 @@ describe('OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Gua
       });
       assert.equal(csrfNoToken.status, 403);
 
-      // 3. Same-origin POST missing X-JK-Token -> 403
+      // 3. Same-origin POST missing X-JK-Token -> 401
       const missingToken = await rawHttpRequest({
         port: addr.port,
         method: 'POST',
@@ -84,7 +84,54 @@ describe('OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Gua
         },
         body: JSON.stringify({ id: 'x', name: 'x', type: 'acp', command: 'echo', args: [] }),
       });
-      assert.equal(missingToken.status, 403);
+      assert.equal(missingToken.status, 401);
+
+      // 3b. S5: Unauthenticated GET /api/* (status/accounts/presets/logs/memory) MUST return 401!
+      for (const path of ['/api/status', '/api/accounts', '/api/presets', '/api/logs']) {
+        const unauthGet = await rawHttpRequest({
+          port: addr.port,
+          method: 'GET',
+          path,
+          headers: { host: `127.0.0.1:${addr.port}` },
+        });
+        assert.equal(unauthGet.status, 401, `Expected 401 for unauthenticated GET ${path}`);
+      }
+
+      // 3c. S5: GET / HTML MUST NOT embed controlToken!
+      const rootHtml = await rawHttpRequest({
+        port: addr.port,
+        method: 'GET',
+        path: '/',
+        headers: { host: `127.0.0.1:${addr.port}` },
+      });
+      assert.equal(rootHtml.status, 200);
+      assert.equal(rootHtml.body.includes(addr.token), false, 'GET / must NEVER leak controlToken in HTML');
+
+      // 3d. S5: GET /api/presets must mask plaintext apiKey
+      daemon.store.upsertPreset({
+        id: 'secret-llm',
+        name: 'Secret LLM',
+        type: 'direct-llm',
+        baseUrl: 'https://api.example.com/v1',
+        model: 'm1',
+        apiKey: 'sk-plaintext-must-not-leak',
+      });
+      const presetsAuthed = await rawHttpRequest({
+        port: addr.port,
+        method: 'GET',
+        path: '/api/presets',
+        headers: {
+          host: `127.0.0.1:${addr.port}`,
+          'x-jk-token': addr.token,
+        },
+      });
+      assert.equal(presetsAuthed.status, 200);
+      assert.equal(
+        presetsAuthed.body.includes('sk-plaintext-must-not-leak'),
+        false,
+        'GET /api/presets must not expose plaintext apiKey',
+      );
+      assert.ok(presetsAuthed.body.includes('"hasApiKey":true'));
 
       // 4. Valid token with foreign Origin -> STILL 403
       const foreignOriginWithToken = await rawHttpRequest({
@@ -121,13 +168,13 @@ describe('OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Gua
     }
   });
 
-  it('#4 eliminates inline onclick/onchange XSS vectors in Web Panel HTML', () => {
-    const html = renderWebPanelHtml('test-csrf-token-123');
+  it('#4 eliminates inline onclick/onchange XSS vectors in Web Panel HTML and embeds no token', () => {
+    const html = renderWebPanelHtml();
     assert.equal(/\bonclick\s*=/i.test(html), false, 'Inline onclick handler must not exist');
     assert.equal(/\bonchange\s*=/i.test(html), false, 'Inline onchange handler must not exist');
     assert.ok(html.includes('data-action="stop-acc"'));
     assert.ok(html.includes('data-action="del-preset"'));
-    assert.ok(html.includes('<meta name="jk-token" content="test-csrf-token-123" />'));
+    assert.ok(html.includes('id="authForm"'));
   });
 
   it('#5 verifies daemon process identity & start time before SIGTERM to prevent PID reuse kill', () => {

@@ -5,9 +5,11 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { WebSocketServer } from 'ws';
 import {
+  BizHttpError,
   BizRestClient,
   DispatchWsClient,
   loadWsCodec,
+  MondChatTransport,
   SyncEngine,
   type ChatMessage,
   type ConversationState,
@@ -229,11 +231,17 @@ describe('L1 Transport: SyncEngine state machine', () => {
 
     await engine.handleReady();
     assert.equal(engine.state, 'LIVE');
-    assert.deepEqual(delivered.map((m) => m.convSeq), ['1']);
+    // B2 + E: Cold-start message 1 (with no prior cursor) is tagged isBacklog=true!
+    assert.deepEqual(delivered.map((m) => `${m.convSeq}:${Boolean(m.isBacklog)}`), ['1:true']);
 
-    // Simulate disconnect for 40 minutes (> 30m threshold), during which seq 2 & 3 arrived.
+    // Simulate disconnect for 40 minutes (> 30m threshold), WITH failed reconnect attempts in between!
     engine.handleDisconnected('net-drop');
-    currentTime += 40 * 60 * 1000;
+    currentTime += 20 * 60 * 1000;
+    // B2: Repeated CONNECTING -> DISCONNECTED MUST NOT reset disconnectedAt!
+    engine.setConnecting();
+    engine.handleDisconnected('reconnect-fail-1');
+    currentTime += 20 * 60 * 1000;
+
     storeMsgs.push(
       { ...storeMsgs[0], messageId: 'm2', convSeq: '2', text: 'two' },
       { ...storeMsgs[0], messageId: 'm3', convSeq: '3', text: 'three' },
@@ -243,10 +251,337 @@ describe('L1 Transport: SyncEngine state machine', () => {
     await engine.handleReady();
     assert.equal(engine.state, 'LIVE');
     assert.deepEqual(delivered.map((m) => `${m.convSeq}:${Boolean(m.isBacklog)}`), [
-      '1:false',
+      '1:true',
       '2:true',
       '3:true',
     ]);
+  });
+
+  it('B1 does not deadlock in SYNCING when reconnect handleReady arrives while prior sync is in-flight', async () => {
+    let releaseFirst!: () => void;
+    let calls = 0;
+    const engine = new SyncEngine({
+      periodicSnapshotMs: 0,
+      dataSource: {
+        async getUnreadSnapshot() {
+          calls += 1;
+          if (calls === 1) {
+            await new Promise<void>((r) => {
+              releaseFirst = r;
+            });
+          }
+          return [];
+        },
+        async getHistory() {
+          return [];
+        },
+      },
+    });
+
+    const p1 = engine.handleReady();
+    // Disconnect and reconnect immediately while gen=1 snapshot is still pending!
+    engine.handleDisconnected('drop');
+    const p2 = engine.handleReady();
+    releaseFirst();
+    await Promise.all([p1, p2]);
+
+    assert.equal(engine.state, 'LIVE', 'Reconnect sync MUST complete and reach LIVE');
+    assert.equal(calls, 2);
+  });
+
+  it('A recovers cleanly from snapshot & history HTTP 503 without unhandled rejection', async () => {
+    let snapshotCalls = 0;
+    let historyCalls = 0;
+    const errors: string[] = [];
+
+    const engine = new SyncEngine({
+      periodicSnapshotMs: 0,
+      syncRetryDelayMs: 60,
+      dataSource: {
+        async getUnreadSnapshot() {
+          snapshotCalls += 1;
+          if (snapshotCalls === 1) {
+            throw new BizHttpError({ status: 503, path: '/unread-snapshot', message: '503 unavailable' });
+          }
+          return [
+            {
+              conversationId: 'c1',
+              conversationType: 'dm',
+              conversationRef: '200',
+              readSeq: '0',
+              latestSeq: '1',
+              unreadCount: 1,
+              latestMessage: null,
+            },
+          ];
+        },
+        async getHistory() {
+          historyCalls += 1;
+          if (historyCalls === 1) {
+            throw new BizHttpError({ status: 503, path: '/messages', message: '503 history error' });
+          }
+          return [
+            {
+              messageId: 'm1',
+              conversationId: 'c1',
+              convSeq: '1',
+              senderId: '200',
+              clientMessageId: null,
+              text: 'after 503',
+              sentAt: '2026-12-11T00:00:01Z',
+              unreadDelta: 1,
+              conversationType: 'dm',
+              conversationRef: '200',
+              replyTo: null,
+            },
+          ];
+        },
+      },
+      onError: (e) => errors.push(e.message),
+    });
+
+    // Must NOT reject even when snapshot & history throw 503!
+    await engine.handleReady();
+    // Wait for bounded retry timer to heal both 503s and reach LIVE.
+    const deadline = Date.now() + 3000;
+    while (engine.state !== 'LIVE' && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    assert.equal(engine.state, 'LIVE');
+    assert.ok(errors.length >= 2);
+  });
+
+  it('E uses snapshot.readSeq as cold-start baseline and B2 persists lastOnlineAt across restarts', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-sync-b2e-'));
+    const cursorsFile = path.join(tmpDir, 'sync-cursors.json');
+    try {
+      let nowMs = 10_000_000;
+      const historyAfterSeqs: string[] = [];
+      const delivered: ChatMessage[] = [];
+
+      const engine1 = new SyncEngine({
+        cursorsFile,
+        periodicSnapshotMs: 0,
+        backlogThresholdMs: 30 * 60 * 1000,
+        now: () => nowMs,
+        dataSource: {
+          async getUnreadSnapshot() {
+            return [
+              {
+                conversationId: 'c1',
+                conversationType: 'dm',
+                conversationRef: '200',
+                readSeq: '90',
+                latestSeq: '95',
+                unreadCount: 5,
+                latestMessage: null,
+              },
+            ];
+          },
+          async getHistory(_t, _r, q) {
+            historyAfterSeqs.push(String(q?.afterSeq ?? '0'));
+            const after = Number(q?.afterSeq ?? '0');
+            const out: ChatMessage[] = [];
+            for (let s = after + 1; s <= 95; s += 1) {
+              out.push({
+                messageId: `m${s}`,
+                conversationId: 'c1',
+                convSeq: String(s),
+                senderId: '200',
+                clientMessageId: null,
+                text: `msg-${s}`,
+                sentAt: new Date(nowMs).toISOString(),
+                unreadDelta: 1,
+                conversationType: 'dm',
+                conversationRef: '200',
+                replyTo: null,
+              });
+            }
+            return out;
+          },
+        },
+        onMessage: (m) => delivered.push(m),
+      });
+
+      await engine1.handleReady();
+      // E: Cold start MUST start from readSeq=90 (never fetch 1..90) and tag 91..95 as isBacklog=true!
+      assert.deepEqual(historyAfterSeqs, ['90']);
+      assert.deepEqual(delivered.map((m) => m.convSeq), ['91', '92', '93', '94', '95']);
+      assert.ok(delivered.every((m) => m.isBacklog === true));
+
+      // Simulate process restart 45 minutes later (> 30m threshold): seq 96 arrived while process was off!
+      nowMs += 45 * 60 * 1000;
+      const delivered2: ChatMessage[] = [];
+      const engine2 = new SyncEngine({
+        cursorsFile,
+        periodicSnapshotMs: 0,
+        backlogThresholdMs: 30 * 60 * 1000,
+        now: () => nowMs,
+        dataSource: {
+          async getUnreadSnapshot() {
+            return [
+              {
+                conversationId: 'c1',
+                conversationType: 'dm',
+                conversationRef: '200',
+                readSeq: '90',
+                latestSeq: '96',
+                unreadCount: 6,
+                latestMessage: null,
+              },
+            ];
+          },
+          async getHistory() {
+            return [
+              {
+                messageId: 'm96',
+                conversationId: 'c1',
+                convSeq: '96',
+                senderId: '200',
+                clientMessageId: null,
+                text: 'msg-96',
+                sentAt: new Date(nowMs).toISOString(),
+                unreadDelta: 1,
+                conversationType: 'dm',
+                conversationRef: '200',
+                replyTo: null,
+              },
+            ];
+          },
+        },
+        onMessage: (m) => delivered2.push(m),
+      });
+      await engine2.handleReady();
+      assert.equal(delivered2.length, 1);
+      assert.equal(delivered2[0].convSeq, '96');
+      assert.equal(delivered2[0].isBacklog, true, 'Restart after >30m downtime must tag recovered messages as backlog');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('S1 repairs multi-pass gaps exceeding per-pass page cap without silently skipping messages', async () => {
+    // Configure maxHistoryPagesPerConv=1 (50 msgs per pass) and create a 120-message gap (seq 1..120)
+    const delivered: string[] = [];
+    let hasSeeded = false;
+    const engine = new SyncEngine({
+      periodicSnapshotMs: 0,
+      maxHistoryPagesPerConv: 1,
+      dataSource: {
+        async getUnreadSnapshot() {
+          return [
+            {
+              conversationId: 'c1',
+              conversationType: 'dm',
+              conversationRef: '200',
+              readSeq: '0',
+              latestSeq: hasSeeded ? '120' : '0',
+              unreadCount: hasSeeded ? 120 : 0,
+              latestMessage: null,
+            },
+          ];
+        },
+        async getHistory(_t, _r, q) {
+          const after = Number(q?.afterSeq ?? '0');
+          const limit = q?.limit ?? 50;
+          const out: ChatMessage[] = [];
+          for (let s = after + 1; s <= Math.min(120, after + limit); s += 1) {
+            out.push({
+              messageId: `m${s}`,
+              conversationId: 'c1',
+              convSeq: String(s),
+              senderId: '200',
+              clientMessageId: null,
+              text: `m${s}`,
+              sentAt: '2026-12-11T00:00:01Z',
+              unreadDelta: 1,
+              conversationType: 'dm',
+              conversationRef: '200',
+              replyTo: null,
+            });
+          }
+          return out;
+        },
+      },
+      onMessage: (m) => delivered.push(m.convSeq),
+    });
+
+    // Seed baseline cursor at 0
+    await engine.handleReady();
+    assert.equal(engine.state, 'LIVE');
+
+    // Now simulate brief disconnect during which 120 messages (> 1-page 50-msg cap) arrived
+    engine.handleDisconnected('brief');
+    hasSeeded = true;
+    await engine.handleReady();
+
+    assert.equal(engine.state, 'LIVE');
+    assert.equal(delivered.length, 120, 'All 120 messages across 3 passes must be repaired with zero loss');
+    assert.equal(engine.getCursors()['dm:200'].lastAppliedSeq, '120');
+    assert.equal(engine.getCursors()['dm:200'].latestSeq, '120');
+  });
+
+  it('S3 schedules reconnect backoff on transient initial startup failure instead of dying permanently', async () => {
+    const codec = loadWsCodec();
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>((r) => wss.once('listening', r));
+    const port = (wss.address() as { port: number }).port;
+    wss.on('connection', (ws) => {
+      ws.on('message', (raw) => {
+        const frame = codec.decodeClientFrame(Buffer.from(raw as Buffer));
+        if (frame.authenticate) {
+          ws.send(codec.encodeServerFrame({ ready: { connectionId: 'c1', heartbeatIntervalMs: 10_000 } }));
+        }
+      });
+    });
+
+    let attempts = 0;
+    const states: SyncState[] = [];
+    const transport = new MondChatTransport({
+      apiBase: 'http://mock.local',
+      accountKey: 'key-1',
+      reconnectBaseMs: 60,
+      reconnectMaxMs: 120,
+      periodicSnapshotMs: 0,
+      fetchImpl: (async (url: string | URL) => {
+        const s = String(url);
+        if (s.endsWith('/api/sessions')) {
+          attempts += 1;
+          if (attempts === 1) {
+            throw new Error('ECONNREFUSED: backend booting');
+          }
+          return new Response(
+            JSON.stringify({
+              account_id: 100000001,
+              display_name: 'Bunny',
+              type: 'agent',
+              login_token: 'tok',
+              dispatch: { gateway_url: `ws://127.0.0.1:${port}/im`, credential: 'tok' },
+              expires_at: new Date(Date.now() + 3600_000).toISOString(),
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ conversations: [] }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    try {
+      // Must NOT throw on transient initial failure; must schedule backoff reconnect and reach LIVE!
+      await transport.start({
+        onStateChange: (s) => states.push(s),
+      });
+      const deadline = Date.now() + 3000;
+      while (transport.state !== 'LIVE' && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      assert.equal(transport.state, 'LIVE');
+      assert.ok(attempts >= 2);
+      assert.ok(states.includes('LIVE'));
+    } finally {
+      await transport.stop();
+      await new Promise<void>((r) => wss.close(() => r()));
+    }
   });
 
   it('triggers overflow callback when SYNC buffer exceeds maxBufferSize', async () => {

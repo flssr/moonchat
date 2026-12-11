@@ -3,11 +3,50 @@ import { execFile, execFileSync, type ChildProcess } from 'node:child_process';
 const FORBIDDEN_ENV_KEYS = new Set([
   'MONDCHAT_ACCOUNT_KEY',
   'JADEKANINCHEN_ACCOUNT_KEY',
+  'JADEKANINCHEN_LLM_API_KEY',
   'ONEBOT_ACCESS_TOKEN',
 ]);
 
 /**
- * Strips MondChat account keys and secret env vars before spawning an ACP agent process.
+ * Strict OS runtime allowlist passed from host env to ACP subprocesses.
+ * Prevents host LLM keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+ * `DEEPSEEK_API_KEY`, `JADEKANINCHEN_LLM_API_KEY`) and unrelated secrets from leaking
+ * into third-party ACP CLIs unless explicitly declared in that preset's own `preset.env`.
+ */
+const ALLOWED_HOST_ENV_KEYS = new Set([
+  'PATH',
+  'PATHEXT',
+  'SYSTEMROOT',
+  'COMSPEC',
+  'WINDIR',
+  'SYSTEMDRIVE',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'HOME',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'XDG_CONFIG_HOME',
+  'XDG_CACHE_HOME',
+  'XDG_DATA_HOME',
+  'LANG',
+  'LC_ALL',
+  'TZ',
+  'NODE_ENV',
+  'SSL_CERT_FILE',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'TERM',
+  'COLORTERM',
+]);
+
+/**
+ * Allowlists essential OS runtime env vars from `baseEnv` and merges preset-specific `extraEnv`,
+ * always stripping MondChat/Jadekaninchen platform secrets.
  */
 export function sanitizeChildEnv(
   baseEnv: NodeJS.ProcessEnv,
@@ -18,6 +57,9 @@ export function sanitizeChildEnv(
     if (value === undefined) continue;
     const upper = key.toUpperCase();
     if (FORBIDDEN_ENV_KEYS.has(upper) || upper.startsWith('JK_SECRET_')) {
+      continue;
+    }
+    if (!ALLOWED_HOST_ENV_KEYS.has(upper)) {
       continue;
     }
     result[key] = value;

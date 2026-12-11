@@ -148,6 +148,18 @@ describe('L2 GroupGate (mention/reply default + 3-turn circuit breaker)', () => 
     );
     assert.equal(gate.recordBotReply('10').tripped, false);
 
+    // Boundary mention check: "@BunnyRabbit" must NOT falsely trigger bot named "Bunny"!
+    assert.equal(
+      gate.evaluate(makeMsg({ conversationType: 'room', conversationRef: '10', text: '@BunnyRabbit 你好' })).allow,
+      false,
+    );
+    assert.equal(
+      gate.evaluate(makeMsg({ conversationType: 'room', conversationRef: '10', text: '@100999 你好' })).allow,
+      false,
+    );
+    // Note: those non-trigger normal messages reset streak above; re-trigger 3 times cleanly below.
+    gate.recordBotReply('10');
+
     assert.equal(
       gate.evaluate(
         makeMsg({
@@ -384,6 +396,121 @@ describe('L2 ConversationCoordinator (echo filter, debounce batching, serial loc
 
       assert.deepEqual(turns, ['first', 'second'], 'Queue must remain healthy after sendTyping throws');
       coordinator.stop();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('N1 preserves GroupGate circuit breaker across syncIdentity, S4 reuses idempotency key per turn, and S6 rejects instead of truncating', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-coord-s4s6n1-'));
+    try {
+      const sentClientIds: string[] = [];
+      let callCount = 0;
+
+      const transport = {
+        state: 'LIVE' as const,
+        accountId: '100',
+        displayName: '小',
+        async start() {},
+        async stop() {},
+        async sendMessage(_type, _ref, input) {
+          callCount += 1;
+          sentClientIds.push(input.clientMessageId ?? '');
+          return {
+            messageId: `m_${callCount}`,
+            conversationId: 'c1',
+            convSeq: String(callCount),
+            senderId: '100',
+            clientMessageId: input.clientMessageId ?? null,
+            text: input.text,
+            sentAt: new Date().toISOString(),
+            conversationType: 'dm' as const,
+            conversationRef: '200',
+            replyTo: null,
+          };
+        },
+        sendTyping() { return true; },
+        async markRead(type, ref, readSeq) {
+          return {
+            conversationId: 'c1',
+            conversationType: type,
+            conversationRef: ref,
+            readSeq,
+            latestSeq: readSeq,
+            unreadCount: 0,
+            latestMessage: null,
+          };
+        },
+        async getHistory() { return []; },
+        async getUnreadSnapshot() { return []; },
+        async getMyProfile() { return { accountId: '100', displayName: '小', avatar: null }; },
+        async getProfile(id) { return { accountId: id, displayName: 'U', avatar: null }; },
+        async listFriends() { return []; },
+        async listRooms() { return []; },
+        async getRoomInfo(id) { return { roomId: id, name: 'R', ownerAccountId: '1' }; },
+        async getRoomMembers() { return []; },
+        getCursors() { return {}; },
+      } satisfies TransportPort;
+
+      // S4: Calling sendMessage twice with identical text in same turn sends only once (deduped by idempotency key)
+      const runtime: ConversationRuntime = {
+        type: 'acp',
+        async runTurn(input) {
+          await input.tools.sendMessage({ text: '同一句话' });
+          await input.tools.sendMessage({ text: '同一句话' });
+          return { sentViaTool: true, sentCount: 1, silent: false, durationMs: 5 };
+        },
+        async resetConversation() {},
+        async shutdown() {},
+      };
+
+      // Exhausted limiter (cap=1) to verify S6 throws instead of silently truncating multi-chunk message!
+      const limiter = new OutboundRateLimiter({ accountPerMinute: 10, conversationPerMinute: 10 });
+      const coordinator = new ConversationCoordinator({
+        accountId: 'acc1',
+        homeDir: tmpDir,
+        transport,
+        runtime,
+        companion: new NoopCompanionService(tmpDir),
+        rateLimiter: limiter,
+        groupPolicy: { requireMentionOrReply: true, maxConsecutiveAutoReplies: 2 },
+        debounceMs: 10,
+        chunkPauseMs: 0,
+        rateLimitMaxWaitMs: 20,
+      });
+
+      // N1: trigger room reply, then call syncIdentity -> consecutiveAutoReplies MUST survive!
+      await coordinator.handleInboundMessage(
+        makeMsg({ conversationType: 'room', conversationRef: '88', text: '@小 嗨' }),
+      );
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(coordinator.getGroupGateState('88').consecutiveAutoReplies, 1);
+      coordinator.syncIdentity('100', '小');
+      assert.equal(coordinator.getGroupGateState('88').consecutiveAutoReplies, 1, 'syncIdentity must not wipe GroupGate');
+      // S4: identical retry within same turn sent only once!
+      assert.equal(sentClientIds.length, 1);
+
+      // S6: Exhaust conversation bucket and try sending a 2-chunk P0 message -> MUST reject, NOT silently truncate!
+      const tinyLimiter = new OutboundRateLimiter({ accountPerMinute: 1, conversationPerMinute: 1 });
+      const coord2 = new ConversationCoordinator({
+        accountId: 'acc1',
+        homeDir: tmpDir,
+        transport,
+        runtime,
+        companion: new NoopCompanionService(tmpDir),
+        rateLimiter: tinyLimiter,
+        groupPolicy: { requireMentionOrReply: true },
+        debounceMs: 10,
+        chunkPauseMs: 0,
+        rateLimitMaxWaitMs: 30,
+      });
+      const twoChunkText = '第一段内容。'.repeat(25) + '\n\n' + '第二段内容。'.repeat(25);
+      await assert.rejects(
+        () => coord2.sendOutbound('dm:200', twoChunkText, { priority: 'P0' }),
+        /Outbound rate limit exhausted/,
+      );
+      coordinator.stop();
+      coord2.stop();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

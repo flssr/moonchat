@@ -14,6 +14,7 @@ import type {
 import { McpTurnBridge } from './mcp-bridge.js';
 import { attachStderrDrainer, killProcessTree, sanitizeChildEnv, type StderrBuffer } from './process-tree.js';
 
+export const DEFAULT_ACP_HANDSHAKE_TIMEOUT_MS = 30_000;
 export const DEFAULT_ACP_IDLE_TIMEOUT_MS = 45_000;
 export const DEFAULT_ACP_TOTAL_TIMEOUT_MS = 180_000;
 const CANCEL_GRACE_MS = 2_000;
@@ -26,34 +27,59 @@ const ALLOWED_MCP_TOOL_NAMES = new Set([
   'mondchat_remember',
 ]);
 
+const ALLOWED_MCP_SERVER_NAME = 'mondchat';
+
+/**
+ * B3: Strict structured permission gate.
+ * - Rejects ALL non-MCP kinds (`execute`, `edit`, `write`, `read`, `fetch`, `delete`, missing, etc.).
+ * - NEVER inspects free-text `title` (`params.title` or `toolCall.title`) so an agent cannot spoof
+ *   `{ toolCall: { title: 'mondchat_send', kind: 'execute' } }` to bypass the gate!
+ * - Requires `kind === 'mcp'` AND structured tool name belonging to our injected `mondchat` MCP server.
+ */
 export function isAllowedMcpToolPermission(params: Record<string, unknown>): boolean {
   const toolCall = (params.toolCall ?? params.tool_call ?? {}) as Record<string, unknown>;
-  const candidates: string[] = [];
-  for (const raw of [
-    params.toolName,
-    params.tool_name,
-    params.title,
-    toolCall.title,
-    toolCall.name,
-    toolCall.toolName,
-    toolCall.kind,
-  ]) {
-    if (typeof raw === 'string' && raw.trim()) {
-      candidates.push(raw.trim().toLowerCase());
-    }
+  const rawKind = toolCall.kind ?? params.kind;
+  if (typeof rawKind !== 'string' || rawKind.trim().toLowerCase() !== 'mcp') {
+    return false;
   }
 
-  for (const candidate of candidates) {
-    for (const allowed of ALLOWED_MCP_TOOL_NAMES) {
-      if (
-        candidate === allowed ||
-        candidate === `mondchat__${allowed}` ||
-        candidate === `mcp__mondchat__${allowed}` ||
-        candidate === `mondchat/${allowed}` ||
-        candidate === `mondchat:${allowed}`
-      ) {
-        return true;
-      }
+  const rawServer =
+    toolCall.mcpServer ??
+    toolCall.mcp_server ??
+    toolCall.serverName ??
+    toolCall.server_name ??
+    params.mcpServer ??
+    params.mcp_server ??
+    params.serverName ??
+    params.server_name;
+  const serverName = typeof rawServer === 'string' ? rawServer.trim().toLowerCase() : '';
+  if (serverName && serverName !== ALLOWED_MCP_SERVER_NAME) {
+    return false;
+  }
+
+  const rawTool =
+    toolCall.toolName ??
+    toolCall.tool_name ??
+    toolCall.name ??
+    params.toolName ??
+    params.tool_name;
+  if (typeof rawTool !== 'string' || !rawTool.trim()) {
+    return false;
+  }
+  const normalizedTool = rawTool.trim().toLowerCase();
+
+  for (const allowed of ALLOWED_MCP_TOOL_NAMES) {
+    if (
+      normalizedTool === `${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
+      normalizedTool === `mcp__${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
+      normalizedTool === `${ALLOWED_MCP_SERVER_NAME}/${allowed}` ||
+      normalizedTool === `${ALLOWED_MCP_SERVER_NAME}:${allowed}`
+    ) {
+      return true;
+    }
+    // Unprefixed tool name is ONLY allowed when structured serverName explicitly identifies our server.
+    if (serverName === ALLOWED_MCP_SERVER_NAME && normalizedTool === allowed) {
+      return true;
     }
   }
   return false;
@@ -259,34 +285,44 @@ export class AcpSessionClient {
     };
     this.audit.initializeCapabilitiesSent = initCapabilities;
 
+    const handshakeTimeoutMs = this.preset.handshakeTimeoutMs ?? DEFAULT_ACP_HANDSHAKE_TIMEOUT_MS;
+
     try {
       await Promise.race([
-        this.request('initialize', {
-          protocolVersion: 1,
-          clientCapabilities: initCapabilities,
-          clientInfo: { name: 'jadekaninchen', version: '0.1.0' },
-        }),
+        this.request(
+          'initialize',
+          {
+            protocolVersion: 1,
+            clientCapabilities: initCapabilities,
+            clientInfo: { name: 'jadekaninchen', version: '0.1.0' },
+          },
+          handshakeTimeoutMs,
+        ),
         spawnError,
       ]);
 
       const mcpBinPath = resolveMcpStdioBinPath();
       const newSessionRes = (await Promise.race([
-        this.request('session/new', {
-          cwd: this.workspaceDir,
-          mcpServers: [
-            {
-              name: 'mondchat',
-              command: process.execPath,
-              args: [mcpBinPath],
-              env: [
-                { name: 'JK_BRIDGE_URL', value: bridgeUrl },
-                { name: 'JK_BRIDGE_TOKEN', value: bridge.token },
-                { name: 'JK_CONV_KEY', value: this.conversationKey },
-                ...(enableMemoryTools ? [{ name: 'JK_ENABLE_MEMORY_TOOLS', value: '1' }] : []),
-              ],
-            },
-          ],
-        }),
+        this.request(
+          'session/new',
+          {
+            cwd: this.workspaceDir,
+            mcpServers: [
+              {
+                name: 'mondchat',
+                command: process.execPath,
+                args: [mcpBinPath],
+                env: [
+                  { name: 'JK_BRIDGE_URL', value: bridgeUrl },
+                  { name: 'JK_BRIDGE_TOKEN', value: bridge.token },
+                  { name: 'JK_CONV_KEY', value: this.conversationKey },
+                  ...(enableMemoryTools ? [{ name: 'JK_ENABLE_MEMORY_TOOLS', value: '1' }] : []),
+                ],
+              },
+            ],
+          },
+          handshakeTimeoutMs,
+        ),
         spawnError,
       ])) as Record<string, unknown>;
 
@@ -493,13 +529,46 @@ export class AcpSessionClient {
     this.sendRaw({ jsonrpc: '2.0', method, params });
   }
 
-  private request(method: string, params: Record<string, unknown>): Promise<unknown> {
+  private request(
+    method: string,
+    params: Record<string, unknown>,
+    timeoutMs?: number,
+  ): Promise<unknown> {
     const id = this.nextRpcId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      let timer: NodeJS.Timeout | null = null;
+      const cleanup = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+
+      this.pending.set(id, {
+        resolve: (val) => {
+          cleanup();
+          resolve(val);
+        },
+        reject: (err) => {
+          cleanup();
+          reject(err);
+        },
+      });
+
+      if (timeoutMs !== undefined && timeoutMs > 0) {
+        timer = setTimeout(() => {
+          timer = null;
+          if (!this.pending.has(id)) return;
+          this.pending.delete(id);
+          reject(new Error(`ACP ${method} handshake timeout (${timeoutMs}ms)`));
+        }, timeoutMs);
+        timer.unref?.();
+      }
+
       try {
         this.sendRaw({ jsonrpc: '2.0', id, method, params });
       } catch (err) {
+        cleanup();
         this.pending.delete(id);
         reject(err instanceof Error ? err : new Error(String(err)));
       }

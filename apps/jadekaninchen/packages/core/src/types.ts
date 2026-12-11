@@ -290,6 +290,7 @@ export interface AcpPresetConfig {
   command: string;
   args: string[];
   env?: Record<string, string>;
+  handshakeTimeoutMs?: number;
   idleTimeoutMs?: number;
   totalTimeoutMs?: number;
   allowInBandFallback?: boolean;

@@ -151,30 +151,33 @@ export class ControlHttpServer {
         json(403, { error: 'Forbidden: cross-origin Referer rejected' });
         return;
       }
+    }
 
-      // 3. Per-daemon control token required on ALL state-changing routes (POST/PUT/DELETE/PATCH).
+    // S5: Require X-JK-Token on ALL `/api/*` endpoints (both GET and mutations) except `/api/health`.
+    if (pathname.startsWith('/api/') && pathname !== '/api/health') {
       const rawToken = req.headers['x-jk-token'];
       const providedToken = typeof rawToken === 'string' ? rawToken.trim() : '';
       if (!providedToken || !safeTokenEquals(providedToken, this.controlToken)) {
-        json(403, { error: 'Forbidden: missing or invalid X-JK-Token' });
+        json(401, { error: 'Unauthorized: missing or invalid X-JK-Token' });
         return;
       }
     }
 
     try {
-      // Minimal Web Panel
+      // Minimal Web Panel (S5: NEVER embeds controlToken into HTML response!)
       if (method === 'GET' && pathname === '/') {
         res.writeHead(200, {
           'content-type': 'text/html; charset=utf-8',
           'x-content-type-options': 'nosniff',
           'x-frame-options': 'DENY',
+          'cache-control': 'no-store',
         });
-        res.end(renderWebPanelHtml(this.controlToken));
+        res.end(renderWebPanelHtml());
         return;
       }
 
       if (method === 'GET' && pathname === '/api/health') {
-        json(200, { ok: true, pid: process.pid });
+        json(200, { ok: true });
         return;
       }
 
@@ -334,7 +337,15 @@ export class ControlHttpServer {
       }
 
       if (method === 'GET' && pathname === '/api/presets') {
-        json(200, { presets: this.store.listPresets() });
+        // S5: Never expose plaintext apiKey in presets response.
+        const safePresets = this.store.listPresets().map((p) => {
+          if (p.type === 'direct-llm') {
+            const { apiKey, ...rest } = p;
+            return { ...rest, hasApiKey: Boolean(apiKey?.trim()) };
+          }
+          return p;
+        });
+        json(200, { presets: safePresets });
         return;
       }
 

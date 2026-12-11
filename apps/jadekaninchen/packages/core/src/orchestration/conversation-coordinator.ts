@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { getAccountPaths } from '../storage/paths.js';
 import {
   makeConversationKey,
@@ -28,6 +28,7 @@ export interface ConversationCoordinatorOptions {
   debounceMs?: number;
   chunkPauseMs?: number;
   typingIntervalMs?: number;
+  rateLimitMaxWaitMs?: number;
   sleep?: (ms: number) => Promise<void>;
   onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
   onTurnError?: (convKey: ConversationKey, error: Error) => void;
@@ -66,6 +67,7 @@ export class ConversationCoordinator {
   private readonly debounceMs: number;
   private readonly chunkPauseMs: number;
   private readonly typingIntervalMs: number;
+  private readonly rateLimitMaxWaitMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
   private readonly onTurnError?: (convKey: ConversationKey, error: Error) => void;
@@ -97,6 +99,7 @@ export class ConversationCoordinator {
     this.debounceMs = options.debounceMs ?? 3000;
     this.chunkPauseMs = options.chunkPauseMs ?? 400;
     this.typingIntervalMs = options.typingIntervalMs ?? 1500;
+    this.rateLimitMaxWaitMs = options.rateLimitMaxWaitMs ?? 65_000;
     this.sleep = options.sleep ?? defaultSleep;
     this.onLog = options.onLog;
     this.onTurnError = options.onTurnError;
@@ -111,12 +114,12 @@ export class ConversationCoordinator {
 
   syncIdentity(selfAccountId: string, selfDisplayName: string): void {
     this.ownAccountIds.add(selfAccountId);
-    this.groupGate = new GroupGate({
-      policy: (this.groupGate as unknown as { policy: GroupPolicyConfig }).policy,
-      selfAccountId,
-      selfDisplayName,
-      ownAccountIds: this.ownAccountIds,
-    });
+    // N1: Update GroupGate in place without wiping consecutiveAutoReplies / cooldown state.
+    this.groupGate.updateIdentity(selfAccountId, selfDisplayName);
+  }
+
+  getGroupGateState(roomId: string): { consecutiveAutoReplies: number; cooldownUntil: number } {
+    return this.groupGate.getRoomState(roomId);
   }
 
   getStats() {
@@ -254,6 +257,8 @@ export class ConversationCoordinator {
       });
 
       const workspaceDir = getAccountPaths(this.homeDir, this.accountId).workspaceDirFor(convKey);
+      const turnId = randomUUID().slice(0, 12);
+      const sentInTurnKeys = new Map<string, string>();
 
       // STRICT RULE: Never retry runtime.runTurn (session/prompt) on failure or timeout!
       const result = await this.runtime.runTurn({
@@ -279,6 +284,8 @@ export class ConversationCoordinator {
             const res = await this.sendOutbound(convKey, input.text, {
               replyToMessageId: input.replyToMessageId,
               priority: 'P0',
+              turnId,
+              sentInTurnKeys,
             });
             sentInTurn += res.sentCount;
             return res;
@@ -434,7 +441,12 @@ export class ConversationCoordinator {
   async sendOutbound(
     convKey: ConversationKey,
     text: string,
-    options: { replyToMessageId?: string; priority?: OutboundPriority } = {},
+    options: {
+      replyToMessageId?: string;
+      priority?: OutboundPriority;
+      turnId?: string;
+      sentInTurnKeys?: Map<string, string>;
+    } = {},
   ): Promise<{ sentCount: number; messageIds: string[] }> {
     const chunks = splitOutboundText(text);
     if (chunks.length === 0) {
@@ -446,18 +458,42 @@ export class ConversationCoordinator {
     const messageIds: string[] = [];
 
     for (let i = 0; i < chunks.length; i += 1) {
-      const allowed = await this.rateLimiter.acquire(this.accountId, convKey, priority);
+      // S4: Deterministic idempotency key per (turnId, text, chunkIndex) so same-turn retries
+      // reuse `client_message_id` and skip already-succeeded identical chunks locally.
+      const clientMessageId = options.turnId
+        ? `jk_${createHash('sha256').update(`${options.turnId}:${text}:${i}`).digest('hex').slice(0, 24)}`
+        : `jk_${randomUUID()}`;
+
+      const prevSentId = options.sentInTurnKeys?.get(clientMessageId);
+      if (prevSentId) {
+        messageIds.push(prevSentId);
+        continue;
+      }
+
+      const allowed = await this.rateLimiter.acquire(
+        this.accountId,
+        convKey,
+        priority,
+        this.rateLimitMaxWaitMs,
+      );
       if (!allowed) {
-        this.log('warn', 'rate-limiter', `出站限流已拒绝消息发送 (${convKey}, priority=${priority})`);
-        break;
+        this.log('warn', 'rate-limiter', `出站限流已拒绝消息发送 (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length})`);
+        // S6: Never silently truncate a P0/P1 or mid-message multi-chunk reply!
+        if (priority === 'P2' && i === 0) {
+          return { sentCount: 0, messageIds: [] };
+        }
+        throw new Error(
+          `Outbound rate limit exhausted (${convKey}, priority=${priority}, sent ${i}/${chunks.length} chunks)`,
+        );
       }
 
       const sent = await this.transport.sendMessage(type, ref, {
         text: chunks[i],
-        clientMessageId: `jk_${randomUUID()}`,
+        clientMessageId,
         replyToMessageId: i === 0 ? options.replyToMessageId : undefined,
       });
 
+      options.sentInTurnKeys?.set(clientMessageId, sent.messageId);
       messageIds.push(sent.messageId);
       this.stats.outboundSent += 1;
 

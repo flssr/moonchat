@@ -222,8 +222,73 @@ describe('Phase 1: ProactiveEngine (quiet hours, 2-unanswered breaker, reminders
       // Quiet hours (23:30+08:00) -> 0 triggers!
       nowMs = Date.parse('2026-12-12T23:30:00+08:00');
       assert.equal(engine.evaluateAccount('acc1', true).length, 0);
+
+      // S2: Silent proactive evaluation marks reminder fired and applies backoff so it never loops every 60s!
+      nowMs = Date.parse('2026-12-13T10:00:00+08:00');
+      engine.recordUserActivity('acc1', 'dm:alice');
+      const rem = engine.addReminder('acc1', 'dm:alice', {
+        text: '测试提醒',
+        dueAt: new Date(nowMs + 5 * 60_000).toISOString(),
+      });
+      const due = engine.evaluateAccount('acc1', true);
+      assert.equal(due.length, 1);
+      assert.equal(due[0].kind, 'reminder');
+      // Agent chooses silence -> recordProactiveAttempt({ sent: false, reminderId })
+      engine.recordProactiveAttempt('acc1', 'dm:alice', { sent: false, reminderId: rem.id });
+      // 1 minute later -> MUST NOT re-fire!
+      nowMs += 60_000;
+      assert.equal(engine.evaluateAccount('acc1', true).length, 0);
+
+      // N13: Group reminder MUST be blocked by default when allowGroupProactive is false!
+      engine.recordUserActivity('acc1', 'room:88');
+      engine.addReminder('acc1', 'room:88', {
+        text: '群聊提醒不应绕过群门控',
+        dueAt: new Date(nowMs + 5 * 60_000).toISOString(),
+      });
+      const groupEval = engine.evaluateAccount('acc1', true).filter((t) => t.conversationKey === 'room:88');
+      assert.equal(groupEval.length, 0, 'Group reminder must respect group proactive policy (N13)');
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Phase 1 N4/N5 & Topic Overflow Dedup Regressions', () => {
+  it('N4 evicts deleted .md files from FTS5, N5 prunes >30d raw logs, and topic overflow removes duplicate lines from MEMORY.md', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p1-n4n5-'));
+    let nowMs = Date.parse('2026-12-11T10:00:00Z');
+    const mem = new MemoryService({ homeDir: tmp, now: () => nowMs });
+    try {
+      // N4: remember -> recall hits -> delete MEMORY.md on disk -> recall returns 0 hits!
+      mem.remember('acc1', 'dm:alice', '对方家里养了一只布偶猫叫团子');
+      assert.ok(mem.recall('acc1', 'dm:alice', '布偶猫').length >= 1);
+      const p = mem.getConvPaths('acc1', 'dm:alice');
+      fs.unlinkSync(p.memoryFile);
+      assert.equal(mem.recall('acc1', 'dm:alice', '布偶猫').length, 0, 'Deleted MEMORY.md must be evicted from FTS5');
+
+      // Topic overflow (>5 facts in same topic) spills to topics/japan.md AND removes originals from MEMORY.md!
+      for (let i = 1; i <= 6; i += 1) {
+        mem.remember('acc1', 'dm:bob', `日本旅行计划第${i}站去京都或大阪景点${i * 11}`, { topic: 'japan' });
+      }
+      const bobFiles = mem.readEditableFiles('acc1', 'dm:bob');
+      assert.ok(bobFiles.memoryMd.includes('→ topics/japan.md'));
+      assert.equal(bobFiles.memoryMd.includes('日本旅行计划第1站'), false, 'Spilled topic facts must not duplicate in MEMORY.md');
+      assert.ok(bobFiles.topics['japan.md']?.includes('日本旅行计划第6站'));
+
+      // N5: pruneAllConversations removes >30-day raw entries while keeping newest 12 tail lines
+      for (let i = 1; i <= 20; i += 1) {
+        const oldTs =
+          i <= 8
+            ? new Date(nowMs - 40 * 86_400_000).toISOString()
+            : new Date(nowMs - 1 * 86_400_000).toISOString();
+        mem.appendInbound('acc1', 'dm:alice', { ...makeMsg(i, `raw-${i}`), sentAt: oldTs });
+      }
+      const removed = mem.pruneAllConversations('acc1', 30);
+      assert.equal(removed, 8);
+      assert.equal(mem.readRawLines('acc1', 'dm:alice').length, 12);
+    } finally {
+      mem.closeAll();
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
     }
   });
 });

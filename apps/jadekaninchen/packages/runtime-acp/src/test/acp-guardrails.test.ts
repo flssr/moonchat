@@ -5,7 +5,12 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { TurnContext } from '@jadekaninchen/core';
-import { AcpAgentAdapter, McpTurnBridge } from '../index.js';
+import {
+  AcpAgentAdapter,
+  isAllowedMcpToolPermission,
+  McpTurnBridge,
+  sanitizeChildEnv,
+} from '../index.js';
 
 const MOCK_AGENT_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mock-acp-agent.js');
 
@@ -57,6 +62,9 @@ describe('L4 ACP Runtime Security Guardrails', () => {
     const sentMessages: Array<{ text: string; replyToMessageId?: string }> = [];
 
     process.env.MONDCHAT_ACCOUNT_KEY = 'SHOULD_NEVER_LEAK_TO_ACP';
+    process.env.JADEKANINCHEN_LLM_API_KEY = 'SHOULD_NEVER_LEAK_LLM_KEY';
+    process.env.GEMINI_API_KEY = 'SHOULD_NEVER_LEAK_GEMINI_KEY';
+    process.env.OPENAI_API_KEY = 'SHOULD_NEVER_LEAK_OPENAI_KEY';
     const adapter = new AcpAgentAdapter({
       preset: {
         id: 'mock-acp',
@@ -113,13 +121,17 @@ describe('L4 ACP Runtime Security Guardrails', () => {
       });
       // 2. isolated cwd has ONLY AGENTS.md
       assert.deepEqual(audit.cwdFiles, ['AGENTS.md']);
-      // 3. secret env stripped
+      // 3. secret & host LLM API keys stripped (C)
       assert.equal(audit.hasSecretEnv, false);
+      assert.equal(audit.hasLeakedLlmEnv, false);
       // 4. fs/read_text_file and terminal/create rejected with -32003
       assert.equal((audit.fsReadError as Record<string, unknown>)?.code, -32003);
       assert.equal((audit.terminalCreateError as Record<string, unknown>)?.code, -32003);
-      // 5. bash permission denied, mondchat_send allowed
+      // 5. bash & B3 spoofed-title execute permission denied, structured mondchat_send allowed
       assert.deepEqual(audit.bashPermissionOutcome, {
+        outcome: { outcome: 'selected', optionId: 'reject-1' },
+      });
+      assert.deepEqual(audit.spoofedTitlePermissionOutcome, {
         outcome: { outcome: 'selected', optionId: 'reject-1' },
       });
       assert.deepEqual(audit.mcpPermissionOutcome, {
@@ -131,6 +143,9 @@ describe('L4 ACP Runtime Security Guardrails', () => {
       assert.ok((result.stderrTail?.length ?? 0) > 0);
     } finally {
       delete process.env.MONDCHAT_ACCOUNT_KEY;
+      delete process.env.JADEKANINCHEN_LLM_API_KEY;
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.OPENAI_API_KEY;
       await adapter.shutdown();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -265,6 +280,102 @@ describe('L4 ACP Runtime Security Guardrails', () => {
       }
     } finally {
       await bridge.stop();
+    }
+  });
+
+  it('B3 rejects spoofed free-text title and non-mcp kinds; C allowlists child env', () => {
+    // B3: spoofed execute/edit/write or title-only mcp MUST be rejected
+    assert.equal(
+      isAllowedMcpToolPermission({ toolCall: { title: 'mondchat_send', kind: 'execute' } }),
+      false,
+    );
+    assert.equal(
+      isAllowedMcpToolPermission({ toolCall: { title: 'mondchat_send', kind: 'edit' } }),
+      false,
+    );
+    assert.equal(
+      isAllowedMcpToolPermission({ toolCall: { title: 'mondchat_send', kind: 'mcp' } }),
+      false,
+    );
+    assert.equal(
+      isAllowedMcpToolPermission({
+        toolCall: { kind: 'mcp', serverName: 'evil-mcp', name: 'mondchat_send' },
+      }),
+      false,
+    );
+    // Structured valid mondchat MCP calls allowed
+    assert.equal(
+      isAllowedMcpToolPermission({
+        toolCall: { kind: 'mcp', serverName: 'mondchat', name: 'mondchat_send' },
+      }),
+      true,
+    );
+    assert.equal(
+      isAllowedMcpToolPermission({
+        toolCall: { kind: 'mcp', name: 'mondchat__mondchat_unread' },
+      }),
+      true,
+    );
+
+    // C: sanitizeChildEnv strips host LLM keys & unknown secrets via allowlist
+    const env = sanitizeChildEnv(
+      {
+        PATH: '/usr/bin',
+        JADEKANINCHEN_LLM_API_KEY: 'sk-host',
+        GEMINI_API_KEY: 'gem-host',
+        OPENAI_API_KEY: 'oa-host',
+        MONDCHAT_ACCOUNT_KEY: 'mc-host',
+      },
+      { PRESET_CUSTOM_FLAG: '1', JADEKANINCHEN_LLM_API_KEY: 'blocked-even-in-extra' },
+    );
+    assert.equal(env.PATH, '/usr/bin');
+    assert.equal(env.PRESET_CUSTOM_FLAG, '1');
+    assert.equal(env.JADEKANINCHEN_LLM_API_KEY, undefined);
+    assert.equal(env.GEMINI_API_KEY, undefined);
+    assert.equal(env.OPENAI_API_KEY, undefined);
+    assert.equal(env.MONDCHAT_ACCOUNT_KEY, undefined);
+  });
+
+  it('B times out cleanly on unresponsive initialize handshake and kills child process without hanging', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-acp-hs-'));
+    const adapter = new AcpAgentAdapter({
+      preset: {
+        id: 'mock-acp-hs-hang',
+        name: 'Handshake Hang',
+        type: 'acp',
+        command: process.execPath,
+        args: [MOCK_AGENT_PATH],
+        env: { MOCK_ACP_MODE: 'handshake-hang' },
+        handshakeTimeoutMs: 400,
+        idleTimeoutMs: 1000,
+        totalTimeoutMs: 2000,
+      },
+    });
+    try {
+      const started = Date.now();
+      await assert.rejects(
+        () =>
+          adapter.runTurn({
+            accountId: 'acc1',
+            conversationKey: 'dm:200',
+            workspaceDir: path.join(tmpDir, 'ws'),
+            context: makeContext('hello'),
+            tools: {
+              getUnread: async () => ({
+                conversationKey: 'dm:200',
+                conversationType: 'dm',
+                conversationRef: '200',
+                messages: [],
+              }),
+              sendMessage: async () => ({ sentCount: 0, messageIds: [] }),
+            },
+          }),
+        /initialize handshake timeout/i,
+      );
+      assert.ok(Date.now() - started < 3000, 'Handshake timeout should settle promptly');
+    } finally {
+      await adapter.shutdown();
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 });
     }
   });
 });

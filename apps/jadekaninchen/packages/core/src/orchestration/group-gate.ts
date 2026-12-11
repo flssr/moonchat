@@ -32,9 +32,23 @@ export interface GroupGateOptions {
  * - Circuit breaker: after `maxConsecutiveAutoReplies` (default 3) consecutive bot replies in a
  *   room with no non-triggered human chat intervening, enters silent cooldown (`cooldownMs`).
  */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasBoundedMention(text: string, target: string): boolean {
+  const clean = target.trim();
+  if (!clean) return false;
+  const re = new RegExp(
+    `(?:^|[\\s,，。！？!?(\\[【])@${escapeRegExp(clean)}(?=$|[\\s,，。！？!?:：;；)\\]】])`,
+    'i',
+  );
+  return re.test(text);
+}
+
 export class GroupGate {
   private readonly policy: GroupPolicyConfig;
-  private readonly selfAccountId: string;
+  private selfAccountId: string;
   private selfDisplayName: string;
   private readonly ownAccountIds: Set<string>;
   private readonly now: () => number;
@@ -46,6 +60,14 @@ export class GroupGate {
     this.selfDisplayName = options.selfDisplayName ?? '';
     this.ownAccountIds = options.ownAccountIds ?? new Set();
     this.now = options.now ?? (() => Date.now());
+  }
+
+  /**
+   * N1: Updates identity in place WITHOUT clearing per-room circuit breaker state!
+   */
+  updateIdentity(selfAccountId: string, selfDisplayName: string): void {
+    this.selfAccountId = selfAccountId;
+    this.selfDisplayName = selfDisplayName;
   }
 
   updateSelfDisplayName(name: string): void {
@@ -64,11 +86,11 @@ export class GroupGate {
   private isMentioned(text: string): boolean {
     const raw = String(text ?? '');
     if (!raw) return false;
-    if (this.selfAccountId && raw.includes(`@${this.selfAccountId}`)) {
+    if (this.selfAccountId && hasBoundedMention(raw, this.selfAccountId)) {
       return true;
     }
     const name = this.selfDisplayName.trim();
-    if (name && raw.toLowerCase().includes(`@${name.toLowerCase()}`)) {
+    if (name && hasBoundedMention(raw, name)) {
       return true;
     }
     return false;

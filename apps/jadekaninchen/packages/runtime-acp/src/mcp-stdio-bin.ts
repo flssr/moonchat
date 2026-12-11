@@ -96,7 +96,8 @@ async function callBridge(tool: string, args: Record<string, unknown>): Promise<
       'x-jk-bridge-token': BRIDGE_TOKEN,
     },
     body: JSON.stringify({ tool, args }),
-    signal: AbortSignal.timeout(30_000),
+    // S4: Must exceed worst-case multi-chunk outbound wait + REST timeout (stays under 180s turn limit).
+    signal: AbortSignal.timeout(150_000),
   });
   const body = (await res.json()) as { ok?: boolean; result?: unknown; error?: string };
   if (!res.ok || !body.ok) {

@@ -87,7 +87,9 @@ async function main(): Promise<void> {
       },
     });
     const addr = await daemon.start();
-    console.log(`Jadekaninchen 已运行：${addr.url}（按 Ctrl+C 停止）`);
+    console.log(`Jadekaninchen 已运行：${addr.url}`);
+    console.log(`控制面访问链接（含令牌，请勿分享）：${addr.url}/?token=${addr.token}`);
+    console.log('按 Ctrl+C 停止守护进程。');
 
     const shutdown = async () => {
       console.log('\n正在优雅停止 Jadekaninchen（清理连接与 ACP 进程树）...');
@@ -138,9 +140,15 @@ async function main(): Promise<void> {
   }
 
   if (cmd === 'status') {
-    const { url } = getControlConnection(homeDir, flags);
+    const { url, token } = getControlConnection(homeDir, flags);
     try {
-      const res = await fetch(`${url}/api/status`, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(`${url}/api/status`, {
+        headers: token ? { 'x-jk-token': token } : {},
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data = (await res.json()) as {
         pid: number;
         uptimeSec: number;
@@ -173,13 +181,17 @@ async function main(): Promise<void> {
   if (cmd === 'logs') {
     const limit = typeof flags.limit === 'string' ? Number(flags.limit) : 50;
     const accountId = typeof flags.account === 'string' ? flags.account : undefined;
-    const { url } = getControlConnection(homeDir, flags);
+    const { url, token } = getControlConnection(homeDir, flags);
     try {
       const qs = new URLSearchParams({ limit: String(limit) });
       if (accountId) qs.set('accountId', accountId);
       const res = await fetch(`${url}/api/logs?${qs.toString()}`, {
+        headers: token ? { 'x-jk-token': token } : {},
         signal: AbortSignal.timeout(5000),
       });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data = (await res.json()) as {
         logs: Array<{ ts: string; level: string; scope: string; accountId?: string; message: string }>;
       };

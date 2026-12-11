@@ -36,6 +36,10 @@ export interface SyncEngineOptions {
   backlogThresholdMs?: number;
   periodicSnapshotMs?: number;
   maxHistoryPagesPerConv?: number;
+  /** Max recent messages fetched on cold-start when no cursor exists yet (all tagged isBacklog=true). */
+  coldStartTailLimit?: number;
+  /** Initial retry delay in ms if SYNC fails to converge (doubles up to 30s). */
+  syncRetryDelayMs?: number;
   now?: () => number;
   onStateChange?: (state: SyncState, detail?: string) => void;
   onMessage?: (message: ChatMessage) => void;
@@ -61,6 +65,8 @@ export class SyncEngine {
   private readonly backlogThresholdMs: number;
   private readonly periodicSnapshotMs: number;
   private readonly maxHistoryPagesPerConv: number;
+  private readonly coldStartTailLimit: number;
+  private readonly syncRetryDelayMs: number;
   private readonly now: () => number;
   private readonly callbacks: Pick<
     SyncEngineOptions,
@@ -74,12 +80,15 @@ export class SyncEngine {
 
   private _state: SyncState = 'DISCONNECTED';
   private cursors: SyncCursorMap = {};
+  private lastOnlineAtMs: number | null = null;
   private buffer: BufferedEvent[] = [];
   private syncInFlight: Promise<void> | null = null;
   private pendingResync = false;
   private generation = 0;
   private disconnectedAt: number | null = null;
   private periodicTimer: NodeJS.Timeout | null = null;
+  private syncRetryTimer: NodeJS.Timeout | null = null;
+  private syncRetryAttempt = 0;
   private lastMessageTimeBySender = new Map<string, number>();
 
   constructor(options: SyncEngineOptions) {
@@ -89,6 +98,8 @@ export class SyncEngine {
     this.backlogThresholdMs = options.backlogThresholdMs ?? 30 * 60 * 1000;
     this.periodicSnapshotMs = options.periodicSnapshotMs ?? 60_000;
     this.maxHistoryPagesPerConv = options.maxHistoryPagesPerConv ?? 20;
+    this.coldStartTailLimit = Math.max(0, options.coldStartTailLimit ?? 20);
+    this.syncRetryDelayMs = Math.max(50, options.syncRetryDelayMs ?? 2_000);
     this.now = options.now ?? (() => Date.now());
     this.callbacks = {
       onStateChange: options.onStateChange,
@@ -120,6 +131,8 @@ export class SyncEngine {
    */
   handleReady(): Promise<void> {
     this.generation += 1;
+    this.stopSyncRetryTimer();
+    this.syncRetryAttempt = 0;
     this.buffer = [];
     this.transition('READY');
     this.transition('SYNCING', 'initial-sync');
@@ -129,9 +142,15 @@ export class SyncEngine {
   handleDisconnected(reason?: string): void {
     this.generation += 1;
     this.stopPeriodicSnapshot();
+    this.stopSyncRetryTimer();
     this.buffer = [];
     this.pendingResync = false;
-    if (this._state !== 'DISCONNECTED') {
+    // B2: Only record the initial drop timestamp when leaving LIVE/SYNCING/READY;
+    // NEVER overwrite `disconnectedAt` on repeated CONNECTING -> DISCONNECTED reconnect failures!
+    if (
+      (this._state === 'LIVE' || this._state === 'SYNCING' || this._state === 'READY') &&
+      this.disconnectedAt === null
+    ) {
       this.disconnectedAt = this.now();
     }
     this.transition('DISCONNECTED', reason);
@@ -244,14 +263,50 @@ export class SyncEngine {
   }
 
   private triggerSync(gen: number): Promise<void> {
+    // B1: If an older generation's sync is still in flight, wait for it to unwind
+    // and guarantee the latest generation runs to completion (never drop a reconnect sync!).
     if (this.syncInFlight) {
       this.pendingResync = true;
-      return this.syncInFlight;
+      return this.syncInFlight.then(() => {
+        if (this._state === 'SYNCING' && gen === this.generation) {
+          return this.triggerSync(this.generation);
+        }
+      });
     }
-    this.syncInFlight = this.runSyncLoop(gen).finally(() => {
-      this.syncInFlight = null;
+
+    const run = this.runSyncLoop(gen).finally(() => {
+      if (this.syncInFlight === run) {
+        this.syncInFlight = null;
+      }
+      if (this._state === 'SYNCING' && (this.pendingResync || gen !== this.generation)) {
+        this.pendingResync = false;
+        void this.triggerSync(this.generation);
+      }
     });
-    return this.syncInFlight;
+    this.syncInFlight = run;
+    return run;
+  }
+
+  private scheduleSyncRetry(gen: number): void {
+    if (gen !== this.generation || this._state !== 'SYNCING' || this.syncRetryTimer) {
+      return;
+    }
+    const delay = Math.min(30_000, this.syncRetryDelayMs * Math.pow(2, this.syncRetryAttempt));
+    this.syncRetryAttempt += 1;
+    this.syncRetryTimer = setTimeout(() => {
+      this.syncRetryTimer = null;
+      if (gen === this.generation && this._state === 'SYNCING') {
+        void this.triggerSync(gen);
+      }
+    }, delay);
+    this.syncRetryTimer.unref?.();
+  }
+
+  private stopSyncRetryTimer(): void {
+    if (this.syncRetryTimer) {
+      clearTimeout(this.syncRetryTimer);
+      this.syncRetryTimer = null;
+    }
   }
 
   private async runSyncLoop(gen: number): Promise<void> {
@@ -264,10 +319,11 @@ export class SyncEngine {
 
       // Capture committed baseline (never advanced by buffered events).
       const baseline = this.getCursors();
+      const effectiveDisconnectedAt = this.disconnectedAt ?? this.lastOnlineAtMs;
       const disconnectDuration =
-        this.disconnectedAt !== null ? Math.max(0, this.now() - this.disconnectedAt) : 0;
+        effectiveDisconnectedAt !== null ? Math.max(0, this.now() - effectiveDisconnectedAt) : 0;
       const isLongDisconnect =
-        this.disconnectedAt !== null && disconnectDuration > this.backlogThresholdMs;
+        effectiveDisconnectedAt !== null && disconnectDuration > this.backlogThresholdMs;
 
       let snapshot: ConversationState[];
       try {
@@ -275,6 +331,8 @@ export class SyncEngine {
       } catch (err) {
         if (gen !== this.generation) return;
         this.callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+        // B1 + A: Never reject handleReady or stay stuck in SYNCING; schedule bounded retry.
+        this.scheduleSyncRetry(gen);
         return;
       }
 
@@ -283,55 +341,116 @@ export class SyncEngine {
       let needsRetry = false;
       const snapshotAt = new Date(this.now()).toISOString();
 
-      for (const state of snapshot) {
-        const key = makeConversationKey(state.conversationType, state.conversationRef);
-        const base = baseline[key];
-        if (base) {
-          // Monotonic check against committed baseline.
-          if (
-            seqBigInt(state.latestSeq) < seqBigInt(base.latestSeq) ||
-            seqBigInt(state.readSeq) < seqBigInt(base.lastReadSeq)
-          ) {
-            // Discard regressed conversation snapshot; preserve buffer and retry.
-            needsRetry = true;
-            continue;
+      try {
+        for (const state of snapshot) {
+          const key = makeConversationKey(state.conversationType, state.conversationRef);
+          const base = baseline[key];
+          if (base) {
+            // Monotonic check against committed baseline.
+            if (
+              seqBigInt(state.latestSeq) < seqBigInt(base.latestSeq) ||
+              seqBigInt(state.readSeq) < seqBigInt(base.lastReadSeq)
+            ) {
+              // Discard regressed conversation snapshot; preserve buffer and retry.
+              needsRetry = true;
+              continue;
+            }
           }
+
+          const isColdStart = !base;
+          const snapshotReadSeq = seqBigInt(state.readSeq);
+          // E: On cold-start without local cursor, use snapshot's readSeq as the baseline
+          // so already-read messages are NEVER fetched or replayed.
+          const prevApplied = base ? seqBigInt(base.lastAppliedSeq) : snapshotReadSeq;
+          const targetLatest = seqBigInt(state.latestSeq);
+          const pageBudgetMsgs = BigInt(this.maxHistoryPagesPerConv * 50);
+
+          // Repair missing messages if snapshot.latest_seq > local lastAppliedSeq.
+          let repairedThrough = prevApplied;
+          if (targetLatest > prevApplied) {
+            if (isColdStart) {
+              // B2 + E: Cold-start without cursor -> anchor at max(readSeq, latest - tailLimit),
+              // pull only recent unread tail tagged `isBacklog: true`, never replay full history.
+              if (this.coldStartTailLimit > 0) {
+                const tailFloor =
+                  targetLatest > BigInt(this.coldStartTailLimit)
+                    ? targetLatest - BigInt(this.coldStartTailLimit)
+                    : 0n;
+                const tailStart = tailFloor > snapshotReadSeq ? tailFloor : snapshotReadSeq;
+                await this.repairGap(
+                  gen,
+                  state.conversationType,
+                  state.conversationRef,
+                  tailStart,
+                  targetLatest,
+                  true,
+                );
+                if (gen !== this.generation) return;
+              }
+              repairedThrough = targetLatest;
+            } else if (isLongDisconnect && targetLatest - prevApplied > pageBudgetMsgs) {
+              // B2 + S1: Long disconnect with huge backlog (> 1000 msgs) -> pull recent tail as backlog
+              // and advance cleanly instead of silently dropping or spinning forever.
+              const tailStart =
+                this.coldStartTailLimit > 0 && targetLatest > BigInt(this.coldStartTailLimit)
+                  ? targetLatest - BigInt(this.coldStartTailLimit)
+                  : prevApplied;
+              await this.repairGap(
+                gen,
+                state.conversationType,
+                state.conversationRef,
+                tailStart,
+                targetLatest,
+                true,
+              );
+              if (gen !== this.generation) return;
+              repairedThrough = targetLatest;
+            } else {
+              repairedThrough = await this.repairGap(
+                gen,
+                state.conversationType,
+                state.conversationRef,
+                prevApplied,
+                targetLatest,
+                isLongDisconnect,
+              );
+              if (gen !== this.generation) return;
+            }
+          }
+
+          const finalApplied = repairedThrough > prevApplied ? repairedThrough : prevApplied;
+          // S1: NEVER advance latestSeq beyond finalApplied if repairGap hit the per-pass page cap!
+          const hitCapShortfall = finalApplied < targetLatest;
+          if (hitCapShortfall) {
+            needsRetry = true;
+          }
+          const committedLatest = hitCapShortfall ? finalApplied : targetLatest;
+          const committedRead =
+            snapshotReadSeq > committedLatest ? committedLatest : snapshotReadSeq;
+
+          this.cursors[key] = {
+            conversationId: state.conversationId,
+            conversationType: state.conversationType,
+            conversationRef: state.conversationRef,
+            lastAppliedSeq: finalApplied.toString(),
+            lastReadSeq: committedRead.toString(),
+            latestSeq: committedLatest.toString(),
+            unreadCount: state.unreadCount,
+            lastSnapshotAt: snapshotAt,
+          };
         }
-
-        const prevApplied = base ? seqBigInt(base.lastAppliedSeq) : 0n;
-        const targetLatest = seqBigInt(state.latestSeq);
-
-        // Repair missing messages if snapshot.latest_seq > local lastAppliedSeq.
-        let repairedThrough = prevApplied;
-        if (targetLatest > prevApplied) {
-          repairedThrough = await this.repairGap(
-            gen,
-            state.conversationType,
-            state.conversationRef,
-            prevApplied,
-            targetLatest,
-            isLongDisconnect,
-          );
-          if (gen !== this.generation) return;
-        }
-
-        const finalApplied = repairedThrough > prevApplied ? repairedThrough : prevApplied;
-        this.cursors[key] = {
-          conversationId: state.conversationId,
-          conversationType: state.conversationType,
-          conversationRef: state.conversationRef,
-          lastAppliedSeq: finalApplied.toString(),
-          lastReadSeq: state.readSeq,
-          latestSeq: state.latestSeq,
-          unreadCount: state.unreadCount,
-          lastSnapshotAt: snapshotAt,
-        };
+      } catch (err) {
+        if (gen !== this.generation) return;
+        this.callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+        // A: Catch repairGap/getHistory 503/network errors so daemon never dies on unhandledRejection.
+        this.scheduleSyncRetry(gen);
+        return;
       }
 
       this.saveCursors();
 
       if (needsRetry) {
-        // Keep buffer intact and re-run snapshot.
+        // Keep buffer intact and continue repairing/re-snapshotting.
         continue;
       }
 
@@ -362,13 +481,18 @@ export class SyncEngine {
 
       // All snapshots applied, buffer drained, zero unresolved gaps -> LIVE!
       this.disconnectedAt = null;
+      this.lastOnlineAtMs = this.now();
+      this.syncRetryAttempt = 0;
+      this.stopSyncRetryTimer();
+      this.saveCursors();
       this.transition('LIVE');
       this.startPeriodicSnapshot(gen);
       return;
     }
 
     if (gen === this.generation && this._state !== 'LIVE') {
-      this.callbacks.onError?.(new Error('SYNC failed to converge after max retries'));
+      this.callbacks.onError?.(new Error('SYNC failed to converge after max retries; scheduling retry'));
+      this.scheduleSyncRetry(gen);
     }
   }
 
@@ -454,6 +578,7 @@ export class SyncEngine {
         existing.lastAppliedSeq = message.convSeq;
       }
       existing.unreadCount = Math.max(0, existing.unreadCount + message.unreadDelta);
+      this.lastOnlineAtMs = this.now();
       this.saveCursors();
       this.callbacks.onMessage?.({ ...message, isBacklog });
       return 'applied';
@@ -535,14 +660,29 @@ export class SyncEngine {
 
   private loadCursors(): void {
     if (!this.cursorsFile) return;
-    const loaded = readJsonSafe<SyncCursorMap>(this.cursorsFile, {});
-    if (loaded && typeof loaded === 'object') {
-      this.cursors = loaded;
+    const loaded = readJsonSafe<Record<string, unknown>>(this.cursorsFile, {});
+    if (!loaded || typeof loaded !== 'object') return;
+    const meta = loaded.__meta as { lastOnlineAt?: string } | undefined;
+    if (meta?.lastOnlineAt) {
+      const parsed = Date.parse(meta.lastOnlineAt);
+      if (Number.isFinite(parsed)) {
+        this.lastOnlineAtMs = parsed;
+      }
     }
+    const clean: SyncCursorMap = {};
+    for (const [k, v] of Object.entries(loaded)) {
+      if (k === '__meta' || !v || typeof v !== 'object') continue;
+      clean[k] = v as SyncCursorRecord;
+    }
+    this.cursors = clean;
   }
 
   private saveCursors(): void {
     if (!this.cursorsFile) return;
-    writeJsonAtomic(this.cursorsFile, this.cursors);
+    const payload: Record<string, unknown> = { ...this.cursors };
+    if (this.lastOnlineAtMs !== null) {
+      payload.__meta = { lastOnlineAt: new Date(this.lastOnlineAtMs).toISOString() };
+    }
+    writeJsonAtomic(this.cursorsFile, payload);
   }
 }

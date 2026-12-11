@@ -20,6 +20,7 @@ export interface ConversationProactiveState {
   dailyDate: string;
   dailyCount: number;
   unansweredStreak: number;
+  silentStreak: number;
   backoffUntil: number;
   failureCount: number;
   lastActivityAt: number;
@@ -40,11 +41,15 @@ export interface ProactiveConfig {
   idleMinutes: number;
   /** Group silence proactive is OFF by default to prevent cold-group chatter. */
   allowGroupSilence: boolean;
+  /** Group proactive (including reminders) is OFF by default to respect group gating (N13). */
+  allowGroupProactive: boolean;
   maxPerHourPerConv: number;
   maxPerDayPerConv: number;
   accountMaxPerHour: number;
   /** Consecutive unanswered proactive turns before pausing silence triggers (default 2). */
   maxUnansweredStreak: number;
+  /** Consecutive silent proactive evaluations before pausing until user speaks again (default 3). */
+  maxSilentStreak: number;
   /** Optional UTC offset hours for quiet hours evaluation (default +8 Asia/Shanghai). */
   utcOffsetHours: number;
 }
@@ -54,10 +59,12 @@ export const DEFAULT_PROACTIVE_CONFIG: ProactiveConfig = {
   quietHours: '23:00-08:00',
   idleMinutes: 120,
   allowGroupSilence: false,
+  allowGroupProactive: false,
   maxPerHourPerConv: 1,
   maxPerDayPerConv: 3,
   accountMaxPerHour: 6,
   maxUnansweredStreak: 2,
+  maxSilentStreak: 3,
   utcOffsetHours: 8,
 };
 
@@ -97,6 +104,7 @@ export function isInQuietHours(quietHours: string, nowMs: number, utcOffsetHours
 }
 
 const FAILURE_BACKOFFS_MS = [15 * 60_000, 30 * 60_000, 60 * 60_000];
+const SILENCE_BACKOFFS_MS = [30 * 60_000, 60 * 60_000, 120 * 60_000];
 
 /**
  * Anti-spam Proactive Engine:
@@ -156,6 +164,7 @@ export class ProactiveEngine {
         dailyDate: today,
         dailyCount: 0,
         unansweredStreak: 0,
+        silentStreak: 0,
         backoffUntil: 0,
         failureCount: 0,
         lastActivityAt: nowMs,
@@ -164,6 +173,7 @@ export class ProactiveEngine {
       };
       state.conversations[convKey] = c;
     }
+    if (typeof c.silentStreak !== 'number') c.silentStreak = 0;
     if (c.dailyDate !== today) {
       c.dailyDate = today;
       c.dailyCount = 0;
@@ -181,6 +191,7 @@ export class ProactiveEngine {
     const c = this.ensureConv(state, convKey, nowMs);
     c.lastActivityAt = nowMs;
     c.unansweredStreak = 0;
+    c.silentStreak = 0;
     c.failureCount = 0;
     this.save(accountId, state);
   }
@@ -204,26 +215,51 @@ export class ProactiveEngine {
   }
 
   /**
+   * S2: Records EVERY completed proactive attempt (whether the agent sent a message OR chose silence).
+   * - `sent: true`: counts against quotas, increments `unansweredStreak`, marks reminder fired.
+   * - `sent: false`: marks reminder fired (never loops every 60s), increments `silentStreak`,
+   *   and applies exponential backoff (`30m -> 60m -> 120m`) until user speaks again.
+   */
+  recordProactiveAttempt(
+    accountId: string,
+    convKey: ConversationKey,
+    outcome: { sent: boolean; reminderId?: string },
+  ): void {
+    const nowMs = this.now();
+    const state = this.load(accountId);
+    const c = this.ensureConv(state, convKey, nowMs);
+
+    if (outcome.reminderId) {
+      const rem = c.reminders.find((r) => r.id === outcome.reminderId);
+      if (rem) rem.firedAt = new Date(nowMs).toISOString();
+    }
+
+    c.lastProactiveAt = nowMs;
+    c.failureCount = 0;
+
+    if (outcome.sent) {
+      state.accountHourlyLog = state.accountHourlyLog.filter((ts) => nowMs - ts < 3_600_000);
+      state.accountHourlyLog.push(nowMs);
+      c.hourlyLog.push(nowMs);
+      c.dailyCount += 1;
+      c.lastActivityAt = nowMs;
+      c.unansweredStreak += 1;
+      c.silentStreak = 0;
+    } else {
+      c.silentStreak += 1;
+      const delay =
+        SILENCE_BACKOFFS_MS[Math.min(c.silentStreak - 1, SILENCE_BACKOFFS_MS.length - 1)];
+      c.backoffUntil = nowMs + delay;
+    }
+
+    this.save(accountId, state);
+  }
+
+  /**
    * Call after a proactive message was actually delivered to increment quotas and unansweredStreak.
    */
   recordProactiveSent(accountId: string, convKey: ConversationKey, reminderId?: string): void {
-    const nowMs = this.now();
-    const state = this.load(accountId);
-    state.accountHourlyLog = state.accountHourlyLog.filter((ts) => nowMs - ts < 3_600_000);
-    state.accountHourlyLog.push(nowMs);
-
-    const c = this.ensureConv(state, convKey, nowMs);
-    c.hourlyLog.push(nowMs);
-    c.dailyCount += 1;
-    c.lastProactiveAt = nowMs;
-    c.lastActivityAt = nowMs;
-    c.unansweredStreak += 1;
-    c.failureCount = 0;
-    if (reminderId) {
-      const rem = c.reminders.find((r) => r.id === reminderId);
-      if (rem) rem.firedAt = new Date(nowMs).toISOString();
-    }
-    this.save(accountId, state);
+    this.recordProactiveAttempt(accountId, convKey, { sent: true, reminderId });
   }
 
   /**
@@ -272,6 +308,11 @@ export class ProactiveEngine {
       if (c.hourlyLog.length >= this.config.maxPerHourPerConv) continue;
       if (c.dailyCount >= this.config.maxPerDayPerConv) continue;
 
+      // N13: Enforce group proactive policy BEFORE due reminders so group reminders never bypass room gating!
+      if (type === 'room' && !this.config.allowGroupProactive && !this.config.allowGroupSilence) {
+        continue;
+      }
+
       // 1. Check due reminders (P1 priority, fires within 30 min ahead of dueAt)
       const dueReminder = c.reminders.find((r) => {
         if (r.firedAt) return false;
@@ -290,11 +331,14 @@ export class ProactiveEngine {
         continue;
       }
 
-      // 2. Silence trigger (DM only by default; paused when sad in group; paused after 2 unanswered proactives)
+      // 2. Silence trigger (DM only by default; paused when sad in group; paused after unanswered/silent caps)
       if (type === 'room' && (!this.config.allowGroupSilence || moodLevel === 'sad')) {
         continue;
       }
-      if (c.unansweredStreak >= this.config.maxUnansweredStreak) {
+      if (
+        c.unansweredStreak >= this.config.maxUnansweredStreak ||
+        c.silentStreak >= this.config.maxSilentStreak
+      ) {
         continue;
       }
 

@@ -24,9 +24,9 @@ node apps/daemon/dist/cli.js start
 # 或 pnpm run jk -- start
 ```
 
-打开浏览器访问 `http://127.0.0.1:17890`，首次启动会展示 3 步引导：
+打开 `jk start` 终端打印的带令牌链接（`http://127.0.0.1:17890/?token=...`，面板会自动存入 `sessionStorage` 并从地址栏移除），或访问 `http://127.0.0.1:17890` 后粘贴 `$JADEKANINCHEN_HOME/daemon.pid` 中的 `token` 解锁控制面。首次启动会展示 3 步引导：
 1. 填入 MondChat 归属者建号时获取的一次性 `account_key`（只写不回显，落盘到账号隔离目录的 `secrets.json`）。
-2. 选择 Agent 预设（内置 `opencode-acp`、`gemini-acp`、`direct-llm`）。
+2. 选择 Agent 预设（内置 `opencode-acp`、`gemini-acp`、`direct-llm`）。注意：为防止宿主环境变量中的第三方 API Key 意外泄漏，ACP 子进程采用环境变量白名单，对应 CLI 所需的 API Key 请显式写入该预设的 `env` 字段。
 3. 点击「创建并启动」，观察状态流转 `CONNECTING → READY → SYNCING → LIVE`。
 
 ### 方式 B：纯 CLI 配置与管理
@@ -64,14 +64,21 @@ $JADEKANINCHEN_HOME/
 ├─ config.json                     # 全局默认配置（端口、时区、防抖与分条停顿、积压阈值）
 ├─ accounts.json                   # 多账号配置清单（不含任何密钥）
 ├─ presets.json                    # Agent 预设清单（ACP / Direct-LLM）
-├─ daemon.pid                      # 运行时 PID 与控制面端口
+├─ daemon.pid                      # [0600] 运行时 PID、控制面端口与 256-bit 访问令牌
 ├─ daemon.log                      # 守护进程日志
-└─ accounts/<accountId>/           # 严格按账号物理隔离
+└─ accounts/<accountId>/           # 按账号分目录隔离
    ├─ secrets.json                 # [0600] 仅存 account_key 与可选 llmApiKey，永不进日志与 API
-   ├─ sync-cursors.json            # L1 每会话同步游标（lastAppliedSeq / lastReadSeq / latestSeq）
+   ├─ sync-cursors.json            # L1 每会话同步游标与 __meta.lastOnlineAt
+   ├─ mood.json                    # Phase 1 心情标量、toneTag、reason 与最近 20 条历史
+   ├─ proactive-state.json         # Phase 1 主动话题配额、unansweredStreak、silentStreak 与提醒
+   ├─ cost-usage.json              # Phase 1 CostGuard 按本地日期统计的后台 LLM 调用与费用
+   ├─ personas/<personaId>.md      # Phase 1 人格卡 Markdown（与心情解耦）
    ├─ memory/
-   │  └─ raw/<convKey>.jsonl       # 原话只追加日志（Phase 0 落盘，供 Phase 1 记忆系统消费）
-   └─ workspaces/<convKey>/        # ACP 独立隔离工作区 cwd，仅含该会话的 AGENTS.md
+   │  ├─ index.sqlite              # Phase 1 SQLite FTS5 派生可重建索引
+   │  ├─ self/MEMORY.md            # 账号公开自我设定（人工维护、跨会话只读）
+   │  ├─ raw/<convKey>.jsonl       # 原话只追加日志（自动按 30 天保留清理，保留最近 12 条）
+   │  └─ conversations/<convKey>/  # 单会话 summary.md / MEMORY.md / archive.md / topics/*.md
+   └─ workspaces/<convKey>/        # ACP 独立工作目录 cwd，仅含该会话的 AGENTS.md（上下文隔离；OS 级强隔离请配合专用系统用户/容器）
 ```
 
 ## 5. 常见错误提示说明

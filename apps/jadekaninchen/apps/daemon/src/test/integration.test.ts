@@ -71,7 +71,9 @@ describe('End-to-End Integration: Mock MondChat <-> Jadekaninchen Daemon <-> Moc
       daemon.store.updateAccount('bunny-e2e', { debounceMs: 80, chunkPauseMs: 5 });
 
       // Verify account_key is NEVER returned by GET /api/accounts or GET /api/status
-      const listRaw = await (await fetch(`${control.url}/api/accounts`)).text();
+      const listRaw = await (
+        await fetch(`${control.url}/api/accounts`, { headers: { 'x-jk-token': control.token } })
+      ).text();
       assert.equal(listRaw.includes(mockServer.validAccountKey), false, 'account_key leaked in API!');
 
       // Verify Web panel HTML serves cleanly
@@ -129,7 +131,9 @@ describe('End-to-End Integration: Mock MondChat <-> Jadekaninchen Daemon <-> Moc
       assert.ok(fs.existsSync(cursorsFile), 'Expected sync-cursors.json');
 
       // 7. Control API status reports LIVE & non-empty logs
-      const status = (await (await fetch(`${control.url}/api/status`)).json()) as {
+      const status = (await (
+        await fetch(`${control.url}/api/status`, { headers: { 'x-jk-token': control.token } })
+      ).json()) as {
         accounts: Array<{ id: string; runtime: { syncState: string; stats: { outboundSent: number } } }>;
       };
       assert.equal(status.accounts[0].runtime.syncState, 'LIVE');

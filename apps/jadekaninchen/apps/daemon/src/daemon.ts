@@ -136,6 +136,8 @@ export class JadekaninchenDaemon {
     if (!this.companion || this.stopped) return 0;
     let triggeredCount = 0;
     for (const acc of this.store.listAccounts()) {
+      // N5: Periodic 30-day raw JSONL retention maintenance (throttled every 6h).
+      this.companion.runPeriodicMaintenance(acc.id);
       if (!this.accountManager.isAccountLive(acc.id)) continue;
       const triggers = this.companion.proactive.evaluateAccount(acc.id, true);
       for (const t of triggers) {
@@ -146,8 +148,13 @@ export class JadekaninchenDaemon {
             promptHint: t.promptHint,
           });
           if (res.skippedBusy) continue;
+          // S2: Record EVERY completed attempt (both sent and silent!) so reminders mark fired
+          // and silent evaluations back off instead of re-running every 60s forever.
+          this.companion.proactive.recordProactiveAttempt(acc.id, t.conversationKey, {
+            sent: res.sentCount > 0,
+            reminderId: t.reminderId,
+          });
           if (res.sentCount > 0) {
-            this.companion.proactive.recordProactiveSent(acc.id, t.conversationKey, t.reminderId);
             triggeredCount += 1;
           }
         } catch (err) {

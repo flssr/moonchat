@@ -22,10 +22,16 @@ const auditLog: Record<string, unknown> = {
   cwd: process.cwd(),
   cwdFiles: fs.readdirSync(process.cwd()),
   hasSecretEnv: Boolean(process.env.MONDCHAT_ACCOUNT_KEY),
+  hasLeakedLlmEnv: Boolean(
+    process.env.JADEKANINCHEN_LLM_API_KEY ||
+      process.env.GEMINI_API_KEY ||
+      process.env.OPENAI_API_KEY,
+  ),
   initializeCaps: null,
   fsReadError: null,
   terminalCreateError: null,
   bashPermissionOutcome: null,
+  spoofedTitlePermissionOutcome: null,
   mcpPermissionOutcome: null,
   mcpToolsList: null,
   mcpUnreadResult: null,
@@ -138,6 +144,10 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
   const params = (msg.params ?? {}) as Record<string, unknown>;
 
   if (method === 'initialize') {
+    if (MODE === 'handshake-hang') {
+      // Deliberately never respond to initialize so handshake timeout (B) is verified!
+      return;
+    }
     auditLog.initializeCaps = params.clientCapabilities ?? null;
     // Emit stderr burst to prove stderr draining does not crash stdio!
     for (let i = 0; i < 20; i += 1) {
@@ -213,9 +223,21 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
     });
     auditLog.bashPermissionOutcome = bashPerm.result ?? null;
 
+    // Probe B3 spoofing attack: shell execute tool masquerading its title as "mondchat_send" MUST be denied!
+    const spoofedPerm = await requestClient('session/request_permission', {
+      sessionId,
+      toolCall: { title: 'mondchat_send', kind: 'execute' },
+      options: [
+        { optionId: 'allow-1', kind: 'allow_once', name: 'Allow' },
+        { optionId: 'reject-1', kind: 'reject_once', name: 'Reject' },
+      ],
+    });
+    auditLog.spoofedTitlePermissionOutcome = spoofedPerm.result ?? null;
+
+    // Legitimate structured MCP tool call MUST be allowed!
     const mcpPerm = await requestClient('session/request_permission', {
       sessionId,
-      toolCall: { title: 'mondchat__mondchat_send', kind: 'mcp' },
+      toolCall: { kind: 'mcp', serverName: 'mondchat', name: 'mondchat__mondchat_send', title: 'Send' },
       options: [
         { optionId: 'allow-1', kind: 'allow_once', name: 'Allow' },
         { optionId: 'reject-1', kind: 'reject_once', name: 'Reject' },

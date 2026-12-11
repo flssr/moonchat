@@ -110,19 +110,27 @@ describe('Phase 1 E2E: Standalone Direct-LLM Companion (Zero ACP CLI)', () => {
       assert.equal(mockMondChat.sentByAgent[0].text, '记住啦，你最爱吃草莓蛋糕！');
 
       // Verify Control API exposes mood (> 60 baseline!), memory, manual edit, recall, cost, proactive
-      const moodData = (await (await fetch(`${ctrl.url}/api/accounts/bunny-p1/mood`)).json()) as {
+      const authHeaders = { 'x-jk-token': ctrl.token };
+      const moodData = (await (
+        await fetch(`${ctrl.url}/api/accounts/bunny-p1/mood`, { headers: authHeaders })
+      ).json()) as {
         mood: { value: number; level: string };
       };
       assert.ok(moodData.mood.value > 60, `Expected mood > 60 after warm message, got ${moodData.mood.value}`);
 
       const recall1 = (await (
-        await fetch(`${ctrl.url}/api/accounts/bunny-p1/memory/${encodeURIComponent('dm:100000077')}/recall?q=${encodeURIComponent('草莓蛋糕')}`)
+        await fetch(
+          `${ctrl.url}/api/accounts/bunny-p1/memory/${encodeURIComponent('dm:100000077')}/recall?q=${encodeURIComponent('草莓蛋糕')}`,
+          { headers: authHeaders },
+        )
       ).json()) as { snippets: Array<{ text: string }> };
       assert.ok(recall1.snippets.some((s) => s.text.includes('草莓蛋糕')));
 
       // Edit MEMORY.md via Control API PUT -> immediately recalled via FTS5!
       const memBefore = (await (
-        await fetch(`${ctrl.url}/api/accounts/bunny-p1/memory/${encodeURIComponent('dm:100000077')}`)
+        await fetch(`${ctrl.url}/api/accounts/bunny-p1/memory/${encodeURIComponent('dm:100000077')}`, {
+          headers: authHeaders,
+        })
       ).json()) as { memoryMd: string };
       await fetch(`${ctrl.url}/api/accounts/bunny-p1/memory/${encodeURIComponent('dm:100000077')}`, {
         method: 'PUT',
@@ -130,13 +138,16 @@ describe('Phase 1 E2E: Standalone Direct-LLM Companion (Zero ACP CLI)', () => {
         body: JSON.stringify({ memoryMd: `${memBefore.memoryMd}\n- 周日早上九点去爬山\n` }),
       });
       const recall2 = (await (
-        await fetch(`${ctrl.url}/api/accounts/bunny-p1/memory/${encodeURIComponent('dm:100000077')}/recall?q=${encodeURIComponent('爬山')}`)
+        await fetch(
+          `${ctrl.url}/api/accounts/bunny-p1/memory/${encodeURIComponent('dm:100000077')}/recall?q=${encodeURIComponent('爬山')}`,
+          { headers: authHeaders },
+        )
       ).json()) as { snippets: Array<{ text: string }> };
       assert.ok(recall2.snippets.some((s) => s.text.includes('爬山')));
 
-      const costRes = await fetch(`${ctrl.url}/api/accounts/bunny-p1/cost`);
+      const costRes = await fetch(`${ctrl.url}/api/accounts/bunny-p1/cost`, { headers: authHeaders });
       assert.equal(costRes.status, 200);
-      const proactiveRes = await fetch(`${ctrl.url}/api/accounts/bunny-p1/proactive`);
+      const proactiveRes = await fetch(`${ctrl.url}/api/accounts/bunny-p1/proactive`, { headers: authHeaders });
       assert.equal(proactiveRes.status, 200);
     } finally {
       await daemon.stop();

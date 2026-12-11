@@ -1,23 +1,15 @@
-function escapeHtmlAttr(value: string): string {
-  return String(value ?? '').replace(/[&<>"']/g, (c) => {
-    switch (c) {
-      case '&': return '&amp;';
-      case '<': return '&lt;';
-      case '>': return '&gt;';
-      case '"': return '&quot;';
-      case "'": return '&#39;';
-      default: return c;
-    }
-  });
-}
-
-export function renderWebPanelHtml(controlToken = ''): string {
+/**
+ * Renders the minimal Web Panel HTML.
+ * S5: NEVER embeds `controlToken` in the HTML body; the user unlocks via the one-time
+ * `?token=...` URL printed by `jk start` (immediately stripped from URL bar and held in sessionStorage)
+ * or by pasting the token from `0600 daemon.pid`.
+ */
+export function renderWebPanelHtml(): string {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="jk-token" content="${escapeHtmlAttr(controlToken)}" />
   <title>Jadekaninchen 控制面板</title>
   <style>
     :root {
@@ -143,6 +135,18 @@ export function renderWebPanelHtml(controlToken = ''): string {
   </header>
 
   <main>
+    <section class="card onboarding" id="authCard" style="display:none">
+      <h2>输入控制面访问令牌（X-JK-Token）</h2>
+      <p class="muted" style="margin:0 0 10px">为防止本机其他用户或网页越权读取隐私与控制守护进程，所有 /api 接口均需令牌。请复制 <code>jk start</code> 终端输出中的令牌或 <code>daemon.pid</code> 内的 <code>token</code> 字段。</p>
+      <form id="authForm" class="form-grid">
+        <label>控制令牌
+          <input name="token" type="password" placeholder="粘贴 X-JK-Token" required />
+        </label>
+        <div><button type="submit">解锁面板</button></div>
+      </form>
+      <div class="toast" id="authToast"></div>
+    </section>
+
     <section class="card onboarding" id="onboardingCard" style="display:none">
       <h2>首次启动引导（3 步接入 MondChat）</h2>
       <div class="steps">
@@ -235,19 +239,45 @@ export function renderWebPanelHtml(controlToken = ''): string {
   </main>
 
   <script>
-    const JK_TOKEN = (document.querySelector('meta[name="jk-token"]') || {}).content || '';
+    function bootstrapToken() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlTok = (params.get('token') || '').trim();
+        if (urlTok) {
+          sessionStorage.setItem('jk_control_token', urlTok);
+          params.delete('token');
+          const clean = window.location.pathname + (params.toString() ? '?' + params.toString() : '');
+          window.history.replaceState({}, '', clean);
+          return urlTok;
+        }
+        return (sessionStorage.getItem('jk_control_token') || '').trim();
+      } catch {
+        return '';
+      }
+    }
+
+    let JK_TOKEN = bootstrapToken();
+
+    function setToken(next) {
+      JK_TOKEN = String(next || '').trim();
+      try { sessionStorage.setItem('jk_control_token', JK_TOKEN); } catch {}
+    }
 
     async function api(path, init = {}) {
       const res = await fetch(path, {
         headers: {
           'content-type': 'application/json',
-          'x-jk-token': JK_TOKEN,
+          ...(JK_TOKEN ? { 'x-jk-token': JK_TOKEN } : {}),
           ...(init.headers || {}),
         },
         ...init,
       });
+      if (res.status === 401) {
+        document.getElementById('authCard').style.display = 'block';
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.human?.title ? (data.human.title + '：' + data.human.suggestion) : (data.error || ('HTTP ' + res.status)));
+      document.getElementById('authCard').style.display = 'none';
       return data;
     }
 
@@ -415,6 +445,18 @@ export function renderWebPanelHtml(controlToken = ''): string {
     async function refreshAll() {
       await Promise.all([refreshStatus(), refreshPresets(), refreshLogs()]);
     }
+
+    document.getElementById('authForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      setToken(fd.get('token'));
+      try {
+        await refreshAll();
+        document.getElementById('authToast').textContent = '';
+      } catch (err) {
+        document.getElementById('authToast').textContent = '令牌无效：' + err.message;
+      }
+    });
 
     document.getElementById('refreshAllBtn').addEventListener('click', () => void refreshAll());
     document.getElementById('refreshLogsBtn').addEventListener('click', () => void refreshLogs());

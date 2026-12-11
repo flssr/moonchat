@@ -207,6 +207,14 @@ export class SqliteMemoryIndex {
     db.prepare('DELETE FROM indexed_files WHERE file_path = ?').run(filePath);
   }
 
+  listIndexedFiles(conversationKey: ConversationKey | '__self__'): string[] {
+    const db = this.ensureOpen();
+    const rows = db
+      .prepare('SELECT file_path FROM indexed_files WHERE conversation_key = ?')
+      .all(conversationKey);
+    return rows.map((r) => String(r.file_path ?? '')).filter(Boolean);
+  }
+
   /**
    * Searches strictly within `conversationKey` (plus optional read-only `__self__` facts).
    * Guarantees ZERO cross-conversation leakage!

@@ -289,19 +289,37 @@ export class MemoryService {
   }
 
   /**
+   * N5: Prunes >30-day raw JSONL records across all conversations of an account.
+   */
+  pruneAllConversations(accountId: string, retentionDays = 30): number {
+    let totalRemoved = 0;
+    for (const convKey of this.listConversations(accountId)) {
+      totalRemoved += this.pruneRawHistory(accountId, convKey as ConversationKey, retentionDays);
+    }
+    return totalRemoved;
+  }
+
+  /**
    * Synchronizes FTS5 derived index with Markdown truth for `convKey` (+ `self/MEMORY.md`).
-   * Automatically picks up manual human edits to `MEMORY.md` or `topics/*.md`!
+   * Automatically picks up manual edits AND deletes (N4) to `MEMORY.md`, `topics/*.md`, and `self/MEMORY.md`!
    */
   syncIndexForConversation(accountId: string, convKey: ConversationKey): void {
     const idx = this.getIndex(accountId);
     const p = this.getConvPaths(accountId, convKey);
+    const liveConvFiles = new Set<string>();
 
     const indexMarkdownFile = (
       filePath: string,
       targetKey: ConversationKey | '__self__',
       sourceKind: 'memory' | 'topic' | 'self',
     ) => {
-      if (!fs.existsSync(filePath)) return;
+      if (!fs.existsSync(filePath)) {
+        idx.removeFile(filePath);
+        return;
+      }
+      if (targetKey !== '__self__') {
+        liveConvFiles.add(filePath);
+      }
       const stat = fs.statSync(filePath);
       if (!idx.needsReindex(filePath, stat.mtimeMs)) return;
       const content = fs.readFileSync(filePath, 'utf8');
@@ -325,6 +343,13 @@ export class MemoryService {
       for (const file of fs.readdirSync(p.topicsDir)) {
         if (!file.endsWith('.md')) continue;
         indexMarkdownFile(path.join(p.topicsDir, file), convKey, 'topic');
+      }
+    }
+
+    // N4: Evict any previously indexed files for this conversation that were deleted from disk.
+    for (const indexedPath of idx.listIndexedFiles(convKey)) {
+      if (!liveConvFiles.has(indexedPath)) {
+        idx.removeFile(indexedPath);
       }
     }
   }
@@ -642,6 +667,8 @@ export class MemoryService {
       }
 
       this.syncIndexForConversation(accountId, convKey);
+      // N5: Prune >30d raw history when compacting so raw JSONL respects 30-day retention.
+      this.pruneRawHistory(accountId, convKey, 30);
       return { compacted: true, mode, factsAdded: newFactLines.length, throughSeq: maxSeq };
     } finally {
       this.compactingKeys.delete(lockKey);
@@ -688,7 +715,9 @@ export class MemoryService {
       }
     }
 
-    // Topic overflow: if > 5 facts share a topic, spill to `topics/<slug>.md` and leave pointer in MEMORY.md.
+    // Topic overflow: if > 5 facts share a topic, spill to `topics/<slug>.md`,
+    // remove spilled lines from MEMORY.md (preventing duplicate lines & duplicate FTS hits),
+    // and leave ONLY a `→ topics/<slug>.md` pointer in MEMORY.md.
     const countsByTopic = new Map<string, MemoryFactLine[]>();
     for (const f of existing) {
       if (!f.topic) continue;
@@ -696,13 +725,20 @@ export class MemoryService {
       arr.push(f);
       countsByTopic.set(f.topic, arr);
     }
+    const spilledTopics = new Set<string>();
     for (const [slug, group] of countsByTopic.entries()) {
       if (group.length > 5) {
+        spilledTopics.add(slug);
         const list = topicAdditions.get(slug) ?? [];
         list.push(...group);
         topicAdditions.set(slug, list);
       }
     }
+
+    const remainingInMemory =
+      spilledTopics.size > 0
+        ? existing.filter((f) => !f.topic || !spilledTopics.has(f.topic))
+        : existing;
 
     for (const [slug, factsForTopic] of topicAdditions.entries()) {
       const topicFile = path.join(p.topicsDir, `${slug}.md`);
@@ -719,17 +755,22 @@ export class MemoryService {
     }
 
     // Clamp MEMORY.md to MAX_MEMORY_LINES (80), archiving lowest-importance oldest overflow lines.
-    if (existing.length > MAX_MEMORY_LINES) {
-      const sortedKeep = [...existing].sort(
+    if (remainingInMemory.length > MAX_MEMORY_LINES) {
+      const sortedKeep = [...remainingInMemory].sort(
         (a, b) => b.importance - a.importance || b.date.localeCompare(a.date),
       );
       const overflow = sortedKeep.slice(MAX_MEMORY_LINES);
       archived.push(...overflow);
       const keepSet = new Set(sortedKeep.slice(0, MAX_MEMORY_LINES));
-      const next = existing.filter((f) => keepSet.has(f));
+      const next = remainingInMemory.filter((f) => keepSet.has(f));
       this.writeMemoryFile(p.memoryFile, path.basename(p.dir), next, [...topicAdditions.keys()]);
     } else {
-      this.writeMemoryFile(p.memoryFile, path.basename(p.dir), existing, [...topicAdditions.keys()]);
+      this.writeMemoryFile(
+        p.memoryFile,
+        path.basename(p.dir),
+        remainingInMemory,
+        [...topicAdditions.keys()],
+      );
     }
 
     if (archived.length > 0) {
