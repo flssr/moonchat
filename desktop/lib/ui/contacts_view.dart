@@ -89,10 +89,11 @@ class _ContactsViewState extends State<ContactsView> {
     }
   }
 
-  /// 选中好友时清掉上一次“没搜到”的空态。
+  /// 选中好友时清掉上一次“没搜到”的空态；再点同一好友收起资料，回到问候。
   void _selectFriend(int accountId) {
+    final bool same = _selectedId == accountId;
     setState(() => _lookupMissing = false);
-    widget.state.setSelectedContact(accountId);
+    widget.state.setSelectedContact(same ? null : accountId);
   }
 
   /// 添加好友：按短号/账号 ID 查人；已是好友直接给「发消息」，否则发好友申请。
