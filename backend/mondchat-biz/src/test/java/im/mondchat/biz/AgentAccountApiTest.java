@@ -76,6 +76,26 @@ class AgentAccountApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 每个真人最多四个agent() throws Exception {
+        Caller me = newCaller();
+        for (int i = 0; i < 4; i++) {
+            newAgent(me, "助手" + i);
+        }
+
+        mockMvc.perform(post("/api/agent-accounts")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"display_name":"第五个"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("agent_limit_reached"));
+
+        assertThat(jdbc.queryForObject("select count(*) from account where owner_account_id = ?", Long.class,
+                me.accountId())).isEqualTo(4);
+    }
+
+    @Test
     void 建agent会等待账号行锁释放() throws Exception {
         Caller me = newCaller();
         ExecutorService pool = Executors.newSingleThreadExecutor();
