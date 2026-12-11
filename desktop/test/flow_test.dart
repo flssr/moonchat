@@ -1973,6 +1973,26 @@ void main() {
     state.dispose();
   });
 
+  testWidgets('联系人再点同一个好友：收起右侧资料，回到问候', (WidgetTester tester) async {
+    final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
+    final AppState state = await _loggedIn();
+    await tester.pumpWidget(_shell(state));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('联系人'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('小助手').first);
+    await tester.pumpAndSettle();
+    expect(state.selectedContactId, 2);
+    expect(find.text(greeting), findsNothing);
+
+    await tester.tap(find.text('小助手').first);
+    await tester.pumpAndSettle();
+    expect(state.selectedContactId, isNull);
+    expect(find.text(greeting), findsOneWidget);
+    state.dispose();
+  });
+
   testWidgets('再点一次当前会话行：收起会话，回到问候页', (WidgetTester tester) async {
     final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
     final AppState state = await _loggedIn();
