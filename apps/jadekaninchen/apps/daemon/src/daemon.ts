@@ -242,7 +242,9 @@ export class JadekaninchenDaemon {
     this.accountManager.log({
       level: 'info',
       scope: 'daemon',
-      message: `Jadekaninchen 守护进程已启动，控制面板: ${addr.url}`,
+      message: this.omitTokenFromPidFile
+        ? `Jadekaninchen 后台服务已启动（v${this.version}）`
+        : `Jadekaninchen 守护进程已启动，控制面板: ${addr.url}`,
     });
 
     if (this.autoStartAccounts) {

@@ -220,7 +220,6 @@ export interface DesktopAppMeta {
   autoLaunch: boolean;
   autoLaunchSupported: boolean;
   packaged: boolean;
-  protocol?: string;
 }
 
 export type UpdateCheckResult =

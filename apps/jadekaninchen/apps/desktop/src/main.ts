@@ -9,21 +9,21 @@ import {
   ipcMain,
   Menu,
   nativeImage,
-  protocol,
+  session,
   shell,
   Tray,
 } from 'electron';
 import {
   acquireSingleInstance,
+  attachNavigationGuards,
   focusMainWindow,
   handleWindowCloseToTray,
-  resolveProtocolStaticFile,
+  installLoopbackTokenInjector,
   startDaemonWithRecovery,
   TRAY_MENU_LABELS,
   type ClosePromptChoice,
   type StartupErrorChoice,
 } from './app-lifecycle.js';
-import type { DesktopControlClient } from './control-client.js';
 import {
   DaemonLaunchError,
   DaemonLauncher,
@@ -34,39 +34,6 @@ import { checkForUpdates } from './updater.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PRELOAD_CJS = path.resolve(__dirname, './preload.cjs');
-export const APP_PROTOCOL_SCHEME = 'jk-app';
-export const APP_ENTRY_URL = `${APP_PROTOCOL_SCHEME}://app/`;
-
-// Register privileged custom protocol BEFORE app.whenReady so the renderer runs on `jk-app://app/`
-// and never sees `127.0.0.1`, ephemeral ports, or `X-JK-Token`.
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: APP_PROTOCOL_SCHEME,
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      corsEnabled: true,
-    },
-  },
-]);
-
-const PROTOCOL_MIME_TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.mjs': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.txt': 'text/plain; charset=utf-8',
-};
 
 function readShellPackageVersion(): string {
   try {
@@ -83,7 +50,6 @@ function resolveRuntimeAssets() {
   if (app.isPackaged) {
     const res = process.resourcesPath;
     return {
-      rendererHtml: path.join(res, 'web', 'index.html'),
       daemonCliPath: path.join(res, 'daemon', 'dist', 'cli.js'),
       wsProtoPath: path.join(res, 'proto', 'ws.proto'),
       webDistDir: path.join(res, 'web'),
@@ -91,7 +57,6 @@ function resolveRuntimeAssets() {
     };
   }
   return {
-    rendererHtml: path.resolve(__dirname, '../../web/dist/index.html'),
     daemonCliPath: path.resolve(__dirname, '../../daemon/dist/cli.js'),
     wsProtoPath: undefined,
     webDistDir: path.resolve(__dirname, '../../web/dist'),
@@ -111,8 +76,7 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let closePromptInFlight = false;
 let shutdownCompleted = false;
-let protocolRegistered = false;
-let controlClient: DesktopControlClient | null = null;
+let activeOrigin = '';
 let launcher: DaemonLauncher | null = null;
 let recoveryDialogOpen = false;
 
@@ -135,64 +99,18 @@ function loadAppIcon(iconPath: string) {
   );
 }
 
-function registerAppProtocol(webDistDir: string): void {
-  if (protocolRegistered) return;
-  protocolRegistered = true;
-
-  protocol.handle(APP_PROTOCOL_SCHEME, async (request) => {
-    const reqUrl = new URL(request.url);
-    // Proxy /api/* through main process to ephemeral loopback daemon with in-memory X-JK-Token.
-    if (reqUrl.pathname === '/api' || reqUrl.pathname.startsWith('/api/')) {
-      if (!launcher || !launcher.controlUrl) {
-        return new Response(JSON.stringify({ error: 'Daemon is not ready' }), {
-          status: 503,
-          headers: { 'content-type': 'application/json; charset=utf-8' },
-        });
-      }
-      const targetUrl = `${launcher.controlUrl}${reqUrl.pathname}${reqUrl.search}`;
-      const headers = new Headers();
-      const contentType = request.headers.get('content-type');
-      if (contentType) headers.set('content-type', contentType);
-      if (launcher.controlToken) {
-        headers.set('x-jk-token', launcher.controlToken);
-      }
-      const hasBody = !['GET', 'HEAD'].includes(request.method.toUpperCase());
-      const upstream = await fetch(targetUrl, {
-        method: request.method,
-        headers,
-        body: hasBody ? await request.arrayBuffer() : undefined,
-        signal: AbortSignal.timeout(15_000),
-      });
-      const respHeaders = new Headers();
-      const upstreamType = upstream.headers.get('content-type');
-      if (upstreamType) respHeaders.set('content-type', upstreamType);
-      respHeaders.set('cache-control', 'no-store');
-      return new Response(await upstream.arrayBuffer(), {
-        status: upstream.status,
-        headers: respHeaders,
-      });
-    }
-
-    const filePath = resolveProtocolStaticFile(webDistDir, reqUrl.pathname);
-    if (!filePath) {
-      return new Response('Not Found', {
-        status: 404,
-        headers: { 'content-type': 'text/plain; charset=utf-8' },
-      });
-    }
-    const ext = path.extname(filePath).toLowerCase();
-    const contentType = PROTOCOL_MIME_TYPES[ext] ?? 'application/octet-stream';
-    const data = fs.readFileSync(filePath);
-    return new Response(data, {
-      status: 200,
-      headers: {
-        'content-type': contentType,
-        'cache-control': reqUrl.pathname.startsWith('/assets/')
-          ? 'public, max-age=31536000, immutable'
-          : 'no-store',
-      },
-    });
-  });
+/**
+ * Installs (or replaces) the main-process `X-JK-Token` header injector for the daemon's
+ * exact loopback origin (`http://127.0.0.1:<port>`). Always clears any prior listener first.
+ */
+function applyDaemonSession(controlUrl: string, controlToken: string): string {
+  const { targetOrigin } = installLoopbackTokenInjector(
+    session.defaultSession.webRequest,
+    controlUrl,
+    controlToken,
+  );
+  activeOrigin = targetOrigin;
+  return `${targetOrigin}/`;
 }
 
 function showOrCreateMainWindow(iconPath: string): BrowserWindow {
@@ -210,16 +128,25 @@ function showOrCreateMainWindow(iconPath: string): BrowserWindow {
     title: 'Jadekaninchen',
     icon,
     backgroundColor: '#0f1318',
+    autoHideMenuBar: true,
     show: false,
     webPreferences: SECURE_WEB_PREFERENCES,
   });
+
+  attachNavigationGuards(
+    win.webContents,
+    () => activeOrigin,
+    (url) => {
+      void shell.openExternal(url);
+    },
+  );
 
   win.once('ready-to-show', () => {
     win.show();
     win.focus();
   });
 
-  void win.loadURL(APP_ENTRY_URL);
+  void win.loadURL(`${activeOrigin}/`);
 
   win.on('close', (event) => {
     if (isQuitting) return;
@@ -298,6 +225,11 @@ async function quitAppAndStopDaemon(): Promise<void> {
   isQuitting = true;
   if (!shutdownCompleted) {
     shutdownCompleted = true;
+    try {
+      session.defaultSession.webRequest.onBeforeSendHeaders(null);
+    } catch {
+      // ignore if session already torn down
+    }
     await launcher?.stopIfOwned().catch(() => {});
   }
   app.quit();
@@ -378,23 +310,16 @@ async function showRecoveryMessageBox(info: {
   return 'quit';
 }
 
+/**
+ * Registers only minimal desktop boot metadata and native OS bridge handlers.
+ * NEVER exposes the daemon port or `X-JK-Token` to the renderer.
+ */
 function registerIpc(appVersion: string): void {
-  ipcMain.handle(
-    'jk:request',
-    async (_event, req: { method: string; path: string; body?: unknown }) => {
-      if (!controlClient) {
-        throw new Error('Control API client is not initialized');
-      }
-      return controlClient.apiRequest(req.method, req.path, req.body);
-    },
-  );
-
   ipcMain.handle('jk:app-meta', () => ({
     version: appVersion,
     autoLaunch: readAutoLaunchEnabled(),
     autoLaunchSupported: isAutoLaunchSupported(),
     packaged: app.isPackaged,
-    protocol: APP_PROTOCOL_SCHEME,
   }));
 
   ipcMain.handle('jk:set-auto-launch', (_event, req: { enabled?: boolean }) => {
@@ -435,68 +360,6 @@ function registerIpc(appVersion: string): void {
     }
     await shell.openExternal(parsed.toString());
   });
-
-  ipcMain.handle('jk:control', async (_event, req: { action: string; payload?: Record<string, unknown> }) => {
-    if (!controlClient) {
-      throw new Error('Control API client is not initialized');
-    }
-    const p = req.payload ?? {};
-    switch (req.action) {
-      case 'getStatus':
-        return controlClient.getStatus();
-      case 'listAccounts':
-        return controlClient.listAccounts();
-      case 'addAccount':
-        return controlClient.addAccount(p as Parameters<DesktopControlClient['addAccount']>[0]);
-      case 'startAccount':
-        return controlClient.startAccount(String(p.id));
-      case 'stopAccount':
-        return controlClient.stopAccount(String(p.id));
-      case 'deleteAccount':
-        return controlClient.deleteAccount(String(p.id));
-      case 'listPresets':
-        return controlClient.listPresets();
-      case 'savePreset':
-        return controlClient.savePreset(p);
-      case 'deletePreset':
-        return controlClient.deletePreset(String(p.id));
-      case 'getMood':
-        return controlClient.getMood(String(p.accountId));
-      case 'setMood':
-        return controlClient.setMood(
-          String(p.accountId),
-          Number(p.value),
-          typeof p.reason === 'string' ? p.reason : undefined,
-        );
-      case 'listMemoryConversations':
-        return controlClient.listMemoryConversations(String(p.accountId));
-      case 'getMemoryFiles':
-        return controlClient.getMemoryFiles(String(p.accountId), String(p.convKey));
-      case 'saveMemoryFiles':
-        return controlClient.saveMemoryFiles(String(p.accountId), String(p.convKey), {
-          memoryMd: typeof p.memoryMd === 'string' ? p.memoryMd : undefined,
-          summaryMd: typeof p.summaryMd === 'string' ? p.summaryMd : undefined,
-        });
-      case 'recallMemory':
-        return controlClient.recallMemory(
-          String(p.accountId),
-          String(p.convKey),
-          String(p.query ?? ''),
-          Number(p.limit ?? 8),
-        );
-      case 'getCost':
-        return controlClient.getCost(String(p.accountId));
-      case 'getProactive':
-        return controlClient.getProactive(String(p.accountId));
-      case 'getLogs':
-        return controlClient.getLogs(
-          Number(p.limit ?? 120),
-          typeof p.accountId === 'string' ? p.accountId : undefined,
-        );
-      default:
-        throw new Error(`Unsupported control action: ${req.action}`);
-    }
-  });
 }
 
 // Enforce single instance BEFORE starting daemon or creating any window.
@@ -508,6 +371,7 @@ const hasSingleInstanceLock = acquireSingleInstance(app, () => {
 
 if (hasSingleInstanceLock) {
   void app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null);
     const appVersion = readShellPackageVersion();
     const assets = resolveRuntimeAssets();
     const explicitPort = process.env.JK_CONTROL_PORT ? Number(process.env.JK_CONTROL_PORT) : 0;
@@ -533,7 +397,6 @@ if (hasSingleInstanceLock) {
           try {
             const recovered = await startDaemonWithRecovery({
               ensureRunning: async () => {
-                // First present the crash dialog before attempting restart
                 while (true) {
                   const choice = await showRecoveryMessageBox({
                     title: 'Jadekaninchen 后台服务意外退出',
@@ -589,8 +452,12 @@ if (hasSingleInstanceLock) {
                 app.exit(code);
               },
             });
-            if (recovered && 'client' in recovered && recovered.client) {
-              controlClient = recovered.client;
+            if (recovered && 'controlUrl' in recovered && recovered.controlUrl) {
+              // Unregister old port listener and rebind header injection to the new ephemeral port
+              const nextEntryUrl = applyDaemonSession(recovered.controlUrl, recovered.controlToken);
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                void mainWindow.loadURL(nextEntryUrl);
+              }
             }
           } finally {
             recoveryDialogOpen = false;
@@ -638,8 +505,8 @@ if (hasSingleInstanceLock) {
         return;
       }
 
-      controlClient = started.client;
-      registerAppProtocol(assets.webDistDir);
+      // Install strict same-origin X-JK-Token header injector BEFORE the first win.loadURL()
+      applyDaemonSession(started.controlUrl, started.controlToken);
       registerIpc(appVersion);
       setupTray(assets.iconPath);
       showOrCreateMainWindow(assets.iconPath);

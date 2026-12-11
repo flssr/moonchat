@@ -8,6 +8,8 @@ export const TRAY_MENU_LABELS = {
 
 export const BACKGROUND_CLOSE_MARKER_FILE = 'background-close-confirmed';
 
+const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
 export interface SingleInstanceAppLike {
   requestSingleInstanceLock(): boolean;
   quit(): void;
@@ -177,40 +179,127 @@ export async function startDaemonWithRecovery<TResult>(
 }
 
 /**
- * Safely resolves a static file under `webDistDir` for the `jk-app://` custom protocol.
- * Blocks path traversal and falls back non-asset SPA routes to `index.html`.
+ * Validates that `controlUrl` is an HTTP loopback URL with an explicit port
+ * and returns its normalized origin (e.g. `http://127.0.0.1:54321`).
  */
-export function resolveProtocolStaticFile(webDistDir: string, pathname: string): string | null {
-  const resolvedBase = path.resolve(webDistDir);
-  if (pathname === '/' || pathname === '' || pathname === '/index.html') {
-    const indexPath = path.join(resolvedBase, 'index.html');
-    return fs.existsSync(indexPath) ? indexPath : null;
+export function parseLoopbackOrigin(controlUrl: string): string {
+  const parsed = new URL(controlUrl);
+  if (parsed.protocol !== 'http:') {
+    throw new Error(`Expected http:// loopback daemon URL, got: ${controlUrl}`);
   }
+  if (!ALLOWED_LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error(`Refused non-loopback daemon host: ${controlUrl}`);
+  }
+  const port = Number(parsed.port);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+    throw new Error(`Expected explicit daemon port, got: ${controlUrl}`);
+  }
+  return parsed.origin;
+}
 
-  let decoded: string;
+/**
+ * Strict origin match (`protocol + host + port`):
+ * `http://127.0.0.1:54321/api/status` matches ONLY `http://127.0.0.1:54321`.
+ * Never matches a different port, `localhost`, `https:`, or any external host.
+ */
+export function isExactOriginMatch(requestUrl: string, targetOrigin: string): boolean {
+  if (!targetOrigin) return false;
   try {
-    decoded = decodeURIComponent(pathname);
+    return new URL(requestUrl).origin === targetOrigin;
   } catch {
-    return null;
+    return false;
   }
-  if (decoded.includes('\0') || decoded.includes('\\')) return null;
-  const rel = decoded.replace(/^\/+/, '');
-  if (!rel) {
-    const indexPath = path.join(resolvedBase, 'index.html');
-    return fs.existsSync(indexPath) ? indexPath : null;
-  }
+}
 
-  const target = path.resolve(resolvedBase, rel);
-  const relative = path.relative(resolvedBase, target);
-  if (!relative || relative === '.' || relative.startsWith('..') || path.isAbsolute(relative)) {
-    return null;
-  }
-  if (fs.existsSync(target) && fs.statSync(target).isFile()) {
-    return target;
-  }
-  if (pathname.startsWith('/assets/')) {
-    return null;
-  }
-  const indexPath = path.join(resolvedBase, 'index.html');
-  return fs.existsSync(indexPath) ? indexPath : null;
+export interface BeforeSendHeadersDetailsLike {
+  url: string;
+  requestHeaders: Record<string, string>;
+}
+
+export type BeforeSendHeadersListenerLike = (
+  details: BeforeSendHeadersDetailsLike,
+  callback: (response: { requestHeaders?: Record<string, string> }) => void,
+) => void;
+
+export interface WebRequestLike {
+  onBeforeSendHeaders(listener: null): void;
+  onBeforeSendHeaders(
+    filter: { urls: string[] },
+    listener: BeforeSendHeadersListenerLike | null,
+  ): void;
+}
+
+/**
+ * Installs (or replaces) the main-process `onBeforeSendHeaders` hook that injects `X-JK-Token`
+ * ONLY for requests matching the daemon's exact loopback origin (`host + port`).
+ * Always clears any previous listener first (`onBeforeSendHeaders(null)`) so daemon restarts
+ * on a new ephemeral port never stack listeners or leak tokens to an old port.
+ */
+export function installLoopbackTokenInjector(
+  webRequest: WebRequestLike,
+  controlUrl: string,
+  controlToken: string,
+): { targetOrigin: string; uninstall: () => void } {
+  webRequest.onBeforeSendHeaders(null);
+
+  const targetOrigin = parseLoopbackOrigin(controlUrl);
+  const cleanToken = controlToken.trim();
+
+  webRequest.onBeforeSendHeaders({ urls: [`${targetOrigin}/*`] }, (details, callback) => {
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(details.requestHeaders ?? {})) {
+      if (key.toLowerCase() === 'x-jk-token') continue;
+      headers[key] = value;
+    }
+    if (cleanToken && isExactOriginMatch(details.url, targetOrigin)) {
+      headers['X-JK-Token'] = cleanToken;
+    }
+    callback({ requestHeaders: headers });
+  });
+
+  return {
+    targetOrigin,
+    uninstall: () => {
+      webRequest.onBeforeSendHeaders(null);
+    },
+  };
+}
+
+export interface NavigationWebContentsLike {
+  on(event: 'will-navigate', listener: (event: { preventDefault(): void }, url: string) => void): unknown;
+  setWindowOpenHandler(
+    handler: (details: { url: string }) => { action: 'deny' | 'allow' },
+  ): void;
+}
+
+/**
+ * Navigation guardrails for the desktop window:
+ * - `will-navigate`: allows ONLY the active daemon loopback origin; blocks all other URLs.
+ * - `setWindowOpenHandler`: ALWAYS denies opening new in-app windows; optionally delegates
+ *   explicit `https://` links to the OS browser.
+ */
+export function attachNavigationGuards(
+  webContents: NavigationWebContentsLike,
+  getAllowedOrigin: () => string,
+  openExternal?: (url: string) => void,
+): void {
+  webContents.on('will-navigate', (event, url) => {
+    if (!isExactOriginMatch(url, getAllowedOrigin())) {
+      event.preventDefault();
+    }
+  });
+
+  webContents.setWindowOpenHandler(({ url }) => {
+    if (openExternal) {
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol === 'https:') {
+          openExternal(parsed.toString());
+        }
+      } catch {
+        // ignore invalid URL
+      }
+    }
+    return { action: 'deny' };
+  });
 }

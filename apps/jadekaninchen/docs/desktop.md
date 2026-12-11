@@ -4,10 +4,11 @@
 
 ## 核心架构与安全边界
 
-- **永不暴露端口与令牌（`jk-app://`）**：
-  - 渲染进程加载自定义协议 `jk-app://app/`，不访问 `localhost` / `127.0.0.1`。
+- **回环地址 + 主进程注入令牌（用户看不到端口与令牌）**：
   - 主进程使用 `ELECTRON_RUN_AS_NODE=1` 拉起打包内置的后台服务（`resources/daemon/dist/cli.js`），监听操作系统随机分配的 `127.0.0.1:0` 临时端口，并在主进程内存中生成一次性 256-bit `X-JK-Token`（通过环境变量注入后台服务，不落 `daemon.pid`、不进命令行参数、永不暴露给渲染进程）。
-  - 渲染进程启用 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`，仅通过 CommonJS 预加载桥 `preload.cjs` 的受鉴权代理与后台交互。
+  - 健康检查与版本锁步通过后，主进程通过 `session.defaultSession.webRequest.onBeforeSendHeaders` 仅对精确匹配 `http://127.0.0.1:<port>`（严格按 host + port 校验）的请求注入 `X-JK-Token`，随后直接 `win.loadURL('http://127.0.0.1:<port>/')`。Electron 窗口无地址栏，用户看不到地址与端口；若后台服务异常重启并换用新端口，主进程先 `onBeforeSendHeaders(null)` 卸载旧监听再按新端口重装。
+  - **导航护栏**：`will-navigate` 仅允许当前回环 origin，越界导航一律拦截；`setWindowOpenHandler` 一律拒绝应用内开新窗（显式 `https://` 外链交由系统浏览器打开）。
+  - **最小化预加载桥**：渲染进程启用 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`，CommonJS 预加载桥 `preload.cjs` 仅暴露启动元数据（版本号、开机自启）与原生对话框/更新检查，不转发 HTTP、不向 `window`/`sessionStorage`/`localStorage`/IPC 暴露令牌。
 - **单实例锁**：启动时立即调用 `app.requestSingleInstanceLock()`；重复双击只唤醒并聚焦已有主窗口，绝不拉起第二个后台服务。
 - **版本锁步**：桌面壳与内置后台服务共享同一根 `package.json` 版本号；启动健康检查时强校验 `daemon.version === shell.version`，不一致直接记录诊断日志并拒绝运行。
 - **干净生命周期**：

@@ -3,8 +3,6 @@ import type { DesktopAppMeta, UpdateCheckResult } from './types.js';
 declare global {
   interface Window {
     jkDesktop?: {
-      invoke?: (action: string, payload?: unknown) => Promise<unknown>;
-      request?: (method: string, path: string, body?: unknown) => Promise<unknown>;
       getAppMeta?: () => Promise<DesktopAppMeta>;
       setAutoLaunch?: (enabled: boolean) => Promise<{ enabled: boolean }>;
       checkForUpdates?: () => Promise<UpdateCheckResult>;
@@ -24,7 +22,7 @@ export class AuthRequiredError extends Error {
 }
 
 export function isElectronBridge(): boolean {
-  return typeof window !== 'undefined' && typeof window.jkDesktop?.request === 'function';
+  return typeof window !== 'undefined' && typeof window.jkDesktop?.getAppMeta === 'function';
 }
 
 export async function getDesktopAppMeta(): Promise<DesktopAppMeta | null> {
@@ -108,18 +106,17 @@ export async function apiRequest<T>(
   options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
-
-  if (isElectronBridge()) {
-    return (await window.jkDesktop!.request!(method, path, options.body)) as T;
-  }
-
-  const token = getStoredToken();
   const headers: Record<string, string> = {};
   if (options.body !== undefined) {
     headers['content-type'] = 'application/json';
   }
-  if (token) {
-    headers['x-jk-token'] = token;
+  // In Electron desktop mode, main-process webRequest.onBeforeSendHeaders injects X-JK-Token;
+  // the renderer never stores or reads the token.
+  if (!isElectronBridge()) {
+    const token = getStoredToken();
+    if (token) {
+      headers['x-jk-token'] = token;
+    }
   }
 
   const res = await fetch(path, {

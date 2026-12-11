@@ -6,12 +6,16 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   acquireSingleInstance,
+  attachNavigationGuards,
   BACKGROUND_CLOSE_MARKER_FILE,
   focusMainWindow,
   handleWindowCloseToTray,
-  resolveProtocolStaticFile,
+  installLoopbackTokenInjector,
+  isExactOriginMatch,
+  parseLoopbackOrigin,
   startDaemonWithRecovery,
   TRAY_MENU_LABELS,
+  type BeforeSendHeadersListenerLike,
 } from '../app-lifecycle.js';
 import { DesktopControlClient } from '../control-client.js';
 import {
@@ -50,7 +54,7 @@ describe('Phase 2: Electron Desktop Shell Isolation, Lifecycle & Control API Con
     assert.ok(desktopPkg.devDependencies?.electron, 'apps/desktop must declare electron');
   });
 
-  it('#6/#7/#9 enforces CJS preload under sandbox, launch error dialog, ELECTRON_RUN_AS_NODE=1, jk-app protocol, and loopback-only client', () => {
+  it('#6/#7/#9 enforces CJS preload without forwarding/token, loopback loadURL + header injection, launch error dialog, and ELECTRON_RUN_AS_NODE=1', () => {
     assert.throws(
       () => new DesktopControlClient({ baseUrl: 'http://192.168.1.50:17890' }),
       /loopback/i,
@@ -58,14 +62,18 @@ describe('Phase 2: Electron Desktop Shell Isolation, Lifecycle & Control API Con
     const client = new DesktopControlClient({ baseUrl: 'http://127.0.0.1:17890' });
     assert.equal(client.url, 'http://127.0.0.1:17890');
 
-    // #6: Preload must compile as CommonJS (.cjs) so Electron sandbox: true loads it cleanly
+    // #6: Preload must compile as CommonJS (.cjs) under sandbox: true, with NO token and NO HTTP/control proxy
     const preloadCjsPath = path.join(REPO_ROOT, 'apps/desktop/dist/preload.cjs');
     assert.ok(fs.existsSync(preloadCjsPath), 'dist/preload.cjs must exist');
     const preloadCjs = fs.readFileSync(preloadCjsPath, 'utf8');
     assert.ok(preloadCjs.includes('require("electron")'), 'preload.cjs must use CommonJS require("electron")');
     assert.equal(/^\s*import\s+/m.test(preloadCjs), false, 'preload.cjs must not contain ESM import');
+    assert.equal(preloadCjs.includes('jk:request'), false, 'preload.cjs must not expose HTTP forwarding proxy');
+    assert.equal(preloadCjs.includes('jk:control'), false, 'preload.cjs must not expose control forwarding proxy');
+    assert.equal(/x-jk-token|controlToken/i.test(preloadCjs), false, 'preload.cjs must never touch control token');
+    assert.ok(preloadCjs.includes('getAppMeta'), 'preload.cjs must retain boot metadata IPC');
 
-    // #6 & #7: Verify secure BrowserWindow flags, preload.cjs reference, jk-app:// protocol, tray labels, and startup error dialog
+    // #6 & #7: Verify secure BrowserWindow flags, loopback loadURL, onBeforeSendHeaders, NO custom protocol, and error dialog
     const mainSrc = fs.readFileSync(path.join(REPO_ROOT, 'apps/desktop/src/main.ts'), 'utf8');
     assert.ok(mainSrc.includes('./preload.cjs'));
     assert.ok(mainSrc.includes('contextIsolation: true'));
@@ -74,8 +82,15 @@ describe('Phase 2: Electron Desktop Shell Isolation, Lifecycle & Control API Con
     assert.ok(mainSrc.includes('dialog.showErrorBox'));
     assert.ok(mainSrc.includes('dialog.showMessageBox'));
     assert.ok(mainSrc.includes('app.exit(1)'));
-    assert.ok(mainSrc.includes('jk-app'));
+    assert.ok(mainSrc.includes('installLoopbackTokenInjector'));
+    assert.ok(mainSrc.includes('attachNavigationGuards'));
+    assert.ok(mainSrc.includes('win.loadURL(`${activeOrigin}/`)'));
     assert.ok(mainSrc.includes('acquireSingleInstance'));
+    assert.equal(mainSrc.includes('jk-app'), false, 'Custom jk-app:// protocol must be removed');
+    assert.equal(mainSrc.includes('registerSchemesAsPrivileged'), false, 'Custom scheme registration must be removed');
+    assert.equal(mainSrc.includes('protocol.handle'), false, 'Custom protocol handler must be removed');
+    assert.equal(mainSrc.includes('jk:request'), false, 'IPC HTTP proxy handler must be removed');
+    assert.equal(mainSrc.includes('jk:control'), false, 'IPC control proxy handler must be removed');
     assert.equal(TRAY_MENU_LABELS.OPEN_MAIN, '打开主界面');
     assert.equal(TRAY_MENU_LABELS.QUIT_AND_STOP, '退出（停止托管守护进程）');
 
@@ -87,6 +102,141 @@ describe('Phase 2: Electron Desktop Shell Isolation, Lifecycle & Control API Con
     assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
     assert.equal(env.JK_CONTROL_TOKEN, 'ephemeral_tok');
     assert.equal(env.JK_OMIT_PID_TOKEN, '1');
+  });
+
+  it('injects X-JK-Token strictly for the exact daemon loopback origin and clears old listener on port rotation', () => {
+    const calls: Array<{
+      filter: { urls: string[] } | null;
+      listener: BeforeSendHeadersListenerLike | null;
+    }> = [];
+    let activeFilter: { urls: string[] } | null = null;
+    let activeListener: BeforeSendHeadersListenerLike | null = null;
+
+    const fakeWebRequest = {
+      onBeforeSendHeaders(
+        arg1: { urls: string[] } | null,
+        arg2?: BeforeSendHeadersListenerLike | null,
+      ) {
+        if (arg1 === null) {
+          calls.push({ filter: null, listener: null });
+          activeFilter = null;
+          activeListener = null;
+          return;
+        }
+        calls.push({ filter: arg1, listener: arg2 ?? null });
+        activeFilter = arg1;
+        activeListener = arg2 ?? null;
+      },
+    };
+
+    const runRequest = (url: string, initialHeaders: Record<string, string> = {}) => {
+      assert.ok(activeListener, 'Expected an active onBeforeSendHeaders listener');
+      let out: Record<string, string> = {};
+      activeListener(
+        { url, requestHeaders: initialHeaders },
+        (res) => {
+          out = res.requestHeaders ?? {};
+        },
+      );
+      return out;
+    };
+
+    // Rejects non-loopback or missing-port URLs
+    assert.throws(() => parseLoopbackOrigin('http://192.168.1.50:17890'), /non-loopback/i);
+    assert.throws(() => parseLoopbackOrigin('https://127.0.0.1:17890'), /http:\/\//i);
+    assert.throws(() => parseLoopbackOrigin('http://127.0.0.1'), /port/i);
+
+    // 1. Install for ephemeral daemon port 51234
+    const first = installLoopbackTokenInjector(fakeWebRequest, 'http://127.0.0.1:51234', 'secret_tok_1');
+    assert.equal(first.targetOrigin, 'http://127.0.0.1:51234');
+    assert.equal(calls[0].filter, null, 'Must clear previous listener before registering');
+    assert.deepEqual(activeFilter, { urls: ['http://127.0.0.1:51234/*'] });
+
+    // Exact origin receives X-JK-Token
+    const okHeaders = runRequest('http://127.0.0.1:51234/api/status', { Accept: 'application/json' });
+    assert.equal(okHeaders['X-JK-Token'], 'secret_tok_1');
+    assert.equal(okHeaders.Accept, 'application/json');
+
+    // Different port, different hostname, different scheme, or external origin MUST NOT receive X-JK-Token
+    const forbiddenUrls = [
+      'http://127.0.0.1:17890/api/status',
+      'http://localhost:51234/api/status',
+      'https://127.0.0.1:51234/api/status',
+      'https://evil.example/api/status',
+      'http://127.0.0.1:51235/',
+    ];
+    for (const badUrl of forbiddenUrls) {
+      const headers = runRequest(badUrl, { 'x-jk-token': 'spoofed' });
+      assert.equal(headers['X-JK-Token'], undefined, `Must not inject X-JK-Token for ${badUrl}`);
+      assert.equal(headers['x-jk-token'], undefined, `Must strip stray x-jk-token for ${badUrl}`);
+    }
+
+    // 2. Daemon restarts on new ephemeral port 62345 -> old listener cleared via null, old port no longer receives token
+    const second = installLoopbackTokenInjector(fakeWebRequest, 'http://127.0.0.1:62345', 'secret_tok_2');
+    assert.equal(second.targetOrigin, 'http://127.0.0.1:62345');
+    assert.equal(calls[2].filter, null, 'Must uninstall previous port listener before rebinding');
+    assert.deepEqual(activeFilter, { urls: ['http://127.0.0.1:62345/*'] });
+
+    const oldPortHeaders = runRequest('http://127.0.0.1:51234/api/status');
+    assert.equal(oldPortHeaders['X-JK-Token'], undefined, 'Old daemon port must never receive new token');
+    const newPortHeaders = runRequest('http://127.0.0.1:62345/api/status');
+    assert.equal(newPortHeaders['X-JK-Token'], 'secret_tok_2');
+  });
+
+  it('blocks cross-origin will-navigate and denies all window.open popups via navigation guards', () => {
+    let allowedOrigin = 'http://127.0.0.1:51234';
+    type NavFn = (event: { preventDefault(): void }, url: string) => void;
+    type OpenFn = (details: { url: string }) => { action: 'deny' | 'allow' };
+    let navListener: NavFn | undefined;
+    let openHandler: OpenFn | undefined;
+    const openedExternally: string[] = [];
+
+    attachNavigationGuards(
+      {
+        on: (_evt, listener) => {
+          navListener = listener;
+        },
+        setWindowOpenHandler: (handler) => {
+          openHandler = handler;
+        },
+      },
+      () => allowedOrigin,
+      (url) => openedExternally.push(url),
+    );
+
+    if (!navListener || !openHandler) {
+      assert.fail('Expected navigation guards to register will-navigate and window open handler');
+    }
+    const triggerNav: NavFn = navListener;
+    const triggerOpen: OpenFn = openHandler;
+
+    // Same-origin navigation allowed
+    let prevented = false;
+    triggerNav({ preventDefault: () => { prevented = true; } }, 'http://127.0.0.1:51234/settings');
+    assert.equal(prevented, false);
+
+    // Cross-origin, different port, and file:// navigations denied
+    for (const blocked of [
+      'http://127.0.0.1:17890/',
+      'http://localhost:51234/',
+      'https://evil.example/phish',
+      'file:///C:/Windows/win.ini',
+    ]) {
+      let blockedFlag = false;
+      triggerNav({ preventDefault: () => { blockedFlag = true; } }, blocked);
+      assert.equal(blockedFlag, true, `Expected will-navigate to block ${blocked}`);
+    }
+
+    // Dynamic origin update after daemon restart is respected
+    allowedOrigin = 'http://127.0.0.1:62345';
+    assert.equal(isExactOriginMatch('http://127.0.0.1:51234/', allowedOrigin), false);
+    assert.equal(isExactOriginMatch('http://127.0.0.1:62345/', allowedOrigin), true);
+
+    // window.open ALWAYS returns deny; safe https links forwarded to external browser, unsafe schemes dropped
+    assert.deepEqual(triggerOpen({ url: 'https://github.com/flssr/moonchat/releases' }), { action: 'deny' });
+    assert.deepEqual(triggerOpen({ url: 'http://127.0.0.1:62345/' }), { action: 'deny' });
+    assert.deepEqual(triggerOpen({ url: 'javascript:alert(1)' }), { action: 'deny' });
+    assert.deepEqual(openedExternally, ['https://github.com/flssr/moonchat/releases']);
   });
 
   it('enforces single-instance lock: second instance quits immediately; primary focuses existing window on second-instance', () => {
@@ -289,7 +439,7 @@ describe('Phase 2: Electron Desktop Shell Isolation, Lifecycle & Control API Con
     }
   });
 
-  it('enforces exact version lockstep across workspace packages and spawns daemon on random ephemeral port with memory-only token', async () => {
+  it('enforces exact version lockstep across workspace packages and spawns daemon on random loopback port with memory-only token', async () => {
     const rootPkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
@@ -324,15 +474,23 @@ describe('Phase 2: Electron Desktop Shell Isolation, Lifecycle & Control API Con
       const started = await launcher.ensureRunning();
       assert.equal(started.spawnedByDesktop, true);
       assert.equal(started.daemonVersion, rootPkg.version);
-      const boundPort = Number(new URL(started.controlUrl).port);
+      const origin = parseLoopbackOrigin(started.controlUrl);
+      const parsed = new URL(origin);
+      assert.equal(parsed.hostname, '127.0.0.1');
+      const boundPort = Number(parsed.port);
       assert.ok(boundPort > 0 && boundPort !== 17890, `Expected ephemeral random port, got ${boundPort}`);
 
       // Token MUST NOT be written to daemon.pid when managed by Desktop
       const pidFile = path.join(tmpHome, 'daemon.pid');
       assert.ok(fs.existsSync(pidFile));
-      const pidInfo = JSON.parse(fs.readFileSync(pidFile, 'utf8')) as { token?: string; version?: string };
+      const pidInfo = JSON.parse(fs.readFileSync(pidFile, 'utf8')) as {
+        token?: string;
+        version?: string;
+        port?: number;
+      };
       assert.equal(pidInfo.token, undefined, 'Managed desktop daemon must not write control token to daemon.pid');
       assert.equal(pidInfo.version, rootPkg.version);
+      assert.equal(pidInfo.port, boundPort, 'Window entry URL port must match actual daemon listening port');
 
       // Authenticated status call works via main-process DesktopControlClient
       const status = await started.client.getStatus();
@@ -344,7 +502,7 @@ describe('Phase 2: Electron Desktop Shell Isolation, Lifecycle & Control API Con
     }
   });
 
-  it('checks lightweight GitHub Releases latest.json updates and resolves jk-app:// static files safely', async () => {
+  it('checks lightweight GitHub Releases latest.json updates', async () => {
     assert.equal(compareSemver('0.2.0', '0.1.9'), 1);
     assert.equal(compareSemver('0.1.0', '0.1.0'), 0);
     assert.equal(compareSemver('0.1.0', '0.1.1'), -1);
@@ -379,15 +537,6 @@ describe('Phase 2: Electron Desktop Shell Isolation, Lifecycle & Control API Con
       fetchImpl: async () => new Response('Not Found', { status: 404 }),
     });
     assert.equal(failed.status, 'error');
-
-    // jk-app:// static resolver blocks path traversal and falls back SPA routes to index.html
-    const webDist = path.join(REPO_ROOT, 'apps/web/dist');
-    assert.equal(resolveProtocolStaticFile(webDist, '/../../etc/passwd'), null);
-    assert.equal(resolveProtocolStaticFile(webDist, '/assets/nonexistent.js'), null);
-    const rootFile = resolveProtocolStaticFile(webDist, '/');
-    assert.ok(rootFile && rootFile.endsWith('index.html'));
-    const spaFile = resolveProtocolStaticFile(webDist, '/settings');
-    assert.ok(spaFile && spaFile.endsWith('index.html'));
   });
 
   it('consumes live headless JadekaninchenDaemon Control API end-to-end (accounts, mood, memory edit + FTS5 recall, cost, logs, workspaceRoot)', async () => {
