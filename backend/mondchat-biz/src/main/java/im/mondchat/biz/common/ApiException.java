@@ -109,6 +109,11 @@ public class ApiException extends RuntimeException {
         return new ApiException("limit_exceeded", HttpStatus.CONFLICT, message, null);
     }
 
+    /** 上传对象的内容与声明的 SHA-256 不一致：确认入口重算摘要，防伪造去重复用。 */
+    public static ApiException contentMismatch(String message) {
+        return new ApiException("content_mismatch", HttpStatus.BAD_REQUEST, message, "content_sha256");
+    }
+
     /** 外部依赖（对象存储）不可用或未配置；已提交的业务结果不受影响。 */
     public static ApiException upstreamUnavailable(String message) {
         return new ApiException("upstream_unavailable", HttpStatus.SERVICE_UNAVAILABLE, message, null);

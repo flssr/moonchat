@@ -33,6 +33,16 @@ class RoomApiTest extends ApiTestSupport {
     RoomMemberMapper roomMemberMapper;
 
     @Test
+    void 未知路径返回404而不是500() throws Exception {
+        mockMvc.perform(get("/api/"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
+        mockMvc.perform(get("/.env"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
+    }
+
+    @Test
     void 建群后群主是成员() throws Exception {
         Caller owner = newCaller();
 

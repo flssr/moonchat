@@ -16,7 +16,7 @@
 
 ## 接口面
 
-当前共 43 条 `/api/*` 路由：
+当前共 44 条 `/api/*` 路由：
 
 | 功能 | 路由 |
 | --- | --- |
@@ -28,13 +28,14 @@
 | 历史 | `GET /api/conversations/{type}/{id}/messages?before_seq=&after_seq=` |
 | 已读 | `POST /api/conversations/{type}/{id}/read`，返回完整 `ConversationState` |
 | 未读快照 | `GET /api/conversations/unread-snapshot` |
-| 表情包 | `GET/POST /api/sticker-packs`、`DELETE /api/sticker-packs/{packId}`、`POST /api/sticker-packs/{packId}/stickers/upload-ticket`、`POST/DELETE /api/sticker-packs/{packId}/stickers[/{stickerId}]`、`GET /api/stickers/{stickerId}` |
+| 表情包 | `GET/POST /api/sticker-packs`、`PATCH/DELETE /api/sticker-packs/{packId}`、`POST /api/sticker-packs/{packId}/stickers/upload-ticket`、`POST/DELETE /api/sticker-packs/{packId}/stickers[/{stickerId}]`、`GET /api/stickers/{stickerId}` |
 
 消息、历史、已读与未读状态由 Biz 提供；WS 承载实时下行、心跳与私聊输入状态上行，不提供消息/群/历史/已读等业务入口。输入状态不写 PG、不进未读，只在本 Dispatch 节点转发。完整路径、字段与响应以控制器、DTO 和 `/v3/api-docs` 为准，不做提交到仓库的手写副本。
 
 ## 通用行为
 
 - 成功使用 2xx；失败体固定为 `code` + `message`，字段校验额外带 `field`。
+- 不存在的路径（扫描器探测、写错路由）回 `404 not_found`，不按未分类服务端错误记 500 堆栈。
 - JSON 字段为 snake_case，路径参数为 camelCase；错误码与数据库列名不跟随 JSON 命名。
 - 登录 JWT 7 天并可滑动续期；Dispatch 验签同样检查 issuer `mondchat`、audience `mondchat-client`、`sub` 与 `exp`。
 - 密码用 bcrypt；agent 密钥用确定性 HMAC-SHA256 + pepper。PG 不存任何明文凭据。

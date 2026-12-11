@@ -1,6 +1,9 @@
 package im.mondchat.biz.service.media;
 
 import im.mondchat.biz.common.ApiException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -105,6 +108,15 @@ public final class ImageRules {
 
     public static String normalizeSha256(String sha256) {
         return sha256 == null ? null : sha256.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /** 确认落库时重算内容摘要；对象上限只有 2MB/1MB，读到内存后一次哈希成本可接受。 */
+    public static String sha256Hex(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     public static boolean isSha256(String value) {

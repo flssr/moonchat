@@ -1,5 +1,6 @@
 package im.mondchat.biz.service.media.impl;
 
+import com.aliyun.oss.ClientBuilderConfiguration;
 import com.aliyun.oss.ClientException;
 import com.aliyun.oss.HttpMethod;
 import com.aliyun.oss.OSS;
@@ -32,11 +33,15 @@ public class OssObjectStorage implements ObjectStorage {
     private final OssProperties properties;
     private final OSS client;
 
+    /** 跨境链路会随机挂死：连接 2 秒、读 5 秒、失败重试 1 次，别让上传凭证拖满客户端 20 秒超时。 */
+    static final int CONNECTION_TIMEOUT_MS = 2_000;
+    static final int SOCKET_TIMEOUT_MS = 5_000;
+
     public OssObjectStorage(OssProperties properties) {
         this.properties = properties;
         this.client = properties.configured()
                 ? new OSSClientBuilder().build(properties.endpoint(), properties.accessKeyId(),
-                        properties.accessKeySecret())
+                        properties.accessKeySecret(), configuration())
                 : null;
         if (client == null) {
             log.warn("OSS 未启用：缺少 AK/SK，图片上传与读取将返回 upstream_unavailable");
@@ -136,6 +141,14 @@ public class OssObjectStorage implements ObjectStorage {
         if (client != null) {
             client.shutdown();
         }
+    }
+
+    private static ClientBuilderConfiguration configuration() {
+        ClientBuilderConfiguration config = new ClientBuilderConfiguration();
+        config.setConnectionTimeout(CONNECTION_TIMEOUT_MS);
+        config.setSocketTimeout(SOCKET_TIMEOUT_MS);
+        config.setMaxErrorRetry(1);
+        return config;
     }
 
     private OSS client() {

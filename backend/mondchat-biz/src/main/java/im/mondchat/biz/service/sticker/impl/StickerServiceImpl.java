@@ -206,6 +206,15 @@ public class StickerServiceImpl implements StickerService {
             deleteObjectIfUnreferenced(key.key());
             throw ApiException.unsupportedImageType("表情类型与扩展名不一致");
         }
+        // 去重不能只信客户端声明的 SHA-256：从 OSS 读回内容重算一次，防止顶替同包对象。
+        ObjectStorage.StoredFile file = objectStorage.read(key.key(), ImageRules.STICKER_MAX_BYTES);
+        if (file == null) {
+            throw ApiException.uploadNotReady("表情还没上传完成，请重试");
+        }
+        if (!ImageRules.sha256Hex(file.bytes()).equals(key.sha256())) {
+            deleteObjectIfUnreferenced(key.key());
+            throw ApiException.contentMismatch("表情内容与声明的 SHA-256 不一致");
+        }
         OffsetDateTime now = OffsetDateTime.now();
         Sticker sticker = Sticker.builder()
                 .stickerId(request.stickerId())

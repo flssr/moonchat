@@ -17,7 +17,7 @@
 - `10510` 仅绑定宿主机回环，由 OpenResty 代理 `/im`。
 - 两个服务可独立启动、重启；同一版本成对发布。
 - 日志使用每容器 `3 × 10MB` json-file。
-- Biz 容器健康检查使用 Actuator；Dispatch 在已发布的 `10510` 上提供只读 `/health`，容器探针与宿主 CD 都用它，不依赖 Alpine `nc`，也不探内网 `10511`。`/health` 不是业务接口。
+- Biz 容器健康检查使用 Actuator；Dispatch 在已发布的 `10510` 上提供只读 `/health`，容器探针与宿主 CD 都用它，不依赖 Alpine `nc`，也不探内网 `10511`。`/health` 不是业务接口。Biz 的 readiness 不依赖 OSS：内置头像同步在后台虚拟线程执行，对象存储挂住也不会拖慢启动。
 
 ## 环境变量
 
