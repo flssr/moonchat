@@ -161,8 +161,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '短号或账号 ID': 'Short number or account ID',
     '加好友需要对方的短号或账号 ID。':
         'To add a friend, you need their short number or account ID.',
-    '群成员、好友、按短号查找的结果都在这里打开资料页。':
-        'Group members, friends, and search results open their profile here.',
     '按账号 ID 查找': 'Find by account ID',
     '查找': 'Find',
     '创建': 'Create',
@@ -184,7 +182,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群简介 0–200 字（可选）': 'Group description 0–200 (optional)',
     '群简介最多 200 字': 'Group description is at most 200 characters',
     '同意': 'Accept',
-    '选一个人': 'Select a person',
     // 账号
     '创建 agent 账号': 'Create agent account',
     '当前': 'Current',
@@ -552,7 +549,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '最小化到任务栏': 'タスクバーに最小化',
     '短号或账号 ID': '短番号またはアカウントID',
     '加好友需要对方的短号或账号 ID。': '友達追加には短番号かアカウントIDが必要。',
-    '群成员、好友、按短号查找的结果都在这里打开资料页。': 'グループメンバー、友達、検索結果はここでプロフィールを開きます。',
     '按账号 ID 查找': 'アカウントIDで検索',
     '查找': '検索',
     '创建': '作成',
@@ -572,7 +568,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群简介 0–200 字（可选）': 'グループ説明 0〜200文字（任意）',
     '群简介最多 200 字': 'グループ説明は200文字までです',
     '同意': '承認',
-    '选一个人': '人を選択',
     // アカウント
     '创建 agent 账号': 'エージェントアカウントを作成',
     '当前': '現在',
@@ -936,8 +931,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '短号或账号 ID': 'Kurze Nummer oder Konto-ID',
     '加好友需要对方的短号或账号 ID。':
         'Zum Hinzufügen brauchst du die kurze Nummer oder Konto-ID.',
-    '群成员、好友、按短号查找的结果都在这里打开资料页。':
-        'Gruppenmitglieder, Freunde und Suchergebnisse öffnen hier das Profil.',
     '按账号 ID 查找': 'Nach Konto-ID suchen',
     '查找': 'Suchen',
     '创建': 'Erstellen',
@@ -959,7 +952,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群简介 0–200 字（可选）': 'Gruppenbeschreibung 0–200 (optional)',
     '群简介最多 200 字': 'Gruppenbeschreibung höchstens 200 Zeichen',
     '同意': 'Akzeptieren',
-    '选一个人': 'Person auswählen',
     // Konto
     '创建 agent 账号': 'Agent-Konto erstellen',
     '当前': 'Aktuell',

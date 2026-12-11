@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../account_id.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../greeting.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -828,11 +829,8 @@ class _ContactsViewState extends State<ContactsView> {
       child: _lookupMissing
           ? MoonEmpty(title: context.tr('未搜索到此好友'))
           : _selectedId == null
-              ? MoonEmpty(
-                  title: context.tr('选一个人'),
-                  hint: context.tr('群成员、好友、按短号查找的结果都在这里打开资料页。'),
-                )
-              : SingleChildScrollView(
+          ? MoonGreeting(name: widget.state.account?.displayName ?? '')
+          : SingleChildScrollView(
                   child: Align(
                     alignment: Alignment.topLeft,
                     child: ConstrainedBox(
