@@ -8,6 +8,7 @@ import '../api/api_client.dart';
 import '../api/models.dart';
 import '../avatars.dart';
 import '../i18n/context_tr.dart';
+import '../image_processor.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'widgets.dart';
@@ -876,25 +877,63 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
       label: 'stickers',
       extensions: <String>['jpg', 'jpeg', 'png', 'webp', 'gif'],
     );
-    final XFile? file = await openFile(
-      acceptedTypeGroups: const <XTypeGroup>[images],
-    );
-    if (file == null) {
-      return;
+    bool pendingReady = false;
+    try {
+      final XFile? file = await openFile(
+        acceptedTypeGroups: const <XTypeGroup>[images],
+      );
+      if (file == null) {
+        return;
+      }
+      final Uint8List bytes = await file.readAsBytes();
+      final String? type = imageContentTypeForName(file.name);
+      if (type == null) {
+        if (mounted) {
+          setState(() => _error = '只支持 JPG、PNG、WebP、GIF');
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _busy = true;
+          _error = null;
+          _stage = '正在压缩表情';
+        });
+      }
+      // 先压缩再落 pending：本地压缩失败不保留待重试字节（与头像侧一致），
+      // 重试上传复用同一份压缩结果，不重压。
+      final PreparedImage prepared = await prepareStickerAsync(
+        bytes,
+        contentType: type,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _pendingBytes = prepared.bytes;
+        _pendingType = prepared.contentType;
+        _pendingPackId = pack.packId;
+      });
+      pendingReady = true;
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.displayText);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = '操作失败，请重试');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _stage = null;
+        });
+      }
     }
-    final Uint8List bytes = await file.readAsBytes();
-    final String? type = imageContentTypeForName(file.name);
-    if (type == null) {
-      setState(() => _error = '只支持 JPG、PNG、WebP、GIF');
-      return;
+    if (pendingReady) {
+      await _uploadPendingSticker();
     }
-    setState(() {
-      _pendingBytes = bytes;
-      _pendingType = type;
-      _pendingPackId = pack.packId;
-      _error = null;
-    });
-    await _uploadPendingSticker();
   }
 
   Future<void> _uploadPendingSticker() async {
@@ -907,13 +946,13 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
     setState(() {
       _busy = true;
       _error = null;
-      _stage = '正在压缩表情';
     });
     try {
       await widget.state.uploadSticker(
         packId: packId,
         bytes: bytes,
         contentType: type,
+        alreadyPrepared: true,
         onStage: (String stage) {
           if (mounted) {
             setState(() => _stage = stage);
@@ -925,19 +964,22 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
           _pendingBytes = null;
           _pendingType = null;
           _pendingPackId = null;
-          _stage = null;
         });
       }
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() {
-          _error = e.displayText;
-          _stage = null;
-        });
+        setState(() => _error = e.displayText);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = '操作失败，请重试');
       }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _stage = null;
+        });
       }
     }
   }
@@ -1200,14 +1242,18 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                           : _addSticker,
                     ),
                     const SizedBox(width: 4),
-                    if (_pendingBytes != null)
+                    // 重试只跟着目标包显示：切到别的包不再给出「会传进上一个包」的按钮。
+                    if (_pendingBytes != null &&
+                        _pendingPackId == selected?.packId)
                       MoonButton(
                         label: context.tr('重试上传'),
                         kind: MoonButtonKind.secondary,
                         small: true,
                         onPressed: _busy ? null : _uploadPendingSticker,
                       ),
-                    if (_pendingBytes != null) const SizedBox(width: 4),
+                    if (_pendingBytes != null &&
+                        _pendingPackId == selected?.packId)
+                      const SizedBox(width: 4),
                     MoonButton(
                       label: context.tr('重命名'),
                       kind: MoonButtonKind.text,

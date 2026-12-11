@@ -210,4 +210,35 @@ void main() {
     expect(async.bytes, orderedEquals(sync.bytes));
     expect(async.sha256, sync.sha256);
   });
+
+  test('isolate 里的失败仍保持 ApiException 的错误码', () async {
+    // 调用方按 code 分流文案：错误穿过 isolate 边界后不能退化成通用异常。
+    await expectLater(
+      prepareAvatarAsync(
+        Uint8List.fromList(<int>[1, 2, 3, 4]),
+        contentType: 'image/png',
+      ),
+      throwsA(
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'unsupported_image_type',
+        ),
+      ),
+    );
+    await expectLater(
+      prepareStickerAsync(
+        _makeAnimatedGif(),
+        contentType: 'image/gif',
+        maxBytes: 10,
+      ),
+      throwsA(
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'file_too_large',
+        ),
+      ),
+    );
+  });
 }

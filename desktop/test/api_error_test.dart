@@ -25,6 +25,7 @@ void main() {
       'unsupported_image_type',
       'upload_not_ready',
       'upload_failed',
+      'content_mismatch',
       'limit_exceeded',
       'upstream_unavailable',
       'captcha_unavailable',

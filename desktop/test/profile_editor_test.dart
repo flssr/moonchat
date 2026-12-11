@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -261,5 +262,28 @@ void main() {
     expect(find.text('个人资料'), findsOneWidget);
     expect(find.text('服务暂时不可用，请重试'), findsOneWidget);
     expect(state.account!.displayName, '阿月');
+  });
+
+  testWidgets('选图器抛非 ApiException 时给通用兜底，不卡压缩阶段', (WidgetTester tester) async {
+    final AppState state = _state(_biz());
+    addTearDown(state.dispose);
+    await _pumpShell(tester, state);
+
+    await _openEditor(tester);
+    await tester.ensureVisible(find.text('选择图片'));
+    await tester.pumpAndSettle();
+    // 选图器通道抛非 ApiException（真机上 file_selector 原生失败即走这条路）。
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/file_selector'),
+          (MethodCall call) async =>
+              throw PlatformException(code: 'unavailable'),
+        );
+    await tester.tap(find.text('选择图片'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('操作失败，请重试', skipOffstage: false), findsOneWidget);
+    expect(find.text('正在压缩图片', skipOffstage: false), findsNothing);
+    expect(find.text('重试上传'), findsNothing);
   });
 }
