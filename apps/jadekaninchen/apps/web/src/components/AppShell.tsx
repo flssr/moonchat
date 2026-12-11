@@ -2,10 +2,12 @@ import type { ReactNode } from 'react';
 import { formatClockTime, type ViewKey } from '../lib/navigation.js';
 import type { AccountItem, SyncState } from '../types.js';
 import type { DictKey } from '../locale/index.js';
+import { ErrorBanner } from './ErrorBanner.js';
 import {
   Btn,
   cx,
   RabbitIcon,
+  Skeleton,
   Spinner,
   StateBadge,
   stateClass,
@@ -93,7 +95,11 @@ export function AppShell({
   onRefresh,
   showLock,
   onLock,
-  metaNote,
+  loading,
+  banner,
+  shortcutLabel,
+  onOpenCommandPalette,
+  onOpenConnectionDrawer,
   toasts,
   onDismissToast,
   children,
@@ -115,7 +121,18 @@ export function AppShell({
   onRefresh: () => void;
   showLock: boolean;
   onLock: () => void;
-  metaNote: string;
+  loading: boolean;
+  banner: {
+    title: string;
+    detail?: string;
+    retrying: boolean;
+    onDetails?: () => void;
+    onLogs: () => void;
+    onRetry: () => void;
+  } | null;
+  shortcutLabel: string;
+  onOpenCommandPalette: () => void;
+  onOpenConnectionDrawer: () => void;
   toasts: ToastItem[];
   onDismissToast: (id: number) => void;
   children: ReactNode;
@@ -128,7 +145,6 @@ export function AppShell({
         </div>
         <div className="jk-topbar-brand">
           <span className="jk-topbar-title">{t('title')}</span>
-          {metaNote ? <span className="jk-topbar-meta">{metaNote}</span> : null}
         </div>
 
         <select
@@ -149,7 +165,17 @@ export function AppShell({
           )}
         </select>
 
-        {currentState ? <StateBadge state={currentState} /> : null}
+        {currentState ? (
+          <button
+            type="button"
+            className="jk-topbar-badge"
+            title={t('connectionDetails')}
+            aria-label={t('connectionDetails')}
+            onClick={onOpenConnectionDrawer}
+          >
+            <StateBadge state={currentState} />
+          </button>
+        ) : null}
 
         <span className="jk-topbar-updated jk-num">
           {lastUpdatedAt
@@ -159,6 +185,14 @@ export function AppShell({
 
         <div className="jk-topbar-spacer" />
 
+        <Btn
+          small
+          title={t('commandOpen')}
+          onClick={onOpenCommandPalette}
+        >
+          <span className="jk-topbar-command-label">{t('commandOpen')}</span>
+          <kbd className="jk-kbd">{shortcutLabel}</kbd>
+        </Btn>
         <Btn small disabled={refreshing} onClick={onRefresh}>
           {refreshing ? (
             <>
@@ -179,13 +213,31 @@ export function AppShell({
         ) : null}
       </header>
 
+      {banner ? (
+        <ErrorBanner
+          t={t}
+          title={banner.title}
+          detail={banner.detail}
+          retrying={banner.retrying}
+          onDetails={banner.onDetails}
+          onLogs={banner.onLogs}
+          onRetry={banner.onRetry}
+        />
+      ) : null}
+
       <div className="jk-shell-body">
         <aside className={cx('jk-rail', railCollapsed && 'is-collapsed')} aria-label={t('railAccounts')}>
           <div className="jk-rail-inner">
             <div className="jk-rail-group">
               <div className="jk-rail-section-label">{t('railAccounts')}</div>
               <div className="jk-rail-accounts">
-                {accounts.length === 0 ? (
+                {loading ? (
+                  <div className="jk-rail-skeleton" role="status" aria-label={t('loadingWorkspace')}>
+                    <Skeleton height={32} />
+                    <Skeleton height={32} />
+                    <Skeleton height={32} />
+                  </div>
+                ) : accounts.length === 0 ? (
                   <span className="jk-rail-empty">{t('noAccounts')}</span>
                 ) : (
                   accounts.map((account) => {
@@ -271,7 +323,18 @@ export function AppShell({
         </aside>
 
         <main className="jk-main">
-          <div className="jk-main-inner">{children}</div>
+          <div className="jk-main-inner">
+            {loading ? (
+              <div className="jk-main-skeleton" role="status" aria-label={t('loadingWorkspace')}>
+                <Skeleton height={20} width="38%" />
+                <Skeleton height={48} />
+                <Skeleton height={48} />
+                <Skeleton height={48} />
+              </div>
+            ) : (
+              children
+            )}
+          </div>
         </main>
       </div>
 

@@ -9,6 +9,8 @@ import {
 } from './api.js';
 import { AppShell } from './components/AppShell.js';
 import { AccountsSection } from './components/AccountsSection.js';
+import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
+import { ConnectionDrawer, runConnectionAction } from './components/ConnectionDrawer.js';
 import { ConnectionCard, MoodCard } from './components/ConnectionAndMoodSection.js';
 import { ConversationsSection } from './components/ConversationsSection.js';
 import { GroupPolicyCard, ProactiveCard } from './components/GroupAndProactiveSection.js';
@@ -16,7 +18,7 @@ import { MemoryEditorCard, PersonaEditorCard } from './components/MemoryAndPerso
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { PresetsSection } from './components/PresetsSection.js';
 import { LogsCard, SettingsCard } from './components/SettingsAndLogsSection.js';
-import { Btn, Card, Field, Skeleton, type ToastItem } from './components/ui.js';
+import { Btn, Card, Field, RabbitIcon, type ToastItem } from './components/ui.js';
 import { createTranslator, type LocaleCode } from './locale/index.js';
 import {
   parseViewFromHash,
@@ -24,10 +26,17 @@ import {
   readStoredView,
   resolveInitialView,
   viewToHash,
+  VIEW_KEYS,
   writeRailCollapsed,
   writeStoredView,
   type ViewKey,
 } from './lib/navigation.js';
+import {
+  detectPlatform,
+  formatShortcutLabel,
+  matchesShortcut,
+  type PlatformKind,
+} from './lib/shortcuts.js';
 import { useVisibilityPoll } from './lib/use-visibility-poll.js';
 import type {
   ConversationItem,
@@ -54,6 +63,11 @@ export function App() {
     }
   });
   const t = useMemo(() => createTranslator(locale), [locale]);
+  const platform = useMemo<PlatformKind>(
+    () => detectPlatform(typeof navigator === 'undefined' ? '' : navigator.userAgent),
+    [],
+  );
+  const commandShortcut = formatShortcutLabel('k', platform);
 
   const [authNeeded, setAuthNeeded] = useState(false);
   const [tokenInput, setTokenInput] = useState('');
@@ -113,6 +127,12 @@ export function App() {
   const [requestedMemoryConv, setRequestedMemoryConv] = useState('');
   const [forceOnboarding, setForceOnboarding] = useState(false);
   const [globalError, setGlobalError] = useState('');
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [connectionDrawerOpen, setConnectionDrawerOpen] = useState(false);
+  const [retryBusy, setRetryBusy] = useState(false);
+
+  const accounts = status?.accounts ?? [];
+  const currentAccount = accounts.find((a) => a.id === selectedAccountId) ?? null;
 
   const pushToast = useCallback((message: string, tone: 'info' | 'error' = 'info') => {
     const id = toastSeqRef.current + 1;
@@ -149,6 +169,13 @@ export function App() {
       }
     }
   }, []);
+
+  const handleOpenLogs = useCallback(() => {
+    applyView('settings');
+    window.setTimeout(() => {
+      document.getElementById('logs-card')?.scrollIntoView({ block: 'start' });
+    }, 0);
+  }, [applyView]);
 
   useEffect(() => {
     if (isElectronBridge()) return;
@@ -374,25 +401,183 @@ export function App() {
     });
   };
 
-  const accounts = status?.accounts ?? [];
-  const currentAccount = accounts.find((a) => a.id === selectedAccountId) ?? null;
+  const handleRetryConnection = useCallback(async () => {
+    if (!currentAccount || globalError) {
+      await handleRefresh();
+      return;
+    }
+    setRetryBusy(true);
+    try {
+      await runConnectionAction(
+        currentAccount.id,
+        currentAccount.runtime.running,
+        'restart',
+      );
+      await refreshAll();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setRetryBusy(false);
+    }
+  }, [currentAccount, globalError, handleRefresh, pushToast, refreshAll]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (authNeeded) return;
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape') {
+        // Close only the top-most overlay; stop the event so lower layers stay open.
+        if (commandOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setCommandOpen(false);
+        } else if (connectionDrawerOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setConnectionDrawerOpen(false);
+        }
+        return;
+      }
+      const hit = (key: string) =>
+        matchesShortcut(event, { key, primary: true }, platform);
+      if (hit('k')) {
+        event.preventDefault();
+        setCommandOpen((prev) => !prev);
+        return;
+      }
+      if (hit('1')) {
+        event.preventDefault();
+        applyView('overview');
+        return;
+      }
+      if (hit('2')) {
+        event.preventDefault();
+        applyView('conversations');
+        return;
+      }
+      if (hit('3')) {
+        event.preventDefault();
+        applyView('presets');
+        return;
+      }
+      if (hit('4')) {
+        event.preventDefault();
+        applyView('settings');
+        return;
+      }
+      if (hit(',')) {
+        event.preventDefault();
+        applyView('settings');
+        return;
+      }
+      if (hit('b')) {
+        event.preventDefault();
+        handleToggleRail();
+        return;
+      }
+      if (hit('j')) {
+        event.preventDefault();
+        handleOpenLogs();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [
+    applyView,
+    authNeeded,
+    commandOpen,
+    connectionDrawerOpen,
+    handleOpenLogs,
+    platform,
+  ]);
+
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
   const currentStats = currentAccount?.runtime.stats;
-  const showOnboarding = forceOnboarding || (status !== null && accounts.length === 0);
-  const loading = status === null && !authNeeded;
-  const metaNote = isElectronBridge()
-    ? appMeta
-      ? `v${appMeta.version}`
-      : ''
-    : status
-      ? `PID ${status.pid}`
-      : '';
+  const showOnboarding = forceOnboarding;
+  const loading = status === null && !authNeeded && !globalError;
   const viewLabel: Record<ViewKey, string> = {
     overview: t('navOverview'),
     conversations: t('navConversations'),
     presets: t('navPresets'),
     settings: t('navSettings'),
   };
+  const viewKeywords: Record<ViewKey, string[]> = {
+    overview: ['overview', 'home', '概览'],
+    conversations: ['conversations', 'chat', '会话'],
+    presets: ['presets', 'agents', '预设'],
+    settings: ['settings', 'config', '设置'],
+  };
+
+  const paletteCommands: PaletteCommand[] = [
+    ...accounts.map<PaletteCommand>((account) => ({
+      id: `account:${account.id}`,
+      label: t('commandSwitchAccount', { name: account.label }),
+      group: t('commandGroupAccounts'),
+      keywords: [account.label, account.id, 'account', '账号', 'switch'],
+      hint: account.id === selectedAccountId ? t('commandCurrent') : undefined,
+      run: () => handleSelectAccount(account.id),
+    })),
+    ...VIEW_KEYS.map<PaletteCommand>((nextView, index) => ({
+      id: `view:${nextView}`,
+      label: t('commandGoView', { view: viewLabel[nextView] }),
+      group: t('commandGroupNavigate'),
+      keywords: [...viewKeywords[nextView], nextView, 'view', 'goto'],
+      hint: formatShortcutLabel(String(index + 1), platform),
+      run: () => applyView(nextView),
+    })),
+    {
+      id: 'action:add-account',
+      label: t('commandAddAccount'),
+      group: t('commandGroupActions'),
+      keywords: ['add', 'account', '添加', '账号', 'connect'],
+      run: handleAddAccount,
+    },
+    {
+      id: 'action:refresh',
+      label: t('commandRefresh'),
+      group: t('commandGroupActions'),
+      keywords: ['refresh', 'reload', '刷新'],
+      run: () => void handleRefresh(),
+    },
+    {
+      id: 'action:logs',
+      label: t('commandOpenLogs'),
+      group: t('commandGroupActions'),
+      keywords: ['logs', 'log', '日志', 'debug'],
+      hint: formatShortcutLabel('j', platform),
+      run: handleOpenLogs,
+    },
+    {
+      id: 'action:language',
+      label: t('commandToggleLanguage'),
+      group: t('commandGroupActions'),
+      keywords: ['language', 'locale', '语言', 'english', '中文'],
+      run: () => setLocale((prev) => (prev === 'zh' ? 'en' : 'zh')),
+    },
+  ];
+
+  const humanError = currentAccount?.runtime.humanError ?? null;
+  const accountErrorTitle =
+    humanError?.title ?? currentAccount?.runtime.lastError?.split('\n')[0] ?? '';
+  const banner = globalError
+    ? {
+        title: t('daemonUnreachable', { message: globalError.split('\n')[0] }),
+        detail: globalError,
+        retrying: retryBusy,
+        onDetails: () => setConnectionDrawerOpen(true),
+        onLogs: handleOpenLogs,
+        onRetry: () => void handleRetryConnection(),
+      }
+    : accountErrorTitle
+      ? {
+          title: accountErrorTitle,
+          detail: humanError?.raw ?? currentAccount?.runtime.lastError ?? '',
+          retrying: retryBusy,
+          onDetails: () => setConnectionDrawerOpen(true),
+          onLogs: handleOpenLogs,
+          onRetry: () => void handleRetryConnection(),
+        }
+      : null;
 
   if (authNeeded) {
     return (
@@ -439,6 +624,33 @@ export function App() {
       </Card>
     ) : null;
 
+  const emptyAccountsState = (
+    <div className="jk-empty-state">
+      <div className="jk-empty-icon" aria-hidden="true">
+        <RabbitIcon size={34} />
+      </div>
+      <h2>{t('emptyAccountsTitle')}</h2>
+      <p>{t('emptyAccountsDesc')}</p>
+      <Btn kind="primary" onClick={() => setForceOnboarding(true)}>
+        {t('emptyAccountsCta')}
+      </Btn>
+      <p className="jk-note">{t('emptyAccountsHint')}</p>
+    </div>
+  );
+
+  const unavailableState = (
+    <div className="jk-empty-state" role="alert">
+      <div className="jk-empty-icon" aria-hidden="true">
+        !
+      </div>
+      <h2>{t('unavailableTitle')}</h2>
+      <p>{globalError || t('daemonDisconnected')}</p>
+      <Btn kind="primary" onClick={() => void handleRefresh()}>
+        {t('retry')}
+      </Btn>
+    </div>
+  );
+
   const overviewContent = (
     <>
       {showOnboarding ? (
@@ -452,7 +664,7 @@ export function App() {
           onCreated={async (accId, startErr) => {
             setForceOnboarding(false);
             if (startErr) {
-              setGlobalError(startErr);
+              pushToast(startErr, 'error');
             } else {
               pushToast(t('accountAdded'));
             }
@@ -461,19 +673,23 @@ export function App() {
         />
       ) : null}
 
-      <AccountsSection
-        t={t}
-        accounts={accounts}
-        selectedId={selectedAccountId}
-        presets={presets}
-        personas={personasData?.personas ?? [{ id: 'default', name: 'Jadekaninchen', content: '' }]}
-        defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
-        onSelect={(id) => {
-          handleSelectAccount(id);
-        }}
-        onChanged={(nextId) => refreshAll(nextId)}
-        onOpenOnboarding={() => setForceOnboarding(true)}
-      />
+      {!showOnboarding && status === null ? unavailableState : null}
+      {!showOnboarding && status !== null && accounts.length === 0 ? emptyAccountsState : null}
+      {accounts.length > 0 ? (
+        <AccountsSection
+          t={t}
+          accounts={accounts}
+          selectedId={selectedAccountId}
+          presets={presets}
+          personas={personasData?.personas ?? [{ id: 'default', name: 'Jadekaninchen', content: '' }]}
+          defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
+          onSelect={(id) => {
+            handleSelectAccount(id);
+          }}
+          onChanged={(nextId) => refreshAll(nextId)}
+          onOpenOnboarding={() => setForceOnboarding(true)}
+        />
+      ) : null}
 
       {currentAccount ? (
         <>
@@ -564,6 +780,11 @@ export function App() {
         config={globalConfig}
         cost={costData}
         appMeta={appMeta}
+        runtimeInfo={
+          status
+            ? { pid: status.pid, homeDir: status.homeDir, uptimeSec: status.uptimeSec }
+            : null
+        }
         onAppMetaChange={setAppMeta}
         onSaved={() => refreshCore()}
       />
@@ -579,57 +800,64 @@ export function App() {
   );
 
   return (
-    <AppShell
-      t={t}
-      locale={locale}
-      onToggleLocale={() => setLocale((l) => (l === 'zh' ? 'en' : 'zh'))}
-      accounts={accounts}
-      selectedAccountId={selectedAccountId}
-      currentState={currentAccount?.runtime.syncState ?? null}
-      onSelectAccount={handleSelectAccount}
-      onAddAccount={handleAddAccount}
-      view={view}
-      onViewChange={applyView}
-      railCollapsed={railCollapsed}
-      onToggleRail={handleToggleRail}
-      lastUpdatedAt={lastUpdatedAt}
-      refreshing={refreshing}
-      onRefresh={() => void handleRefresh()}
-      showLock={!isElectronBridge()}
-      onLock={handleLock}
-      metaNote={metaNote}
-      toasts={toasts}
-      onDismissToast={dismissToast}
-    >
-      {loading ? (
-        <div className="jk-skeleton-stack" role="status" aria-label={t('loadingWorkspace')}>
-          <Skeleton height={26} width="42%" />
-          <Skeleton height={140} />
-          <Skeleton height={180} />
-          <Skeleton height={120} />
-        </div>
-      ) : (
-        <>
-          <div className="jk-page-head">
-            <h1>{viewLabel[view]}</h1>
-          </div>
-          {globalError ? (
-            <div className="jk-error-line" role="alert">
-              <span>{globalError}</span>
-              <Btn small onClick={() => void handleRefresh()}>
-                {t('retry')}
-              </Btn>
+    <>
+      <AppShell
+        t={t}
+        locale={locale}
+        onToggleLocale={() => setLocale((l) => (l === 'zh' ? 'en' : 'zh'))}
+        accounts={accounts}
+        selectedAccountId={selectedAccountId}
+        currentState={currentAccount?.runtime.syncState ?? null}
+        onSelectAccount={handleSelectAccount}
+        onAddAccount={handleAddAccount}
+        view={view}
+        onViewChange={applyView}
+        railCollapsed={railCollapsed}
+        onToggleRail={handleToggleRail}
+        lastUpdatedAt={lastUpdatedAt}
+        refreshing={refreshing}
+        onRefresh={() => void handleRefresh()}
+        showLock={!isElectronBridge()}
+        onLock={handleLock}
+        loading={loading}
+        banner={banner}
+        shortcutLabel={commandShortcut}
+        onOpenCommandPalette={() => setCommandOpen(true)}
+        onOpenConnectionDrawer={() => setConnectionDrawerOpen(true)}
+        toasts={toasts}
+        onDismissToast={dismissToast}
+      >
+        {loading ? null : (
+          <>
+            <div className="jk-page-head">
+              <h1>{viewLabel[view]}</h1>
             </div>
-          ) : null}
-          {view === 'overview'
-            ? overviewContent
-            : view === 'conversations'
-              ? conversationsContent
-              : view === 'presets'
-                ? presetsContent
-                : settingsContent}
-        </>
-      )}
-    </AppShell>
+            {view === 'overview'
+              ? overviewContent
+              : view === 'conversations'
+                ? conversationsContent
+                : view === 'presets'
+                  ? presetsContent
+                  : settingsContent}
+          </>
+        )}
+      </AppShell>
+
+      <ConnectionDrawer
+        t={t}
+        open={connectionDrawerOpen}
+        account={currentAccount}
+        globalError={globalError}
+        onClose={() => setConnectionDrawerOpen(false)}
+        onChanged={() => refreshAll()}
+      />
+
+      <CommandPalette
+        t={t}
+        open={commandOpen}
+        commands={paletteCommands}
+        onClose={() => setCommandOpen(false)}
+      />
+    </>
   );
 }

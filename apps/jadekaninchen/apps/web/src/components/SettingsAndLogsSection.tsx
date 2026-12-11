@@ -22,6 +22,7 @@ export function SettingsCard({
   config,
   cost,
   appMeta,
+  runtimeInfo,
   onAppMetaChange,
   onSaved,
 }: {
@@ -29,6 +30,7 @@ export function SettingsCard({
   config: GlobalConfig | null;
   cost: CostSummary | null;
   appMeta: DesktopAppMeta | null;
+  runtimeInfo?: { pid: number; homeDir: string; uptimeSec: number } | null;
   onAppMetaChange?: (next: DesktopAppMeta) => void;
   onSaved: () => Promise<void>;
 }) {
@@ -302,6 +304,26 @@ export function SettingsCard({
         </Field>
       </div>
 
+      {runtimeInfo ? (
+        <details className="jk-debug-info">
+          <summary>{t('runtimeInfo')}</summary>
+          <div className="jk-kv">
+            <span>{t('runtimePid')}</span>
+            <code className="jk-mono">{runtimeInfo.pid}</code>
+          </div>
+          <div className="jk-kv">
+            <span>{t('runtimeHome')}</span>
+            <code className="jk-mono">{runtimeInfo.homeDir}</code>
+          </div>
+          <div className="jk-kv">
+            <span>{t('runtimeUptime')}</span>
+            <span className="jk-mono">
+              {t('runtimeUptimeValue', { sec: Math.floor(runtimeInfo.uptimeSec) })}
+            </span>
+          </div>
+        </details>
+      ) : null}
+
       {cost ? (
         <div className="jk-callout">
           <strong>{t('costTitle')}：</strong>
@@ -381,6 +403,7 @@ export function LogsCard({
 
   return (
     <Card
+      id="logs-card"
       title={t('logTitle')}
       desc={t('logHint')}
       className="jk-span2"
