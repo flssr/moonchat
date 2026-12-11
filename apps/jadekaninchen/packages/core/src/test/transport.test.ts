@@ -573,7 +573,116 @@ describe('L1 Transport: SyncEngine state machine', () => {
     assert.equal(r4Delivered[0], '21');
     assert.equal(r4Delivered[r4Delivered.length - 1], '100');
 
-    // R5: History exhausted (server snapshot says latest=50, but visible history stops at seq=10 with short page <50)
+    // R5a: Short pages (server only returns 20 items < 50 per call while targetLatest = 60)
+    // MUST NOT raise latestSeq prematurely; must retry and fetch all 60 messages without loss!
+    const shortPageDelivered: string[] = [];
+    const observedLatestAfterPass: string[] = [];
+    let shortPageCalls = 0;
+    const shortPageEngine = new SyncEngine({
+      periodicSnapshotMs: 0,
+      maxHistoryPagesPerConv: 2,
+      coldStartTailLimit: 100,
+      dataSource: {
+        async getUnreadSnapshot() {
+          const c = shortPageEngine.getCursors()['dm:300'];
+          if (c) observedLatestAfterPass.push(c.latestSeq);
+          return [
+            {
+              conversationId: 'c3',
+              conversationType: 'dm',
+              conversationRef: '300',
+              readSeq: '0',
+              latestSeq: '60',
+              unreadCount: 60,
+              latestMessage: null,
+            },
+          ];
+        },
+        async getHistory(_t, _r, q) {
+          shortPageCalls += 1;
+          const after = Number(q?.afterSeq ?? '0');
+          // Server returns only 20 items (<50 limit) per request!
+          const end = Math.min(60, after + 20);
+          const out: ChatMessage[] = [];
+          for (let s = after + 1; s <= end; s += 1) {
+            out.push({
+              messageId: `sp${s}`,
+              conversationId: 'c3',
+              convSeq: String(s),
+              senderId: '300',
+              clientMessageId: null,
+              text: `sp${s}`,
+              sentAt: '2026-12-11T00:00:01Z',
+              unreadDelta: 1,
+              conversationType: 'dm',
+              conversationRef: '300',
+              replyTo: null,
+            });
+          }
+          return out;
+        },
+      },
+      onMessage: (m) => shortPageDelivered.push(m.convSeq),
+    });
+
+    await shortPageEngine.handleReady();
+    assert.equal(shortPageEngine.state, 'LIVE');
+    assert.equal(shortPageCalls, 3);
+    assert.equal(shortPageDelivered.length, 60, 'All 60 messages across 3 short pages of 20 must be repaired');
+    // After pass 1 (20) and pass 2 (40), latestSeq stayed honestly at 20 and 40 (NEVER jumped to 60!)
+    assert.deepEqual(observedLatestAfterPass, ['20', '40']);
+    assert.equal(shortPageEngine.getCursors()['dm:300'].latestSeq, '60');
+
+    // R5b: !progressed (server returns stale duplicate seq <= cursor while targetLatest = 50)
+    // MUST alert via onError, NOT raise latestSeq to 50, and stay in SYNCING for backoff retry!
+    const noProgErrors: string[] = [];
+    const noProgEngine = new SyncEngine({
+      periodicSnapshotMs: 0,
+      syncRetryDelayMs: 60_000,
+      coldStartTailLimit: 100,
+      dataSource: {
+        async getUnreadSnapshot() {
+          return [
+            {
+              conversationId: 'c4',
+              conversationType: 'dm',
+              conversationRef: '400',
+              readSeq: '5',
+              latestSeq: '50',
+              unreadCount: 45,
+              latestMessage: null,
+            },
+          ];
+        },
+        async getHistory() {
+          // Malformed response: only returns seq=5 (<= cursor=5) -> !progressed!
+          return [
+            {
+              messageId: 'dup5',
+              conversationId: 'c4',
+              convSeq: '5',
+              senderId: '400',
+              clientMessageId: null,
+              text: 'dup5',
+              sentAt: '2026-12-11T00:00:01Z',
+              unreadDelta: 1,
+              conversationType: 'dm',
+              conversationRef: '400',
+              replyTo: null,
+            },
+          ];
+        },
+      },
+      onError: (e) => noProgErrors.push(e.message),
+    });
+
+    await noProgEngine.handleReady();
+    assert.equal(noProgEngine.state, 'SYNCING', '!progressed must not falsely enter LIVE');
+    assert.equal(noProgEngine.getCursors()['dm:400'].latestSeq, '5', '!progressed must NEVER raise latestSeq to 50');
+    assert.ok(noProgErrors.some((e) => e.includes('no progress')));
+    noProgEngine.handleDisconnected('cleanup');
+
+    // R5c: Explicit empty page (server returns [] for invisible pre-join room range) -> records honest applied=0 & alerts
     const r5Errors: string[] = [];
     const r5Engine = new SyncEngine({
       periodicSnapshotMs: 0,
@@ -588,30 +697,13 @@ describe('L1 Transport: SyncEngine state machine', () => {
               conversationRef: '99',
               readSeq: '0',
               latestSeq: '50',
-              unreadCount: 10,
+              unreadCount: 0,
               latestMessage: null,
             },
           ];
         },
-        async getHistory(_t, _r, q) {
-          const after = Number(q?.afterSeq ?? '0');
-          const out: ChatMessage[] = [];
-          for (let s = after + 1; s <= 10; s += 1) {
-            out.push({
-              messageId: `r${s}`,
-              conversationId: 'c2',
-              convSeq: String(s),
-              senderId: '300',
-              clientMessageId: null,
-              text: `r${s}`,
-              sentAt: '2026-12-11T00:00:01Z',
-              unreadDelta: 1,
-              conversationType: 'room',
-              conversationRef: '99',
-              replyTo: null,
-            });
-          }
-          return out;
+        async getHistory() {
+          return [];
         },
       },
       onError: (e) => r5Errors.push(e.message),
@@ -620,8 +712,7 @@ describe('L1 Transport: SyncEngine state machine', () => {
     await r5Engine.handleReady();
     assert.equal(r5Engine.state, 'LIVE');
     const roomCursor = r5Engine.getCursors()['room:99'];
-    // lastAppliedSeq MUST stay honestly at 10 (NOT falsified to 50!), and an alert must be recorded!
-    assert.equal(roomCursor.lastAppliedSeq, '10');
+    assert.equal(roomCursor.lastAppliedSeq, '0');
     assert.equal(roomCursor.historyExhaustedTargetSeq, '50');
     assert.ok(
       r5Errors.some((e) => e.includes('history exhausted')),

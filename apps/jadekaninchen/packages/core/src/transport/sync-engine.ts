@@ -366,7 +366,10 @@ export class SyncEngine {
           const pageBudgetMsgs = BigInt(this.maxHistoryPagesPerConv * 50);
 
           // Repair missing messages if snapshot.latest_seq > local lastAppliedSeq.
-          let repair: { cursor: bigint; status: 'caught_up' | 'page_cap' | 'history_exhausted' } = {
+          let repair: {
+            cursor: bigint;
+            status: 'caught_up' | 'page_cap' | 'short_page' | 'no_progress' | 'empty_gap';
+          } = {
             cursor: prevApplied,
             status: 'caught_up',
           };
@@ -425,16 +428,41 @@ export class SyncEngine {
           let committedLatest: bigint;
           let historyExhaustedTargetSeq: string | undefined;
 
-          if (repair.status === 'page_cap') {
-            // R5 + S1: Hit per-pass page cap -> NEVER advance latestSeq past finalApplied; keep paging!
+          if (repair.status === 'page_cap' || repair.status === 'short_page') {
+            // S1 + R5: Hit per-pass page cap OR short page (<50) while cursor < targetLatest ->
+            // NEVER advance latestSeq past finalApplied; keep retrying until caught up!
             committedLatest = finalApplied;
             needsRetry = true;
-          } else if (repair.status === 'history_exhausted') {
-            // R5: Visible history exhausted before targetLatest -> record & alert clearly,
-            // do NOT falsify lastAppliedSeq as targetLatest!
+          } else if (repair.status === 'no_progress') {
+            // Anomaly: server returned rows without advancing cursor while cursor < targetLatest.
+            // NEVER advance latestSeq to targetLatest; alert and schedule backoff retry.
             this.callbacks.onError?.(
               new Error(
-                `SYNC visible history exhausted for ${key}: applied=${finalApplied.toString()}, snapshot_latest=${targetLatest.toString()}`,
+                `SYNC history made no progress for ${key}: applied=${finalApplied.toString()}, snapshot_latest=${targetLatest.toString()}`,
+              ),
+            );
+            committedLatest = finalApplied;
+            this.cursors[key] = {
+              conversationId: state.conversationId,
+              conversationType: state.conversationType,
+              conversationRef: state.conversationRef,
+              lastAppliedSeq: finalApplied.toString(),
+              lastReadSeq: (
+                snapshotReadSeq > committedLatest ? committedLatest : snapshotReadSeq
+              ).toString(),
+              latestSeq: committedLatest.toString(),
+              unreadCount: state.unreadCount,
+              lastSnapshotAt: snapshotAt,
+            };
+            this.saveCursors();
+            this.scheduleSyncRetry(gen);
+            return;
+          } else if (repair.status === 'empty_gap') {
+            // Server explicitly returned 0 visible messages after `finalApplied` (e.g. invisible pre-join room history).
+            // Keep honest lastAppliedSeq and alert via onError instead of silently pretending caught_up.
+            this.callbacks.onError?.(
+              new Error(
+                `SYNC visible history exhausted (empty page) for ${key}: applied=${finalApplied.toString()}, snapshot_latest=${targetLatest.toString()}`,
               ),
             );
             historyExhaustedTargetSeq = targetLatest.toString();
@@ -523,7 +551,10 @@ export class SyncEngine {
     afterSeq: bigint,
     targetLatest: bigint,
     isBacklog: boolean,
-  ): Promise<{ cursor: bigint; status: 'caught_up' | 'page_cap' | 'history_exhausted' }> {
+  ): Promise<{
+    cursor: bigint;
+    status: 'caught_up' | 'page_cap' | 'short_page' | 'no_progress' | 'empty_gap';
+  }> {
     let cursor = afterSeq;
     for (let page = 0; page < this.maxHistoryPagesPerConv; page += 1) {
       if (gen !== this.generation) {
@@ -537,10 +568,9 @@ export class SyncEngine {
         return { cursor, status: cursor >= targetLatest ? 'caught_up' : 'page_cap' };
       }
       if (!fetched.length) {
-        // R5: Distinguish genuine caught-up vs visible history exhausted before targetLatest.
         return {
           cursor,
-          status: cursor >= targetLatest ? 'caught_up' : 'history_exhausted',
+          status: cursor >= targetLatest ? 'caught_up' : 'empty_gap',
         };
       }
 
@@ -562,8 +592,13 @@ export class SyncEngine {
       if (cursor >= targetLatest) {
         return { cursor, status: 'caught_up' };
       }
-      if (!progressed || fetched.length < 50) {
-        return { cursor, status: 'history_exhausted' };
+      if (!progressed) {
+        // Anomaly: non-empty response did not advance cursor; do NOT treat as exhausted!
+        return { cursor, status: 'no_progress' };
+      }
+      if (fetched.length < 50) {
+        // Short page while cursor < targetLatest: save progress and retry, NEVER jump latestSeq!
+        return { cursor, status: 'short_page' };
       }
     }
     return {
