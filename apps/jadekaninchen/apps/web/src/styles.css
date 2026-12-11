@@ -119,6 +119,18 @@ body {
   flex: none;
 }
 
+.jk-topbar-locale {
+  width: auto;
+  min-width: 92px;
+  max-width: 128px;
+  height: 28px;
+  padding: 0 26px 0 9px;
+  font-size: var(--text-sm);
+  line-height: normal;
+  background-color: var(--bg-control);
+  flex: none;
+}
+
 .jk-topbar .jk-btn.sm {
   height: 28px;
   padding: 0 9px;
@@ -1229,6 +1241,21 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+.jk-wizard-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.jk-wizard-locale select {
+  width: auto;
+  min-width: 96px;
+  height: 28px;
+  padding: 0 24px 0 8px;
+  font-size: var(--text-xs);
 }
 
 .jk-wizard-header h2 {

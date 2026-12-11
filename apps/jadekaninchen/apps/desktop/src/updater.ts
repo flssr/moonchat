@@ -91,7 +91,7 @@ export async function checkForUpdates(options: {
       return {
         status: 'error',
         currentVersion,
-        message: '更新清单缺少 version 字段',
+        message: 'Update manifest is missing the version field',
         checkedAt,
       };
     }

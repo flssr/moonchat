@@ -647,7 +647,7 @@ export class AcpSessionClient {
       this.onLog?.({
         level: 'warn',
         scope: 'acp-guardrail',
-        message: `拦截越权 ACP 能力调用: ${method}`,
+        message: `Blocked unauthorized ACP capability call: ${method}`,
       });
       this.sendRaw({
         jsonrpc: '2.0',
@@ -674,7 +674,7 @@ export class AcpSessionClient {
         this.onLog?.({
           level: 'warn',
           scope: 'acp-guardrail',
-          message: `拒绝非白名单 ACP 权限请求: ${toolLabel}`,
+          message: `Denied non-allowlisted ACP permission request: ${toolLabel}`,
         });
       }
       this.sendRaw({

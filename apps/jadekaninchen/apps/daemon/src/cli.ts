@@ -52,14 +52,14 @@ function getControlConnection(
 function printHelp(): void {
   console.log(`Jadekaninchen CLI (jk)
 
-用法:
+Usage:
   jk start [--host 127.0.0.1] [--port 17890] [--home <dir>]
   jk stop [--home <dir>]
   jk status [--home <dir>]
   jk logs [--limit 50] [--account <id>] [--home <dir>]
-  jk account add --label <名称> --key <account_key> [--preset opencode-acp] [--api-base <url>] [--llm-key <key>]
+  jk account add --label <name> --key <account_key> [--preset opencode-acp] [--api-base <url>] [--llm-key <key>]
   jk account list [--home <dir>]
-  jk preset add --id <id> --name <名称> --type <acp|direct-llm> [--command <cmd>] [--args "acp"] [--base-url <url>] [--model <model>]
+  jk preset add --id <id> --name <name> --type <acp|direct-llm> [--command <cmd>] [--args "acp"] [--base-url <url>] [--model <model>]
   jk preset list [--home <dir>]
 `);
 }
@@ -97,7 +97,7 @@ async function main(): Promise<void> {
       daemon.accountManager.log({
         level: 'error',
         scope: 'process',
-        message: `捕获未处理异常 (${kind})，守护进程保持运行: ${err.message}`,
+        message: `Captured unhandled error (${kind}); daemon stays running: ${err.message}`,
       });
       console.error(`[process:${kind}]`, err);
     });
@@ -113,13 +113,13 @@ async function main(): Promise<void> {
         })}\n`,
       );
     } else {
-      console.log(`Jadekaninchen 守护进程已运行（v${daemon.version}）：${addr.url}`);
-      console.log(`[调试用 Web 面板，请勿分享] ${addr.url}/?token=${addr.token}`);
-      console.log('按 Ctrl+C 停止守护进程。');
+      console.log(`Jadekaninchen daemon running (v${daemon.version}): ${addr.url}`);
+      console.log(`[Debug Web Panel — do not share] ${addr.url}/?token=${addr.token}`);
+      console.log('Press Ctrl+C to stop the daemon.');
     }
 
     const shutdown = async () => {
-      console.log('\n正在优雅停止 Jadekaninchen（清理连接与 ACP 进程树）...');
+      console.log('\nStopping Jadekaninchen gracefully (closing connections and ACP process trees)...');
       detachErrorGuards();
       await daemon.stop();
       process.exit(0);
@@ -138,7 +138,7 @@ async function main(): Promise<void> {
         signal: AbortSignal.timeout(5000),
       });
       if (res.ok) {
-        console.log('已向守护进程发送停止指令。');
+        console.log('Sent shutdown request to daemon.');
         return;
       }
     } catch {
@@ -151,19 +151,19 @@ async function main(): Promise<void> {
       if (check.match) {
         try {
           process.kill(info.pid, 'SIGTERM');
-          console.log(`已校验进程身份并发送 SIGTERM 至 PID ${info.pid}。`);
+          console.log(`Verified daemon process identity and sent SIGTERM to PID ${info.pid}.`);
           return;
         } catch {
           // process exited between verify and kill
         }
       } else {
-        console.warn(`已跳过 SIGTERM：PID ${info.pid} 身份校验未通过（${check.reason}），清理陈旧 daemon.pid。`);
+        console.warn(`Skipped SIGTERM: PID ${info.pid} identity check failed (${check.reason}); removing stale daemon.pid.`);
       }
     }
     if (fs.existsSync(pidFile)) {
       fs.unlinkSync(pidFile);
     }
-    console.log('未检测到正在运行的 Jadekaninchen 守护进程。');
+    console.log('No running Jadekaninchen daemon detected.');
     return;
   }
 
@@ -188,19 +188,19 @@ async function main(): Promise<void> {
           runtime: { syncState: string; platformAccountId: string | null; lastError: string | null };
         }>;
       };
-      console.log(`运行中 (PID=${data.pid}, uptime=${Math.floor(data.uptimeSec)}s, home=${data.homeDir})`);
+      console.log(`Running (PID=${data.pid}, uptime=${Math.floor(data.uptimeSec)}s, home=${data.homeDir})`);
       if (data.accounts.length === 0) {
-        console.log('尚无账号。运行 `jk account add --label <名> --key <account_key>` 添加。');
+        console.log('No accounts configured. Run `jk account add --label <name> --key <account_key>` to add one.');
       } else {
         for (const a of data.accounts) {
-          const err = a.runtime.lastError ? ` | 错误: ${a.runtime.lastError}` : '';
+          const err = a.runtime.lastError ? ` | error: ${a.runtime.lastError}` : '';
           console.log(
             `- ${a.label} (${a.id}) preset=${a.presetId} state=${a.runtime.syncState} platformId=${a.runtime.platformAccountId ?? '-'}${err}`,
           );
         }
       }
     } catch {
-      console.log(`守护进程未运行（${url} 不可达）。`);
+      console.log(`Daemon is not running (${url} unreachable).`);
       process.exitCode = 1;
     }
     return;
@@ -236,7 +236,7 @@ async function main(): Promise<void> {
         const lines = fs.readFileSync(logFile, 'utf8').trim().split('\n');
         console.log(lines.slice(-limit).join('\n'));
       } else {
-        console.log('暂无日志记录。');
+        console.log('No log entries yet.');
       }
     }
     return;
@@ -249,7 +249,7 @@ async function main(): Promise<void> {
     const apiBase = typeof flags['api-base'] === 'string' ? flags['api-base'] : undefined;
     const llmKey = typeof flags['llm-key'] === 'string' ? flags['llm-key'] : undefined;
     if (!label || !key) {
-      console.error('缺少必填参数：--label <名称> --key <account_key>');
+      console.error('Missing required arguments: --label <name> --key <account_key>');
       process.exitCode = 1;
       return;
     }
@@ -262,7 +262,7 @@ async function main(): Promise<void> {
       llmApiKey: llmKey,
     });
     console.log(
-      `已添加账号 ${created.label} (id=${created.id}, preset=${created.presetId}, apiBase=${created.apiBase})；account_key 已单独写入 0600 secrets.json。`,
+      `Added account ${created.label} (id=${created.id}, preset=${created.presetId}, apiBase=${created.apiBase}); account_key stored in 0600 secrets.json.`,
     );
     return;
   }
@@ -271,12 +271,12 @@ async function main(): Promise<void> {
     const store = new ConfigStore(homeDir);
     const list = store.listAccountPublicViews();
     if (list.length === 0) {
-      console.log('暂无账号。');
+      console.log('No accounts configured.');
       return;
     }
     for (const a of list) {
       console.log(
-        `- ${a.id} | ${a.label} | preset=${a.presetId} | key=${a.hasAccountKey ? '已配置' : '缺失'} | ${a.apiBase}`,
+        `- ${a.id} | ${a.label} | preset=${a.presetId} | key=${a.hasAccountKey ? 'configured' : 'missing'} | ${a.apiBase}`,
       );
     }
     return;
@@ -287,7 +287,7 @@ async function main(): Promise<void> {
     const name = typeof flags.name === 'string' ? flags.name : id;
     const type = flags.type === 'direct-llm' ? 'direct-llm' : 'acp';
     if (!id) {
-      console.error('缺少必填参数：--id <presetId>');
+      console.error('Missing required argument: --id <presetId>');
       process.exitCode = 1;
       return;
     }
@@ -296,7 +296,7 @@ async function main(): Promise<void> {
       const command = typeof flags.command === 'string' ? flags.command : '';
       const argsStr = typeof flags.args === 'string' ? flags.args : '';
       if (!command) {
-        console.error('ACP 预设缺少必填参数：--command <可执行命令>');
+        console.error('ACP preset requires --command <executable>');
         process.exitCode = 1;
         return;
       }
@@ -320,7 +320,7 @@ async function main(): Promise<void> {
         apiKeyEnv: 'JADEKANINCHEN_LLM_API_KEY',
       });
     }
-    console.log(`已保存预设 ${id} (${type})。`);
+    console.log(`Saved preset ${id} (${type}).`);
     return;
   }
 
@@ -339,6 +339,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('执行失败:', err instanceof Error ? err.message : String(err));
+  console.error('Command failed:', err instanceof Error ? err.message : String(err));
   process.exitCode = 1;
 });

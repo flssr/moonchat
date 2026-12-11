@@ -185,6 +185,10 @@ export function prepareResources() {
       'utf8',
     );
     copyFilteredDir(path.join(pkgDir, 'dist'), path.join(targetDir, 'dist'));
+    const personasDir = path.join(pkgDir, 'personas');
+    if (fs.existsSync(personasDir)) {
+      copyFilteredDir(personasDir, path.join(targetDir, 'personas'));
+    }
   }
 
   const runtimeDeps = collectRuntimeDeps(workspaceDirs);

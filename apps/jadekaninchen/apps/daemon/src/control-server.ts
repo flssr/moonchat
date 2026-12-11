@@ -256,6 +256,16 @@ export class ControlHttpServer {
               : undefined,
         });
 
+        // Materialize the default sample persona for the active language on account creation
+        // so later language switches never alter existing accounts.
+        if (this.companion && (!created.persona || created.persona === 'default')) {
+          const requestedLocale =
+            typeof body.locale === 'string' && body.locale.trim()
+              ? body.locale.trim()
+              : this.store.getGlobalConfig().language;
+          this.companion.persona.ensureDefaultPersona(created.id, requestedLocale);
+        }
+
         let startError = null;
         if (body.autoStart) {
           try {
@@ -371,6 +381,11 @@ export class ControlHttpServer {
         return;
       }
 
+      if (method === 'GET' && pathname === '/api/personas/samples' && this.companion) {
+        json(200, { samples: this.companion.persona.listSamplePersonas() });
+        return;
+      }
+
       const personasListMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/personas$/);
       if (personasListMatch && method === 'GET' && this.companion) {
         const id = decodeURIComponent(personasListMatch[1]);
@@ -394,7 +409,7 @@ export class ControlHttpServer {
           const body = await readJsonBody(req);
           const content = String(body.content ?? '');
           if (!content.trim()) {
-            throw new Error('人格内容不能为空');
+            throw new Error('Persona content cannot be empty');
           }
           const saved = this.companion.persona.savePersona(id, personaId, content);
           if (body.activate) {
@@ -409,7 +424,7 @@ export class ControlHttpServer {
         if (method === 'DELETE') {
           const acc = this.store.getAccount(id);
           if ((acc?.persona || 'default') === personaId) {
-            throw new Error('不能删除当前正在使用的人格');
+            throw new Error('Cannot delete the currently active persona');
           }
           const deleted = this.companion.persona.deletePersona(id, personaId);
           json(deleted ? 200 : 404, {
@@ -614,7 +629,7 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
       try {
         resolve(JSON.parse(text) as Record<string, unknown>);
       } catch {
-        reject(new Error('请求体不是合法的 JSON'));
+        reject(new Error('Request body is not valid JSON'));
       }
     });
     req.on('error', reject);

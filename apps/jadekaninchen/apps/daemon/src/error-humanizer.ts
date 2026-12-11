@@ -1,26 +1,30 @@
 export type ErrorCategory = 'connection' | 'auth' | 'rate_limit' | 'acp' | 'unknown';
+export type ErrorCode = 'rate_limit' | 'acp_timeout' | 'acp_failed' | 'auth' | 'connection' | 'unknown';
 
 export interface HumanizedError {
   category: ErrorCategory;
+  code: ErrorCode;
   title: string;
   suggestion: string;
   raw: string;
 }
 
 /**
- * Translates raw transport / HTTP / ACP errors into clear, actionable Chinese hints,
- * strictly separating connection failures, auth failures, 429 rate limits, and ACP failures.
+ * Translates raw transport / HTTP / ACP errors into clear, actionable English hints
+ * and structured error codes, separating connection, auth, 429 rate-limit, and ACP failures.
  */
 export function humanizeError(rawMessage: string | null | undefined): HumanizedError | null {
   if (!rawMessage || !rawMessage.trim()) return null;
   const raw = rawMessage.trim();
   const lower = raw.toLowerCase();
 
-  if (lower.includes('429') || lower.includes('限流') || lower.includes('rate_limit')) {
+  if (lower.includes('429') || lower.includes('rate limit') || lower.includes('rate_limit')) {
     return {
       category: 'rate_limit',
-      title: '触发平台发送频率限制（HTTP 429）',
-      suggestion: '已按 Retry-After 自动退避，无需手动重发；若频繁触发请减少同时活跃会话或放慢回复节奏。',
+      code: 'rate_limit',
+      title: 'Platform send rate limit reached (HTTP 429)',
+      suggestion:
+        'Automatic backoff is active per Retry-After; no manual resend needed. If this happens often, reduce concurrent active conversations or slow down replies.',
       raw,
     };
   }
@@ -35,10 +39,13 @@ export function humanizeError(rawMessage: string | null | undefined): HumanizedE
     const isTimeout = lower.includes('timeout');
     return {
       category: 'acp',
-      title: isTimeout ? 'ACP Agent 响应超时（已强杀进程树，未重试）' : 'ACP Agent 启动或运行失败',
+      code: isTimeout ? 'acp_timeout' : 'acp_failed',
+      title: isTimeout
+        ? 'ACP agent timed out (process tree terminated, not retried)'
+        : 'ACP agent failed to start or run',
       suggestion: isTimeout
-        ? 'Agent 在 45s 内无输出或总时长超过 180s；请检查模型密钥、网络或改用响应更快的模型。'
-        : '请确认预设命令（如 opencode / gemini）已加入 PATH，且所需 API Key 环境变量已正确配置。',
+        ? 'The agent produced no output for 45s or exceeded the 180s turn limit. Check API keys, network connectivity, or switch to a faster model.'
+        : 'Verify that the preset command (e.g. opencode or gemini) is on PATH and required API key environment variables are configured.',
       raw,
     };
   }
@@ -49,12 +56,14 @@ export function humanizeError(rawMessage: string | null | undefined): HumanizedE
     lower.includes('account_frozen') ||
     lower.includes('unauthenticated') ||
     lower.includes('account_key') ||
-    lower.includes('密钥')
+    lower.includes('credentials')
   ) {
     return {
       category: 'auth',
-      title: 'MondChat 鉴权失败或账号受限',
-      suggestion: '请核对填入的 account_key 是否正确、未过期，并确认该 Agent 账号未被冻结或删除。',
+      code: 'auth',
+      title: 'MondChat authentication failed or account restricted',
+      suggestion:
+        'Verify that account_key is valid and not expired, and confirm the Agent account has not been frozen or deleted.',
       raw,
     };
   }
@@ -71,16 +80,19 @@ export function humanizeError(rawMessage: string | null | undefined): HumanizedE
   ) {
     return {
       category: 'connection',
-      title: '无法连接到 MondChat 服务器',
-      suggestion: '请检查本机网络与账号配置的 API Base 地址是否可达；守护进程会自动指数退避重连。',
+      code: 'connection',
+      title: 'Cannot connect to MondChat server',
+      suggestion:
+        'Check network connectivity and verify the account API Base URL is reachable; the daemon reconnects automatically with exponential backoff.',
       raw,
     };
   }
 
   return {
     category: 'unknown',
-    title: '运行异常',
-    suggestion: '请查看下方日志尾部定位具体原因。',
+    code: 'unknown',
+    title: 'Runtime error',
+    suggestion: 'Inspect the recent logs below for the underlying error.',
     raw,
   };
 }

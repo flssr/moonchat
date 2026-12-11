@@ -15,7 +15,7 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalConfig = {
   controlHost: '127.0.0.1',
   controlPort: 17890,
   timezone: 'Asia/Shanghai',
-  language: 'zh-CN',
+  language: '',
   defaultApiBase: 'https://api.mondchat.com',
   backlogThresholdMs: 30 * 60 * 1000,
   debounceMs: 3000,
@@ -27,7 +27,7 @@ export const DEFAULT_PRESETS: AgentPresetConfig[] = [
     id: 'opencode-acp',
     name: 'OpenCode (ACP)',
     type: 'acp',
-    description: '开源原生 ACP，支持 DeepSeek / OpenAI / Anthropic / Gemini / Ollama',
+    description: 'Open-source native ACP agent supporting DeepSeek / OpenAI / Anthropic / Gemini / Ollama',
     command: 'opencode',
     args: ['acp'],
     env: {},
@@ -47,7 +47,7 @@ export const DEFAULT_PRESETS: AgentPresetConfig[] = [
     id: 'gemini-acp',
     name: 'Gemini CLI (ACP)',
     type: 'acp',
-    description: '官方第一方 ACP 实现（配置 GEMINI_API_KEY，勿用消费者 OAuth）',
+    description: 'Official first-party ACP agent (use GEMINI_API_KEY; do not use consumer OAuth)',
     command: 'gemini',
     args: ['--experimental-acp'],
     env: {},
@@ -58,9 +58,9 @@ export const DEFAULT_PRESETS: AgentPresetConfig[] = [
   },
   {
     id: 'direct-llm',
-    name: 'Direct LLM (OpenAI 兼容)',
+    name: 'Direct LLM (OpenAI-compatible)',
     type: 'direct-llm',
-    description: '轻量直连 HTTP 模型（DeepSeek / OpenAI / Gemini / Ollama）',
+    description: 'Lightweight HTTP chat endpoint (DeepSeek / OpenAI / Gemini / Ollama)',
     baseUrl: 'https://api.deepseek.com/v1',
     model: 'deepseek-chat',
     apiKeyEnv: 'JADEKANINCHEN_LLM_API_KEY',
@@ -177,15 +177,15 @@ export class ConfigStore {
     debounceMs?: number;
     chunkPauseMs?: number;
   }): AccountPublicView {
-    if (!input.label?.trim()) throw new Error('账号名称不能为空');
-    if (!input.accountKey?.trim()) throw new Error('account_key 不能为空');
+    if (!input.label?.trim()) throw new Error('Account label is required');
+    if (!input.accountKey?.trim()) throw new Error('account_key is required');
     const globalCfg = this.getGlobalConfig();
     const now = new Date().toISOString();
     const id = input.id?.trim() || `acc_${randomUUID().slice(0, 8)}`;
 
     const accounts = this.listAccounts();
     if (accounts.some((a) => a.id === id)) {
-      throw new Error(`账号 ID 已存在: ${id}`);
+      throw new Error(`Account ID already exists: ${id}`);
     }
 
     const record: AccountConfig = {
@@ -231,7 +231,7 @@ export class ConfigStore {
   ): AccountPublicView {
     const accounts = this.listAccounts();
     const idx = accounts.findIndex((a) => a.id === id);
-    if (idx < 0) throw new Error(`账号不存在: ${id}`);
+    if (idx < 0) throw new Error(`Account not found: ${id}`);
     const prev = accounts[idx];
     const next: AccountConfig = {
       ...prev,

@@ -24,7 +24,14 @@ import {
   type SettingsTab,
 } from '../lib/settings-model.js';
 import { matchesShortcut, type PlatformKind } from '../lib/shortcuts.js';
-import type { DictKey, LocaleCode } from '../locale/index.js';
+import {
+  formatCurrencyUsd,
+  formatNumber,
+  normalizeLocale,
+  SUPPORTED_LOCALES,
+  type DictKey,
+  type LocaleCode,
+} from '../locale/index.js';
 import type { CostSummary, DesktopAppMeta, GlobalConfig, UpdateCheckResult } from '../types.js';
 import { Btn, cx, Field, InlineConfirm, Skeleton, Spinner, Switch, type Translator } from './ui.js';
 
@@ -43,6 +50,7 @@ const TAB_LABEL: Record<SettingsTab, DictKey> = {
 export function SettingsView({
   t,
   locale,
+  onSelectLocale,
   platform,
   config,
   cost,
@@ -59,6 +67,7 @@ export function SettingsView({
 }: {
   t: Translator;
   locale: LocaleCode;
+  onSelectLocale: (next: LocaleCode) => void;
   platform: PlatformKind;
   config: GlobalConfig | null;
   cost: CostSummary | null;
@@ -74,10 +83,9 @@ export function SettingsView({
   onSaved: () => Promise<void>;
   onSaveError: (message: string) => void;
 }) {
-  const durationLocale = locale === 'en' ? 'en' : 'zh';
   const [tab, setTab] = useState<SettingsTab>('general');
   const [pendingTab, setPendingTab] = useState<SettingsTab | null>(null);
-  const [draft, setDraft] = useState<SettingsDraft>(() => draftFromConfig(config));
+  const [draft, setDraft] = useState<SettingsDraft>(() => draftFromConfig(config, locale));
   const [saving, setSaving] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [error, setError] = useState('');
@@ -93,7 +101,7 @@ export function SettingsView({
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
-  const dirty = isSettingsDirty(draft, config);
+  const dirty = isSettingsDirty(draft, config, locale);
   const errors = settingsErrors(draft);
   const errorFor = (field: SettingsField) =>
     showErrors ? errors.find((entry) => entry.field === field) : undefined;
@@ -113,12 +121,13 @@ export function SettingsView({
         config.debounceMs,
         config.chunkPauseMs,
         config.backlogThresholdMs,
+        locale,
       ].join('\u0000')
     : '';
   useEffect(() => {
     if (!config) return;
-    if (isSettingsDirty(draftRef.current, config)) return;
-    setDraft(draftFromConfig(config));
+    if (isSettingsDirty(draftRef.current, config, locale)) return;
+    setDraft(draftFromConfig(config, locale));
     // Compare only when a value changes; a new object identity from polling is not news.
   }, [configKey]);
 
@@ -143,7 +152,7 @@ export function SettingsView({
   };
 
   const discardDraft = () => {
-    setDraft(draftFromConfig(config));
+    setDraft(draftFromConfig(config, locale));
     setShowErrors(false);
     setError('');
     setNotice('');
@@ -156,7 +165,7 @@ export function SettingsView({
   };
 
   const handleSave = useCallback(async () => {
-    if (!config || saving || !isSettingsDirty(draftRef.current, config)) return;
+    if (!config || saving || !isSettingsDirty(draftRef.current, config, locale)) return;
     const currentErrors = settingsErrors(draftRef.current);
     if (currentErrors.length > 0) {
       const first = currentErrors[0];
@@ -172,6 +181,10 @@ export function SettingsView({
     try {
       const payload = buildConfigPayload(draftRef.current);
       await apiRequest('/api/config', { method: 'PUT', body: payload });
+      const nextLocale = normalizeLocale(payload.language);
+      if (nextLocale && nextLocale !== locale) {
+        onSelectLocale(nextLocale);
+      }
       setDraft(payload);
       setShowErrors(false);
       setPendingTab(null);
@@ -184,7 +197,7 @@ export function SettingsView({
     } finally {
       setSaving(false);
     }
-  }, [config, onSaveError, onSaved, saving, t]);
+  }, [config, locale, onSaveError, onSaved, onSelectLocale, saving, t]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -321,12 +334,15 @@ export function SettingsView({
       <Field label={t('language')} hint={t('settingsLanguageHint')}>
         <select
           className="jk-select"
-          value={draft.language}
+          value={normalizeLocale(draft.language) ?? locale}
           data-field="language"
           onChange={(event) => updateField({ language: event.target.value })}
         >
-          <option value="zh-CN">中文 (zh-CN)</option>
-          <option value="en-US">English (en-US)</option>
+          {SUPPORTED_LOCALES.map((item) => (
+            <option key={item.code} value={item.code}>
+              {item.label}
+            </option>
+          ))}
         </select>
       </Field>
 
@@ -394,7 +410,8 @@ export function SettingsView({
         <div className="jk-settings-block-head">
           <strong>{t('desktopAppSection')}</strong>
           <span className="jk-note">
-            {t('appVersionLabel')}：<code className="jk-mono">v{appMeta.version}</code>
+            {t('appVersionText', { label: t('appVersionLabel') })}{' '}
+            <code className="jk-mono">v{appMeta.version}</code>
           </span>
         </div>
         {updateResult?.status === 'up-to-date' ? (
@@ -444,7 +461,7 @@ export function SettingsView({
           <Field
             label={t('debounceMs')}
             hint={t('settingsDebounceHint', {
-              value: formatDurationHuman(Number(draft.debounceMs) || 0, durationLocale),
+              value: formatDurationHuman(Number(draft.debounceMs) || 0, locale),
             })}
           >
             <input
@@ -465,7 +482,7 @@ export function SettingsView({
           <Field
             label={t('chunkPauseMs')}
             hint={t('settingsChunkPauseHint', {
-              value: formatDurationHuman(Number(draft.chunkPauseMs) || 0, durationLocale),
+              value: formatDurationHuman(Number(draft.chunkPauseMs) || 0, locale),
             })}
           >
             <input
@@ -488,7 +505,7 @@ export function SettingsView({
             hint={t('settingsBacklogHint', {
               value: formatDurationHuman(
                 Number(draft.backlogThresholdMs) || 0,
-                durationLocale,
+                locale,
               ),
             })}
           >
@@ -528,7 +545,7 @@ export function SettingsView({
             <div className="jk-kv">
               <span>{t('runtimeUptime')}</span>
               <span className="jk-mono jk-num">
-                {formatDurationHuman(runtimeInfo.uptimeSec * 1000, durationLocale)}
+                {formatDurationHuman(runtimeInfo.uptimeSec * 1000, locale)}
               </span>
             </div>
             <div className="jk-kv">
@@ -557,7 +574,7 @@ export function SettingsView({
           <div className="jk-cost-head">
             <span>{t('settingsCostCalls')}</span>
             <span className="jk-num">
-              {cost.calls} / {cost.dailyCallCap}
+              {formatNumber(cost.calls, locale)} / {formatNumber(cost.dailyCallCap, locale)}
             </span>
           </div>
           <div
@@ -576,7 +593,8 @@ export function SettingsView({
           <div className="jk-cost-head">
             <span>{t('settingsCostSpend')}</span>
             <span className="jk-num">
-              ${Number(cost.spentUsd ?? 0).toFixed(4)} / ${Number(cost.dailyBudgetUsd ?? 0).toFixed(2)}
+              {formatCurrencyUsd(Number(cost.spentUsd ?? 0), locale, 4)} /{' '}
+              {formatCurrencyUsd(Number(cost.dailyBudgetUsd ?? 0), locale, 2)}
             </span>
           </div>
           <div
@@ -616,7 +634,7 @@ export function SettingsView({
 
       <nav className="jk-tabs" role="tablist" aria-label={t('settingsPageTitle')}>
         {SETTINGS_TABS.map((key, index) => {
-          const tabDirty = isSettingsTabDirty(draft, config, key);
+          const tabDirty = isSettingsTabDirty(draft, config, key, locale);
           return (
             <button
               key={key}

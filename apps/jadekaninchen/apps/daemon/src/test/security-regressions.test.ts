@@ -173,7 +173,7 @@ describe('OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Gua
     const html = renderWebPanelHtml();
     assert.equal(/\bonclick\s*=/i.test(html), false, 'Inline onclick handler must not exist');
     assert.equal(/\bonchange\s*=/i.test(html), false, 'Inline onchange handler must not exist');
-    assert.ok(html.includes('Jadekaninchen 本地控制面'), 'SPA index.html must include expected title');
+    assert.ok(html.includes('Jadekaninchen Control Panel'), 'SPA index.html must include expected title');
     assert.ok(html.includes('id="root"'), 'SPA index.html must mount React root');
   });
 

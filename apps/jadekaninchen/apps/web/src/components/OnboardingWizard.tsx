@@ -9,11 +9,18 @@ import {
   type OnboardingMode,
   type WorkMode,
 } from '../lib/onboarding-model.js';
+import {
+  getLanguageLabel,
+  SUPPORTED_LOCALES,
+  type LocaleCode,
+} from '../locale/index.js';
 import type { HumanError, PresetItem } from '../types.js';
 import { Btn, cx, Field, Spinner, type Translator } from './ui.js';
 
 export function OnboardingWizard({
   t,
+  locale,
+  onSelectLocale,
   presets,
   defaultApiBase,
   defaultWorkspaceRoot,
@@ -23,6 +30,8 @@ export function OnboardingWizard({
   mode = 'onboarding',
 }: {
   t: Translator;
+  locale: LocaleCode;
+  onSelectLocale: (next: LocaleCode) => void;
   presets: PresetItem[];
   defaultApiBase: string;
   defaultWorkspaceRoot?: string;
@@ -151,6 +160,7 @@ export function OnboardingWizard({
           presetId: selectedPresetId,
           apiBase: draft.apiBase.trim() || undefined,
           llmApiKey: draft.llmApiKey.trim() || undefined,
+          locale,
           autoStart: true,
         },
       });
@@ -244,11 +254,30 @@ export function OnboardingWizard({
                     : t('onboardingReviewDesc')}
             </p>
           </div>
-          {canDismiss && onDismiss ? (
-            <Btn small title={t('close')} ariaLabel={t('close')} onClick={onDismiss}>
-              ×
-            </Btn>
-          ) : null}
+          <div className="jk-wizard-header-actions">
+            {!quickAdd ? (
+              <label className="jk-wizard-locale">
+                <span className="jk-visually-hidden">{t('onboardingLanguage')}</span>
+                <select
+                  className="jk-select"
+                  aria-label={t('onboardingLanguage')}
+                  value={locale}
+                  onChange={(event) => onSelectLocale(event.target.value as LocaleCode)}
+                >
+                  {SUPPORTED_LOCALES.map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {canDismiss && onDismiss ? (
+              <Btn small title={t('close')} ariaLabel={t('close')} onClick={onDismiss}>
+                ×
+              </Btn>
+            ) : null}
+          </div>
         </header>
 
         <form className="jk-wizard-form" onSubmit={onFormSubmit} noValidate>
@@ -471,6 +500,14 @@ export function OnboardingWizard({
                       <code>
                         {draft.workspaceRoot.trim() || t('onboardingWorkspaceDefault')}
                       </code>
+                    </dd>
+                  </div>
+                  <div className="jk-review-row">
+                    <dt>{t('onboardingPersonaSummaryLabel')}</dt>
+                    <dd>
+                      {t('onboardingPersonaSummaryValue', {
+                        language: getLanguageLabel(locale),
+                      })}
                     </dd>
                   </div>
                   <div className="jk-review-row">

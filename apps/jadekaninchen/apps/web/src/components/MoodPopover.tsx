@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { clampMood, MOOD_BASELINE, MOOD_MIN, MOOD_MAX } from '../lib/mood-model.js';
+import type { LocaleCode } from '../locale/index.js';
 import type { MoodResponse } from '../types.js';
 import {
   formatClock,
@@ -14,10 +15,12 @@ type MoodAction = 'up' | 'down' | 'reset' | 'save';
 
 export function MoodPopover({
   t,
+  locale,
   moodData,
   onSaveMood,
 }: {
   t: Translator;
+  locale: LocaleCode;
   moodData: MoodResponse | null;
   onSaveMood: (value: number, reason: string) => Promise<void>;
 }) {
@@ -234,7 +237,7 @@ export function MoodPopover({
                 {history.map((entry, index) => (
                   <li key={`${entry.at}-${index}`}>
                     <span className="jk-mood-timeline-time jk-num">
-                      {formatClock(entry.at)}
+                      {formatClock(entry.at, locale)}
                     </span>
                     <span
                       className={

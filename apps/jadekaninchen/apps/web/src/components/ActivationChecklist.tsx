@@ -5,8 +5,9 @@ import {
   deriveActivationChecklist,
   type ActivationItem,
 } from '../lib/onboarding-model.js';
+import { formatNumber, type LocaleCode } from '../locale/index.js';
 import type { AccountItem, ConversationItem } from '../types.js';
-import { Btn, cx, Spinner, StateBadge, type Translator } from './ui.js';
+import { Btn, cx, localizeHumanError, Spinner, StateBadge, type Translator } from './ui.js';
 
 function readDismissed(accountId: string): boolean {
   try {
@@ -18,6 +19,7 @@ function readDismissed(accountId: string): boolean {
 
 export function ActivationChecklist({
   t,
+  locale,
   account,
   conversations,
   startError,
@@ -27,6 +29,7 @@ export function ActivationChecklist({
   onEditConfig,
 }: {
   t: Translator;
+  locale: LocaleCode;
   account: AccountItem;
   conversations: ConversationItem[];
   startError?: { title?: string; raw?: string } | null;
@@ -83,23 +86,28 @@ export function ActivationChecklist({
       );
     }
     if (item.id === 'connection') {
+      const localizedHuman = localizeHumanError(account.runtime.humanError, t);
+      const displayErrorTitle = localizedHuman?.title ?? item.errorTitle;
       return (
         <>
           <span className="jk-check-meta">
             {item.syncState ? <StateBadge state={item.syncState} /> : null}
             <span>
-              {item.errorTitle
-                ? `${t('checklistConnectionFailed')}：${item.errorTitle}`
+              {displayErrorTitle
+                ? t('checklistConnectionFailedDetail', {
+                    label: t('checklistConnectionFailed'),
+                    detail: displayErrorTitle,
+                  })
                 : item.state === 'done'
                   ? t('checklistConnectionDetail')
                   : t('checklistConnectionPending')}
             </span>
           </span>
-          {item.errorTitle ? (
+          {displayErrorTitle ? (
             <div className="jk-error-box" role="alert">
-              <strong>{item.errorTitle}</strong>
-              {account.runtime.humanError?.suggestion ? (
-                <span>{account.runtime.humanError.suggestion}</span>
+              <strong>{displayErrorTitle}</strong>
+              {localizedHuman?.suggestion ? (
+                <span>{localizedHuman.suggestion}</span>
               ) : null}
               {item.errorRaw ? <span className="raw">{item.errorRaw}</span> : null}
             </div>
@@ -123,8 +131,8 @@ export function ActivationChecklist({
       <span>
         {item.state === 'done'
           ? t('checklistMessageDetail', {
-              conversations: item.conversationCount ?? 0,
-              messages: item.messageCount ?? 0,
+              conversations: formatNumber(item.conversationCount ?? 0, locale),
+              messages: formatNumber(item.messageCount ?? 0, locale),
             })
           : t('checklistMessagePending')}
       </span>

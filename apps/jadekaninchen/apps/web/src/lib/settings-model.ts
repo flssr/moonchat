@@ -4,8 +4,9 @@
  * No DOM, no React, so every rule is testable without a renderer.
  */
 
-import type { DictKey } from '../locale/index.js';
-import type { GlobalConfig } from '../types.js';
+import { formatDurationByLocale, normalizeLocale } from '../locale/format.ts';
+import type { DictKey, LocaleCode } from '../locale/types.ts';
+import type { GlobalConfig } from '../types.ts';
 
 export type SettingsTab = 'general' | 'desktop' | 'runtime' | 'cost';
 export type SettingsField =
@@ -65,7 +66,7 @@ export const BACKLOG_MIN_MS = 60_000;
 
 const DEFAULTS: SettingsDraft = {
   timezone: 'Asia/Shanghai',
-  language: 'zh-CN',
+  language: 'en',
   defaultApiBase: 'https://api.mondchat.com',
   workspaceRoot: '',
   debounceMs: 3000,
@@ -73,10 +74,14 @@ const DEFAULTS: SettingsDraft = {
   backlogThresholdMs: 30 * 60 * 1000,
 };
 
-export function draftFromConfig(config: GlobalConfig | null | undefined): SettingsDraft {
+export function draftFromConfig(
+  config: GlobalConfig | null | undefined,
+  fallbackLocale: LocaleCode = 'en',
+): SettingsDraft {
+  const normalizedLanguage = normalizeLocale(config?.language) ?? fallbackLocale;
   return {
     timezone: config?.timezone || DEFAULTS.timezone,
-    language: config?.language || DEFAULTS.language,
+    language: normalizedLanguage,
     defaultApiBase: config?.defaultApiBase || DEFAULTS.defaultApiBase,
     workspaceRoot: config?.workspaceRoot ?? '',
     debounceMs: config?.debounceMs ?? DEFAULTS.debounceMs,
@@ -117,9 +122,10 @@ function runtimeDirty(draft: SettingsDraft, base: SettingsDraft): boolean {
 export function isSettingsDirty(
   draft: SettingsDraft,
   config: GlobalConfig | null | undefined,
+  fallbackLocale: LocaleCode = 'en',
 ): boolean {
   if (!config) return false;
-  const base = draftFromConfig(config);
+  const base = draftFromConfig(config, fallbackLocale);
   return generalDirty(draft, base) || runtimeDirty(draft, base);
 }
 
@@ -128,9 +134,10 @@ export function isSettingsTabDirty(
   draft: SettingsDraft,
   config: GlobalConfig | null | undefined,
   tab: SettingsTab,
+  fallbackLocale: LocaleCode = 'en',
 ): boolean {
   if (!config) return false;
-  const base = draftFromConfig(config);
+  const base = draftFromConfig(config, fallbackLocale);
   if (tab === 'general') return generalDirty(draft, base);
   if (tab === 'runtime') return runtimeDirty(draft, base);
   return false;
@@ -139,7 +146,7 @@ export function isSettingsTabDirty(
 export function buildConfigPayload(draft: SettingsDraft): SettingsPayload {
   return {
     timezone: text(draft.timezone),
-    language: draft.language,
+    language: normalizeLocale(draft.language) ?? 'en',
     defaultApiBase: text(draft.defaultApiBase),
     workspaceRoot: text(draft.workspaceRoot),
     debounceMs: Number(draft.debounceMs),
@@ -202,31 +209,12 @@ export function settingsErrors(draft: SettingsDraft): SettingsFieldError[] {
   return errors;
 }
 
-function trimNumber(value: number): string {
-  return String(Math.round(value * 10) / 10);
-}
-
 /**
- * 3000 -> "3 秒", 400 -> "0.4 秒", 1800000 -> "30 分钟". The default locale is
- * Chinese because the plan and UI copy are Chinese-first; English passes 'en'.
+ * Formats millisecond durations into concise locale-aware units across zh/en/ja/de.
+ * Example (en): 3000 -> "3 s", 400 -> "0.4 s", 1800000 -> "30 min".
  */
-export function formatDurationHuman(ms: number, locale: 'zh' | 'en' = 'zh'): string {
-  if (!Number.isFinite(ms) || ms < 0) return '—';
-  const en = locale === 'en';
-  if (ms === 0) return en ? '0 s' : '0 秒';
-  if (ms < 1000) {
-    return en ? `${trimNumber(ms / 1000)} s` : `${trimNumber(ms / 1000)} 秒`;
-  }
-  if (ms < 60_000) {
-    return en ? `${trimNumber(ms / 1000)} s` : `${trimNumber(ms / 1000)} 秒`;
-  }
-  if (ms < 3_600_000) {
-    return en ? `${trimNumber(ms / 60_000)} min` : `${trimNumber(ms / 60_000)} 分钟`;
-  }
-  if (ms < 86_400_000) {
-    return en ? `${trimNumber(ms / 3_600_000)} h` : `${trimNumber(ms / 3_600_000)} 小时`;
-  }
-  return en ? `${trimNumber(ms / 86_400_000)} d` : `${trimNumber(ms / 86_400_000)} 天`;
+export function formatDurationHuman(ms: number, locale: LocaleCode = 'en'): string {
+  return formatDurationByLocale(ms, locale);
 }
 
 /** 0–100 percentage, clamped; used by the read-only cost bars. */

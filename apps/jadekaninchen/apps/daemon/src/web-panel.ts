@@ -40,17 +40,17 @@ const ASSET_EXTENSIONS = new Set([
 ]);
 
 const FALLBACK_HTML = `<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Jadekaninchen 本地控制面</title>
+  <title>Jadekaninchen Control Panel</title>
 </head>
 <body>
   <main style="max-width:640px;margin:48px auto;padding:0 20px;font-family:system-ui,-apple-system,sans-serif;line-height:1.6">
-    <h1>Jadekaninchen 本地控制面</h1>
-    <p>前端面板尚未构建（未找到 <code>apps/web/dist/index.html</code>）。</p>
-    <p>请在 <code>apps/jadekaninchen</code> 目录运行 <code>npm run build</code> 后刷新页面。</p>
+    <h1>Jadekaninchen Control Panel</h1>
+    <p>The web panel has not been built yet (<code>apps/web/dist/index.html</code> was not found).</p>
+    <p>Run <code>pnpm run build</code> in <code>apps/jadekaninchen</code> and refresh this page.</p>
   </main>
 </body>
 </html>`;

@@ -192,7 +192,7 @@ export class ConversationCoordinator {
     try {
       await this.companion.recordInbound(this.accountId, convKey, message);
     } catch (err) {
-      this.log('warn', 'companion', `记录原话失败 (${convKey}): ${(err as Error).message}`);
+      this.log('warn', 'companion', `Failed to record inbound message (${convKey}): ${(err as Error).message}`);
     }
 
     // 2. Long-disconnect backlog messages are recorded only, not auto-replied.
@@ -201,7 +201,7 @@ export class ConversationCoordinator {
     if (message.isBacklog) {
       queue.hasBacklog = true;
       this.stats.inboundFilteredBacklog += 1;
-      this.log('info', 'orchestrator', `跳过长断线积压消息自动回复 (${convKey}, seq=${message.convSeq})`);
+      this.log('info', 'orchestrator', `Skipped auto-reply for backlog message (${convKey}, seq=${message.convSeq})`);
       return;
     }
     queue.hasBacklog = false;
@@ -211,7 +211,7 @@ export class ConversationCoordinator {
       const decision = this.groupGate.evaluate(message);
       if (!decision.allow) {
         this.stats.inboundFilteredGroupGate += 1;
-        this.log('debug', 'group-gate', `群消息已门控过滤 (${convKey}): ${decision.reason}`);
+        this.log('debug', 'group-gate', `Group message filtered by gate (${convKey}): ${decision.reason}`);
         return;
       }
     }
@@ -273,7 +273,7 @@ export class ConversationCoordinator {
       try {
         this.transport.sendTyping(peerRef);
       } catch (err) {
-        this.log('warn', 'transport', `发送 TypingSignal 失败 (${convKey}): ${(err as Error).message}`);
+        this.log('warn', 'transport', `Failed to send TypingSignal (${convKey}): ${(err as Error).message}`);
       }
     };
 
@@ -369,7 +369,7 @@ export class ConversationCoordinator {
           this.log(
             'warn',
             'group-gate',
-            `群 ${ref} 连续自动回复达到 ${breaker.consecutiveAutoReplies} 轮，已进入静默冷却`,
+            `Room ${ref} reached ${breaker.consecutiveAutoReplies} consecutive auto-replies; entering silent cooldown`,
           );
         }
       }
@@ -380,13 +380,13 @@ export class ConversationCoordinator {
         try {
           await this.transport.markRead(type, ref, lastMsg.convSeq, lastMsg.messageId);
         } catch (err) {
-          this.log('warn', 'transport', `上报已读失败 (${convKey}): ${(err as Error).message}`);
+          this.log('warn', 'transport', `Failed to report read receipt (${convKey}): ${(err as Error).message}`);
         }
       }
     } catch (err) {
       this.stats.turnsFailed += 1;
       const error = err instanceof Error ? err : new Error(String(err));
-      this.log('error', 'runtime', `会话 ${convKey} 回合执行失败（按安全策略不重试）: ${error.message}`);
+      this.log('error', 'runtime', `Conversation ${convKey} turn failed (no retry per safety policy): ${error.message}`);
       this.onTurnError?.(convKey, error);
     } finally {
       if (typingTimer) {
@@ -539,7 +539,7 @@ export class ConversationCoordinator {
         this.log(
           'warn',
           'rate-limiter',
-          `出站总预算已耗尽，提前中止以避免命中 MCP bridge 超时 (${convKey}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`,
+          `Outbound total budget exhausted; aborting early before MCP bridge timeout (${convKey}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`,
         );
         if (priority === 'P2' && i === 0) {
           return { sentCount: 0, messageIds: [] };
@@ -562,8 +562,8 @@ export class ConversationCoordinator {
           'warn',
           'rate-limiter',
           hitTotalBudget
-            ? `出站总预算内未能拿到限流令牌 (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`
-            : `出站限流已拒绝消息发送 (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length})`,
+            ? `Failed to acquire rate-limit token within outbound total budget (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`
+            : `Outbound rate limiter rejected send (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length})`,
         );
         // S6: Never silently truncate a P0/P1 or mid-message multi-chunk reply!
         if (priority === 'P2' && i === 0) {

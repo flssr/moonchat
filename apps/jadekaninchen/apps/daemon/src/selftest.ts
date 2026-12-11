@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   const results: CheckResult[] = [];
 
   results.push(
-    await runCheck('1. L1 真实 ws.proto 校验与帧编解码 (含 reply_to / TypingSignal)', () => {
+    await runCheck('1. L1 ws.proto validation and frame codec (reply_to / TypingSignal)', () => {
       const codec = loadWsCodec();
       assert.ok(codec.protoPath.replace(/\\/g, '/').endsWith('backend/mondchat-common/src/main/proto/ws.proto'));
       const raw = codec.encodeServerFrame({
@@ -81,12 +81,12 @@ async function main(): Promise<void> {
       });
       const decoded = codec.decodeServerFrame(raw);
       assert.ok((decoded.messageCreated as Record<string, unknown>).replyTo);
-      return `已加载 ${path.relative(process.cwd(), codec.protoPath)}`;
+      return `Loaded ${path.relative(process.cwd(), codec.protoPath)}`;
     }),
   );
 
   results.push(
-    await runCheck('2. L1 SYNC 状态机 (READY->SYNCING->LIVE + after_seq 补洞 + 游标落盘)', async () => {
+    await runCheck('2. L1 SYNC state machine (READY->SYNCING->LIVE + after_seq gap repair + cursor persistence)', async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-st-sync-'));
       try {
         const cursorsFile = path.join(dir, 'sync-cursors.json');
@@ -145,7 +145,7 @@ async function main(): Promise<void> {
         assert.equal(engine.state, 'LIVE');
         assert.deepEqual(delivered, ['1', '2']);
         assert.ok(fs.existsSync(cursorsFile));
-        return `状态=${engine.state}, 补洞 seq=[${delivered.join(',')}], 游标已落盘`;
+        return `state=${engine.state}, repaired seq=[${delivered.join(',')}], cursors persisted`;
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
@@ -153,7 +153,7 @@ async function main(): Promise<void> {
   );
 
   results.push(
-    await runCheck('3. L2 500 UTF-16 硬切 / 120 软切 + 令牌桶 (45/14) + 群门控 3 轮熔断', () => {
+    await runCheck('3. L2 500 UTF-16 hard split / 120 soft split + token bucket (45/14) + group 3-turn circuit breaker', () => {
       const emojiText = '🐰'.repeat(260); // 520 UTF-16 code units
       const chunks = splitOutboundText(emojiText, { softLimit: 500, hardLimit: 500 });
       assert.ok(chunks.length === 2 && chunks.every((c) => c.length <= HARD_UTF16_LIMIT));
@@ -171,12 +171,12 @@ async function main(): Promise<void> {
       gate.recordBotReply('10');
       gate.recordBotReply('10');
       assert.equal(gate.recordBotReply('10').tripped, true);
-      return `emoji 切分=${chunks.map((c) => c.length).join('+')} UTF-16, 限流与 3 轮熔断正常`;
+      return `emoji split=${chunks.map((c) => c.length).join('+')} UTF-16, rate limiter and 3-turn breaker verified`;
     }),
   );
 
   results.push(
-    await runCheck('4. L4 ACP 安全护栏 (禁 fs/terminal, 权限默认拒绝, 隔离 cwd, 窄 MCP)', async () => {
+    await runCheck('4. L4 ACP security guardrails (fs/terminal blocked, default-deny permissions, isolated cwd, narrow MCP)', async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-st-acp-'));
       const auditFile = path.join(dir, 'audit.json');
       const adapter = new AcpAgentAdapter({
@@ -253,7 +253,7 @@ async function main(): Promise<void> {
         assert.deepEqual(audit.mcpToolsList, ['mondchat_unread', 'mondchat_send']);
         assert.deepEqual(audit.cwdFiles, ['AGENTS.md']);
         assert.equal(sent[0], 'ACP收到: selftest');
-        return 'fs/terminal 已拦截(-32003), bash 权限已拒绝, MCP 仅 2 工具, cwd 仅 AGENTS.md';
+        return 'fs/terminal blocked (-32003), bash permission denied, narrow 2-tool MCP, cwd contains only AGENTS.md';
       } finally {
         await adapter.shutdown();
         fs.rmSync(dir, { recursive: true, force: true });
@@ -262,7 +262,7 @@ async function main(): Promise<void> {
   );
 
   results.push(
-    await runCheck('5. 端到端闭环: Mock MondChat (Dispatch+Biz) -> Daemon -> Mock ACP -> 回消息 + 控制面', async () => {
+    await runCheck('5. E2E loop: Mock MondChat (Dispatch+Biz) -> Daemon -> Mock ACP -> reply + Control API', async () => {
       const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-st-e2e-'));
       const mock = new MockMondChatServer();
       const { apiBase } = await mock.start();
@@ -286,7 +286,7 @@ async function main(): Promise<void> {
         });
         daemon.store.addAccount({
           id: 'st-acc',
-          label: '自测兔',
+          label: 'Selftest Bunny',
           apiBase,
           presetId: 'st-e2e-acp',
           accountKey: mock.validAccountKey,
@@ -316,7 +316,7 @@ async function main(): Promise<void> {
 
         await waitFor(() => mock.sentByAgent.length === 1, 10_000);
         assert.equal(mock.sentByAgent[0].text, 'ACP收到: 端到端自测消息');
-        return `收->ACP->发闭环通过, 控制面=${ctrl.url}, Typing=${mock.typingSignalsReceived.length} 帧`;
+        return `Inbound->ACP->Outbound loop passed, control=${ctrl.url}, typing=${mock.typingSignalsReceived.length} frame(s)`;
       } finally {
         await daemon.stop();
         await mock.stop();
@@ -326,7 +326,7 @@ async function main(): Promise<void> {
   );
 
   results.push(
-    await runCheck('6. Phase 1 陪伴能力: 四级记忆+FTS5 隔离、心情半衰期、主动防骚扰与 CostGuard', () => {
+    await runCheck('6. Phase 1 companion: 4-tier memory + FTS5 isolation, mood half-life, anti-spam proactive, CostGuard', () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-st-p1-'));
       const cost = new CostGuard({ homeDir: dir, config: { dailyBudgetUsd: 0.1, dailyCallCap: 5 } });
       const mem = new MemoryService({ homeDir: dir, costGuard: cost });
@@ -349,7 +349,7 @@ async function main(): Promise<void> {
         });
         pro.recordUserActivity('acc', 'dm:a');
         assert.equal(pro.evaluateAccount('acc', true).length, 0);
-        return `FTS5 命中且 0 跨会话泄露, 心情半衰期回落正常, 免打扰 0 误触发`;
+        return 'FTS5 hits verified with 0 cross-conversation leaks, mood half-life decay ok, quiet hours blocked 0 false triggers';
       } finally {
         mem.closeAll();
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
@@ -358,7 +358,7 @@ async function main(): Promise<void> {
   );
 
   results.push(
-    await runCheck('7. Phase 2 桌面薄壳隔离: Electron 仅限 apps/desktop, Headless 零依赖', () => {
+    await runCheck('7. Phase 2 desktop shell isolation: Electron strictly inside apps/desktop, headless zero dependency', () => {
       const wsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
       const daemonPkg = JSON.parse(fs.readFileSync(path.join(wsRoot, 'apps/daemon/package.json'), 'utf8')) as {
         dependencies?: Record<string, string>;
@@ -369,7 +369,7 @@ async function main(): Promise<void> {
       };
       assert.equal(Boolean(daemonPkg.dependencies?.electron || daemonPkg.devDependencies?.electron), false);
       assert.ok(desktopPkg.devDependencies?.electron);
-      return `apps/daemon 零 Electron 依赖, apps/desktop 声明 electron=${desktopPkg.devDependencies.electron}`;
+      return `apps/daemon has 0 Electron deps, apps/desktop declares electron=${desktopPkg.devDependencies.electron}`;
     }),
   );
 

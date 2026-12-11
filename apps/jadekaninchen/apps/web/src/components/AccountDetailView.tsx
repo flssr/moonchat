@@ -22,9 +22,10 @@ import {
   type SecretDraft,
 } from '../lib/account-detail-model.js';
 import { matchesShortcut, type PlatformKind } from '../lib/shortcuts.js';
-import type { DictKey } from '../locale/index.js';
+import { formatNumber, type DictKey, type LocaleCode } from '../locale/index.js';
 import type {
   AccountItem,
+  PersonaItem,
   PersonasResponse,
   PresetItem,
   ProactiveResponse,
@@ -116,10 +117,12 @@ function SecretRow({
 
 export function AccountDetailView({
   t,
+  locale,
   platform,
   account,
   presets,
   personasData,
+  samplePersonas,
   proactiveData,
   anchor,
   pendingLeave,
@@ -133,10 +136,12 @@ export function AccountDetailView({
   onSaveError,
 }: {
   t: Translator;
+  locale: LocaleCode;
   platform: PlatformKind;
   account: AccountItem;
   presets: PresetItem[];
   personasData: PersonasResponse | null;
+  samplePersonas: Record<LocaleCode, PersonaItem> | null;
   proactiveData: ProactiveResponse | null;
   anchor: DetailAnchor;
   /** App is waiting for a discard/stay answer before leaving or switching account. */
@@ -362,8 +367,8 @@ export function AccountDetailView({
     parsedRooms.numbers.length === 0
       ? t('chatWhitelistAll')
       : t('chatWhitelistList', {
-          count: parsedRooms.numbers.length,
-          list: formatGroupNumberList(parsedRooms.numbers),
+          count: formatNumber(parsedRooms.numbers.length, locale),
+          list: formatGroupNumberList(parsedRooms.numbers, locale),
         });
 
   const tracked = Object.keys(proactiveData?.proactive?.conversations ?? {}).length;
@@ -514,8 +519,10 @@ export function AccountDetailView({
 
       <PersonaSection
         t={t}
+        locale={locale}
         accountId={account.id}
         personasData={personasData}
+        samplePersonas={samplePersonas}
         onChanged={() => onChanged()}
       />
 

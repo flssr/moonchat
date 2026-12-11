@@ -32,10 +32,14 @@
   src:
     local('PingFang SC'),
     local('Hiragino Sans GB'),
+    local('Hiragino Kaku Gothic ProN'),
     local('HarmonyOS Sans SC'),
     local('MiSans'),
     local('Noto Sans CJK SC'),
+    local('Noto Sans CJK JP'),
     local('Source Han Sans SC'),
+    local('Yu Gothic UI'),
+    local('Meiryo'),
     local('Microsoft YaHei UI'),
     local('Microsoft YaHei');
   size-adjust: 95%;
@@ -48,9 +52,13 @@
   src:
     local('PingFang SC Semibold'),
     local('PingFang SC Medium'),
+    local('Hiragino Kaku Gothic ProN W6'),
     local('HarmonyOS Sans SC Medium'),
     local('MiSans Semibold'),
     local('Noto Sans CJK SC Medium'),
+    local('Noto Sans CJK JP Medium'),
+    local('Yu Gothic UI Bold'),
+    local('Meiryo Bold'),
     local('Microsoft YaHei UI Bold'),
     local('Microsoft YaHei Bold');
   size-adjust: 95%;
@@ -59,21 +67,21 @@
 :root {
   color-scheme: light dark;
 
-  /* ── 1. 颜色（浅色：温润石纸中性灰 + 墨色主操作 + 克制矿玉点缀） ── */
-  --bg-base: #f7f7f5;         /* 应用底色 / 表单凹槽底色 */
-  --bg-rail: #f1f1ee;         /* 左栏底色，与主栏形成 1 级克制色差 */
-  --bg-surface: #ffffff;      /* 主内容面板 / 卡片 / 顶栏 / 抽屉 */
-  --bg-subtle: #eeeeea;       /* 轻量标签 / 分段轨道 / 表头底色 */
-  --bg-hover: #e6e6e1;        /* 列表行 hover / 次级控件 hover */
-  --bg-active: #deded8;       /* 按下 / 选中微态 */
-  --bg-control: #ffffff;      /* 次级按钮与下拉框表面 */
+  /* ── 1. Color tokens (light: warm stone neutrals + ink primary + restrained jade accent) ── */
+  --bg-base: #f7f7f5;         /* App canvas / recessed form wells */
+  --bg-rail: #f1f1ee;         /* Sidebar rail, one subtle step darker than main */
+  --bg-surface: #ffffff;      /* Main panels / cards / topbar / drawers */
+  --bg-subtle: #eeeeea;       /* Subtle tags / segmented tracks / table headers */
+  --bg-hover: #e6e6e1;        /* List row hover / secondary control hover */
+  --bg-active: #deded8;       /* Pressed / active state */
+  --bg-control: #ffffff;      /* Secondary button and select surface */
   --bg-elevated: #ffffff;     /* Popover / CommandPalette / Toast */
-  --bg-code: #141618;         /* 展开后的日志 raw 与代码片段 */
+  --bg-code: #141618;         /* Expanded raw log blocks and code snippets */
   --bg-code-hover: rgba(255, 255, 255, 0.1);
   --bg-backdrop: rgba(15, 16, 18, 0.16);
 
-  --border-l1: rgba(20, 21, 23, 0.08);   /* 1px hairline 面板分隔线与卡片边 */
-  --border-l2: rgba(20, 21, 23, 0.145);  /* 控件边框、次级按钮边 */
+  --border-l1: rgba(20, 21, 23, 0.08);   /* 1px hairline panel dividers and card edges */
+  --border-l2: rgba(20, 21, 23, 0.145);  /* Control borders and secondary button outlines */
   --border-strong: rgba(20, 21, 23, 0.25);
   --border-code: rgba(255, 255, 255, 0.16);
 
@@ -83,25 +91,25 @@
   --text-inverse: #fafaf9;
   --text-code: #e4e6e9;
 
-  /* 主按钮：建筑感墨黑（避免廉价高饱和蓝块） */
+  /* Primary action: architectural ink black */
   --primary-bg: #18191b;
   --primary-hover: #2c2e32;
   --primary-text: #fafaf9;
   --switch-knob: #ffffff;
   --switch-knob-on: #ffffff;
 
-  /* 品牌徽标 */
+  /* Brand mark */
   --logo-bg: #18191b;
   --logo-fg: #e9f2ee;
   --logo-border: rgba(20, 21, 23, 0.18);
 
-  /* 单一克制点缀色：矿玉青（呼应 Jadekaninchen，仅用于焦点、激活指示与进度） */
+  /* Single restrained accent: mineral jade (focus rings, active indicators, progress) */
   --accent: #1f6b58;
   --accent-hover: #175747;
   --accent-soft: rgba(31, 107, 88, 0.085);
   --accent-border: rgba(31, 107, 88, 0.28);
 
-  /* 语义状态（低饱和矿物质色阶，无霓虹刺眼） */
+  /* Semantic state palette (low-saturation mineral tones) */
   --state-live: #1d6f50;
   --state-live-bg: rgba(29, 111, 80, 0.085);
   --state-live-border: rgba(29, 111, 80, 0.24);
@@ -126,7 +134,7 @@
   --scrollbar-thumb-hover: rgba(20, 21, 23, 0.28);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2353565b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
-  /* ── 2. 间距刻度（4px 基准） ── */
+  /* ── 2. Spacing scale (4px base) ── */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -134,26 +142,27 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  /* ── 3. 字体与字号（全局 JetBrains Mono + 光学对齐中文回退） ── */
+  /* ── 3. Typography (JetBrains Mono + optical CJK fallback) ── */
   --font-sans: 'JetBrains Mono', 'JK CJK', 'PingFang SC', 'Hiragino Sans GB',
-    'HarmonyOS Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Hiragino Kaku Gothic ProN', 'HarmonyOS Sans SC', 'Noto Sans CJK SC', 'Noto Sans CJK JP',
+    'Yu Gothic UI', 'Meiryo', 'Microsoft YaHei UI', 'Microsoft YaHei',
     ui-monospace, monospace;
-  --font-mono: 'JetBrains Mono', 'JK CJK', 'PingFang SC', 'Microsoft YaHei UI',
+  --font-mono: 'JetBrains Mono', 'JK CJK', 'PingFang SC', 'Yu Gothic UI', 'Microsoft YaHei UI',
     'Microsoft YaHei', ui-monospace, monospace;
 
-  --text-xs: 11px;            /* 元数据、快捷键提示、时间戳 */
-  --text-sm: 12px;            /* 次要文案、字段 label、日志行 */
-  --text-base: 12.5px;        /* 正文、输入框值、列表主文本（适配等宽视宽） */
-  --text-md: 14px;            /* 区块标题、会话顶栏 key */
-  --text-lg: 18px;            /* 视图标题、引导步骤标题 */
-  --text-xl: 24px;            /* 空状态大标题、首屏数字 */
+  --text-xs: 11px;            /* Metadata, shortcut hints, timestamps */
+  --text-sm: 12px;            /* Secondary copy, field labels, log lines */
+  --text-base: 12.5px;        /* Body text, input values, primary list rows */
+  --text-md: 14px;            /* Section headings, conversation header key */
+  --text-lg: 18px;            /* View titles, wizard step headings */
+  --text-xl: 24px;            /* Empty-state titles, overview stat figures */
 
   --lh-tight: 1.32;
   --lh-base: 1.56;
   --lh-relaxed: 1.68;
   --lh-editor: 1.72;
 
-  /* ── 4. 骨架与控件尺寸 ── */
+  /* ── 4. Layout shell and control dimensions ── */
   --topbar-h: 48px;
   --banner-h: 32px;
   --rail-w: 232px;
@@ -174,13 +183,13 @@
   --row-h-conv: 52px;
   --row-h-preset: 56px;
 
-  /* ── 5. 圆角（克制几何锐度，去泡泡感） ── */
+  /* ── 5. Border radii (crisp geometric edges) ── */
   --radius-sm: 5px;
   --radius-md: 7px;
   --radius-lg: 9px;
   --radius-pill: 999px;
 
-  /* ── 6. 阴影（卡片零阴影；仅浮层与浅色控件微质感） ── */
+  /* ── 6. Shadows (flat cards; subtle elevation for overlays and light controls) ── */
   --shadow-none: none;
   --shadow-control: 0 1px 1px rgba(15, 16, 18, 0.04);
   --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.22);
@@ -190,7 +199,7 @@
   --shadow-command: 0 20px 56px rgba(15, 16, 18, 0.18), 0 2px 8px rgba(15, 16, 18, 0.06);
   --shadow-toast: 0 10px 28px rgba(15, 16, 18, 0.12);
 
-  /* ── 7. 层级 z-index ── */
+  /* ── 7. Layer z-index scale ── */
   --z-topbar: 10;
   --z-sticky: 20;
   --z-batch: 25;
@@ -200,19 +209,19 @@
   --z-command: 70;
   --z-toast: 80;
 
-  /* ── 8. 动效时长 ── */
+  /* ── 8. Motion durations ── */
   --dur-fast: 110ms;
   --dur-drawer: 140ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* ── 9. 焦点环 ── */
+  /* ── 9. Focus ring ── */
   --focus-ring: 2px solid var(--accent);
   --focus-offset: 2px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* ── 深色：纯中性黑曜石 / 石墨灰阶，无蓝灰发浑 ── */
+    /* ── Dark: neutral obsidian / graphite grays without blue tint ── */
     --bg-base: #0c0d0e;
     --bg-rail: #101113;
     --bg-surface: #141618;

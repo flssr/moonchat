@@ -249,7 +249,7 @@ export function PresetDrawer({
                 className="jk-input"
                 type="text"
                 value={draft.command}
-                placeholder="opencode 或 gemini"
+                placeholder={t('presetCommandPlaceholder')}
                 aria-invalid={Boolean(errorFor('command'))}
                 onChange={(event) => update({ command: event.target.value })}
               />
@@ -263,7 +263,7 @@ export function PresetDrawer({
                 className="jk-input"
                 type="text"
                 value={draft.args}
-                placeholder="acp 或 --experimental-acp"
+                placeholder={t('presetArgsPlaceholder')}
                 onChange={(event) => update({ args: event.target.value })}
               />
             </Field>

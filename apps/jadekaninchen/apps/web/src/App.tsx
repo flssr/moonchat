@@ -18,8 +18,16 @@ import { OverviewView } from './components/OverviewView.js';
 import { PresetListView } from './components/PresetListView.js';
 import { SettingsView } from './components/SettingsView.js';
 import { LogsDrawer } from './components/LogsDrawer.js';
-import { Btn, Card, Field, type ToastAction, type ToastItem } from './components/ui.js';
-import { createTranslator, type LocaleCode } from './locale/index.js';
+import { Btn, Card, Field, localizeHumanError, type ToastAction, type ToastItem } from './components/ui.js';
+import {
+  BCP47_LOCALE,
+  createTranslator,
+  detectSystemLocales,
+  normalizeLocale,
+  resolveLocale,
+  SUPPORTED_LOCALES,
+  type LocaleCode,
+} from './locale/index.js';
 import type { DetailAnchor } from './lib/account-detail-model.js';
 import { runBatch, type BatchAction, type BatchProgress } from './lib/batch-runner.js';
 import {
@@ -56,9 +64,11 @@ import type {
   HumanError,
   LogEntry,
   MoodResponse,
+  PersonaItem,
   PersonasResponse,
   PresetItem,
   ProactiveResponse,
+  SamplePersonasResponse,
   StatusResponse,
 } from './types.js';
 
@@ -79,13 +89,20 @@ type WorkbenchPending =
   | { kind: 'add' };
 
 export function App() {
-  const [locale, setLocale] = useState<LocaleCode>(() => {
+  const initialStoredLocale = useMemo<LocaleCode | null>(() => {
     try {
-      return window.localStorage.getItem(LOCALE_STORAGE_KEY) === 'en' ? 'en' : 'zh';
+      return normalizeLocale(window.localStorage.getItem(LOCALE_STORAGE_KEY));
     } catch {
-      return 'zh';
+      return null;
     }
-  });
+  }, []);
+  const userPickedLocaleRef = useRef<boolean>(initialStoredLocale !== null);
+  const [locale, setLocale] = useState<LocaleCode>(() =>
+    resolveLocale({
+      userChoice: initialStoredLocale,
+      systemLocales: detectSystemLocales(),
+    }),
+  );
   const t = useMemo(() => createTranslator(locale), [locale]);
   const platform = useMemo<PlatformKind>(
     () => detectPlatform(typeof navigator === 'undefined' ? '' : navigator.userAgent),
@@ -149,6 +166,7 @@ export function App() {
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [memoryConversations, setMemoryConversations] = useState<string[]>([]);
   const [personasData, setPersonasData] = useState<PersonasResponse | null>(null);
+  const [samplePersonas, setSamplePersonas] = useState<Record<LocaleCode, PersonaItem> | null>(null);
   const [proactiveData, setProactiveData] = useState<ProactiveResponse | null>(null);
   const [costData, setCostData] = useState<CostSummary | null>(null);
   const [moodData, setMoodData] = useState<MoodResponse | null>(null);
@@ -415,12 +433,21 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    document.documentElement.lang = BCP47_LOCALE[locale];
+    document.title = t('title');
+  }, [locale, t]);
+
+  const handleSelectLocale = useCallback((next: LocaleCode) => {
+    userPickedLocaleRef.current = true;
+    setLocale(next);
     try {
-      window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
     } catch {
-      // ignore
+      // ignore storage errors
     }
-  }, [locale]);
+    setGlobalConfig((prev) => (prev ? { ...prev, language: next } : prev));
+    void apiRequest('/api/config', { method: 'PUT', body: { language: next } }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     try {
@@ -434,10 +461,11 @@ export function App() {
 
   const refreshCore = useCallback(async () => {
     try {
-      const [statusRes, presetsRes, configRes] = await Promise.all([
+      const [statusRes, presetsRes, configRes, samplesRes] = await Promise.all([
         apiRequest<StatusResponse>('/api/status'),
         apiRequest<{ presets: PresetItem[] }>('/api/presets'),
         apiRequest<{ config: GlobalConfig }>('/api/config'),
+        apiRequest<SamplePersonasResponse>('/api/personas/samples').catch(() => null),
       ]);
 
       setAuthNeeded(false);
@@ -446,6 +474,21 @@ export function App() {
       setStatus(statusRes);
       setPresets(presetsRes.presets ?? []);
       setGlobalConfig(configRes.config ?? null);
+      if (samplesRes?.samples) {
+        setSamplePersonas(samplesRes.samples);
+      }
+      if (!userPickedLocaleRef.current) {
+        const fromConfig = normalizeLocale(configRes.config?.language);
+        if (fromConfig) {
+          userPickedLocaleRef.current = true;
+          setLocale(fromConfig);
+          try {
+            window.localStorage.setItem(LOCALE_STORAGE_KEY, fromConfig);
+          } catch {
+            // ignore storage errors
+          }
+        }
+      }
       setLastUpdatedAt(Date.now());
 
       const list = statusRes.accounts ?? [];
@@ -907,11 +950,12 @@ export function App() {
     presets: t('navPresets'),
     settings: t('navSettings'),
   };
+  const splitKeywords = (raw: string): string[] => raw.split(/\s+/).filter(Boolean);
   const viewKeywords: Record<ViewKey, string[]> = {
-    overview: ['overview', 'home', '概览'],
-    conversations: ['conversations', 'chat', '会话'],
-    presets: ['presets', 'agents', '预设'],
-    settings: ['settings', 'config', '设置'],
+    overview: splitKeywords(t('commandKeywordsOverview')),
+    conversations: splitKeywords(t('commandKeywordsConversations')),
+    presets: splitKeywords(t('commandKeywordsPresets')),
+    settings: splitKeywords(t('commandKeywordsSettings')),
   };
 
   const paletteCommands: PaletteCommand[] = [
@@ -919,7 +963,7 @@ export function App() {
       id: `account:${account.id}`,
       label: t('commandSwitchAccount', { name: account.label }),
       group: t('commandGroupAccounts'),
-      keywords: [account.label, account.id, 'account', '账号', 'switch'],
+      keywords: [account.label, account.id, ...splitKeywords(t('commandKeywordsAccount'))],
       hint: account.id === selectedAccountId ? t('commandCurrent') : undefined,
       run: () => handleSelectAccount(account.id),
     })),
@@ -935,37 +979,39 @@ export function App() {
       id: 'action:add-account',
       label: t('commandAddAccount'),
       group: t('commandGroupActions'),
-      keywords: ['add', 'account', '添加', '账号', 'connect'],
+      keywords: splitKeywords(t('commandKeywordsAddAccount')),
       run: handleAddAccount,
     },
     {
       id: 'action:refresh',
       label: t('commandRefresh'),
       group: t('commandGroupActions'),
-      keywords: ['refresh', 'reload', '刷新'],
+      keywords: splitKeywords(t('commandKeywordsRefresh')),
       run: () => void handleRefresh(),
     },
     {
       id: 'action:logs',
       label: t('commandOpenLogs'),
       group: t('commandGroupActions'),
-      keywords: ['logs', 'log', '日志', 'debug'],
+      keywords: splitKeywords(t('commandKeywordsLogs')),
       hint: formatShortcutLabel('j', platform),
       run: handleOpenLogs,
     },
-    {
-      id: 'action:language',
-      label: t('commandToggleLanguage'),
+    ...SUPPORTED_LOCALES.map<PaletteCommand>((item) => ({
+      id: `action:language:${item.code}`,
+      label: t('commandToggleLanguage', { language: item.label }),
       group: t('commandGroupActions'),
-      keywords: ['language', 'locale', '语言', 'english', '中文'],
-      run: () => setLocale((prev) => (prev === 'zh' ? 'en' : 'zh')),
-    },
+      keywords: [item.code, item.label, ...splitKeywords(t('commandKeywordsLanguage'))],
+      hint: item.code === locale ? t('commandCurrent') : undefined,
+      run: () => handleSelectLocale(item.code),
+    })),
   ];
 
-  const humanError = currentAccount?.runtime.humanError ?? null;
+  const humanError = localizeHumanError(currentAccount?.runtime.humanError, t);
+  const localizedStartError = localizeHumanError(pendingStartError, t);
   const accountErrorTitle =
     humanError?.title ??
-    pendingStartError?.title ??
+    localizedStartError?.title ??
     currentAccount?.runtime.lastError?.split('\n')[0] ??
     '';
   const banner = globalError
@@ -1050,6 +1096,8 @@ export function App() {
   const overviewContent = showOnboarding ? (
     <OnboardingWizard
       t={t}
+      locale={locale}
+      onSelectLocale={handleSelectLocale}
       mode={wizardMode}
       presets={presets}
       defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
@@ -1075,10 +1123,12 @@ export function App() {
       <AccountDetailView
         key={currentAccount.id}
         t={t}
+        locale={locale}
         platform={platform}
         account={currentAccount}
         presets={presets}
         personasData={personasData}
+        samplePersonas={samplePersonas}
         proactiveData={proactiveData}
         anchor={detailAnchor}
         pendingLeave={detailPending !== null}
@@ -1105,13 +1155,15 @@ export function App() {
     ) : (
       <OverviewView
         t={t}
+        locale={locale}
         account={currentAccount}
         presets={presets}
+        personasData={personasData}
         conversations={conversations}
         totalUnread={totalUnread}
         cost={costData}
         proactiveData={proactiveData}
-        startError={pendingStartError}
+        startError={localizedStartError}
         retrying={retryBusy}
         batchRunning={batchRunning}
         moodData={moodData}
@@ -1137,6 +1189,7 @@ export function App() {
     <ConversationWorkbench
       key={currentAccount.id}
       t={t}
+      locale={locale}
       platform={platform}
       accountId={currentAccount.id}
       conversations={conversations}
@@ -1160,6 +1213,7 @@ export function App() {
   const presetsContent = (
     <PresetListView
       t={t}
+      locale={locale}
       platform={platform}
       presets={presets}
       accounts={accounts}
@@ -1172,6 +1226,7 @@ export function App() {
     <SettingsView
       t={t}
       locale={locale}
+      onSelectLocale={handleSelectLocale}
       platform={platform}
       config={globalConfig}
       cost={currentAccount ? costData : null}
@@ -1207,7 +1262,7 @@ export function App() {
       <AppShell
         t={t}
         locale={locale}
-        onToggleLocale={() => setLocale((l) => (l === 'zh' ? 'en' : 'zh'))}
+        onSelectLocale={handleSelectLocale}
         accounts={accounts}
         selectedAccountId={selectedAccountId}
         currentState={currentAccount?.runtime.syncState ?? null}
@@ -1269,6 +1324,7 @@ export function App() {
 
       <ConnectionDrawer
         t={t}
+        locale={locale}
         open={connectionDrawerOpen}
         account={currentAccount}
         globalError={globalError}

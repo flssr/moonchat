@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { apiRequest } from '../api.js';
+import type { LocaleCode } from '../locale/index.js';
 import type { AccountItem } from '../types.js';
 import {
   Btn,
   Drawer,
   formatTime,
+  localizeHumanError,
   Spinner,
   StateBadge,
   StateMachineBar,
@@ -32,6 +34,7 @@ export async function runConnectionAction(
 
 export function ConnectionDrawer({
   t,
+  locale,
   open,
   account,
   globalError,
@@ -40,6 +43,7 @@ export function ConnectionDrawer({
   onOpenLogs,
 }: {
   t: Translator;
+  locale: LocaleCode;
   open: boolean;
   account: AccountItem | null;
   globalError?: string;
@@ -52,7 +56,7 @@ export function ConnectionDrawer({
   const [retrying, setRetrying] = useState(false);
 
   const runtime = account?.runtime;
-  const human = runtime?.humanError ?? null;
+  const human = localizeHumanError(runtime?.humanError, t);
 
   const run = async (action: ConnectionAction) => {
     if (!account) return;
@@ -155,7 +159,7 @@ export function ConnectionDrawer({
             <StateBadge state={runtime.syncState} />
             <span className="jk-note">{runtime.running ? t('running') : t('stopped')}</span>
           </div>
-          <StateMachineBar state={runtime.syncState} />
+          <StateMachineBar state={runtime.syncState} t={t} />
 
           {human ? (
             <div className="jk-error-box" role="alert">
@@ -165,7 +169,7 @@ export function ConnectionDrawer({
               <div>{human.suggestion}</div>
               <div className="raw">{human.raw}</div>
               {runtime.lastErrorAt ? (
-                <span className="jk-note">{formatTime(runtime.lastErrorAt)}</span>
+                <span className="jk-note">{formatTime(runtime.lastErrorAt, locale)}</span>
               ) : null}
             </div>
           ) : runtime.lastError ? (
@@ -190,11 +194,11 @@ export function ConnectionDrawer({
           </div>
           <div className="jk-kv">
             <span>{t('startedAt')}</span>
-            <span className="jk-mono">{formatTime(runtime.startedAt)}</span>
+            <span className="jk-mono">{formatTime(runtime.startedAt, locale)}</span>
           </div>
           <div className="jk-kv">
             <span>{t('lastErrorAt')}</span>
-            <span className="jk-mono">{formatTime(runtime.lastErrorAt)}</span>
+            <span className="jk-mono">{formatTime(runtime.lastErrorAt, locale)}</span>
           </div>
 
           {error ? <p className="jk-error">{error}</p> : null}

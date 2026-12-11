@@ -32,7 +32,7 @@ export class DaemonVersionMismatchError extends Error {
 
   constructor(shellVersion: string, daemonVersion: string) {
     super(
-      `版本锁步校验失败：桌面端版本 (${shellVersion}) 与后台服务版本 (${daemonVersion}) 不一致，已拒绝启动。请重新安装或更新完整安装包。`,
+      `Version lockstep check failed: desktop shell (${shellVersion}) does not match daemon (${daemonVersion}). Startup refused; please reinstall or update the full package.`,
     );
     this.name = 'DaemonVersionMismatchError';
     this.shellVersion = shellVersion;
@@ -296,7 +296,7 @@ export class DaemonLauncher {
     }
 
     if (!fs.existsSync(this.daemonCliPath)) {
-      throw new DaemonLaunchError(`未找到守护进程入口文件：${this.daemonCliPath}`);
+      throw new DaemonLaunchError(`Daemon entry script not found: ${this.daemonCliPath}`);
     }
 
     const ephemeralToken = randomBytes(32).toString('hex');
@@ -381,13 +381,13 @@ export class DaemonLauncher {
     let startupDone = false;
     let earlyFailure: Error | null = null;
     child.once('error', (err) => {
-      earlyFailure = new DaemonLaunchError(`启动后台服务失败：${err.message}`, [...stderrTail]);
+      earlyFailure = new DaemonLaunchError(`Failed to start daemon: ${err.message}`, [...stderrTail]);
     });
     child.once('exit', (code, signal) => {
       if (!startupDone) {
         const detail = stderrTail.length > 0 ? `\n${stderrTail.slice(-5).join('\n')}` : '';
         earlyFailure = new DaemonLaunchError(
-          `后台服务在就绪前意外退出（code=${code ?? 'null'}, signal=${signal ?? 'null'}）${detail}`,
+          `Daemon exited before becoming ready (code=${code ?? 'null'}, signal=${signal ?? 'null'})${detail}`,
           [...stderrTail],
         );
         return;
@@ -448,7 +448,7 @@ export class DaemonLauncher {
     const tailInfo = stderrTail.length > 0 ? `\n${stderrTail.slice(-5).join('\n')}` : '';
     await this.stopIfOwned();
     throw new DaemonLaunchError(
-      `后台服务在 ${Math.round(this.startupTimeoutMs / 1000)} 秒内未通过健康检查${tailInfo}`,
+      `Daemon did not pass health check within ${Math.round(this.startupTimeoutMs / 1000)}s${tailInfo}`,
       [...stderrTail],
     );
   }

@@ -149,6 +149,57 @@ describe('Phase 1 E2E: Standalone Direct-LLM Companion (Zero ACP CLI)', () => {
       assert.equal(costRes.status, 200);
       const proactiveRes = await fetch(`${ctrl.url}/api/accounts/bunny-p1/proactive`, { headers: authHeaders });
       assert.equal(proactiveRes.status, 200);
+
+      // Verify multilingual sample personas API and language-switch behavior on new vs existing accounts
+      const samplesRes = (await (
+        await fetch(`${ctrl.url}/api/personas/samples`, { headers: authHeaders })
+      ).json()) as { samples: Record<string, { content: string }> };
+      assert.deepEqual(Object.keys(samplesRes.samples).sort(), ['de', 'en', 'ja', 'zh']);
+
+      // Account 1 created with locale 'zh'
+      const createZh = await fetch(`${ctrl.url}/api/accounts`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-jk-token': ctrl.token },
+        body: JSON.stringify({
+          id: 'acc-locale-zh',
+          label: 'ZH Account',
+          presetId: 'direct-llm',
+          accountKey: 'key_zh',
+          locale: 'zh',
+          autoStart: false,
+        }),
+      });
+      assert.equal(createZh.status, 201);
+
+      // Switch global language to German; existing account keeps zh, new account gets de
+      await fetch(`${ctrl.url}/api/config`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', 'x-jk-token': ctrl.token },
+        body: JSON.stringify({ language: 'de' }),
+      });
+
+      const createDe = await fetch(`${ctrl.url}/api/accounts`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-jk-token': ctrl.token },
+        body: JSON.stringify({
+          id: 'acc-locale-de',
+          label: 'DE Account',
+          presetId: 'direct-llm',
+          accountKey: 'key_de',
+          autoStart: false,
+        }),
+      });
+      assert.equal(createDe.status, 201);
+
+      const zhPersona = (await (
+        await fetch(`${ctrl.url}/api/accounts/acc-locale-zh/personas/default`, { headers: authHeaders })
+      ).json()) as { persona: { content: string } };
+      const dePersona = (await (
+        await fetch(`${ctrl.url}/api/accounts/acc-locale-de/personas/default`, { headers: authHeaders })
+      ).json()) as { persona: { content: string } };
+
+      assert.equal(zhPersona.persona.content, samplesRes.samples.zh.content);
+      assert.equal(dePersona.persona.content, samplesRes.samples.de.content);
     } finally {
       await daemon.stop();
       await mockMondChat.stop();

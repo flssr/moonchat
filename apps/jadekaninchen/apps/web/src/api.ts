@@ -137,7 +137,9 @@ export async function apiRequest<T>(
 
   if (!res.ok) {
     const msg = data.human?.title
-      ? `${data.human.title}：${data.human.suggestion ?? ''}`
+      ? data.human.suggestion
+        ? `${data.human.title}: ${data.human.suggestion}`
+        : data.human.title
       : data.error || `HTTP ${res.status}`;
     throw new Error(msg);
   }

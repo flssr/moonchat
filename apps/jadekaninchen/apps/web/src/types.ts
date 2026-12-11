@@ -4,6 +4,7 @@ export type MoodLevel = 'bright' | 'good' | 'normal' | 'low' | 'sad';
 
 export interface HumanError {
   category: string;
+  code?: string;
   title: string;
   suggestion: string;
   raw: string;
@@ -160,6 +161,10 @@ export interface PersonaItem {
 export interface PersonasResponse {
   current: string;
   personas: PersonaItem[];
+}
+
+export interface SamplePersonasResponse {
+  samples: Record<'zh' | 'en' | 'ja' | 'de', PersonaItem>;
 }
 
 export interface ProactiveConfig {

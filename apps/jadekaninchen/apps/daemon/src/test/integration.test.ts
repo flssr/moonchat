@@ -78,7 +78,7 @@ describe('End-to-End Integration: Mock MondChat <-> Jadekaninchen Daemon <-> Moc
 
       // Verify Web panel HTML serves cleanly
       const html = await (await fetch(`${control.url}/`)).text();
-      assert.ok(html.includes('Jadekaninchen 本地控制面'));
+      assert.ok(html.includes('Jadekaninchen Control Panel'));
 
       // 3. Start account -> READY -> SYNCING -> LIVE
       await daemon.accountManager.startAccount('bunny-e2e');

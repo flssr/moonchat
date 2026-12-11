@@ -95,14 +95,16 @@ test('save payload trims text, coerces numbers, and becomes clean once applied',
   assert.deepEqual(settingsErrors(draft), []);
 });
 
-test('durations render in human units', () => {
-  assert.equal(formatDurationHuman(3000), '3 秒');
-  assert.equal(formatDurationHuman(400), '0.4 秒');
-  assert.equal(formatDurationHuman(1_800_000), '30 分钟');
-  assert.equal(formatDurationHuman(3_600_000), '1 小时');
-  assert.equal(formatDurationHuman(0), '0 秒');
+test('durations render in human units across all four locales', () => {
+  assert.equal(formatDurationHuman(3000, 'zh'), '3 秒');
+  assert.equal(formatDurationHuman(400, 'zh'), '0.4 秒');
+  assert.equal(formatDurationHuman(1_800_000, 'zh'), '30 分钟');
+  assert.equal(formatDurationHuman(3_600_000, 'zh'), '1 小时');
+  assert.equal(formatDurationHuman(0, 'zh'), '0 秒');
   assert.equal(formatDurationHuman(90_000, 'en'), '1.5 min');
   assert.equal(formatDurationHuman(3000, 'en'), '3 s');
+  assert.equal(formatDurationHuman(1_800_000, 'ja'), '30 分');
+  assert.equal(formatDurationHuman(3_600_000, 'de'), '1 Std.');
   assert.equal(formatDurationHuman(-1), '—');
 });
 

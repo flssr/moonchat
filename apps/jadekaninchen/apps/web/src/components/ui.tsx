@@ -8,8 +8,14 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import type { DictKey } from '../locale/index.js';
-import type { MoodLevel, SyncState } from '../types.js';
+import {
+  formatDateTime,
+  formatList,
+  formatShortClock,
+  type DictKey,
+  type LocaleCode,
+} from '../locale/index.js';
+import type { HumanError, MoodLevel, SyncState } from '../types.js';
 
 export type Translator = (key: DictKey, values?: Record<string, string | number>) => string;
 
@@ -181,10 +187,14 @@ const PIPELINE: Array<{ state: SyncState; cls: string }> = [
   { state: 'LIVE', cls: 'live' },
 ];
 
-export function StateMachineBar({ state }: { state: SyncState }) {
+export function StateMachineBar({ state, t }: { state: SyncState; t?: Translator }) {
   const currentIdx = PIPELINE.findIndex((s) => s.state === state);
   return (
-    <div className="jk-sm" role="status" aria-label={`Sync state: ${state}`}>
+    <div
+      className="jk-sm"
+      role="status"
+      aria-label={t ? t('stateSyncLabel', { state }) : `Sync state: ${state}`}
+    >
       {PIPELINE.map((step, idx) => {
         const active = idx === currentIdx;
         const done = currentIdx >= 0 && idx < currentIdx;
@@ -229,23 +239,78 @@ export function moodLabelKey(level?: MoodLevel | string): DictKey {
   }
 }
 
-export function formatTime(ts?: string | number | null): string {
-  if (!ts) return '—';
-  const d = new Date(ts);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
+export function formatTime(
+  ts?: string | number | null,
+  locale: LocaleCode = 'en',
+): string {
+  return formatDateTime(ts, locale);
 }
 
-export function formatClock(ts?: string | number | null): string {
-  if (!ts) return '—';
-  const d = new Date(ts);
-  return Number.isNaN(d.getTime())
-    ? '—'
-    : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+export function formatClock(
+  ts?: string | number | null,
+  locale: LocaleCode = 'en',
+): string {
+  return formatShortClock(ts, locale);
 }
 
-export function formatGroupNumberList(numbers: string[]): string {
-  const shown = numbers.slice(0, 12).map((n) => `G${n}`).join('、');
+export function formatGroupNumberList(
+  numbers: string[],
+  locale: LocaleCode = 'en',
+): string {
+  const shown = formatList(
+    numbers.slice(0, 12).map((n) => `G${n}`),
+    locale,
+  );
   return numbers.length > 12 ? `${shown} …` : shown;
+}
+
+export function localizeHumanError(
+  human: HumanError | null | undefined,
+  t: Translator,
+): HumanError | null {
+  if (!human) return null;
+  const code = human.code ?? human.category;
+  switch (code) {
+    case 'rate_limit':
+      return {
+        ...human,
+        title: t('humanErrorRateLimitTitle'),
+        suggestion: t('humanErrorRateLimitSuggestion'),
+      };
+    case 'acp_timeout':
+      return {
+        ...human,
+        title: t('humanErrorAcpTimeoutTitle'),
+        suggestion: t('humanErrorAcpTimeoutSuggestion'),
+      };
+    case 'acp_failed':
+    case 'acp':
+      return {
+        ...human,
+        title: t('humanErrorAcpFailedTitle'),
+        suggestion: t('humanErrorAcpFailedSuggestion'),
+      };
+    case 'auth':
+      return {
+        ...human,
+        title: t('humanErrorAuthTitle'),
+        suggestion: t('humanErrorAuthSuggestion'),
+      };
+    case 'connection':
+      return {
+        ...human,
+        title: t('humanErrorConnectionTitle'),
+        suggestion: t('humanErrorConnectionSuggestion'),
+      };
+    case 'unknown':
+      return {
+        ...human,
+        title: t('humanErrorUnknownTitle'),
+        suggestion: t('humanErrorUnknownSuggestion'),
+      };
+    default:
+      return human;
+  }
 }
 
 /* ── S1 primitives shared by the next slices ─────────────────────────────── */

@@ -137,7 +137,7 @@ export class AccountManager {
           level: 'error',
           accountId: acc.id,
           scope: 'account-manager',
-          message: `启动账号 ${acc.label} 失败: ${(err as Error).message}`,
+          message: `Failed to start account ${acc.label}: ${(err as Error).message}`,
         });
       }
     }
@@ -150,15 +150,15 @@ export class AccountManager {
 
     const account = this.store.getAccount(accountId);
     if (!account) {
-      throw new Error(`账号不存在: ${accountId}`);
+      throw new Error(`Account not found: ${accountId}`);
     }
     const secrets = this.store.readSecrets(accountId);
     if (!secrets?.accountKey?.trim()) {
-      throw new Error(`账号 ${account.label} 缺少 account_key，请先配置密钥`);
+      throw new Error(`Account ${account.label} is missing account_key; configure credentials first`);
     }
     const preset = this.store.getPreset(account.presetId);
     if (!preset) {
-      throw new Error(`找不到 Agent 预设: ${account.presetId}`);
+      throw new Error(`Agent preset not found: ${account.presetId}`);
     }
 
     const globalCfg = this.store.getGlobalConfig();
@@ -216,7 +216,7 @@ export class AccountManager {
       level: 'info',
       accountId,
       scope: 'account-manager',
-      message: `正在启动账号 ${account.label} (preset=${preset.id})`,
+      message: `Starting account ${account.label} (preset=${preset.id})`,
     });
 
     try {
@@ -231,7 +231,7 @@ export class AccountManager {
             level: 'info',
             accountId,
             scope: 'transport',
-            message: `状态切换 -> ${state}${detail ? ` (${detail})` : ''}`,
+            message: `State transition -> ${state}${detail ? ` (${detail})` : ''}`,
           });
         },
         onMessage: (msg) => {
@@ -239,7 +239,7 @@ export class AccountManager {
         },
         onRateLimited: (retryAfterMs) => {
           this.rateLimiter.freezeLowPriority(accountId, Math.max(retryAfterMs, 5 * 60 * 1000));
-          record.lastError = `HTTP 429 限流，已退避 ${retryAfterMs}ms`;
+          record.lastError = `HTTP 429 rate limited; backing off ${retryAfterMs}ms`;
           record.lastErrorAt = new Date().toISOString();
           this.log({
             level: 'warn',
@@ -290,7 +290,7 @@ export class AccountManager {
       level: 'info',
       accountId,
       scope: 'account-manager',
-      message: `账号 ${entry.account.label} 已停止`,
+      message: `Account ${entry.account.label} stopped`,
     });
   }
 

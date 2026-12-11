@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import type { BackgroundLlmPort, ChatMessage } from '@jadekaninchen/core';
 import {
   CostGuard,
+  DEFAULT_PERSONA_CONTENT,
   formatMoodPromptBlock,
   isInQuietHours,
   MemoryIndexError,
@@ -14,6 +15,7 @@ import {
   PersonaService,
   ProactiveEngine,
   SqliteMemoryIndex,
+  SUPPORTED_PERSONA_LOCALES,
 } from '../index.js';
 
 function makeMsg(seq: number, text: string, convRef = 'alice'): ChatMessage {
@@ -159,6 +161,37 @@ describe('Phase 1: MoodService & PersonaService', () => {
       const personas = new PersonaService(tmp);
       personas.savePersona('acc1', 'default', 'name: 玉兔\n温柔但毒舌一点点');
       assert.equal(personas.getPersona('acc1', 'default').name, '玉兔');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('ships four localized sample personas (zh/en/ja/de), keeps default English, and preserves existing accounts on locale switch', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p1-persona-i18n-'));
+    try {
+      assert.equal(/[\u4e00-\u9fff]/.test(DEFAULT_PERSONA_CONTENT), false);
+
+      const personas = new PersonaService(tmp);
+      const samples = personas.listSamplePersonas();
+      assert.deepEqual(Object.keys(samples).sort(), [...SUPPORTED_PERSONA_LOCALES].sort());
+      assert.ok(samples.zh.content.includes('玉兔'));
+      assert.ok(samples.en.content.includes('Jadekaninchen'));
+      assert.ok(samples.ja.content.includes('玉兎'));
+      assert.ok(samples.de.content.includes('Schreibstil'));
+
+      // First account created under zh receives the Chinese sample persona
+      const accZh = personas.ensureDefaultPersona('acc-zh', 'zh');
+      assert.equal(accZh.content, samples.zh.content);
+
+      // Switching language later must NOT alter existing acc-zh, while new acc-ja gets Japanese
+      const accZhAgain = personas.ensureDefaultPersona('acc-zh', 'ja');
+      assert.equal(accZhAgain.content, samples.zh.content);
+
+      const accJa = personas.ensureDefaultPersona('acc-ja', 'ja');
+      assert.equal(accJa.content, samples.ja.content);
+
+      const accDe = personas.ensureDefaultPersona('acc-de', 'de-DE');
+      assert.equal(accDe.content, samples.de.content);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

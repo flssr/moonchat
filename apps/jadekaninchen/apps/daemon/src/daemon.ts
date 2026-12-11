@@ -212,7 +212,7 @@ export class JadekaninchenDaemon {
             level: 'warn',
             accountId: acc.id,
             scope: 'proactive',
-            message: `主动触发失败 (${t.conversationKey}): ${(err as Error).message}`,
+            message: `Proactive trigger failed (${t.conversationKey}): ${(err as Error).message}`,
           });
         }
       }
@@ -243,8 +243,8 @@ export class JadekaninchenDaemon {
       level: 'info',
       scope: 'daemon',
       message: this.omitTokenFromPidFile
-        ? `Jadekaninchen 后台服务已启动（v${this.version}）`
-        : `Jadekaninchen 守护进程已启动，控制面板: ${addr.url}`,
+        ? `Jadekaninchen background service started (v${this.version})`
+        : `Jadekaninchen daemon started; control panel: ${addr.url}`,
     });
 
     if (this.autoStartAccounts) {
@@ -257,7 +257,7 @@ export class JadekaninchenDaemon {
           this.accountManager.log({
             level: 'error',
             scope: 'proactive',
-            message: `主动引擎后台轮询异常: ${(err as Error).message}`,
+            message: `Proactive engine background poll failed: ${(err as Error).message}`,
           });
         });
       }, this.proactiveTickMs);

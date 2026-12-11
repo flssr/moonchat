@@ -136,12 +136,15 @@ test('formatClockTime degrades on empty or invalid input', () => {
   assert.equal(formatClockTime('not-a-date'), '--:--:--');
 });
 
-test('formatRelativeTime labels recent deltas and refuses future times', () => {
+test('formatRelativeTime labels recent deltas across locales and refuses future times', () => {
   const now = new Date(2026, 11, 11, 12, 0, 0).getTime();
-  assert.equal(formatRelativeTime(now - 30_000, now), '刚刚');
-  assert.equal(formatRelativeTime(now - 3 * 60_000, now), '3 分钟前');
-  assert.equal(formatRelativeTime(now - 2 * 3_600_000, now), '2 小时前');
-  assert.equal(formatRelativeTime(now - 3 * 24 * 3_600_000, now), '3 天前');
-  assert.equal(formatRelativeTime(now + 60_000, now), '—');
-  assert.equal(formatRelativeTime(null, now), '—');
+  assert.equal(formatRelativeTime(now - 30_000, now, 'zh'), '刚刚');
+  assert.ok(formatRelativeTime(now - 3 * 60_000, now, 'zh').includes('3'));
+  assert.ok(formatRelativeTime(now - 2 * 3_600_000, now, 'zh').includes('2'));
+  assert.ok(formatRelativeTime(now - 3 * 24 * 3_600_000, now, 'zh').includes('3'));
+  assert.equal(formatRelativeTime(now - 30_000, now, 'en'), 'just now');
+  assert.equal(formatRelativeTime(now - 30_000, now, 'ja'), 'たった今');
+  assert.equal(formatRelativeTime(now - 30_000, now, 'de'), 'gerade eben');
+  assert.equal(formatRelativeTime(now + 60_000, now, 'en'), '—');
+  assert.equal(formatRelativeTime(null, now, 'en'), '—');
 });

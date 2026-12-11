@@ -11,9 +11,13 @@ import {
   ellipsizeKey,
   isMemoryDirty,
   mergeConversations,
-  relativeTime,
 } from '../lib/memory-model.js';
 import { formatShortcutLabel, type PlatformKind } from '../lib/shortcuts.js';
+import {
+  formatNumber,
+  formatRelativeTimeByLocale,
+  type LocaleCode,
+} from '../locale/index.js';
 import type { ConversationItem, MemoryFilesResponse, MoodResponse } from '../types.js';
 import { MemoryTabs } from './MemoryTabs.js';
 import { MoodPopover } from './MoodPopover.js';
@@ -35,6 +39,7 @@ interface Baseline {
 
 export function ConversationWorkbench({
   t,
+  locale,
   platform,
   accountId,
   conversations,
@@ -52,6 +57,7 @@ export function ConversationWorkbench({
   onSaveMood,
 }: {
   t: Translator;
+  locale: LocaleCode;
   platform: PlatformKind;
   accountId: string;
   conversations: ConversationItem[];
@@ -254,21 +260,7 @@ export function ConversationWorkbench({
     setPendingSwitch(null);
   };
 
-  const relativeLabel = (ts: string | null): string => {
-    const rel = relativeTime(ts);
-    switch (rel.unit) {
-      case 'justNow':
-        return t('relativeJustNow');
-      case 'minute':
-        return t('relativeMinutes', { count: rel.value });
-      case 'hour':
-        return t('relativeHours', { count: rel.value });
-      case 'day':
-        return t('relativeDays', { count: rel.value });
-      default:
-        return rel.at ? new Date(rel.at).toLocaleDateString() : '—';
-    }
-  };
+  const relativeLabel = (ts: string | null): string => formatRelativeTimeByLocale(ts, locale);
 
   const rawCount = files?.rawCount ?? selected?.rawCount ?? 0;
   const seqMeta = selected
@@ -301,7 +293,7 @@ export function ConversationWorkbench({
       <aside className="jk-conv-list" aria-label={t('convListTitle')}>
         <div className="jk-conv-list-head">
           <span className="jk-conv-list-title">{t('convListTitle')}</span>
-          <span className="jk-badge jk-num">{merged.length}</span>
+          <span className="jk-badge jk-num">{formatNumber(merged.length, locale)}</span>
           <span className="jk-spacer" />
           <Btn small title={t('refresh')} ariaLabel={t('refresh')} onClick={onRefresh}>
             ↻
@@ -354,9 +346,9 @@ export function ConversationWorkbench({
                         {row.unreadCount > 0 ? (
                           <span
                             className="jk-badge ready jk-num"
-                            title={t('convUnread', { count: row.unreadCount })}
+                            title={t('convUnread', { count: formatNumber(row.unreadCount, locale) })}
                           >
-                            {row.unreadCount}
+                            {formatNumber(row.unreadCount, locale)}
                           </span>
                         ) : null}
                         {row.inFlight ? (
@@ -424,6 +416,7 @@ export function ConversationWorkbench({
           <div className="jk-conv-head-actions" data-slot="mood">
             <MoodPopover
               t={t}
+              locale={locale}
               moodData={moodData}
               onSaveMood={onSaveMood}
             />

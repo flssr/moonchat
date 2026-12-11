@@ -2,7 +2,7 @@
   "id": "opencode-acp",
   "name": "OpenCode (ACP)",
   "type": "acp",
-  "description": "开源原生 ACP 编码/对话代理，支持 BYOK（DeepSeek / OpenAI 兼容 / Anthropic / Gemini / Ollama）",
+  "description": "Open-source native ACP coding and chat agent with BYOK support (DeepSeek / OpenAI-compatible / Anthropic / Gemini / Ollama)",
   "command": "opencode",
   "args": ["acp"],
   "env": {},

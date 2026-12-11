@@ -12,6 +12,7 @@ import {
   type PresetDraft,
 } from '../lib/preset-model.js';
 import type { PlatformKind } from '../lib/shortcuts.js';
+import { formatNumber, type LocaleCode } from '../locale/index.js';
 import type { AccountItem, PresetItem } from '../types.js';
 import { PresetDrawer, type PresetDrawerMode } from './PresetDrawer.js';
 import { Btn, CopyBtn, cx, InlineConfirm, type Translator } from './ui.js';
@@ -31,6 +32,7 @@ interface PresetNotice {
 
 export function PresetListView({
   t,
+  locale,
   platform,
   presets,
   accounts,
@@ -38,6 +40,7 @@ export function PresetListView({
   onToast,
 }: {
   t: Translator;
+  locale: LocaleCode;
   platform: PlatformKind;
   presets: PresetItem[];
   accounts: AccountItem[];
@@ -154,7 +157,7 @@ export function PresetListView({
             <section className="jk-preset-group" key={group.type}>
               <header className="jk-preset-group-head">
                 <h2>{t(group.titleKey)}</h2>
-                <span className="jk-badge">{items.length}</span>
+                <span className="jk-badge">{formatNumber(items.length, locale)}</span>
                 <span className="jk-note">{t(group.descKey)}</span>
               </header>
 
@@ -215,7 +218,7 @@ export function PresetListView({
 
                             <div className="jk-preset-row-actions">
                               <span className={cx('jk-badge', usedBy > 0 && 'ok')}>
-                                {t('presetUsage', { count: usedBy })}
+                                {t('presetUsage', { count: formatNumber(usedBy, locale) })}
                               </span>
                               <Btn small onClick={() => openEdit(preset)}>
                                 {t('edit')}

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { formatClockTime, type ViewKey } from '../lib/navigation.js';
 import type { AccountItem, SyncState } from '../types.js';
-import type { DictKey } from '../locale/index.js';
+import { SUPPORTED_LOCALES, type DictKey, type LocaleCode } from '../locale/index.js';
 import { ErrorBanner } from './ErrorBanner.js';
 import {
   Btn,
@@ -99,7 +99,7 @@ function SearchIcon() {
 export function AppShell({
   t,
   locale,
-  onToggleLocale,
+  onSelectLocale,
   accounts,
   selectedAccountId,
   currentState,
@@ -129,8 +129,8 @@ export function AppShell({
   children,
 }: {
   t: Translator;
-  locale: 'zh' | 'en';
-  onToggleLocale: () => void;
+  locale: LocaleCode;
+  onSelectLocale: (next: LocaleCode) => void;
   accounts: AccountItem[];
   selectedAccountId: string;
   currentState: SyncState | null;
@@ -234,9 +234,18 @@ export function AppShell({
             t('refresh')
           )}
         </Btn>
-        <Btn small onClick={onToggleLocale}>
-          {locale === 'zh' ? 'EN' : '中文'}
-        </Btn>
+        <select
+          className="jk-select jk-topbar-locale"
+          aria-label={t('languagePicker')}
+          value={locale}
+          onChange={(event) => onSelectLocale(event.target.value as LocaleCode)}
+        >
+          {SUPPORTED_LOCALES.map((item) => (
+            <option key={item.code} value={item.code}>
+              {item.label}
+            </option>
+          ))}
+        </select>
         {showLock ? (
           <Btn small onClick={onLock}>
             {t('authLogout')}

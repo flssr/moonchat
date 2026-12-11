@@ -2,7 +2,7 @@
   "id": "gemini-acp",
   "name": "Gemini CLI (ACP)",
   "type": "acp",
-  "description": "官方第一方 ACP 实现（请使用 GEMINI_API_KEY + Flash 系列，勿使用消费者 OAuth）",
+  "description": "Official first-party ACP implementation (configure GEMINI_API_KEY with Flash models; avoid consumer OAuth)",
   "command": "gemini",
   "args": ["--experimental-acp"],
   "env": {},

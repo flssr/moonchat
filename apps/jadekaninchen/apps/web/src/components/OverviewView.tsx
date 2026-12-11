@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import type { DetailAnchor } from '../lib/account-detail-model.js';
+import { formatNumber, type LocaleCode } from '../locale/index.js';
 import type {
   AccountItem,
   ConversationItem,
   CostSummary,
   MoodResponse,
+  PersonasResponse,
   PresetItem,
   ProactiveResponse,
 } from '../types.js';
@@ -32,8 +34,10 @@ function activityMs(item: ConversationItem): number {
 
 export function OverviewView({
   t,
+  locale,
   account,
   presets,
+  personasData,
   conversations,
   totalUnread,
   cost,
@@ -53,8 +57,10 @@ export function OverviewView({
   onActionError,
 }: {
   t: Translator;
+  locale: LocaleCode;
   account: AccountItem;
   presets: PresetItem[];
+  personasData: PersonasResponse | null;
   conversations: ConversationItem[];
   totalUnread: number;
   cost: CostSummary | null;
@@ -81,7 +87,9 @@ export function OverviewView({
   const preset = presets.find((item) => item.id === account.presetId) ?? null;
   const workMode =
     preset?.type === 'direct-llm' ? t('overviewModeLlm') : t('overviewModeAcp');
-  const persona = account.persona || 'default';
+  const personaId = account.persona || 'default';
+  const activePersona = personasData?.personas.find((item) => item.id === personaId);
+  const persona = activePersona?.name || personaId;
 
   const run = async (action: ConnectionAction) => {
     setBusy(action);
@@ -130,6 +138,7 @@ export function OverviewView({
         <MoodPopover
           key={account.id}
           t={t}
+          locale={locale}
           moodData={moodData}
           onSaveMood={onSaveMood}
         />
@@ -141,6 +150,7 @@ export function OverviewView({
       <ActivationChecklist
         key={account.id}
         t={t}
+        locale={locale}
         account={account}
         conversations={conversations}
         retrying={retrying}
@@ -152,21 +162,27 @@ export function OverviewView({
 
       <div className="jk-stats">
         <div className="jk-stat">
-          <b className="jk-num">{conversations.length}</b>
+          <b className="jk-num">{formatNumber(conversations.length, locale)}</b>
           <span>{t('statsConversations')}</span>
         </div>
         <div className="jk-stat">
-          <b className="jk-num">{totalUnread}</b>
+          <b className="jk-num">{formatNumber(totalUnread, locale)}</b>
           <span>{t('statsUnread')}</span>
         </div>
         <div className="jk-stat">
           <b className="jk-num">
-            {stats ? `${stats.inboundReceived} / ${stats.outboundSent}` : '0 / 0'}
+            {stats
+              ? `${formatNumber(stats.inboundReceived, locale)} / ${formatNumber(stats.outboundSent, locale)}`
+              : `${formatNumber(0, locale)} / ${formatNumber(0, locale)}`}
           </b>
           <span>{t('statsMessages')}</span>
         </div>
         <div className="jk-stat">
-          <b className="jk-num">{cost ? `${cost.calls} / ${cost.dailyCallCap}` : '0'}</b>
+          <b className="jk-num">
+            {cost
+              ? `${formatNumber(cost.calls, locale)} / ${formatNumber(cost.dailyCallCap, locale)}`
+              : formatNumber(0, locale)}
+          </b>
           <span>{t('statsCost')}</span>
         </div>
       </div>
@@ -176,7 +192,7 @@ export function OverviewView({
         right={<StateBadge state={runtime.syncState} />}
         className="jk-connection-summary"
       >
-        <StateMachineBar state={runtime.syncState} />
+        <StateMachineBar state={runtime.syncState} t={t} />
         <div className="jk-kv">
           <span>{t('apiAddress')}</span>
           <code className="jk-mono">{account.apiBase}</code>
@@ -228,11 +244,14 @@ export function OverviewView({
           </p>
           <p className="jk-summary-line">
             {whitelist.length > 0
-              ? t('overviewPolicyRooms', { count: whitelist.length })
+              ? t('overviewPolicyRooms', { count: formatNumber(whitelist.length, locale) })
               : t('overviewPolicyAllRooms')}
           </p>
           <p className="jk-summary-line jk-num">
-            {t('overviewPolicyBreaker', { max: maxReplies, minutes: cooldownMin })}
+            {t('overviewPolicyBreaker', {
+              max: formatNumber(maxReplies, locale),
+              minutes: formatNumber(cooldownMin, locale),
+            })}
           </p>
         </section>
 
@@ -248,19 +267,25 @@ export function OverviewView({
             {proactive?.enabled === false
               ? t('overviewProactiveOff')
               : t('overviewProactiveOn', {
-                  idle: proactive?.idleMinutes ?? '—',
+                  idle:
+                    proactive?.idleMinutes !== undefined
+                      ? formatNumber(proactive.idleMinutes, locale)
+                      : '—',
                   quiet: proactive?.quietHours || '—',
                 })}
           </p>
           <p className="jk-summary-line jk-num">
-            {t('overviewProactiveTracked', { count: tracked, reminders })}
+            {t('overviewProactiveTracked', {
+              count: formatNumber(tracked, locale),
+              reminders: formatNumber(reminders, locale),
+            })}
           </p>
         </section>
       </div>
 
       <Card
         title={t('recentConversationsTitle')}
-        right={<span className="jk-badge jk-num">{conversations.length}</span>}
+        right={<span className="jk-badge jk-num">{formatNumber(conversations.length, locale)}</span>}
         className="jk-recent-convs"
       >
         {recent.length === 0 ? (
@@ -286,14 +311,14 @@ export function OverviewView({
                 <span className="jk-recent-key jk-mono">{item.conversationKey}</span>
                 <time
                   className="jk-note jk-num"
-                  title={formatTime(item.lastActivityAt)}
+                  title={formatTime(item.lastActivityAt, locale)}
                   dateTime={item.lastActivityAt ?? undefined}
                 >
-                  {formatClock(item.lastActivityAt)}
+                  {formatClock(item.lastActivityAt, locale)}
                 </time>
                 {item.unreadCount > 0 ? (
                   <span className="jk-badge ready jk-num">
-                    {t('convUnread', { count: item.unreadCount })}
+                    {t('convUnread', { count: formatNumber(item.unreadCount, locale) })}
                   </span>
                 ) : (
                   <span />

@@ -1,8 +1,8 @@
 {
   "id": "direct-llm",
-  "name": "Direct LLM (OpenAI 兼容 HTTP)",
+  "name": "Direct LLM (OpenAI-compatible HTTP)",
   "type": "direct-llm",
-  "description": "轻量直连 OpenAI 兼容接口（DeepSeek / Gemini / OpenAI / Ollama），供无 ACP 场景与 Phase 1 后台能力复用",
+  "description": "Lightweight OpenAI-compatible HTTP endpoint (DeepSeek / Gemini / OpenAI / Ollama) for standalone chat and background memory tasks",
   "baseUrl": "https://api.deepseek.com/v1",
   "model": "deepseek-chat",
   "apiKeyEnv": "JADEKANINCHEN_LLM_API_KEY",

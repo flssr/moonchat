@@ -144,7 +144,7 @@ export function MemoryTabs({
           <textarea
             className="jk-textarea jk-editor-area"
             value={memoryMd}
-            placeholder="# Memory&#10;- [2026-12-11 | p:0.8 | src:manual] 对方喜欢喝拿铁"
+            placeholder={t('memoryFactsPlaceholder')}
             spellCheck={false}
             onChange={(event) => onMemoryChange(event.target.value)}
             onKeyDown={saveShortcut}
@@ -158,7 +158,7 @@ export function MemoryTabs({
           <textarea
             className="jk-textarea jk-editor-area"
             value={summaryMd}
-            placeholder="---&#10;throughSeq: 0&#10;updatedAt: ...&#10;---&#10;&#10;近期对话摘要"
+            placeholder={t('memorySummaryPlaceholder')}
             spellCheck={false}
             onChange={(event) => onSummaryChange(event.target.value)}
             onKeyDown={saveShortcut}
