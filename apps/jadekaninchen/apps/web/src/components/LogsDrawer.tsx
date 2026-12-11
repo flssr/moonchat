@@ -100,9 +100,10 @@ export function LogsDrawer({
     if (!open) return;
     returnFocusRef.current = document.activeElement as HTMLElement | null;
     setFollowing(true);
-    const focusTimer = window.setTimeout(() => searchRef.current?.focus(), 0);
+    // Focus the drawer container, not the keyword box: stealing focus into an
+    // input would blur whichever field the user was editing behind the drawer.
+    panelRef.current?.focus();
     return () => {
-      window.clearTimeout(focusTimer);
       returnFocusRef.current?.focus?.();
     };
   }, [open]);
@@ -235,6 +236,7 @@ export function LogsDrawer({
       role="dialog"
       aria-modal="false"
       aria-label={t('logTitle')}
+      tabIndex={-1}
     >
       <div
         className="jk-logs-grip"

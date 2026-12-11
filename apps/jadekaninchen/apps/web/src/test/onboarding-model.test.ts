@@ -9,6 +9,7 @@ import {
   isApiBaseValid,
   onboardingStepCount,
   reduceOnboarding,
+  visibleCredentialErrors,
   type OnboardingDraft,
 } from '../lib/onboarding-model.ts';
 import type { AccountItem, AccountRuntimeStatus, SyncState } from '../types.ts';
@@ -106,6 +107,52 @@ test('next blocks on an invalid step 1 and stays there', () => {
   state = reduceOnboarding(state, { type: 'next' });
   assert.equal(state.step, 1);
   assert.equal(state.touched, true);
+});
+
+test('untouched fields never render errors, so a blur (e.g. opening logs) stays clean', () => {
+  const state = createOnboardingState();
+  assert.deepEqual(visibleCredentialErrors(state), []);
+  // No action is dispatched on blur any more; only field edits or Continue do.
+  assert.deepEqual(visibleCredentialErrors(state), []);
+});
+
+test('only the field the user edited shows an error before Continue', () => {
+  let state = createOnboardingState();
+  state = reduceOnboarding(state, { type: 'field', field: 'label', value: '兔子' });
+  // Editing a valid label must not redden the still-empty account_key.
+  assert.deepEqual(visibleCredentialErrors(state), []);
+
+  state = reduceOnboarding(state, { type: 'field', field: 'accountKey', value: 'mc' });
+  state = reduceOnboarding(state, { type: 'field', field: 'accountKey', value: '' });
+  assert.deepEqual(
+    visibleCredentialErrors(state).map((error) => error.field),
+    ['accountKey'],
+  );
+
+  state = reduceOnboarding(state, { type: 'field', field: 'label', value: '  ' });
+  assert.deepEqual(
+    visibleCredentialErrors(state).map((error) => error.field),
+    ['label', 'accountKey'],
+  );
+});
+
+test('clicking Continue reveals every error; advancing resets the edit marks', () => {
+  let state = createOnboardingState({ accountKey: 'mc_agent_test' });
+  state = reduceOnboarding(state, { type: 'next' });
+  assert.equal(state.step, 1);
+  assert.equal(state.touched, true);
+  assert.deepEqual(
+    visibleCredentialErrors(state).map((error) => error.field),
+    ['label'],
+  );
+
+  state = reduceOnboarding(state, { type: 'field', field: 'label', value: '兔子一号' });
+  state = reduceOnboarding(state, { type: 'next' });
+  assert.equal(state.step, 2);
+  assert.deepEqual(state.edited, {});
+
+  state = reduceOnboarding(state, { type: 'back' });
+  assert.deepEqual(visibleCredentialErrors(state), []);
 });
 
 test('next walks 1 → 2 → 3 and stops on the last step', () => {

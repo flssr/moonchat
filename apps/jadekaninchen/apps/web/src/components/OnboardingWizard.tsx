@@ -5,6 +5,7 @@ import {
   credentialErrors,
   onboardingStepCount,
   reduceOnboarding,
+  visibleCredentialErrors,
   type OnboardingMode,
   type WorkMode,
 } from '../lib/onboarding-model.js';
@@ -77,8 +78,9 @@ export function OnboardingWizard({
   }, [step]);
 
   const errors = credentialErrors(draft);
+  const visibleErrors = visibleCredentialErrors(state);
   const errorFor = (field: 'label' | 'accountKey' | 'apiBase') =>
-    state.touched ? errors.find((error) => error.field === field) : undefined;
+    visibleErrors.find((error) => error.field === field);
 
   const handleNext = () => {
     if (isSubmitStep) return;
@@ -259,7 +261,6 @@ export function OnboardingWizard({
                     onChange={(event) =>
                       dispatch({ type: 'field', field: 'label', value: event.target.value })
                     }
-                    onBlur={() => dispatch({ type: 'touch' })}
                   />
                   {errorFor('label') ? (
                     <span className="jk-field-error">{t(errorFor('label')!.messageKey)}</span>
@@ -284,7 +285,6 @@ export function OnboardingWizard({
                           value: event.target.value,
                         })
                       }
-                      onBlur={() => dispatch({ type: 'touch' })}
                     />
                     <Btn small onClick={() => void handlePaste()}>
                       {t('onboardingPaste')}
@@ -312,7 +312,6 @@ export function OnboardingWizard({
                         onChange={(event) =>
                           dispatch({ type: 'field', field: 'apiBase', value: event.target.value })
                         }
-                        onBlur={() => dispatch({ type: 'touch' })}
                       />
                       {errorFor('apiBase') ? (
                         <span className="jk-field-error">{t(errorFor('apiBase')!.messageKey)}</span>

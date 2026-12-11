@@ -17,8 +17,9 @@
   - 退出时先发优雅关闭指令，超时或失败则强杀整棵进程树（Windows 使用 `taskkill /PID <pid> /T /F`，POSIX 使用进程组 `SIGKILL`），不留孤儿进程。
 - **结构化崩溃诊断**：后台服务启动失败、版本锁步失败或运行中意外退出时，自动写入 `$JADEKANINCHEN_HOME/logs/crash-*.log`（含 `appVersion / electronVersion / nodeVersion / platform / locale / shellPid / daemonPid / phase`），并在恢复弹窗提供**重试 / 复制诊断信息 / 查看日志 / 退出**。
 - **开机自启与轻量更新检查**：
-  - 设置页提供「开机自动启动」开关（调用 `app.setLoginItemSettings`）。
-  - 设置页提供「检查更新」按钮，读取 GitHub Releases 的 `latest.json`（与 MondChat 更新清单同构）；仅展示「已是最新 / 发现新版本（附下载页按钮）/ 检查失败」，不做静默自动升级。
+  - 「设置 → 桌面」页签提供「开机自动启动」开关（调用 `app.setLoginItemSettings`）。
+  - 「设置 → 桌面」页签提供「检查更新」按钮，读取 GitHub Releases 的 `latest.json`（与 MondChat 更新清单同构）；仅展示「已是最新 / 发现新版本（附下载页按钮）/ 检查失败」，不做静默自动升级。
+  - 「设置 → 运行」页签的「运行与调试信息」折叠区展示本机守护进程 PID、数据目录、运行时长与版本。
 - **Electron 依赖隔离**：`electron` 与 `electron-builder` 仅声明在 `apps/desktop/package.json`，`apps/daemon` 与 `packages/*` 保持零 Electron 依赖。
 
 ## 打包与分发

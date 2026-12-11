@@ -18,7 +18,7 @@ import { GroupPolicyCard, ProactiveCard } from './components/GroupAndProactiveSe
 import { MemoryEditorCard, PersonaEditorCard } from './components/MemoryAndPersonaSection.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { PresetsSection } from './components/PresetsSection.js';
-import { SettingsCard } from './components/SettingsAndLogsSection.js';
+import { SettingsView } from './components/SettingsView.js';
 import { LogsDrawer } from './components/LogsDrawer.js';
 import { Btn, Card, Field, type ToastAction, type ToastItem } from './components/ui.js';
 import { createTranslator, type LocaleCode } from './locale/index.js';
@@ -148,6 +148,11 @@ export function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [connectionDrawerOpen, setConnectionDrawerOpen] = useState(false);
   const [retryBusy, setRetryBusy] = useState(false);
+  // Settings drafts live inside SettingsView; App only needs to know whether a
+  // view switch must be intercepted and where the user wanted to go.
+  const settingsDirtyRef = useRef(false);
+  const pendingAddAccountRef = useRef(false);
+  const [pendingView, setPendingView] = useState<ViewKey | null>(null);
 
   const accounts = status?.accounts ?? [];
   const currentAccount = accounts.find((a) => a.id === selectedAccountId) ?? null;
@@ -178,6 +183,7 @@ export function App() {
 
   const applyView = useCallback((next: ViewKey) => {
     setView(next);
+    if (next !== 'settings') settingsDirtyRef.current = false;
     try {
       writeStoredView(window.localStorage, next);
     } catch {
@@ -190,6 +196,41 @@ export function App() {
       }
     }
   }, []);
+
+  const handleSettingsDirtyChange = useCallback((dirty: boolean) => {
+    settingsDirtyRef.current = dirty;
+  }, []);
+
+  const handleStayOnSettings = useCallback(() => {
+    pendingAddAccountRef.current = false;
+    setPendingView(null);
+  }, []);
+
+  const handleDiscardSettings = useCallback(() => {
+    const next = pendingView;
+    const addAccount = pendingAddAccountRef.current;
+    pendingAddAccountRef.current = false;
+    setPendingView(null);
+    if (next) applyView(next);
+    if (addAccount) {
+      setForceOnboarding(true);
+      setGlobalError('');
+    }
+  }, [applyView, pendingView]);
+
+  /** Route every user-initiated view switch through the settings dirty guard. */
+  const requestView = useCallback(
+    (next: ViewKey) => {
+      if (next === view) return;
+      if (view === 'settings' && settingsDirtyRef.current) {
+        pendingAddAccountRef.current = false;
+        setPendingView(next);
+        return;
+      }
+      applyView(next);
+    },
+    [applyView, view],
+  );
 
   const handleOpenLogs = useCallback(() => {
     setLogsDrawer((prev) => ({ ...prev, open: true }));
@@ -436,6 +477,11 @@ export function App() {
   };
 
   const handleAddAccount = () => {
+    if (view === 'settings' && settingsDirtyRef.current) {
+      pendingAddAccountRef.current = true;
+      setPendingView('overview');
+      return;
+    }
     applyView('overview');
     setForceOnboarding(true);
     setGlobalError('');
@@ -509,27 +555,27 @@ export function App() {
       }
       if (hit('1')) {
         event.preventDefault();
-        applyView('overview');
+        requestView('overview');
         return;
       }
       if (hit('2')) {
         event.preventDefault();
-        applyView('conversations');
+        requestView('conversations');
         return;
       }
       if (hit('3')) {
         event.preventDefault();
-        applyView('presets');
+        requestView('presets');
         return;
       }
       if (hit('4')) {
         event.preventDefault();
-        applyView('settings');
+        requestView('settings');
         return;
       }
       if (hit(',')) {
         event.preventDefault();
-        applyView('settings');
+        requestView('settings');
         return;
       }
       if (hit('b')) {
@@ -550,6 +596,7 @@ export function App() {
     commandOpen,
     connectionDrawerOpen,
     platform,
+    requestView,
   ]);
 
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
@@ -588,7 +635,7 @@ export function App() {
       group: t('commandGroupNavigate'),
       keywords: [...viewKeywords[nextView], nextView, 'view', 'goto'],
       hint: formatShortcutLabel(String(index + 1), platform),
-      run: () => applyView(nextView),
+      run: () => requestView(nextView),
     })),
     {
       id: 'action:add-account',
@@ -844,21 +891,37 @@ export function App() {
   );
 
   const settingsContent = (
-    <div className="jk-view">
-      <SettingsCard
-        t={t}
-        config={globalConfig}
-        cost={costData}
-        appMeta={appMeta}
-        runtimeInfo={
-          status
-            ? { pid: status.pid, homeDir: status.homeDir, uptimeSec: status.uptimeSec }
-            : null
-        }
-        onAppMetaChange={setAppMeta}
-        onSaved={() => refreshCore()}
-      />
-    </div>
+    <SettingsView
+      t={t}
+      locale={locale}
+      platform={platform}
+      config={globalConfig}
+      cost={currentAccount ? costData : null}
+      accountLabel={currentAccount?.label ?? null}
+      appMeta={appMeta}
+      runtimeInfo={
+        status
+          ? {
+              pid: status.pid,
+              homeDir: status.homeDir,
+              uptimeSec: status.uptimeSec,
+              version: status.version,
+            }
+          : null
+      }
+      pendingLeave={pendingView !== null}
+      onDirtyChange={handleSettingsDirtyChange}
+      onDiscardLeave={handleDiscardSettings}
+      onStay={handleStayOnSettings}
+      onAppMetaChange={setAppMeta}
+      onSaved={() => refreshCore()}
+      onSaveError={(message) =>
+        pushToast(message, 'error', {
+          label: t('errorLogs'),
+          onClick: handleOpenLogsForError,
+        })
+      }
+    />
   );
 
   return (
@@ -873,7 +936,7 @@ export function App() {
         onSelectAccount={handleSelectAccount}
         onAddAccount={handleAddAccount}
         view={view}
-        onViewChange={applyView}
+        onViewChange={requestView}
         railCollapsed={railCollapsed}
         onToggleRail={handleToggleRail}
         lastUpdatedAt={lastUpdatedAt}
@@ -893,9 +956,11 @@ export function App() {
       >
         {loading ? null : (
           <>
-            <div className="jk-page-head">
-              <h1>{viewLabel[view]}</h1>
-            </div>
+            {view === 'settings' ? null : (
+              <div className="jk-page-head">
+                <h1>{viewLabel[view]}</h1>
+              </div>
+            )}
             {view === 'overview'
               ? overviewContent
               : view === 'conversations'

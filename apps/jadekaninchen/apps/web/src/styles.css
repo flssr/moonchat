@@ -2211,3 +2211,197 @@ body {
     padding: var(--space-4);
   }
 }
+
+/* ── S5: settings tabs + sticky save bar ─────────────────────────────────── */
+.jk-settings {
+  width: 100%;
+  max-width: var(--form-max-w);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: calc(100vh - 104px);
+}
+
+.jk-settings-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.jk-settings-head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 650;
+  line-height: var(--lh-tight);
+}
+
+.jk-settings-head .jk-desc {
+  margin-top: 4px;
+}
+
+.jk-settings-dirty {
+  flex: none;
+  align-self: center;
+}
+
+.jk-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  min-height: var(--tab-bar-h);
+  border-bottom: 1px solid var(--border-l1);
+}
+
+.jk-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
+}
+
+.jk-tab:hover {
+  color: var(--text-primary);
+}
+
+.jk-tab.is-active {
+  color: var(--text-primary);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.jk-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--state-syncing);
+  flex: none;
+}
+
+.jk-settings-panel {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.jk-settings-stack {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.jk-settings-block {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-l1);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.jk-settings-block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.jk-settings-skeleton {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.jk-settings .jk-debug-block {
+  border-top: 1px solid var(--border-l1);
+  padding-top: var(--space-3);
+}
+
+.jk-sticky-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  margin-top: auto;
+  min-height: var(--sticky-bar-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-l2);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popover);
+}
+
+.jk-sticky-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  min-width: 0;
+}
+
+.jk-sticky-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.jk-cost-metric {
+  display: grid;
+  gap: 6px;
+}
+
+.jk-cost-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.jk-cost-bar {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-l1);
+  overflow: hidden;
+}
+
+.jk-cost-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.jk-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Programmatic focus lands on the drawer container, which is not interactive. */
+.jk-logs-drawer:focus {
+  outline: none;
+}

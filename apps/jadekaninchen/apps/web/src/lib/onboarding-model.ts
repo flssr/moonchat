@@ -27,8 +27,14 @@ export interface OnboardingState {
   /** 1-based step index; the last step is the review/submit screen. */
   step: number;
   draft: OnboardingDraft;
-  /** True once the user tried to advance, so field errors may render. */
+  /** True once the user tried to advance, so every field error may render. */
   touched: boolean;
+  /**
+   * Credential fields the user actually typed into (or pasted into). Field
+   * errors only render for these while `touched` is false, so a plain blur —
+   * such as opening the logs drawer — never reddens untouched inputs.
+   */
+  edited: Partial<Record<CredentialField, boolean>>;
   submitting: boolean;
   submitError: string;
 }
@@ -73,6 +79,7 @@ export function createOnboardingState(
       ...draft,
     },
     touched: false,
+    edited: {},
     submitting: false,
     submitError: '',
   };
@@ -109,6 +116,26 @@ export function isStepValid(state: OnboardingState, step: number = state.step): 
   return credentialErrors(state.draft).length === 0;
 }
 
+const CREDENTIAL_FIELDS: readonly CredentialField[] = ['label', 'accountKey', 'apiBase'];
+
+/**
+ * Errors the wizard may render right now: every error after an explicit
+ * continue/submit attempt, otherwise only fields the user edited.
+ */
+export function visibleCredentialErrors(state: OnboardingState): CredentialError[] {
+  const errors = credentialErrors(state.draft);
+  if (state.touched) return errors;
+  return errors.filter((error) => state.edited[error.field] === true);
+}
+
+function markEdited(
+  edited: Partial<Record<CredentialField, boolean>>,
+  field: TextField,
+): Partial<Record<CredentialField, boolean>> {
+  if (!(CREDENTIAL_FIELDS as readonly string[]).includes(field)) return edited;
+  return { ...edited, [field]: true };
+}
+
 export function reduceOnboarding(
   state: OnboardingState,
   action: OnboardingAction,
@@ -119,6 +146,7 @@ export function reduceOnboarding(
       return {
         ...state,
         draft: { ...state.draft, [action.field]: action.value },
+        edited: markEdited(state.edited, action.field),
       };
     case 'mode':
       return {
@@ -134,11 +162,11 @@ export function reduceOnboarding(
     case 'next': {
       if (state.submitting || state.step >= lastStep) return state;
       if (!isStepValid(state)) return { ...state, touched: true };
-      return { ...state, step: state.step + 1, touched: false, submitError: '' };
+      return { ...state, step: state.step + 1, touched: false, edited: {}, submitError: '' };
     }
     case 'back':
       if (state.submitting || state.step <= 1) return state;
-      return { ...state, step: state.step - 1, touched: false, submitError: '' };
+      return { ...state, step: state.step - 1, touched: false, edited: {}, submitError: '' };
     case 'touch':
       return state.touched ? state : { ...state, touched: true };
     case 'submit':

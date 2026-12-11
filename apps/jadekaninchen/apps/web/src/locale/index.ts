@@ -363,6 +363,40 @@ export const DICTS = {
     costTitle: '当前账号后台成本守卫',
     costSummary: '今日调用 {calls}/{cap} 次 · 估算花费 ${spent} / ${budget}',
 
+    // S5: four-tab settings page + sticky save bar
+    settingsPageTitle: '设置',
+    settingsPageDesc: '应用级默认配置由所有账号共享；改动会在底部吸底条里统一保存。',
+    settingsTabGeneral: '常规',
+    settingsTabDesktop: '桌面',
+    settingsTabRuntime: '运行',
+    settingsTabCost: '成本',
+    settingsUnsaved: '未保存',
+    settingsDiscard: '放弃',
+    settingsLeaveConfirm: '当前页有未保存的设置更改，是否放弃？',
+    settingsLeaveDiscard: '放弃并切换',
+    settingsLeaveStay: '留下',
+    settingsTimezoneCustom: '自定义…',
+    settingsTimezoneCustomLabel: '自定义时区（IANA 名称）',
+    settingsLanguageHint: '仅影响界面文案，不改变已连接账号的行为。',
+    settingsApiBaseHint: '新账号未单独填写 API Base 时使用该默认值。',
+    settingsAdvancedRuntime: '高级运行参数',
+    settingsRuntimeDesc: '这些参数决定消息合批与长回复节奏，通常保持默认即可。',
+    settingsDebounceHint: '多条连续消息合并成一次回合前的等待时间，当前约 {value}。',
+    settingsChunkPauseHint: '长回复分段发送之间的停顿，当前约 {value}。',
+    settingsBacklogHint: '断线超过该时长的会话按积压处理，当前约 {value}。',
+    settingsRuntimeUnavailable: '暂时拿不到守护进程运行信息。',
+    settingsBrowserOnly:
+      '当前正通过浏览器调试面板访问；开机自启与版本更新仅在 Jadekaninchen 桌面应用中可用。',
+    settingsCostAccount: '当前账号：{name}',
+    settingsCostCalls: '调用次数',
+    settingsCostSpend: '估算花费',
+    settingsCostReadOnly: '成本守卫只读展示，不会进入底部保存条；额度由后台按日统计。',
+    settingsCostEmpty: '当前没有选中的账号，或该账号今日尚无后台模型调用记录。',
+    settingsErrTimezone: '请填写有效的 IANA 时区名称',
+    settingsErrApiBase: '默认 API Base 需为 http(s) 网址',
+    settingsErrDuration: '该时长不能为负数',
+    settingsErrBacklog: 'Backlog 阈值不能小于 1 分钟',
+
     // Logs
     logTitle: '运行日志',
     logAllLevels: '全部级别',
@@ -729,6 +763,47 @@ export const DICTS = {
     settingsSaved: 'Global settings saved.',
     costTitle: 'Account Background Cost Guard',
     costSummary: 'Calls today: {calls}/{cap} · Est. spend: ${spent} / ${budget}',
+
+    // S5: four-tab settings page + sticky save bar
+    settingsPageTitle: 'Settings',
+    settingsPageDesc:
+      'App-wide defaults shared by every account. Edits are saved from the sticky bar at the bottom.',
+    settingsTabGeneral: 'General',
+    settingsTabDesktop: 'Desktop',
+    settingsTabRuntime: 'Runtime',
+    settingsTabCost: 'Cost',
+    settingsUnsaved: 'Unsaved',
+    settingsDiscard: 'Discard',
+    settingsLeaveConfirm: 'This page has unsaved settings changes. Discard them?',
+    settingsLeaveDiscard: 'Discard and switch',
+    settingsLeaveStay: 'Stay',
+    settingsTimezoneCustom: 'Custom…',
+    settingsTimezoneCustomLabel: 'Custom time zone (IANA name)',
+    settingsLanguageHint: 'Affects UI copy only; connected accounts keep their behavior.',
+    settingsApiBaseHint: 'Used by new accounts that do not set their own API Base.',
+    settingsAdvancedRuntime: 'Advanced runtime parameters',
+    settingsRuntimeDesc:
+      'These control message batching and long-reply pacing; the defaults are fine for most setups.',
+    settingsDebounceHint:
+      'How long consecutive messages are batched before one turn starts; currently about {value}.',
+    settingsChunkPauseHint:
+      'Pause between long-reply segments; currently about {value}.',
+    settingsBacklogHint:
+      'Conversations offline longer than this are treated as backlog; currently about {value}.',
+    settingsRuntimeUnavailable: 'Runtime information is not available right now.',
+    settingsBrowserOnly:
+      'You are using the browser debug panel; launch-at-startup and update checks are only available in the Jadekaninchen desktop app.',
+    settingsCostAccount: 'Current account: {name}',
+    settingsCostCalls: 'Calls',
+    settingsCostSpend: 'Estimated spend',
+    settingsCostReadOnly:
+      'Cost guard is read-only and never enters the sticky save bar; quotas are counted daily in the background.',
+    settingsCostEmpty:
+      'No account is selected, or this account has no background model calls today.',
+    settingsErrTimezone: 'Enter a valid IANA time zone name',
+    settingsErrApiBase: 'The default API Base must be an http(s) URL',
+    settingsErrDuration: 'This duration cannot be negative',
+    settingsErrBacklog: 'The backlog threshold cannot be less than one minute',
 
     logTitle: 'Runtime Logs',
     logAllLevels: 'All levels',
