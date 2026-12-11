@@ -724,9 +724,12 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
   String? _stage;
 
   /// 上传失败后保留原字节与目标包，点「重试上传」复用，不再让用户重新选图。
+  /// `_pendingStickerId` 记住首次签发的 ticket id：重试沿用它，服务端「同 id 已存在回
+  /// 409」才会命中「已落库」分支，避免同一对象重复插入第二行。
   Uint8List? _pendingBytes;
   String? _pendingType;
   int? _pendingPackId;
+  String? _pendingStickerId;
   late List<StickerPack> _observedPacks;
 
   @override
@@ -873,6 +876,11 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
     if (pack == null || _busy) {
       return;
     }
+    // 与头像侧同规则：进选图器前置忙，双击/回车不能并发第二条流水线。
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     const XTypeGroup images = XTypeGroup(
       label: 'stickers',
       extensions: <String>['jpg', 'jpeg', 'png', 'webp', 'gif'],
@@ -894,11 +902,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
         return;
       }
       if (mounted) {
-        setState(() {
-          _busy = true;
-          _error = null;
-          _stage = '正在压缩表情';
-        });
+        setState(() => _stage = '正在压缩表情');
       }
       // 先压缩再落 pending：本地压缩失败不保留待重试字节（与头像侧一致），
       // 重试上传复用同一份压缩结果，不重压。
@@ -913,6 +917,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
         _pendingBytes = prepared.bytes;
         _pendingType = prepared.contentType;
         _pendingPackId = pack.packId;
+        _pendingStickerId = null;
       });
       pendingReady = true;
     } on ApiException catch (e) {
@@ -953,10 +958,15 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
         bytes: bytes,
         contentType: type,
         alreadyPrepared: true,
+        reuseStickerId: _pendingStickerId,
         onStage: (String stage) {
           if (mounted) {
             setState(() => _stage = stage);
           }
+        },
+        onTicketIssued: (String stickerId) {
+          // 记住首次签发的 id：重试沿用它才会命中服务端 409「已落库」分支。
+          _pendingStickerId = stickerId;
         },
       );
       if (mounted) {
@@ -964,6 +974,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
           _pendingBytes = null;
           _pendingType = null;
           _pendingPackId = null;
+          _pendingStickerId = null;
         });
       }
     } on ApiException catch (e) {

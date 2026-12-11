@@ -2351,16 +2351,24 @@ class AppState extends ChangeNotifier {
     Duration(seconds: 2),
   ];
 
+  /// 测试接缝：退避节奏可整体替换（生产默认 0.5/1/2 秒），单测置零避免真实等待。
+  @visibleForTesting
+  static List<Duration> uploadRetryDelays = _uploadRetryDelays;
+
+  @visibleForTesting
+  static void debugResetUploadRetryDelays() =>
+      uploadRetryDelays = _uploadRetryDelays;
+
   /// 只重试网络、超时与 5xx；4xx（校验/权限/额度）重试也不会变好，直接抛给界面。
   Future<T> _withUploadRetry<T>(Future<T> Function() action) async {
     for (int attempt = 0; ; attempt++) {
       try {
         return await action();
       } on ApiException catch (e) {
-        if (attempt >= _uploadRetryDelays.length || !_retryableUpload(e)) {
+        if (attempt >= uploadRetryDelays.length || !_retryableUpload(e)) {
           rethrow;
         }
-        await Future<void>.delayed(_uploadRetryDelays[attempt]);
+        await Future<void>.delayed(uploadRetryDelays[attempt]);
       }
     }
   }
@@ -2546,12 +2554,18 @@ class AppState extends ChangeNotifier {
 
   /// 表情上传三步：本地压缩（静态缩至 ≤512 WebP，动图原样校验）+ SHA-256 → 凭证（去重跳过 PUT）→ 确认落库；
   /// 成功后本地即时插入该表情并写入图片磁盘缓存，不再整表重拉。
+  ///
+  /// `stickerId` 由本次签发的 ticket 决定，是全新 UUID：重试时通过 `reuseStickerId`
+  /// 沿用上一次的，配合服务端「同 id 已存在回 409」，确认响应丢失后重试不会插第二行。
+  /// 确认步收到 `conflict` 即按「已落库」处理：整表强制刷新对齐服务端，返回已入库的表情。
   Future<Sticker> uploadSticker({
     required int packId,
     required Uint8List bytes,
     required String contentType,
     bool alreadyPrepared = false,
+    String? reuseStickerId,
     void Function(String stage)? onStage,
+    void Function(String stickerId)? onTicketIssued,
   }) async {
     final String? token = loginToken;
     final int? meId = account?.accountId;
@@ -2579,8 +2593,14 @@ class AppState extends ChangeNotifier {
         contentSha256: prepared.sha256,
       ),
     );
-    final String? stickerId = ticket.stickerId;
-    if (stickerId == null || stickerId.isEmpty) {
+    final String? issuedId = ticket.stickerId;
+    if (issuedId != null &&
+        issuedId.isNotEmpty &&
+        reuseStickerId == null) {
+      onTicketIssued?.call(issuedId);
+    }
+    final String stickerId = reuseStickerId ?? issuedId ?? '';
+    if (stickerId.isEmpty) {
       throw ApiException(code: 'upload_failed', message: 'missing sticker_id');
     }
     if (!ticket.alreadyExists) {
@@ -2601,17 +2621,36 @@ class AppState extends ChangeNotifier {
       );
     }
     onStage?.call('保存表情');
-    final VersionedResult<Sticker> added = await _withUploadRetry(
-      () => api.addSticker(
-        token: token,
-        packId: packId,
-        stickerId: stickerId,
-        objectKey: ticket.objectKey,
-        contentSha256: prepared.sha256,
-        contentType: prepared.contentType,
-        sizeBytes: prepared.bytes.length,
-      ),
-    );
+    final VersionedResult<Sticker> added;
+    try {
+      added = await _withUploadRetry(
+        () => api.addSticker(
+          token: token,
+          packId: packId,
+          stickerId: stickerId,
+          objectKey: ticket.objectKey,
+          contentSha256: prepared.sha256,
+          contentType: prepared.contentType,
+          sizeBytes: prepared.bytes.length,
+        ),
+      );
+    } on ApiException catch (e) {
+      // `stickerId` 是本次 ticket 新签的 UUID，回 conflict 只可能是先前的请求
+      // 已提交、响应在回途丢失：按已落库处理，强制整表刷新对齐服务端。
+      if (e.code != 'conflict') {
+        rethrow;
+      }
+      await loadStickerPacks(force: true);
+      final Sticker? committed = _stickerById(stickerId);
+      if (committed == null) {
+        rethrow;
+      }
+      if (loginToken != token || account?.accountId != meId) {
+        return committed;
+      }
+      await MediaImageStore.putSticker(stickerId, prepared.bytes);
+      return committed;
+    }
     if (loginToken != token || account?.accountId != meId) {
       return added.value;
     }
@@ -2633,6 +2672,17 @@ class AppState extends ChangeNotifier {
     _saveStickerCache(meId);
     notifyListeners();
     return added.value;
+  }
+
+  Sticker? _stickerById(String stickerId) {
+    for (final StickerPack pack in stickerPacks) {
+      for (final Sticker sticker in pack.stickers) {
+        if (sticker.stickerId == stickerId) {
+          return sticker;
+        }
+      }
+    }
+    return null;
   }
 
   Future<void> deleteSticker({

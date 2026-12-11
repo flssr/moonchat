@@ -593,17 +593,22 @@ void main() {
     expect(await images.getFile(ImageCacheKey.sticker(_stickerId)), isNotNull);
   });
 
-  void stubFileSelector(WidgetTester tester, String path) {
+  void stubFileSelector(String path) {
+    const MethodChannel channel = MethodChannel(
+      'plugins.flutter.io/file_selector',
+    );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/file_selector'),
-          (MethodCall call) async {
-            if (call.method == 'openFile') {
-              return <String>[path];
-            }
-            return null;
-          },
-        );
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+          if (call.method == 'openFile') {
+            return <String>[path];
+          }
+          return null;
+        });
+    // 不复位会污染同文件后续测试。
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
   }
 
   AppState managerState({
@@ -612,9 +617,10 @@ void main() {
     required List<List<int>> putBodies,
     required List<String> ticketShas,
     required List<int> putSizes,
+    required List<String> ticketIds,
+    required List<String> addStickerIds,
     required bool Function() confirmShouldFail,
     required String objectKey,
-    required String stickerUuid,
   }) {
     return _state(
       MockClient((http.Request req) async {
@@ -643,8 +649,11 @@ void main() {
               jsonDecode(req.body) as Map<String, dynamic>;
           ticketShas.add(body['content_sha256'] as String);
           putSizes.add(body['size_bytes'] as int);
+          // 服务端每次 ticket 签一个新 UUID；确认步带哪个 id 由客户端 pending 决定。
+          final String issued = 'ticket-uuid-${ticketIds.length + 1}';
+          ticketIds.add(issued);
           return _json(<String, Object?>{
-            'sticker_id': stickerUuid,
+            'sticker_id': issued,
             'object_key': objectKey,
             'upload_url': 'http://mock.local/oss/$objectKey',
             'expires_at': '2026-12-09T00:00:00Z',
@@ -656,17 +665,18 @@ void main() {
           return http.Response('', 200);
         }
         if (req.method == 'POST' && path == '/api/sticker-packs/7/stickers') {
+          final Map<String, dynamic> addBody =
+              jsonDecode(req.body) as Map<String, dynamic>;
+          addStickerIds.add(addBody['sticker_id'] as String);
           if (confirmShouldFail()) {
             return _json(<String, Object?>{
               'code': 'validation_failed',
               'message': 'bad',
             }, status: 400);
           }
-          final Map<String, dynamic> addBody =
-              jsonDecode(req.body) as Map<String, dynamic>;
           return _json(
             <String, Object?>{
-              'sticker_id': stickerUuid,
+              'sticker_id': addBody['sticker_id'],
               'content_type': 'image/webp',
               'size_bytes': addBody['size_bytes'],
               'created_at': '2026-12-09T00:00:00Z',
@@ -717,27 +727,29 @@ void main() {
     final File pngFile = File(
       '${tempDir.path}${Platform.pathSeparator}pick.png',
     )..writeAsBytesSync(img.encodePng(canvas));
-    stubFileSelector(tester, pngFile.path);
+    stubFileSelector(pngFile.path);
 
     final PreparedImage prepared = prepareSticker(
       pngFile.readAsBytesSync(),
       contentType: 'image/png',
     );
     final String objectKey = 'stickers/7/${prepared.sha256}.webp';
-    final String stickerUuid = '33333333-2222-3333-4444-555555555555';
     bool confirmFails = true;
     final List<List<int>> putBodies = <List<int>>[];
     final List<String> ticketShas = <String>[];
     final List<int> putSizes = <int>[];
+    final List<String> ticketIds = <String>[];
+    final List<String> addStickerIds = <String>[];
     final AppState state = managerState(
       cache: _MemoryStickerCache(),
       images: images,
       putBodies: putBodies,
       ticketShas: ticketShas,
       putSizes: putSizes,
+      ticketIds: ticketIds,
+      addStickerIds: addStickerIds,
       confirmShouldFail: () => confirmFails,
       objectKey: objectKey,
-      stickerUuid: stickerUuid,
     );
     addTearDown(state.dispose);
 
@@ -768,8 +780,14 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('重试上传'), findsNothing);
-    expect(state.stickerPacks.first.stickers.single.stickerId, stickerUuid);
-    // 两轮流程用的是同一份已压缩字节：没有重新选图，也没有重压。
+    expect(ticketIds, hasLength(2));
+    // 关键：第二次 ticket 签了新 uuid，但确认步仍带首次的 id——不会插第二行。
+    expect(addStickerIds, <String>[ticketIds.first, ticketIds.first]);
+    expect(
+      state.stickerPacks.first.stickers.single.stickerId,
+      ticketIds.first,
+    );
+    // 两轮流程用的是同一份已压缩字节：没有重新选图。
     expect(ticketShas, <String>[prepared.sha256, prepared.sha256]);
     expect(putSizes, <int>[prepared.bytes.length, prepared.bytes.length]);
     expect(putBodies, hasLength(2));
@@ -791,7 +809,7 @@ void main() {
     final File broken = File(
       '${tempDir.path}${Platform.pathSeparator}broken.png',
     )..writeAsBytesSync(Uint8List.fromList(<int>[1, 2, 3, 4]));
-    stubFileSelector(tester, broken.path);
+    stubFileSelector(broken.path);
 
     final AppState state = managerState(
       cache: _MemoryStickerCache(),
@@ -799,9 +817,10 @@ void main() {
       putBodies: <List<int>>[],
       ticketShas: <String>[],
       putSizes: <int>[],
+      ticketIds: <String>[],
+      addStickerIds: <String>[],
       confirmShouldFail: () => false,
       objectKey: 'stickers/7/${'a' * 64}.webp',
-      stickerUuid: '44444444-2222-3333-4444-555555555555',
     );
     addTearDown(state.dispose);
 

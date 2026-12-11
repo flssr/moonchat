@@ -1,5 +1,13 @@
 # 头像与表情界面
 
+## 表情确认重试按首次 ticketId 收敛，选图并发前置忙（#157 二轮 review）
+
+2026-12-12 01:30 CST   [2026-12-11 17:30 UTC]
+
+**决策**：1）`uploadSticker` 增加 `reuseStickerId` / `onTicketIssued`：pending 记住首次签发的 `stickerId`，「重试上传」沿用它——服务端对同 id 的第二次确认回 `conflict`（409），客户端把它按「已落库」处理（`loadStickerPacks(force: true)` 对齐服务端后返回成功），确认「已提交但响应丢失」后重试不再插重复行、不占 100 额度；ticket 本身再签的新 id 只记不用。2）`_addSticker` 的「先压缩再落 pending」规则保留，头像与表情都在进选图器前就置 `_busy`，双击/回车不能并发两条流水线。3）`AppState.uploadRetryDelays` 暴露为测试可替换的静态字段（生产默认 0.5/1/2 秒不变），重试单测不再真等退避。4）测试加固：MockClient 回调内不再写 `expect`（`TestFailure` 会被包成 `network` 并被重试吞掉），断言回到测试主体；file_selector 通道 mock 加 `addTearDown` 复位；`api_error_test` 补 `room_full`、`invalid_reply`；新增「确认成功但响应丢失 → 自动重试/手动复用 id 都不插第二行」两个用例与「阶段置位后 `FileSystemException` → 文案清除、忙态复位」用例。
+
+**原因**：独立 review 与二轮 OCR 指出：服务端 `uploadTicket` 每次 `UUID.randomUUID()`，UI 级「重试上传」重新申请凭证后带新 id 确认，先前已提交的那行不会被感知，同一对象出现两张表情并占用额度；测试断言写在 http 回调里失败即被吞；选图器在 `_busy` 置位前可被双击。
+
 ## 上传重试与待重试状态的验收复核修正
 
 2026-12-12 00:45 CST   [2026-12-11 16:45 UTC]

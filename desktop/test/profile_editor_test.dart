@@ -264,7 +264,11 @@ void main() {
     expect(state.account!.displayName, '阿月');
   });
 
-  testWidgets('选图器抛非 ApiException 时给通用兜底，不卡压缩阶段', (WidgetTester tester) async {
+  const MethodChannel fileSelectorChannel = MethodChannel(
+    'plugins.flutter.io/file_selector',
+  );
+
+  testWidgets('选图器抛非 ApiException 时给通用兜底，不卡忙态', (WidgetTester tester) async {
     final AppState state = _state(_biz());
     addTearDown(state.dispose);
     await _pumpShell(tester, state);
@@ -273,17 +277,53 @@ void main() {
     await tester.ensureVisible(find.text('选择图片'));
     await tester.pumpAndSettle();
     // 选图器通道抛非 ApiException（真机上 file_selector 原生失败即走这条路）。
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/file_selector'),
-          (MethodCall call) async =>
-              throw PlatformException(code: 'unavailable'),
-        );
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      fileSelectorChannel,
+      (MethodCall call) async => throw PlatformException(code: 'unavailable'),
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        fileSelectorChannel,
+        null,
+      ),
+    );
     await tester.tap(find.text('选择图片'));
     await tester.pumpAndSettle();
 
     expect(find.text('操作失败，请重试', skipOffstage: false), findsOneWidget);
+    // _busy 已复位：按钮上不再挂转圈，可以重新选图。
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('阶段置位后读文件失败：兜底文案顶上，压缩阶段不卡死', (WidgetTester tester) async {
+    final AppState state = _state(_biz());
+    addTearDown(state.dispose);
+    await _pumpShell(tester, state);
+
+    await _openEditor(tester);
+    await tester.ensureVisible(find.text('选择图片'));
+    await tester.pumpAndSettle();
+    // 选图成功、文件却读不出来（被删/被移走）：readAsBytes 抛 FileSystemException，
+    // 此时「正在压缩图片」已经置位，回归点就在阶段是否被清掉。
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      fileSelectorChannel,
+      (MethodCall call) async => <String>[r'C:\mondchat-test\missing-file.png'],
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        fileSelectorChannel,
+        null,
+      ),
+    );
+    // 真实文件 IO 只能在 runAsync 里完成。
+    await tester.runAsync(() async {
+      await tester.tap(find.text('选择图片'));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('操作失败，请重试', skipOffstage: false), findsOneWidget);
     expect(find.text('正在压缩图片', skipOffstage: false), findsNothing);
-    expect(find.text('重试上传'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 }

@@ -15,6 +15,8 @@ void main() {
       'blocked',
       'blocklist_full',
       'not_room_member',
+      'room_full',
+      'invalid_reply',
       'not_found',
       'conflict',
       'owner_cannot_leave',

@@ -111,6 +111,11 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     if (_busy) {
       return;
     }
+    // 进选图器前置忙：原生对话框出现前的双击/回车不能并发起第二条流水线。
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     const XTypeGroup images = XTypeGroup(
       label: 'images',
       extensions: <String>['jpg', 'jpeg', 'png', 'webp'],
@@ -130,11 +135,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
         return;
       }
       if (mounted) {
-        setState(() {
-          _busy = true;
-          _error = null;
-          _stage = '正在压缩图片';
-        });
+        setState(() => _stage = '正在压缩图片');
       }
       final Uint8List rawBytes = await file.readAsBytes();
       final PreparedImage prepared = await prepareAvatarAsync(
