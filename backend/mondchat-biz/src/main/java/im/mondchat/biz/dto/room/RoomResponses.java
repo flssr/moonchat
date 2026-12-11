@@ -32,9 +32,9 @@ public final class RoomResponses {
     public record ListResponse(List<Item> items) {
     }
 
-    /** 简介随详情返回；列表项不带（列表不展示简介，省一次投影）。 */
+    /** 简介随详情返回；列表项不带（列表不展示简介，省一次投影）。`member_limit` 由后端下发，前端不写死。 */
     public record InfoResponse(long roomId, String name, String description, long ownerAccountId,
-            long memberCount, Instant createdAt) {
+            long memberCount, long memberLimit, Instant createdAt) {
     }
 
     /** 轻量人数：聊天页只需要当前有效成员数，不拉群详情或成员列表。 */

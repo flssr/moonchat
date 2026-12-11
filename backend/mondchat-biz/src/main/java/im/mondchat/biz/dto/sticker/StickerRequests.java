@@ -23,6 +23,17 @@ public final class StickerRequests {
         }
     }
 
+    /** 重命名沿用建包的名字规则。 */
+    public record RenamePackRequest(
+            @NotBlank(message = "表情包名字不能为空")
+            @Size(max = 20, message = "表情包名字最长 20 字符")
+            String name) {
+
+        public RenamePackRequest {
+            name = name == null ? null : name.trim();
+        }
+    }
+
     /** 上传凭证：后端按内容寻址 key 去重或签发一次性 PUT 地址。 */
     public record UploadRequest(
             @NotBlank(message = "content_type 不能为空")

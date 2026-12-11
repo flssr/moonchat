@@ -45,6 +45,10 @@ MockClient _biz({
         'updated_at': '2026-11-12T00:00:00Z',
       });
     }
+    if (req.method == 'PUT' && path == '/api/accounts/me/avatar') {
+      final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
+      return _json(<String, Object?>{'avatar': body['avatar']});
+    }
     if (req.method == 'PUT' && path == '/api/accounts/me') {
       final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
       lastPut?.addAll(body);
@@ -142,6 +146,8 @@ void main() {
     expect(find.text('双子座'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, '新名字');
+    await tester.ensureVisible(find.text('女'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('女'));
     await tester.pump();
     await _tapSave(tester);
@@ -176,6 +182,8 @@ void main() {
     await _pumpShell(tester, state);
 
     await _openEditor(tester);
+    await tester.ensureVisible(find.text('选择生日'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('选择生日'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('20'));
@@ -200,6 +208,8 @@ void main() {
     await _pumpShell(tester, state);
 
     await _openEditor(tester);
+    await tester.ensureVisible(find.text('清除'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('清除'));
     await tester.pump();
     await _tapSave(tester);
@@ -222,6 +232,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('昵称'), findsOneWidget);
     expect(find.text('女'), findsOneWidget);
+  });
+
+  testWidgets('默认头像可选中，点一下立刻保存', (WidgetTester tester) async {
+    final AppState state = _state(_biz());
+    addTearDown(state.dispose);
+    await _pumpShell(tester, state);
+
+    await _openEditor(tester);
+    expect(find.bySemanticsLabel('头像 1'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('头像 1'));
+    await tester.pumpAndSettle();
+
+    expect(state.avatarOf(1), 'avatars/builtin/human-1.webp');
+    // 只有当前选中的那格带对勾。
+    expect(find.byIcon(Icons.check), findsOneWidget);
   });
 
   testWidgets('PUT 没回显 gender 时保存失败并保留旧值', (WidgetTester tester) async {

@@ -12,6 +12,10 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
+/// 与后端 `StickerServiceImpl` 对齐的额度：只用于界面提示与入口置灰，服务端仍会校验。
+const int kStickerPackLimit = 20;
+const int kStickerPerPackLimit = 100;
+
 /// 会话输入框旁的表情面板：打开先渲染本地副本，再按 ETag 静默确认版本（未变化不重绘）；
 /// 选一个表情后关闭面板并把 `[sticker:uuid]` 发给当前会话。
 Future<void> showStickerPanel(
@@ -37,6 +41,9 @@ class StickerPanel extends StatefulWidget {
 }
 
 class _StickerPanelState extends State<StickerPanel> {
+  final TextEditingController _search = TextEditingController();
+
+  int _tab = 0;
   int? _selectedPackId;
   bool _loading = false;
   bool _refreshing = false;
@@ -51,13 +58,17 @@ class _StickerPanelState extends State<StickerPanel> {
     _loading = !hasLocal;
     widget.state.addListener(_onStateChanged);
     unawaited(_sync(silent: hasLocal, force: false));
+    _search.addListener(_onSearchChanged);
   }
 
   @override
   void dispose() {
     widget.state.removeListener(_onStateChanged);
+    _search.dispose();
     super.dispose();
   }
+
+  void _onSearchChanged() => setState(() {});
 
   void _onStateChanged() {
     if (!mounted) {
@@ -124,6 +135,40 @@ class _StickerPanelState extends State<StickerPanel> {
     return packs.first;
   }
 
+  String get _query => _search.text.trim().toLowerCase();
+
+  /// 最近使用：按本机偏好顺序取还在列表里的表情；删除或换号的旧 id 自动跳过。
+  List<_StickerEntry> get _recent {
+    final Map<String, _StickerEntry> all = <String, _StickerEntry>{
+      for (final StickerPack pack in widget.state.stickerPacks)
+        for (final Sticker sticker in pack.stickers)
+          sticker.stickerId: _StickerEntry(pack, sticker),
+    };
+    return <_StickerEntry>[
+      for (final String id in widget.state.recentStickerIds)
+        if (all[id] != null) all[id]!,
+    ];
+  }
+
+  List<_StickerEntry> get _allStickers => <_StickerEntry>[
+        for (final StickerPack pack in widget.state.stickerPacks)
+          for (final Sticker sticker in pack.stickers)
+            _StickerEntry(pack, sticker),
+      ];
+
+  List<_StickerEntry> _filtered(List<_StickerEntry> entries) {
+    if (_query.isEmpty) {
+      return entries;
+    }
+    return entries
+        .where(
+          (_StickerEntry e) =>
+              e.pack.name.toLowerCase().contains(_query) ||
+              e.sticker.stickerId.toLowerCase().contains(_query),
+        )
+        .toList(growable: false);
+  }
+
   Future<void> _openManager() async {
     await showDialog<void>(
       context: context,
@@ -132,9 +177,10 @@ class _StickerPanelState extends State<StickerPanel> {
     );
   }
 
-  Future<void> _send(String stickerId) async {
+  Future<void> _send(Sticker sticker) async {
+    widget.state.noteStickerUsed(sticker.stickerId);
     Navigator.of(context).pop();
-    await widget.onSend(stickerId);
+    await widget.onSend(sticker.stickerId);
   }
 
   @override
@@ -148,7 +194,7 @@ class _StickerPanelState extends State<StickerPanel> {
         side: BorderSide(color: p.line),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 440),
+        constraints: const BoxConstraints(maxWidth: 600, maxHeight: 500),
         child: Column(
           children: <Widget>[
             Padding(
@@ -209,140 +255,462 @@ class _StickerPanelState extends State<StickerPanel> {
                   ),
                 ),
               ),
-            Expanded(child: _body(context, p)),
+            _tabs(context, p),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: TextField(
+                key: const ValueKey<String>('sticker-search'),
+                controller: _search,
+                style: TextStyle(fontSize: 12.5, color: p.ink),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: context.tr('搜索'),
+                  hintStyle: TextStyle(fontSize: 12.5, color: p.ink3),
+                  prefixIcon: Icon(Icons.search, size: 16, color: p.ink3),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 34,
+                    minHeight: 34,
+                  ),
+                  suffixIcon: _search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: context.tr('清除'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _search.clear,
+                          icon: Icon(Icons.close, size: 14, color: p.ink3),
+                        ),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: p.line),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: p.line),
+                  ),
+                ),
+              ),
+            ),
+            Divider(height: 1, color: p.line),
+            Expanded(
+              child: _loading
+                  ? Center(
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.5,
+                        color: p.ink3,
+                      ),
+                    )
+                  : _error != null && !widget.state.hasLocalStickerPacks
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            context.tr(_error!),
+                            style: TextStyle(fontSize: 12, color: p.accent),
+                          ),
+                          const SizedBox(height: 10),
+                          MoonButton(
+                            label: context.tr('重试'),
+                            small: true,
+                            onPressed: () =>
+                                _sync(silent: false, force: true),
+                          ),
+                        ],
+                      ),
+                    )
+                  : IndexedStack(
+                      index: _tab,
+                      children: <Widget>[
+                        _allTab(context, p),
+                        _packsTab(context, p),
+                      ],
+                    ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _body(BuildContext context, MoonPalette p) {
-    if (_loading) {
-      return Center(
-        child: CircularProgressIndicator(strokeWidth: 1.5, color: p.ink3),
-      );
-    }
-    if (_error != null && !widget.state.hasLocalStickerPacks) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              context.tr(_error!),
-              style: TextStyle(fontSize: 12, color: p.accent),
-            ),
-            const SizedBox(height: 10),
-            MoonButton(
-              label: context.tr('重试'),
-              small: true,
-              onPressed: () => _sync(silent: false, force: true),
-            ),
-          ],
-        ),
-      );
-    }
+  Widget _tabs(BuildContext context, MoonPalette p) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Row(
+        children: <Widget>[
+          _TabButton(
+            label: context.tr('表情'),
+            selected: _tab == 0,
+            onTap: () => setState(() => _tab = 0),
+          ),
+          const SizedBox(width: 16),
+          _TabButton(
+            label: context.tr('表情包'),
+            selected: _tab == 1,
+            onTap: () => setState(() => _tab = 1),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _allTab(BuildContext context, MoonPalette p) {
     final List<StickerPack> packs = widget.state.stickerPacks;
     if (packs.isEmpty) {
+      return _empty(context);
+    }
+    final List<_StickerEntry> all = _filtered(_allStickers);
+    final List<_StickerEntry> recent = _query.isEmpty ? _recent : const [];
+    if (all.isEmpty) {
+      if (_query.isEmpty) {
+        return _empty(context, title: '这个表情包还是空的');
+      }
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              context.tr('还没有表情包'),
-              style: TextStyle(fontSize: 13, color: p.ink3),
-            ),
-            const SizedBox(height: 12),
-            MoonButton(
-              label: context.tr('去管理'),
-              kind: MoonButtonKind.secondary,
-              small: true,
-              onPressed: _openManager,
-            ),
-          ],
+        child: Text(
+          context.tr('没有匹配的表情'),
+          style: TextStyle(fontSize: 12, color: p.ink3),
         ),
+      );
+    }
+    return CustomScrollView(
+      slivers: <Widget>[
+        if (recent.isNotEmpty) ...<Widget>[
+          _sliverLabel(context, '最近使用'),
+          _sliverGrid(context, recent),
+        ],
+        _sliverLabel(context, '全部表情'),
+        _sliverGrid(context, all),
+        const SliverToBoxAdapter(child: SizedBox(height: 12)),
+      ],
+    );
+  }
+
+  Widget _packsTab(BuildContext context, MoonPalette p) {
+    final List<StickerPack> packs = widget.state.stickerPacks;
+    if (packs.isEmpty) {
+      return _empty(context);
+    }
+    if (_query.isNotEmpty) {
+      final List<_StickerEntry> matches = _filtered(_allStickers);
+      if (matches.isEmpty) {
+        return Center(
+          child: Text(
+            context.tr('没有匹配的表情'),
+            style: TextStyle(fontSize: 12, color: p.ink3),
+          ),
+        );
+      }
+      return CustomScrollView(
+        slivers: <Widget>[_sliverGrid(context, matches)],
       );
     }
     final StickerPack selected = _selected!;
     return Row(
       children: <Widget>[
-        Container(
-          width: 132,
-          decoration: BoxDecoration(
-            border: Border(right: BorderSide(color: p.line)),
-          ),
-          child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+        SizedBox(
+          width: 148,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              for (final StickerPack pack in packs)
-                InkWell(
-                  onTap: () => setState(() => _selectedPackId = pack.packId),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    color: pack.packId == selected.packId
-                        ? p.surface2
-                        : Colors.transparent,
-                    child: Text(
-                      pack.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, color: p.ink),
-                    ),
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                child: MonoText(
+                  trArgs(context, '表情包 {n}/{limit}', <String, String>{
+                    'n': '${packs.length}',
+                    'limit': '$kStickerPackLimit',
+                  }),
                 ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: selected.stickers.isEmpty
-              ? Center(
-                  child: Text(
-                    context.tr('这个表情包还是空的'),
-                    style: TextStyle(fontSize: 12, color: p.ink3),
-                  ),
-                )
-              : GridView.builder(
-                  padding: const EdgeInsets.all(12),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 4,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                  ),
-                  itemCount: selected.stickers.length,
-                  itemBuilder: (BuildContext context, int index) {
-                    final Sticker sticker = selected.stickers[index];
-                    return InkWell(
-                      key: ValueKey<String>('sticker-${sticker.stickerId}'),
-                      onTap: () => _send(sticker.stickerId),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: p.line),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: StickerImage(
-                          stickerId: sticker.stickerId,
-                          size: 56,
-                          errorBuilder: (BuildContext ctx) => Icon(
-                            Icons.broken_image_outlined,
-                            size: 28,
-                            color: ctx.moon.ink3,
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  children: <Widget>[
+                    for (final StickerPack pack in packs)
+                      InkWell(
+                        onTap: () =>
+                            setState(() => _selectedPackId = pack.packId),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          color: pack.packId == selected.packId
+                              ? p.surface2
+                              : Colors.transparent,
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  pack.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: p.ink,
+                                  ),
+                                ),
+                              ),
+                              MonoText('${pack.stickers.length}'),
+                            ],
                           ),
                         ),
                       ),
-                    );
-                  },
+                  ],
                 ),
+              ),
+            ],
+          ),
+        ),
+        Container(width: 1, color: p.line),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        selected.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink,
+                        ),
+                      ),
+                    ),
+                    MonoText(
+                      trArgs(context, '本包 {n}/{limit}', <String, String>{
+                        'n': '${selected.stickers.length}',
+                        'limit': '$kStickerPerPackLimit',
+                      }),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: selected.stickers.isEmpty
+                    ? Center(
+                        child: Text(
+                          context.tr('这个表情包还是空的'),
+                          style: TextStyle(fontSize: 12, color: p.ink3),
+                        ),
+                      )
+                    : GridView.builder(
+                        padding: const EdgeInsets.all(12),
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 84,
+                              mainAxisSpacing: 8,
+                              crossAxisSpacing: 8,
+                            ),
+                        itemCount: selected.stickers.length,
+                        itemBuilder: (BuildContext context, int index) {
+                          final Sticker sticker = selected.stickers[index];
+                          return _StickerTile(
+                            packName: selected.name,
+                            sticker: sticker,
+                            index: index,
+                            onTap: () => _send(sticker),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ],
     );
   }
+
+  Widget _empty(BuildContext context, {String title = '还没有表情包'}) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            context.tr(title),
+            style: TextStyle(fontSize: 13, color: context.moon.ink3),
+          ),
+          const SizedBox(height: 12),
+          MoonButton(
+            label: context.tr('去管理'),
+            kind: MoonButtonKind.secondary,
+            small: true,
+            onPressed: _openManager,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sliverLabel(BuildContext context, String key) {
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Text(
+          context.tr(key),
+          style: TextStyle(
+            fontSize: 10,
+            letterSpacing: 1.1,
+            color: context.moon.ink3,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sliverGrid(BuildContext context, List<_StickerEntry> entries) {
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      sliver: SliverGrid(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 84,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+        ),
+        delegate: SliverChildBuilderDelegate((BuildContext context, int index) {
+          final _StickerEntry entry = entries[index];
+          return _StickerTile(
+            packName: entry.pack.name,
+            sticker: entry.sticker,
+            index: index,
+            onTap: () => _send(entry.sticker),
+          );
+        }, childCount: entries.length),
+      ),
+    );
+  }
 }
 
-/// 表情管理：新建/删除包，给选中的包加表情或删表情；成功后本地增量更新，不再整表重拉。
+class _StickerEntry {
+  const _StickerEntry(this.pack, this.sticker);
+
+  final StickerPack pack;
+  final Sticker sticker;
+}
+
+class _TabButton extends StatelessWidget {
+  const _TabButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final MoonPalette p = context.moon;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? p.ink : p.ink3,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Container(
+                height: 2,
+                width: 18,
+                color: selected ? p.ink : Colors.transparent,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 固定尺寸格子：hover 轻微放大、tooltip 显示所属包名；InkWell 自带键盘激活。
+class _StickerTile extends StatefulWidget {
+  const _StickerTile({
+    required this.packName,
+    required this.sticker,
+    required this.index,
+    required this.onTap,
+  });
+
+  final String packName;
+  final Sticker sticker;
+  final int index;
+  final VoidCallback onTap;
+
+  @override
+  State<_StickerTile> createState() => _StickerTileState();
+}
+
+class _StickerTileState extends State<_StickerTile> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final MoonPalette p = context.moon;
+    return Tooltip(
+      message: widget.packName,
+      waitDuration: const Duration(milliseconds: 350),
+      child: Semantics(
+        button: true,
+        label: '${widget.packName} ${widget.index + 1}',
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: AnimatedScale(
+            scale: _hover ? 1.08 : 1,
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOut,
+            child: InkWell(
+              key: ValueKey<String>('sticker-${widget.sticker.stickerId}'),
+              onTap: widget.onTap,
+              borderRadius: BorderRadius.circular(8),
+              focusColor: p.ink.withValues(alpha: 0.08),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: _hover ? p.lineStrong : p.line,
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Center(
+                  child: StickerImage(
+                    stickerId: widget.sticker.stickerId,
+                    size: 56,
+                    errorBuilder: (BuildContext ctx) => Icon(
+                      Icons.broken_image_outlined,
+                      size: 28,
+                      color: ctx.moon.ink3,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 表情管理：新建/重命名/删除包，给选中的包加表情或删表情；成功后本地增量更新，不再整表重拉。
 class StickerManagerDialog extends StatefulWidget {
   const StickerManagerDialog({super.key, required this.state});
 
@@ -442,7 +810,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
   Future<void> _createPack() async {
     final String? name = await showDialog<String>(
       context: context,
-      builder: (BuildContext context) => const _NewPackDialog(),
+      builder: (BuildContext context) => const _PackNameDialog(),
     );
     if (name == null || name.trim().isEmpty || !mounted) {
       return;
@@ -458,6 +826,38 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
       if (mounted) {
         setState(() => _selectedPackId = pack.packId);
       }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.displayText);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _renamePack() async {
+    final StickerPack? pack = _selected;
+    if (pack == null || _busy) {
+      return;
+    }
+    final String? name = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) => _PackNameDialog(
+        title: context.tr('重命名表情包'),
+        initial: pack.name,
+      ),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.state.renameStickerPack(pack.packId, name.trim());
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _error = e.displayText);
@@ -615,7 +1015,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
         side: BorderSide(color: p.line),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 480),
+        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 500),
         child: Column(
           children: <Widget>[
             Padding(
@@ -673,24 +1073,42 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
       );
     }
     final List<StickerPack> packs = widget.state.stickerPacks;
+    final bool packLimit = packs.length >= kStickerPackLimit;
     return Row(
       children: <Widget>[
-        Container(
-          width: 150,
-          decoration: BoxDecoration(
-            border: Border(right: BorderSide(color: p.line)),
-          ),
+        SizedBox(
+          width: 160,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
                 child: MoonButton(
                   label: context.tr('新建表情包'),
                   kind: MoonButtonKind.secondary,
                   small: true,
-                  onPressed: _busy ? null : _createPack,
+                  onPressed: _busy || packLimit ? null : _createPack,
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                child: MonoText(
+                  trArgs(context, '表情包 {n}/{limit}', <String, String>{
+                    'n': '${packs.length}',
+                    'limit': '$kStickerPackLimit',
+                  }),
+                ),
+              ),
+              if (packLimit)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                  child: Text(
+                    trArgs(context, '表情包已满 {limit} 个', <String, String>{
+                      'limit': '$kStickerPackLimit',
+                    }),
+                    style: TextStyle(fontSize: 10.5, color: p.accent),
+                  ),
+                ),
               Expanded(
                 child: ListView(
                   children: <Widget>[
@@ -706,11 +1124,21 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                           color: pack.packId == selected?.packId
                               ? p.surface2
                               : Colors.transparent,
-                          child: Text(
-                            pack.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12.5, color: p.ink),
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  pack.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: p.ink,
+                                  ),
+                                ),
+                              ),
+                              MonoText('${pack.stickers.length}'),
+                            ],
                           ),
                         ),
                       ),
@@ -720,6 +1148,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
             ],
           ),
         ),
+        Container(width: 1, color: p.line),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -732,9 +1161,21 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                       label: context.tr('添加表情'),
                       small: true,
                       busy: _busy,
-                      onPressed: selected == null || _busy ? null : _addSticker,
+                      onPressed:
+                          selected == null ||
+                              _busy ||
+                              selected.stickers.length >= kStickerPerPackLimit
+                          ? null
+                          : _addSticker,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 4),
+                    MoonButton(
+                      label: context.tr('重命名'),
+                      kind: MoonButtonKind.text,
+                      small: true,
+                      onPressed: selected == null || _busy ? null : _renamePack,
+                    ),
+                    const SizedBox(width: 4),
                     MoonButton(
                       label: context.tr('删除表情包'),
                       kind: MoonButtonKind.text,
@@ -742,17 +1183,26 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                       onPressed: selected == null || _busy ? null : _deletePack,
                     ),
                     const Spacer(),
-                    if (_busy)
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.5,
-                          color: p.ink3,
-                        ),
+                    if (selected != null)
+                      MonoText(
+                        trArgs(context, '本包 {n}/{limit}', <String, String>{
+                          'n': '${selected.stickers.length}',
+                          'limit': '$kStickerPerPackLimit',
+                        }),
                       ),
                   ],
                 ),
+                if (selected != null &&
+                    selected.stickers.length >= kStickerPerPackLimit)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      trArgs(context, '本包已满 {limit} 个', <String, String>{
+                        'limit': '$kStickerPerPackLimit',
+                      }),
+                      style: TextStyle(fontSize: 10.5, color: p.accent),
+                    ),
+                  ),
                 if (_error != null) ...<Widget>[
                   const SizedBox(height: 8),
                   Text(
@@ -771,8 +1221,8 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                         )
                       : GridView.builder(
                           gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 4,
+                              const SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: 84,
                                 mainAxisSpacing: 8,
                                 crossAxisSpacing: 8,
                               ),
@@ -835,16 +1285,21 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
   }
 }
 
-/// 新建包的名字输入：控制器归弹窗自己所有，退出动画结束前不会被提前 dispose。
-class _NewPackDialog extends StatefulWidget {
-  const _NewPackDialog();
+/// 包名输入：控制器归弹窗自己所有，退出动画结束前不会被提前 dispose。
+class _PackNameDialog extends StatefulWidget {
+  const _PackNameDialog({this.title, this.initial});
+
+  final String? title;
+  final String? initial;
 
   @override
-  State<_NewPackDialog> createState() => _NewPackDialogState();
+  State<_PackNameDialog> createState() => _PackNameDialogState();
 }
 
-class _NewPackDialogState extends State<_NewPackDialog> {
-  final TextEditingController _controller = TextEditingController();
+class _PackNameDialogState extends State<_PackNameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
 
   @override
   void dispose() {
@@ -856,7 +1311,10 @@ class _NewPackDialogState extends State<_NewPackDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: context.moon.surface,
-      title: Text(context.tr('新建表情包'), style: const TextStyle(fontSize: 15)),
+      title: Text(
+        widget.title ?? context.tr('新建表情包'),
+        style: const TextStyle(fontSize: 15),
+      ),
       content: TextField(
         controller: _controller,
         autofocus: true,

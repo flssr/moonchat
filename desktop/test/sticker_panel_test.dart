@@ -184,7 +184,12 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(find.text('日常'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('sticker-$_stickerId')), findsOneWidget);
+    await tester.tap(find.text('表情包'));
+    await tester.pumpAndSettle();
+    expect(find.text('日常'), findsNWidgets(2));
+    expect(find.text('表情包 1/20'), findsOneWidget);
+    expect(find.text('本包 1/100'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('sticker-$_stickerId')));
     await tester.pumpAndSettle();
 
@@ -213,7 +218,6 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-
     expect(find.text('还没有表情包'), findsOneWidget);
     expect(find.text('去管理'), findsOneWidget);
   });
@@ -308,7 +312,9 @@ void main() {
     // 1) 离线打开：直接渲染本地副本（不显示错误态）。
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('离线本地包'), findsOneWidget);
+    await tester.tap(find.text('表情包'));
+    await tester.pumpAndSettle();
+    expect(find.text('离线本地包'), findsNWidgets(2));
     expect(find.byKey(const ValueKey<String>('sticker-$_stickerId')), findsOneWidget);
     expect(getCalls, 1);
     expect(lastIfNoneMatch, '"sp-v1"');
@@ -325,9 +331,109 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('sticker-refresh')));
     await tester.pumpAndSettle();
     expect(lastIfNoneMatch, isNull);
-    expect(find.text('服务端刷新包'), findsOneWidget);
+    expect(find.text('服务端刷新包'), findsNWidgets(2));
     expect(cache.load(1)?.etag, '"sp-v2"');
     expect(cache.load(1)?.packs.first.name, '服务端刷新包');
+  });
+
+  testWidgets('发送过的表情进入最近使用，搜索无结果给空提示', (WidgetTester tester) async {
+    final AppState state = _state(_packs());
+    addTearDown(state.dispose);
+    String? sent;
+
+    Future<void> open() async {
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (BuildContext context) => TextButton(
+            onPressed: () => showStickerPanel(
+              context,
+              state,
+              onSend: (String id) async => sent = id,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await open();
+    await tester.tap(find.byKey(const ValueKey<String>('sticker-$_stickerId')));
+    await tester.pumpAndSettle();
+    expect(sent, _stickerId);
+
+    await open();
+    expect(find.text('最近使用'), findsOneWidget);
+    expect(find.text('全部表情'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('sticker-$_stickerId')),
+      findsNWidgets(2),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('sticker-search')),
+      '不存在',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('没有匹配的表情'), findsOneWidget);
+  });
+
+  testWidgets('管理面板可以重命名表情包并推进本地副本', (WidgetTester tester) async {
+    final _MemoryStickerCache cache = _MemoryStickerCache();
+    String? patchedName;
+    final AppState state = _state(
+      MockClient((http.Request req) async {
+        if (req.method == 'GET' && req.url.path == '/api/sticker-packs') {
+          return _json(<String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{
+                'pack_id': 7,
+                'name': '日常',
+                'created_at': '2026-12-09T00:00:00Z',
+                'stickers': <Object?>[],
+              },
+            ],
+          }, etag: '"sp-v1"');
+        }
+        if (req.method == 'PATCH' && req.url.path == '/api/sticker-packs/7') {
+          patchedName = (jsonDecode(req.body) as Map<String, dynamic>)['name'] as String?;
+          return http.Response('', 204, headers: <String, String>{'etag': '"sp-v2"'});
+        }
+        return http.Response('{}', 404);
+      }),
+      stickerCache: cache,
+    );
+    addTearDown(state.dispose);
+
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (BuildContext context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => StickerManagerDialog(state: state),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('重命名'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '新名字');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+
+    expect(patchedName, '新名字');
+    expect(find.text('新名字'), findsOneWidget);
+    expect(cache.load(1)?.packs.single.name, '新名字');
+    expect(cache.load(1)?.etag, '"sp-v2"');
   });
 
   testWidgets('管理面板新建表情包本地即时增量更新，不再整表重拉', (WidgetTester tester) async {

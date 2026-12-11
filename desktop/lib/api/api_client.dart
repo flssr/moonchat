@@ -52,10 +52,8 @@ class ApiException implements Exception {
         return '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请';
       case 'blocklist_full':
         return '黑名单最多 100 人';
-      case 'agent_limit_reached':
-        return '已达到 4 个 agent 上限，删除一个后才能继续创建。';
       case 'room_full':
-        return '群最多 200 人';
+        return '群已满';
       case 'not_room_member':
         return '你已不在这个群里';
       case 'invalid_reply':
@@ -78,7 +76,7 @@ class ApiException implements Exception {
       case 'upload_failed':
         return '上传失败，请重试';
       case 'limit_exceeded':
-        return '数量已达上限';
+        return '表情包最多 20 个，每个包最多 100 个表情';
       case 'upstream_unavailable':
         return '服务暂时不可用，请重试';
       case 'captcha_unavailable':
@@ -592,6 +590,20 @@ class ApiClient {
       value: StickerPack.fromJson(json),
       etag: res.headers['etag'],
     );
+  }
+
+  Future<String?> renameStickerPack({
+    required String token,
+    required int packId,
+    required String name,
+  }) async {
+    final (http.Response res, _) = await _sendRaw(
+      'PATCH',
+      '/api/sticker-packs/$packId',
+      token: token,
+      body: {'name': name},
+    );
+    return res.headers['etag'];
   }
 
   Future<String?> deleteStickerPack({

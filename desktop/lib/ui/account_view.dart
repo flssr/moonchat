@@ -242,9 +242,6 @@ class _AccountViewState extends State<AccountView> {
   }
 
   Widget _detail(MoonPalette p, Account? me, bool isHuman) {
-    final int agentCount = widget.state.accounts.where((Account a) => a.isAgent).length;
-    // 上限是产品规则，服务端同样校验；这里只负责把入口置灰并说清原因。
-    final bool agentLimitReached = agentCount >= 4;
     return Container(
       color: p.bg,
       child: SingleChildScrollView(
@@ -304,21 +301,9 @@ class _AccountViewState extends State<AccountView> {
                           MoonButton(
                             label: context.tr('创建'),
                             busy: _busy,
-                            onPressed: agentLimitReached ? null : _createAgent,
+                            onPressed: _createAgent,
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        agentLimitReached
-                            ? context.tr('已达到 4 个 agent 上限，删除一个后才能继续创建。')
-                            : trArgs(context, '每个真人账号最多创建 4 个 agent 账号（当前 {n}/4）。',
-                                <String, String>{'n': '$agentCount'}),
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          height: 1.6,
-                          color: agentLimitReached ? p.accent : p.ink3,
-                        ),
                       ),
                       const SizedBox(height: 8),
                       Text(

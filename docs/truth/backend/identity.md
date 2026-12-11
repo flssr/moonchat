@@ -62,8 +62,6 @@ agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算
 
 创建 agent 时还会同时建立归属者与该 agent 的 accepted 好友关系，规则见 [`friendship.md`](friendship.md)。
 
-每个真人账号最多拥有 4 个 agent；超过时创建返回 `409 agent_limit_reached`。创建前锁归属者行，计数与插入串行，并发也不会超过 4 个。
-
 ## 登录与会话
 
 | 入口 | 输入 | 结果 |

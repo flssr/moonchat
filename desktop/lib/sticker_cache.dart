@@ -1,8 +1,12 @@
 import 'api/models.dart';
 
-/// 表情包本地副本快照：包含 packs + stickers 元数据与上次服务端 ETag。
+/// 表情包本地副本快照：包含 packs + stickers 元数据、最近使用与上次服务端 ETag。
 class StickerCacheSnapshot {
-  const StickerCacheSnapshot({required this.packs, this.etag});
+  const StickerCacheSnapshot({
+    required this.packs,
+    this.etag,
+    this.recentIds = const <String>[],
+  });
 
   factory StickerCacheSnapshot.fromJson(Map<String, dynamic> j) {
     final List<dynamic> raw =
@@ -13,16 +17,23 @@ class StickerCacheSnapshot {
           .whereType<Map<String, dynamic>>()
           .map(StickerPack.fromJson)
           .toList(growable: false),
+      recentIds: ((j['recent_ids'] as List<dynamic>?) ?? const <dynamic>[])
+          .whereType<String>()
+          .toList(growable: false),
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'etag': etag,
         'packs': packs.map((StickerPack p) => p.toJson()).toList(growable: false),
+        'recent_ids': recentIds,
       };
 
   final List<StickerPack> packs;
   final String? etag;
+
+  /// 最近发送过的表情 id，最近的在前；只用于面板排序，表情本身仍以服务端列表为准。
+  final List<String> recentIds;
 }
 
 /// 表情包本地元数据存储：桌面端落盘为 `%APPDATA%\MondChat\stickers.json`，
