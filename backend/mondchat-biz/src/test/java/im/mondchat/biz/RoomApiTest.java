@@ -53,7 +53,8 @@ class RoomApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.room_id").value(roomId))
                 .andExpect(jsonPath("$.name").value("读书会"))
                 .andExpect(jsonPath("$.owner_account_id").value(owner.accountId()))
-                .andExpect(jsonPath("$.member_count").value(1));
+                .andExpect(jsonPath("$.member_count").value(1))
+                .andExpect(jsonPath("$.member_limit").value(200));
     }
 
     @Test

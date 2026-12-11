@@ -1615,6 +1615,18 @@ class _RoomInfoState extends State<_RoomInfo> {
   }
 
   Future<void> _openInvite() async {
+    final RoomDetail? detail = widget.state.roomOf(widget.roomId);
+    final int count = widget.state.membersOf(widget.roomId)?.total ??
+        detail?.memberCount ??
+        0;
+    if (detail != null && detail.memberLimit > 0 && count >= detail.memberLimit) {
+      setState(
+        () => _memberError = trArgs(context, '群已满 {limit} 人', <String, String>{
+          'limit': '${detail.memberLimit}',
+        }),
+      );
+      return;
+    }
     final Set<int> memberIds =
         (widget.state.membersOf(widget.roomId)?.items ?? const <RoomMember>[])
             .map((RoomMember m) => m.accountId)
@@ -1669,6 +1681,10 @@ class _RoomInfoState extends State<_RoomInfo> {
     final RoomDetail? detail = widget.state.roomOf(widget.roomId);
     final Paged<RoomMember>? members = widget.state.membersOf(widget.roomId);
     final bool isOwner = detail?.ownerAccountId == me;
+    final int limit = detail?.memberLimit ?? 0;
+    // 邀请/移除后 `loadMembers` 已刷新总数，群详情里的旧值会滞后。
+    final int count = members?.total ?? detail?.memberCount ?? 0;
+    final bool full = limit > 0 && count >= limit;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
@@ -1684,11 +1700,24 @@ class _RoomInfoState extends State<_RoomInfo> {
         ),
         const SizedBox(height: 4),
         MonoText(
-          trArgs(context, '群号 {id} · {m} 人', <String, String>{
-            'id': groupNumberLabel(widget.roomId),
-            // 邀请/移除后 `loadMembers` 已刷新总数，群详情里的旧值会滞后。
-            'm': '${members?.total ?? detail?.memberCount ?? 0}',
-          }),
+          limit > 0
+              ? trArgs(
+                  context,
+                  '群号 {id} · {m}/{limit} 人',
+                  <String, String>{
+                    'id': groupNumberLabel(widget.roomId),
+                    'm': '$count',
+                    'limit': '$limit',
+                  },
+                )
+              : trArgs(
+                  context,
+                  '群号 {id} · {m} 人',
+                  <String, String>{
+                    'id': groupNumberLabel(widget.roomId),
+                    'm': '$count',
+                  },
+                ),
         ),
         if (detail?.description != null &&
             detail!.description!.trim().isNotEmpty) ...<Widget>[
@@ -1783,32 +1812,45 @@ class _RoomInfoState extends State<_RoomInfo> {
               }),
             ),
           ),
-        InkWell(
-          onTap: _busy ? null : _openInvite,
-          borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: <Widget>[
-                Container(
-                  width: 24,
-                  height: 24,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: p.line),
+        Opacity(
+          opacity: full || _busy ? 0.4 : 1,
+          child: InkWell(
+            onTap: full || _busy ? null : _openInvite,
+            borderRadius: BorderRadius.circular(18),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 24,
+                    height: 24,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: p.line),
+                    ),
+                    child: Icon(Icons.add, size: 14, color: p.ink3),
                   ),
-                  child: Icon(Icons.add, size: 14, color: p.ink3),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  context.tr('邀请'),
-                  style: TextStyle(fontSize: 12.5, color: p.ink3),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Text(
+                    context.tr('邀请'),
+                    style: TextStyle(fontSize: 12.5, color: p.ink3),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
+        if (full)
+          Padding(
+            padding: const EdgeInsets.only(left: 2, top: 2),
+            child: Text(
+              trArgs(context, '群已满 {limit} 人', <String, String>{
+                'limit': '$limit',
+              }),
+              style: TextStyle(fontSize: 11, color: p.ink3),
+            ),
+          ),
         const SizedBox(height: 16),
         if (_memberError != null) ...<Widget>[
           Text(

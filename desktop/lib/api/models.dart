@@ -439,6 +439,7 @@ class RoomDetail {
     required this.name,
     required this.ownerAccountId,
     required this.memberCount,
+    required this.memberLimit,
     required this.createdAt,
     this.description,
   });
@@ -447,6 +448,7 @@ class RoomDetail {
         name: _str(j['name']),
         ownerAccountId: _int(j['owner_account_id']),
         memberCount: _intOrNull(j['member_count']) ?? 0,
+        memberLimit: _intOrNull(j['member_limit']) ?? 0,
         createdAt: _date(j['created_at']),
         description: _strOrNull(j['description']),
       );
@@ -454,6 +456,9 @@ class RoomDetail {
   final String name;
   final int ownerAccountId;
   final int memberCount;
+
+  /// 后端下发的群有效成员上限（含群主）；前端不写死数字，0 表示旧响应没带。
+  final int memberLimit;
   final DateTime? createdAt;
 
   /// 群简介：建群时可填，空就是没写（issue #38）。
