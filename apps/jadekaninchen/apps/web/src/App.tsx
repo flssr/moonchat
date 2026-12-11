@@ -18,9 +18,17 @@ import { GroupPolicyCard, ProactiveCard } from './components/GroupAndProactiveSe
 import { MemoryEditorCard, PersonaEditorCard } from './components/MemoryAndPersonaSection.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { PresetsSection } from './components/PresetsSection.js';
-import { LogsCard, SettingsCard } from './components/SettingsAndLogsSection.js';
-import { Btn, Card, Field, type ToastItem } from './components/ui.js';
+import { SettingsCard } from './components/SettingsAndLogsSection.js';
+import { LogsDrawer } from './components/LogsDrawer.js';
+import { Btn, Card, Field, type ToastAction, type ToastItem } from './components/ui.js';
 import { createTranslator, type LocaleCode } from './locale/index.js';
+import {
+  closeLogsDrawer,
+  INITIAL_LOGS_DRAWER_STATE,
+  openLogsDrawerForError,
+  toggleLogsDrawer,
+  type LogsDrawerState,
+} from './lib/log-filter.js';
 import {
   parseViewFromHash,
   RAIL_STORAGE_KEY,
@@ -79,8 +87,9 @@ export function App() {
   const [appMeta, setAppMeta] = useState<DesktopAppMeta | null>(null);
   const [presets, setPresets] = useState<PresetItem[]>([]);
   const [globalConfig, setGlobalConfig] = useState<GlobalConfig | null>(null);
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [logAccountFilter, setLogAccountFilter] = useState('');
+  const [logs, setLogs] = useState<LogEntry[] | null>(null);
+  const [logsError, setLogsError] = useState('');
+  const [logsDrawer, setLogsDrawer] = useState<LogsDrawerState>(INITIAL_LOGS_DRAWER_STATE);
 
   const [view, setView] = useState<ViewKey>(() => {
     try {
@@ -111,6 +120,7 @@ export function App() {
   const toastSeqRef = useRef(0);
   const toastTimersRef = useRef<number[]>([]);
   const accountSeqRef = useRef(0);
+  const logsSeqRef = useRef(0);
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>(() => {
     try {
@@ -142,16 +152,19 @@ export function App() {
   const accounts = status?.accounts ?? [];
   const currentAccount = accounts.find((a) => a.id === selectedAccountId) ?? null;
 
-  const pushToast = useCallback((message: string, tone: 'info' | 'error' = 'info') => {
-    const id = toastSeqRef.current + 1;
-    toastSeqRef.current = id;
-    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
-    const timer = window.setTimeout(() => {
-      setToasts((prev) => prev.filter((toast) => toast.id !== id));
-      toastTimersRef.current = toastTimersRef.current.filter((entry) => entry !== timer);
-    }, 4000);
-    toastTimersRef.current.push(timer);
-  }, []);
+  const pushToast = useCallback(
+    (message: string, tone: 'info' | 'error' = 'info', action?: ToastAction) => {
+      const id = toastSeqRef.current + 1;
+      toastSeqRef.current = id;
+      setToasts((prev) => [...prev.slice(-2), { id, message, tone, action }]);
+      const timer = window.setTimeout(() => {
+        setToasts((prev) => prev.filter((toast) => toast.id !== id));
+        toastTimersRef.current = toastTimersRef.current.filter((entry) => entry !== timer);
+      }, 4000);
+      toastTimersRef.current.push(timer);
+    },
+    [],
+  );
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
@@ -179,11 +192,16 @@ export function App() {
   }, []);
 
   const handleOpenLogs = useCallback(() => {
-    applyView('settings');
-    window.setTimeout(() => {
-      document.getElementById('logs-card')?.scrollIntoView({ block: 'start' });
-    }, 0);
-  }, [applyView]);
+    setLogsDrawer((prev) => ({ ...prev, open: true }));
+  }, []);
+
+  const handleOpenLogsForError = useCallback(() => {
+    setLogsDrawer((prev) => openLogsDrawerForError(prev, selectedAccountId));
+  }, [selectedAccountId]);
+
+  const handleCloseLogs = useCallback(() => {
+    setLogsDrawer(closeLogsDrawer);
+  }, []);
 
   useEffect(() => {
     if (isElectronBridge()) return;
@@ -253,14 +271,10 @@ export function App() {
 
   const refreshCore = useCallback(async () => {
     try {
-      const logQs = logAccountFilter
-        ? `?limit=200&accountId=${encodeURIComponent(logAccountFilter)}`
-        : '?limit=200';
-      const [statusRes, presetsRes, configRes, logsRes] = await Promise.all([
+      const [statusRes, presetsRes, configRes] = await Promise.all([
         apiRequest<StatusResponse>('/api/status'),
         apiRequest<{ presets: PresetItem[] }>('/api/presets'),
         apiRequest<{ config: GlobalConfig }>('/api/config'),
-        apiRequest<{ logs: LogEntry[] }>(`/api/logs${logQs}`),
       ]);
 
       setAuthNeeded(false);
@@ -269,7 +283,6 @@ export function App() {
       setStatus(statusRes);
       setPresets(presetsRes.presets ?? []);
       setGlobalConfig(configRes.config ?? null);
-      setLogs(logsRes.logs ?? []);
       setLastUpdatedAt(Date.now());
 
       const list = statusRes.accounts ?? [];
@@ -284,7 +297,7 @@ export function App() {
       }
       setGlobalError(err instanceof Error ? err.message : String(err));
     }
-  }, [logAccountFilter]);
+  }, []);
 
   const refreshAccountDetails = useCallback(async (accId: string) => {
     const seq = accountSeqRef.current + 1;
@@ -328,6 +341,27 @@ export function App() {
     }
   }, []);
 
+  const refreshLogs = useCallback(async () => {
+    const seq = logsSeqRef.current + 1;
+    logsSeqRef.current = seq;
+    try {
+      const query = logsDrawer.accountFilter
+        ? `?limit=200&accountId=${encodeURIComponent(logsDrawer.accountFilter)}`
+        : '?limit=200';
+      const res = await apiRequest<{ logs: LogEntry[] }>(`/api/logs${query}`);
+      if (seq !== logsSeqRef.current) return;
+      setLogs(res.logs ?? []);
+      setLogsError('');
+    } catch (err) {
+      if (seq !== logsSeqRef.current) return;
+      if (err instanceof AuthRequiredError) {
+        setAuthNeeded(true);
+        return;
+      }
+      setLogsError(err instanceof Error ? err.message : String(err));
+    }
+  }, [logsDrawer.accountFilter]);
+
   const refreshAll = useCallback(
     async (nextSelectedId?: string) => {
       if (nextSelectedId !== undefined) {
@@ -352,6 +386,16 @@ export function App() {
   }, [authNeeded, selectedAccountId, refreshAccountDetails]);
 
   useVisibilityPoll(() => refreshCore(), 4000, { enabled: !authNeeded });
+
+  useEffect(() => {
+    if (!logsDrawer.open || authNeeded) return;
+    void refreshLogs();
+  }, [logsDrawer.open, authNeeded, refreshLogs]);
+
+  // Logs are fetched only while the drawer is open; closing clears the timer.
+  useVisibilityPoll(() => refreshLogs(), 4000, {
+    enabled: logsDrawer.open && !authNeeded,
+  });
 
   useVisibilityPoll(
     () => (selectedAccountId ? refreshAccountDetails(selectedAccountId) : undefined),
@@ -429,11 +473,14 @@ export function App() {
         accountId: currentAccount.id,
         error: { category: 'connection', title: message.split('\n')[0], suggestion: '', raw: message },
       });
-      pushToast(message, 'error');
+      pushToast(message, 'error', {
+        label: t('errorLogs'),
+        onClick: handleOpenLogsForError,
+      });
     } finally {
       setRetryBusy(false);
     }
-  }, [currentAccount, globalError, handleRefresh, pushToast, refreshAll]);
+  }, [currentAccount, globalError, handleRefresh, handleOpenLogsForError, pushToast, refreshAll, t]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -450,6 +497,7 @@ export function App() {
           event.stopPropagation();
           setConnectionDrawerOpen(false);
         }
+        // The logs drawer handles its own Esc (search blur first, then close).
         return;
       }
       const hit = (key: string) =>
@@ -491,7 +539,7 @@ export function App() {
       }
       if (hit('j')) {
         event.preventDefault();
-        handleOpenLogs();
+        setLogsDrawer(toggleLogsDrawer);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -501,7 +549,6 @@ export function App() {
     authNeeded,
     commandOpen,
     connectionDrawerOpen,
-    handleOpenLogs,
     platform,
   ]);
 
@@ -586,7 +633,7 @@ export function App() {
         detail: globalError,
         retrying: retryBusy,
         onDetails: () => setConnectionDrawerOpen(true),
-        onLogs: handleOpenLogs,
+        onLogs: handleOpenLogsForError,
         onRetry: () => void handleRetryConnection(),
       }
     : accountErrorTitle
@@ -596,7 +643,7 @@ export function App() {
             humanError?.raw ?? pendingStartError?.raw ?? currentAccount?.runtime.lastError ?? '',
           retrying: retryBusy,
           onDetails: () => setConnectionDrawerOpen(true),
-          onLogs: handleOpenLogs,
+          onLogs: handleOpenLogsForError,
           onRetry: () => void handleRetryConnection(),
         }
       : null;
@@ -691,7 +738,7 @@ export function App() {
           retrying={retryBusy}
           startError={pendingStartError}
           onRetry={() => void handleRetryConnection()}
-          onOpenLogs={handleOpenLogs}
+          onOpenLogs={handleOpenLogsForError}
           onEditConfig={() =>
             document.getElementById('accounts-section')?.scrollIntoView({ block: 'start' })
           }
@@ -811,14 +858,6 @@ export function App() {
         onAppMetaChange={setAppMeta}
         onSaved={() => refreshCore()}
       />
-      <LogsCard
-        t={t}
-        accounts={accounts}
-        logs={logs}
-        accountFilter={logAccountFilter}
-        onAccountFilterChange={setLogAccountFilter}
-        onRefresh={() => void refreshCore()}
-      />
     </div>
   );
 
@@ -847,6 +886,8 @@ export function App() {
         shortcutLabel={commandShortcut}
         onOpenCommandPalette={() => setCommandOpen(true)}
         onOpenConnectionDrawer={() => setConnectionDrawerOpen(true)}
+        onOpenLogs={handleOpenLogs}
+        logsShortcutLabel={formatShortcutLabel('j', platform)}
         toasts={toasts}
         onDismissToast={dismissToast}
       >
@@ -873,6 +914,24 @@ export function App() {
         globalError={globalError}
         onClose={() => setConnectionDrawerOpen(false)}
         onChanged={() => refreshAll()}
+        onOpenLogs={handleOpenLogsForError}
+      />
+
+      <LogsDrawer
+        t={t}
+        open={logsDrawer.open}
+        accounts={accounts}
+        logs={logs}
+        error={logsError}
+        accountFilter={logsDrawer.accountFilter}
+        presetLevel={logsDrawer.levelPreset}
+        presetSeq={logsDrawer.presetSeq}
+        onAccountFilterChange={(id) =>
+          setLogsDrawer((prev) => ({ ...prev, accountFilter: id }))
+        }
+        onRefresh={() => void refreshLogs()}
+        onClose={handleCloseLogs}
+        onCopied={() => pushToast(t('logCopied'))}
       />
 
       <CommandPalette

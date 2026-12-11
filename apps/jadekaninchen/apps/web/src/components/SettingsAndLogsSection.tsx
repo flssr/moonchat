@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   apiRequest,
   checkDesktopUpdates,
@@ -7,14 +7,7 @@ import {
   pickDesktopDirectory,
   setDesktopAutoLaunch,
 } from '../api.js';
-import type {
-  AccountItem,
-  CostSummary,
-  DesktopAppMeta,
-  GlobalConfig,
-  LogEntry,
-  UpdateCheckResult,
-} from '../types.js';
+import type { CostSummary, DesktopAppMeta, GlobalConfig, UpdateCheckResult } from '../types.js';
 import { Btn, Card, Field, Switch, type Translator } from './ui.js';
 
 export function SettingsCard({
@@ -345,141 +338,6 @@ export function SettingsCard({
         {notice ? <span className="jk-notice">{notice}</span> : null}
       </div>
       {error ? <p className="jk-error">{error}</p> : null}
-    </Card>
-  );
-}
-
-export function LogsCard({
-  t,
-  accounts,
-  logs,
-  accountFilter,
-  onAccountFilterChange,
-  onRefresh,
-}: {
-  t: Translator;
-  accounts: AccountItem[];
-  logs: LogEntry[];
-  accountFilter: string;
-  onAccountFilterChange: (id: string) => void;
-  onRefresh: () => void;
-}) {
-  const [levelFilter, setLevelFilter] = useState<'all' | 'debug' | 'info' | 'warn' | 'error'>('all');
-  const [keyword, setKeyword] = useState('');
-  const [autoScroll, setAutoScroll] = useState(true);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-
-  const visible = logs.filter((entry) => {
-    if (levelFilter !== 'all' && entry.level !== levelFilter) return false;
-    if (keyword.trim()) {
-      const q = keyword.trim().toLowerCase();
-      const hay = `${entry.scope} ${entry.accountId ?? ''} ${entry.message}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  useEffect(() => {
-    if (autoScroll && boxRef.current) {
-      boxRef.current.scrollTop = boxRef.current.scrollHeight;
-    }
-  }, [visible.length, autoScroll]);
-
-  const exportLog = () => {
-    const text = visible
-      .map(
-        (l) =>
-          `[${l.ts}] [${l.level.toUpperCase()}] [${l.scope}${l.accountId ? `:${l.accountId}` : ''}] ${l.message}`,
-      )
-      .join('\n');
-    const blob = new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `jadekaninchen-${new Date().toISOString().slice(0, 10)}.log`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  return (
-    <Card
-      id="logs-card"
-      title={t('logTitle')}
-      desc={t('logHint')}
-      className="jk-span2"
-      right={
-        <div className="jk-actions">
-          <span className="jk-badge">{visible.length} 条</span>
-          <Btn small onClick={onRefresh}>
-            {t('refresh')}
-          </Btn>
-          <Btn small onClick={exportLog}>
-            {t('logExport')}
-          </Btn>
-        </div>
-      }
-    >
-      <div className="jk-actions" style={{ justifyContent: 'space-between' }}>
-        <div className="jk-actions">
-          <select
-            className="jk-select"
-            style={{ width: 'auto', minWidth: 120 }}
-            aria-label="Log level filter"
-            value={levelFilter}
-            onChange={(e) =>
-              setLevelFilter(e.target.value as 'all' | 'debug' | 'info' | 'warn' | 'error')
-            }
-          >
-            <option value="all">{t('logAllLevels')}</option>
-            <option value="error">ERROR</option>
-            <option value="warn">WARN</option>
-            <option value="info">INFO</option>
-            <option value="debug">DEBUG</option>
-          </select>
-
-          <select
-            className="jk-select"
-            style={{ width: 'auto', minWidth: 150 }}
-            aria-label="Log account filter"
-            value={accountFilter}
-            onChange={(e) => onAccountFilterChange(e.target.value)}
-          >
-            <option value="">{t('logAllAccounts')}</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.label} ({a.id})
-              </option>
-            ))}
-          </select>
-
-          <input
-            className="jk-input"
-            style={{ width: 190 }}
-            type="text"
-            value={keyword}
-            placeholder={t('logSearchPlaceholder')}
-            onChange={(e) => setKeyword(e.target.value)}
-          />
-        </div>
-
-        <div className="jk-switch-row">
-          <Switch on={autoScroll} label={t('logAutoScroll')} onChange={setAutoScroll} />
-          <span className="jk-note">{t('logAutoScroll')}</span>
-        </div>
-      </div>
-
-      <div ref={boxRef} className="jk-log-box">
-        {visible.length === 0 ? (
-          <div className="jk-note">{t('logEmpty')}</div>
-        ) : (
-          visible.map((l, idx) => (
-            <div key={`${l.ts}-${idx}`} className={`jk-log-${l.level}`}>
-              [{l.ts}] [{l.level.toUpperCase()}] [{l.scope}
-              {l.accountId ? `:${l.accountId}` : ''}] {l.message}
-            </div>
-          ))
-        )}
-      </div>
     </Card>
   );
 }

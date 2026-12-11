@@ -119,6 +119,8 @@ export function AppShell({
   shortcutLabel,
   onOpenCommandPalette,
   onOpenConnectionDrawer,
+  onOpenLogs,
+  logsShortcutLabel,
   toasts,
   onDismissToast,
   children,
@@ -152,6 +154,8 @@ export function AppShell({
   shortcutLabel: string;
   onOpenCommandPalette: () => void;
   onOpenConnectionDrawer: () => void;
+  onOpenLogs: () => void;
+  logsShortcutLabel: string;
   toasts: ToastItem[];
   onDismissToast: (id: number) => void;
   children: ReactNode;
@@ -316,13 +320,19 @@ export function AppShell({
 
             <div className="jk-rail-divider" />
 
-            <div className="jk-rail-logs" title={t('comingSoon')}>
+            <button
+              type="button"
+              className="jk-rail-logs"
+              title={`${t('navLogs')} (${logsShortcutLabel})`}
+              aria-label={`${t('navLogs')} (${logsShortcutLabel})`}
+              onClick={onOpenLogs}
+            >
               <span className="jk-rail-icon">
                 <NavIcon view="logs" />
               </span>
               <span className="jk-rail-label">{t('navLogs')}</span>
-              <span className="jk-rail-soon">{t('comingSoon')}</span>
-            </div>
+              <kbd className="jk-kbd jk-rail-kbd">{logsShortcutLabel}</kbd>
+            </button>
 
             <div className="jk-rail-footer">
               <button

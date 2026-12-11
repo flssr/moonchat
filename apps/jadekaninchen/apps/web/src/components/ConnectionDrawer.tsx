@@ -37,6 +37,7 @@ export function ConnectionDrawer({
   globalError,
   onClose,
   onChanged,
+  onOpenLogs,
 }: {
   t: Translator;
   open: boolean;
@@ -44,6 +45,7 @@ export function ConnectionDrawer({
   globalError?: string;
   onClose: () => void;
   onChanged: () => Promise<void>;
+  onOpenLogs: () => void;
 }) {
   const [busy, setBusy] = useState<ConnectionAction | ''>('');
   const [error, setError] = useState('');
@@ -128,6 +130,7 @@ export function ConnectionDrawer({
                 t('restart')
               )}
             </Btn>
+            <Btn onClick={onOpenLogs}>{t('errorLogs')}</Btn>
           </div>
         ) : (
           <div className="jk-actions">
@@ -141,6 +144,7 @@ export function ConnectionDrawer({
                 t('retry')
               )}
             </Btn>
+            <Btn onClick={onOpenLogs}>{t('errorLogs')}</Btn>
           </div>
         )
       }
