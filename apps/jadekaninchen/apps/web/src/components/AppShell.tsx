@@ -105,6 +105,9 @@ export function AppShell({
   currentState,
   onSelectAccount,
   onAddAccount,
+  checkedAccountIds,
+  onToggleAccountChecked,
+  batchBar,
   view,
   onViewChange,
   railCollapsed,
@@ -133,6 +136,9 @@ export function AppShell({
   currentState: SyncState | null;
   onSelectAccount: (id: string) => void;
   onAddAccount: () => void;
+  checkedAccountIds: ReadonlySet<string>;
+  onToggleAccountChecked: (id: string) => void;
+  batchBar?: ReactNode;
   view: ViewKey;
   onViewChange: (view: ViewKey) => void;
   railCollapsed: boolean;
@@ -267,18 +273,30 @@ export function AppShell({
                 ) : (
                   accounts.map((account) => {
                     const isCurrent = account.id === selectedAccountId;
+                    const isChecked = checkedAccountIds.has(account.id);
                     return (
-                      <button
+                      <div
                         key={account.id}
-                        type="button"
-                        className="jk-rail-account"
-                        aria-current={isCurrent ? 'true' : undefined}
-                        title={account.label}
-                        onClick={() => onSelectAccount(account.id)}
+                        className={cx('jk-rail-account-row', isChecked && 'is-checked')}
                       >
-                        <span className={cx('jk-dot', stateClass(account.runtime.syncState))} />
-                        <span className="jk-rail-label">{account.label}</span>
-                      </button>
+                        <input
+                          type="checkbox"
+                          className="jk-rail-select"
+                          checked={isChecked}
+                          aria-label={t('batchSelectAccount', { label: account.label })}
+                          onChange={() => onToggleAccountChecked(account.id)}
+                        />
+                        <button
+                          type="button"
+                          className="jk-rail-account"
+                          aria-current={isCurrent ? 'true' : undefined}
+                          title={account.label}
+                          onClick={() => onSelectAccount(account.id)}
+                        >
+                          <span className={cx('jk-dot', stateClass(account.runtime.syncState))} />
+                          <span className="jk-rail-label">{account.label}</span>
+                        </button>
+                      </div>
                     );
                   })
                 )}
@@ -367,6 +385,11 @@ export function AppShell({
             )}
           </div>
         </main>
+        {batchBar ? (
+          <div className={cx('jk-batch-dock', railCollapsed && 'is-rail-collapsed')}>
+            {batchBar}
+          </div>
+        ) : null}
       </div>
 
       <ToastHost

@@ -9,19 +9,21 @@ import {
 } from './api.js';
 import { AppShell } from './components/AppShell.js';
 import { AccountsSection } from './components/AccountsSection.js';
-import { ActivationChecklist } from './components/ActivationChecklist.js';
+import { BatchActionBar } from './components/BatchActionBar.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ConnectionDrawer, runConnectionAction } from './components/ConnectionDrawer.js';
-import { ConnectionCard, MoodCard } from './components/ConnectionAndMoodSection.js';
+import { MoodCard } from './components/ConnectionAndMoodSection.js';
 import { ConversationsSection } from './components/ConversationsSection.js';
 import { GroupPolicyCard, ProactiveCard } from './components/GroupAndProactiveSection.js';
 import { MemoryEditorCard, PersonaEditorCard } from './components/MemoryAndPersonaSection.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
+import { OverviewView } from './components/OverviewView.js';
 import { PresetsSection } from './components/PresetsSection.js';
 import { SettingsView } from './components/SettingsView.js';
 import { LogsDrawer } from './components/LogsDrawer.js';
 import { Btn, Card, Field, type ToastAction, type ToastItem } from './components/ui.js';
 import { createTranslator, type LocaleCode } from './locale/index.js';
+import { runBatch, type BatchAction, type BatchProgress } from './lib/batch-runner.js';
 import {
   closeLogsDrawer,
   INITIAL_LOGS_DRAWER_STATE,
@@ -138,6 +140,14 @@ export function App() {
   const [costData, setCostData] = useState<CostSummary | null>(null);
   const [requestedMemoryConv, setRequestedMemoryConv] = useState('');
   const [forceOnboarding, setForceOnboarding] = useState(false);
+  // `quick-add` reuses the wizard's first two steps; the first-run flow keeps all three.
+  const [addMode, setAddMode] = useState<'onboarding' | 'quick-add'>('onboarding');
+  const [overviewManage, setOverviewManage] = useState(false);
+  const [checkedAccountIds, setCheckedAccountIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
+  const [batchRunning, setBatchRunning] = useState(false);
   // A failed auto-start is not kept by the daemon runtime map, so memory carries it
   // to the error banner and the activation checklist until a retry succeeds.
   const [createdStartError, setCreatedStartError] = useState<{
@@ -156,6 +166,9 @@ export function App() {
 
   const accounts = status?.accounts ?? [];
   const currentAccount = accounts.find((a) => a.id === selectedAccountId) ?? null;
+  const showOnboarding = forceOnboarding || (status !== null && accounts.length === 0);
+  const wizardMode = accounts.length === 0 ? 'onboarding' : addMode;
+  const checkedAccounts = accounts.filter((account) => checkedAccountIds.has(account.id));
 
   const pushToast = useCallback(
     (message: string, tone: 'info' | 'error' = 'info', action?: ToastAction) => {
@@ -213,6 +226,7 @@ export function App() {
     setPendingView(null);
     if (next) applyView(next);
     if (addAccount) {
+      setAddMode('quick-add');
       setForceOnboarding(true);
       setGlobalError('');
     }
@@ -483,6 +497,8 @@ export function App() {
       return;
     }
     applyView('overview');
+    setOverviewManage(false);
+    setAddMode('quick-add');
     setForceOnboarding(true);
     setGlobalError('');
   };
@@ -498,6 +514,93 @@ export function App() {
       return next;
     });
   };
+
+  const toggleCheckedAccount = useCallback((id: string) => {
+    setCheckedAccountIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const clearCheckedAccounts = useCallback(() => {
+    setCheckedAccountIds(new Set());
+    setBatchProgress(null);
+  }, []);
+
+  const handleBatchAction = useCallback(
+    async (action: BatchAction) => {
+      if (batchRunning) return;
+      const targets = accounts
+        .filter((account) => checkedAccountIds.has(account.id))
+        .map((account) => ({ id: account.id, label: account.label }));
+      if (targets.length === 0) return;
+
+      setBatchRunning(true);
+      setBatchProgress({ action, done: 0, total: targets.length, failures: [] });
+      try {
+        const result = await runBatch(
+          action,
+          targets,
+          async (target) => {
+            await apiRequest(`/api/accounts/${encodeURIComponent(target.id)}/${action}`, {
+              method: 'POST',
+            });
+          },
+          setBatchProgress,
+        );
+        setBatchProgress(result);
+        if (result.failures.length === 0) {
+          setCheckedAccountIds(new Set());
+          setBatchProgress(null);
+          pushToast(
+            t(action === 'start' ? 'batchStartDone' : 'batchStopDone', {
+              count: targets.length,
+            }),
+          );
+        }
+        // Partial failures stay in the batch bar with per-account reasons and a logs link;
+        // a toast would cover that detail.
+      } finally {
+        setBatchRunning(false);
+        await refreshAll();
+      }
+    },
+    [
+      accounts,
+      batchRunning,
+      checkedAccountIds,
+      pushToast,
+      refreshAll,
+      t,
+    ],
+  );
+
+  const handleOpenConversation = useCallback(
+    (convKey: string) => {
+      setRequestedMemoryConv(convKey);
+      requestView('conversations');
+    },
+    [requestView],
+  );
+
+  // Removed accounts cannot stay checked; keep the same set object when nothing changed.
+  useEffect(() => {
+    setCheckedAccountIds((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((id) => accounts.some((account) => account.id === id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [accounts]);
+
+  useEffect(() => {
+    if (view !== 'overview') setOverviewManage(false);
+  }, [view]);
+
+  useEffect(() => {
+    setOverviewManage(false);
+  }, [selectedAccountId]);
 
   const handleRetryConnection = useCallback(async () => {
     if (!currentAccount || globalError) {
@@ -542,6 +645,15 @@ export function App() {
           event.preventDefault();
           event.stopPropagation();
           setConnectionDrawerOpen(false);
+        } else if (
+          !logsDrawer.open &&
+          !showOnboarding &&
+          !batchRunning &&
+          checkedAccountIds.size > 0
+        ) {
+          // Never clear the selection while the logs drawer or a modal layer owns Esc.
+          event.preventDefault();
+          clearCheckedAccounts();
         }
         // The logs drawer handles its own Esc (search blur first, then close).
         return;
@@ -593,15 +705,18 @@ export function App() {
   }, [
     applyView,
     authNeeded,
+    batchRunning,
+    checkedAccountIds.size,
+    clearCheckedAccounts,
     commandOpen,
     connectionDrawerOpen,
+    logsDrawer.open,
     platform,
     requestView,
+    showOnboarding,
   ]);
 
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
-  const currentStats = currentAccount?.runtime.stats;
-  const showOnboarding = forceOnboarding || (status !== null && accounts.length === 0);
   const pendingStartError =
     createdStartError && createdStartError.accountId === selectedAccountId
       ? createdStartError.error
@@ -753,108 +868,98 @@ export function App() {
     </div>
   );
 
-  const overviewContent = (
-    <>
-      {showOnboarding ? (
-        <OnboardingWizard
-          t={t}
-          presets={presets}
-          defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
-          defaultWorkspaceRoot={globalConfig?.workspaceRoot ?? ''}
-          canDismiss={accounts.length > 0}
-          onDismiss={() => setForceOnboarding(false)}
-          onCreated={async (accId, startError) => {
-            setForceOnboarding(false);
-            setCreatedStartError(startError ? { accountId: accId, error: startError } : null);
-            setSelectedAccountId(accId);
-            applyView('overview');
-            pushToast(t('accountCreatedConnecting'));
-            await refreshAll(accId);
-          }}
-        />
-      ) : null}
+  const overviewContent = showOnboarding ? (
+    <OnboardingWizard
+      t={t}
+      mode={wizardMode}
+      presets={presets}
+      defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
+      defaultWorkspaceRoot={globalConfig?.workspaceRoot ?? ''}
+      canDismiss={accounts.length > 0}
+      onDismiss={() => setForceOnboarding(false)}
+      onCreated={async (accId, startError) => {
+        setForceOnboarding(false);
+        setOverviewManage(false);
+        setCreatedStartError(startError ? { accountId: accId, error: startError } : null);
+        setSelectedAccountId(accId);
+        applyView('overview');
+        pushToast(t('accountCreatedConnecting'));
+        await refreshAll(accId);
+      }}
+    />
+  ) : status === null ? (
+    unavailableState
+  ) : currentAccount ? (
+    overviewManage ? (
+      <div className="jk-overview">
+        <header className="jk-page-head jk-overview-head">
+          <Btn small onClick={() => setOverviewManage(false)}>
+            ← {t('overviewBack')}
+          </Btn>
+          <div className="jk-overview-title">
+            <h1>{currentAccount.label}</h1>
+            <p className="jk-note">{t('overviewManageHint')}</p>
+          </div>
+          <div className="jk-spacer" />
+        </header>
 
-      {!showOnboarding && status === null ? unavailableState : null}
-
-      {currentAccount && !showOnboarding ? (
-        <ActivationChecklist
-          key={currentAccount.id}
-          t={t}
-          account={currentAccount}
-          conversations={conversations}
-          retrying={retryBusy}
-          startError={pendingStartError}
-          onRetry={() => void handleRetryConnection()}
-          onOpenLogs={handleOpenLogsForError}
-          onEditConfig={() =>
-            document.getElementById('accounts-section')?.scrollIntoView({ block: 'start' })
-          }
-        />
-      ) : null}
-
-      {accounts.length > 0 ? (
         <AccountsSection
           t={t}
           accounts={accounts}
           selectedId={selectedAccountId}
           presets={presets}
-          personas={personasData?.personas ?? [{ id: 'default', name: 'Jadekaninchen', content: '' }]}
-          defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
-          onSelect={(id) => {
-            handleSelectAccount(id);
-          }}
+          personas={
+            personasData?.personas ?? [{ id: 'default', name: 'Jadekaninchen', content: '' }]
+          }
+          onSelect={(id) => handleSelectAccount(id)}
           onChanged={(nextId) => refreshAll(nextId)}
-          onOpenOnboarding={() => setForceOnboarding(true)}
+          onOpenOnboarding={handleAddAccount}
         />
-      ) : null}
 
-      {currentAccount ? (
-        <>
-          <div className="jk-stats">
-            <div className="jk-stat">
-              <b className="jk-num">{conversations.length}</b>
-              <span>{t('statsConversations')}</span>
-            </div>
-            <div className="jk-stat">
-              <b className="jk-num">{totalUnread}</b>
-              <span>{t('statsUnread')}</span>
-            </div>
-            <div className="jk-stat">
-              <b className="jk-num">
-                {currentStats
-                  ? `${currentStats.inboundReceived} / ${currentStats.outboundSent}`
-                  : '0 / 0'}
-              </b>
-              <span>{t('statsMessages')}</span>
-            </div>
-            <div className="jk-stat">
-              <b className="jk-num">
-                {costData ? `${costData.calls} / ${costData.dailyCallCap}` : '0'}
-              </b>
-              <span>{t('statsCost')}</span>
-            </div>
-          </div>
-
-          <div className="jk-view">
-            <ConnectionCard t={t} account={currentAccount} onChanged={() => refreshAll()} />
-            <MoodCard
-              t={t}
-              accountId={currentAccount.id}
-              moodData={moodData}
-              onUpdated={() => refreshAccountDetails(currentAccount.id)}
-            />
-            <GroupPolicyCard t={t} account={currentAccount} onSaved={() => refreshAll()} />
-            <ProactiveCard
-              t={t}
-              accountId={currentAccount.id}
-              proactiveData={proactiveData}
-              onSaved={() => refreshAccountDetails(currentAccount.id)}
-            />
-          </div>
-        </>
-      ) : null}
-    </>
-  );
+        <div className="jk-view">
+          <MoodCard
+            t={t}
+            accountId={currentAccount.id}
+            moodData={moodData}
+            onUpdated={() => refreshAccountDetails(currentAccount.id)}
+          />
+          <GroupPolicyCard t={t} account={currentAccount} onSaved={() => refreshAll()} />
+          <ProactiveCard
+            t={t}
+            accountId={currentAccount.id}
+            proactiveData={proactiveData}
+            onSaved={() => refreshAccountDetails(currentAccount.id)}
+          />
+        </div>
+      </div>
+    ) : (
+      <OverviewView
+        t={t}
+        account={currentAccount}
+        presets={presets}
+        conversations={conversations}
+        totalUnread={totalUnread}
+        cost={costData}
+        proactiveData={proactiveData}
+        startError={pendingStartError}
+        retrying={retryBusy}
+        batchRunning={batchRunning}
+        onChanged={() => refreshAll()}
+        onRetry={() => void handleRetryConnection()}
+        onOpenLogs={handleOpenLogsForError}
+        onManageAccounts={() => setOverviewManage(true)}
+        onOpenConnectionDrawer={() => setConnectionDrawerOpen(true)}
+        onOpenConversation={handleOpenConversation}
+        onRefresh={() => void handleRefresh()}
+        onActionError={(message) =>
+          pushToast(message, 'error', {
+            label: t('errorLogs'),
+            onClick: handleOpenLogsForError,
+          })
+        }
+      />
+    )
+  ) : null;
 
   const conversationsContent = currentAccount ? (
     <div className="jk-view">
@@ -935,6 +1040,23 @@ export function App() {
         currentState={currentAccount?.runtime.syncState ?? null}
         onSelectAccount={handleSelectAccount}
         onAddAccount={handleAddAccount}
+        checkedAccountIds={checkedAccountIds}
+        onToggleAccountChecked={toggleCheckedAccount}
+        batchBar={
+          checkedAccounts.length > 0 ? (
+            <BatchActionBar
+              t={t}
+              selectedCount={checkedAccounts.length}
+              progress={batchProgress}
+              running={batchRunning}
+              onStart={() => void handleBatchAction('start')}
+              onStop={() => void handleBatchAction('stop')}
+              onClear={clearCheckedAccounts}
+              onDismissFailures={() => setBatchProgress(null)}
+              onOpenLogs={handleOpenLogsForError}
+            />
+          ) : undefined
+        }
         view={view}
         onViewChange={requestView}
         railCollapsed={railCollapsed}
@@ -956,7 +1078,7 @@ export function App() {
       >
         {loading ? null : (
           <>
-            {view === 'settings' ? null : (
+            {view === 'settings' || view === 'overview' ? null : (
               <div className="jk-page-head">
                 <h1>{viewLabel[view]}</h1>
               </div>

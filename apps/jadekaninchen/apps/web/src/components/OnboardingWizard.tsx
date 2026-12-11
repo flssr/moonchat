@@ -189,11 +189,12 @@ export function OnboardingWizard({
     { title: t('onboardingStep2Title'), desc: t('onboardingStep2Desc') },
     { title: t('onboardingStep3Title'), desc: t('onboardingStep3Desc') },
   ];
+  const quickAdd = state.mode === 'quick-add';
 
   return (
     <section
-      className="jk-wizard"
-      aria-label={t('onboardingTitle')}
+      className={cx('jk-wizard', quickAdd && 'is-quick-add')}
+      aria-label={t(quickAdd ? 'quickAddTitle' : 'onboardingTitle')}
       onKeyDown={onEsc}
     >
       <aside className="jk-wizard-rail">
@@ -225,18 +226,22 @@ export function OnboardingWizard({
         <header className="jk-wizard-header">
           <div>
             <h2>
-              {step === 1
-                ? t('onboardingCredentialsTitle')
-                : step === 2
-                  ? t('onboardingRuntimeTitle')
-                  : t('onboardingReviewTitle')}
+              {step === 1 && quickAdd
+                ? t('quickAddTitle')
+                : step === 1
+                  ? t('onboardingCredentialsTitle')
+                  : step === 2
+                    ? t('onboardingRuntimeTitle')
+                    : t('onboardingReviewTitle')}
             </h2>
             <p>
-              {step === 1
-                ? t('onboardingCredentialsDesc')
-                : step === 2
-                  ? t('onboardingRuntimeDesc')
-                  : t('onboardingReviewDesc')}
+              {step === 1 && quickAdd
+                ? t('quickAddDesc')
+                : step === 1
+                  ? t('onboardingCredentialsDesc')
+                  : step === 2
+                    ? t('onboardingRuntimeDesc')
+                    : t('onboardingReviewDesc')}
             </p>
           </div>
           {canDismiss && onDismiss ? (
@@ -501,7 +506,9 @@ export function OnboardingWizard({
               {isReview
                 ? t('onboardingFinish')
                 : isSubmitStep
-                  ? t('accountAddStart')
+                  ? quickAdd
+                    ? t('onboardingFinish')
+                    : t('accountAddStart')
                   : t('onboardingNext')}
             </button>
           </footer>

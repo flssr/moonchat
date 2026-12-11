@@ -9,7 +9,6 @@ export function AccountsSection({
   selectedId,
   presets,
   personas,
-  defaultApiBase,
   onSelect,
   onChanged,
   onOpenOnboarding,
@@ -19,25 +18,15 @@ export function AccountsSection({
   selectedId: string;
   presets: PresetItem[];
   personas: PersonaItem[];
-  defaultApiBase: string;
   onSelect: (id: string) => void;
   onChanged: (nextSelectedId?: string) => Promise<void>;
   onOpenOnboarding: () => void;
 }) {
   const current = accounts.find((a) => a.id === selectedId) ?? null;
 
-  const [addOpen, setAddOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-
-  const [newForm, setNewForm] = useState({
-    label: '',
-    accountKey: '',
-    presetId: presets[0]?.id ?? 'opencode-acp',
-    apiBase: defaultApiBase || 'https://api.mondchat.com',
-    llmApiKey: '',
-  });
 
   const [editForm, setEditForm] = useState({
     label: '',
@@ -47,12 +36,6 @@ export function AccountsSection({
     accountKey: '',
     llmApiKey: '',
   });
-
-  useEffect(() => {
-    if (!newForm.presetId && presets[0]?.id) {
-      setNewForm((f) => ({ ...f, presetId: presets[0].id }));
-    }
-  }, [presets, newForm.presetId]);
 
   useEffect(() => {
     if (!current) return;
@@ -65,49 +48,6 @@ export function AccountsSection({
       llmApiKey: '',
     });
   }, [current?.id, current?.updatedAt]);
-
-  const handleAdd = async () => {
-    if (!newForm.label.trim() || !newForm.accountKey.trim()) {
-      setError(t('accountKeyHint'));
-      return;
-    }
-    setBusy('add');
-    setNotice('');
-    setError('');
-    try {
-      const res = await apiRequest<{
-        account: { id: string };
-        startError?: { title?: string; suggestion?: string } | null;
-      }>('/api/accounts', {
-        method: 'POST',
-        body: {
-          label: newForm.label.trim(),
-          accountKey: newForm.accountKey.trim(),
-          presetId: newForm.presetId || presets[0]?.id || 'opencode-acp',
-          apiBase: newForm.apiBase.trim() || undefined,
-          llmApiKey: newForm.llmApiKey.trim() || undefined,
-          autoStart: true,
-        },
-      });
-      setAddOpen(false);
-      setNewForm({
-        label: '',
-        accountKey: '',
-        presetId: presets[0]?.id ?? 'opencode-acp',
-        apiBase: defaultApiBase || 'https://api.mondchat.com',
-        llmApiKey: '',
-      });
-      setNotice(t('accountAdded'));
-      if (res.startError?.title) {
-        setError(`${res.startError.title}：${res.startError.suggestion ?? ''}`);
-      }
-      await onChanged(res.account.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy('');
-    }
-  };
 
   const handleSaveCurrent = async () => {
     if (!current) return;
@@ -153,30 +93,6 @@ export function AccountsSection({
     }
   };
 
-  const handleAll = async (action: 'start' | 'stop') => {
-    setBusy(action);
-    setNotice('');
-    setError('');
-    const failures: string[] = [];
-    try {
-      for (const acc of accounts) {
-        try {
-          await apiRequest(`/api/accounts/${encodeURIComponent(acc.id)}/${action}`, {
-            method: 'POST',
-          });
-        } catch (err) {
-          failures.push(`${acc.label}: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      }
-      if (failures.length > 0) {
-        setError(failures.join('；'));
-      }
-      await onChanged();
-    } finally {
-      setBusy('');
-    }
-  };
-
   return (
     <Card
       id="accounts-section"
@@ -185,28 +101,8 @@ export function AccountsSection({
       className="jk-span2"
       right={
         <div className="jk-actions">
-          <Btn small onClick={onOpenOnboarding}>
-            {t('onboardingOpen')}
-          </Btn>
-          {accounts.length > 0 ? (
-            <>
-              <Btn small disabled={busy !== ''} onClick={() => void handleAll('start')}>
-                {busy === 'start' ? t('busy') : t('accountStartAll')}
-              </Btn>
-              <Btn small disabled={busy !== ''} onClick={() => void handleAll('stop')}>
-                {busy === 'stop' ? t('busy') : t('accountStopAll')}
-              </Btn>
-            </>
-          ) : null}
-          <Btn
-            kind="primary"
-            small
-            onClick={() => {
-              setAddOpen((v) => !v);
-              setError('');
-            }}
-          >
-            {addOpen ? t('cancel') : t('accountAdd')}
+          <Btn kind="primary" small onClick={onOpenOnboarding}>
+            {t('accountAdd')}
           </Btn>
         </div>
       }
@@ -245,65 +141,6 @@ export function AccountsSection({
           })}
         </div>
       )}
-
-      {addOpen ? (
-        <div className="jk-divider jk-form">
-          <Field label={t('accountName')}>
-            <input
-              className="jk-input"
-              type="text"
-              value={newForm.label}
-              placeholder={t('accountNamePlaceholder')}
-              onChange={(e) => setNewForm({ ...newForm, label: e.target.value })}
-            />
-          </Field>
-          <Field label={t('accountKey')} hint={t('accountKeyHint')}>
-            <input
-              className="jk-input"
-              type="password"
-              value={newForm.accountKey}
-              onChange={(e) => setNewForm({ ...newForm, accountKey: e.target.value })}
-            />
-          </Field>
-          <Field label={t('accountPreset')}>
-            <select
-              className="jk-select"
-              value={newForm.presetId}
-              onChange={(e) => setNewForm({ ...newForm, presetId: e.target.value })}
-            >
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.type})
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label={t('accountApiBase')}>
-            <input
-              className="jk-input"
-              type="text"
-              value={newForm.apiBase}
-              onChange={(e) => setNewForm({ ...newForm, apiBase: e.target.value })}
-            />
-          </Field>
-          <Field label={t('llmApiKey')} hint={t('llmApiKeyHint')} wide>
-            <input
-              className="jk-input"
-              type="password"
-              value={newForm.llmApiKey}
-              onChange={(e) => setNewForm({ ...newForm, llmApiKey: e.target.value })}
-            />
-          </Field>
-          <div className="jk-field wide jk-actions">
-            <Btn kind="primary" disabled={busy !== ''} onClick={() => void handleAdd()}>
-              {busy === 'add' ? t('busy') : t('accountAddStart')}
-            </Btn>
-            <Btn disabled={busy !== ''} onClick={() => setAddOpen(false)}>
-              {t('cancel')}
-            </Btn>
-          </div>
-        </div>
-      ) : null}
 
       {current ? (
         <div className="jk-divider jk-form">

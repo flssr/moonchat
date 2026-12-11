@@ -2405,3 +2405,295 @@ body {
 .jk-logs-drawer:focus {
   outline: none;
 }
+
+/* ── S6: focused overview + rail multi-select + batch bar ─────────────────── */
+.jk-overview {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.jk-overview-head {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.jk-overview-title {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jk-overview-title h1 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 650;
+  letter-spacing: 0.1px;
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+
+.jk-config-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jk-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: stretch;
+}
+
+.jk-summary-card {
+  gap: var(--space-2);
+}
+
+.jk-summary-line {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: var(--lh-base);
+  overflow-wrap: anywhere;
+}
+
+.jk-recent-list {
+  display: grid;
+  gap: 2px;
+}
+
+.jk-recent-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--row-h-md);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jk-recent-row:hover {
+  background: var(--bg-hover);
+}
+
+.jk-recent-row:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.jk-recent-key {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+}
+
+.jk-recent-open {
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+.jk-recent-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.jk-rail-account-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.jk-rail-account-row .jk-rail-account {
+  flex: 1;
+  min-width: 0;
+}
+
+.jk-rail-select {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 var(--space-1) 0 var(--space-2);
+  accent-color: var(--accent);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.jk-rail-account-row:hover .jk-rail-select,
+.jk-rail-account-row:focus-within .jk-rail-select,
+.jk-rail-account-row.is-checked .jk-rail-select {
+  opacity: 1;
+}
+
+.jk-rail.is-collapsed .jk-rail-select {
+  display: none;
+}
+
+.jk-batch-dock {
+  position: fixed;
+  left: var(--rail-w);
+  right: 0;
+  bottom: var(--space-4);
+  z-index: var(--z-batch);
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--space-5);
+  pointer-events: none;
+}
+
+.jk-batch-dock.is-rail-collapsed {
+  left: var(--rail-w-compact);
+}
+
+.jk-batch-dock > * {
+  pointer-events: auto;
+  width: 100%;
+  max-width: var(--main-max-w);
+}
+
+.jk-shell-body:has(.jk-batch-dock) .jk-main-inner {
+  padding-bottom: 96px;
+}
+
+.jk-root:has(.jk-batch-dock) .jk-toast-host {
+  bottom: calc(var(--space-4) + 96px);
+}
+
+.jk-batch-wrap {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.jk-batch-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-l2);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popover);
+}
+
+.jk-batch-count {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.jk-batch-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.jk-batch-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.jk-batch-failures {
+  display: grid;
+  gap: var(--space-2);
+  max-height: min(220px, 38vh);
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--state-err-border);
+  border-radius: var(--radius-md);
+  background: var(--state-err-bg);
+}
+
+.jk-batch-failures-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--state-err);
+  font-size: var(--text-sm);
+}
+
+.jk-batch-failures ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jk-batch-failure {
+  border: 1px solid var(--border-l1);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.jk-batch-failure > summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.jk-batch-failure > summary strong {
+  flex: none;
+  color: var(--text-primary);
+}
+
+.jk-batch-failure > summary span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--state-err);
+}
+
+.jk-batch-failure pre {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-code);
+  color: var(--text-code);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1023px) {
+  .jk-overview-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .jk-batch-actions {
+    margin-left: 0;
+  }
+}
