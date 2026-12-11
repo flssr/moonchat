@@ -1,3 +1,5 @@
+import 'dart:math' show pi;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -326,6 +328,130 @@ class MoonAvatar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 品牌加载动画：静止的 logo 图标 + 一圈细弧 + 淡光晕。
+/// 图标本身不转不缩放（64px 位图放大或旋转会糊）；减少动态时只显示静态图标。
+class MoonLogoLoader extends StatefulWidget {
+  const MoonLogoLoader({super.key, this.size = 56});
+
+  /// logo 图标边长；外圈按 1.6 倍收放。
+  final double size;
+
+  @override
+  State<MoonLogoLoader> createState() => _MoonLogoLoaderState();
+}
+
+class _MoonLogoLoaderState extends State<MoonLogoLoader>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _turn = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 减少动态时不空转控制器：既不闪也不占帧。
+    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) {
+      _turn.stop();
+      _turn.value = 0;
+    } else if (!_turn.isAnimating) {
+      _turn.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final MoonPalette p = context.moon;
+    final Widget tile = ClipRRect(
+      borderRadius: BorderRadius.circular(widget.size * 0.22),
+      child: Image.asset(
+        'assets/mondchat-logo.png',
+        width: widget.size,
+        height: widget.size,
+        filterQuality: FilterQuality.high,
+      ),
+    );
+    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) {
+      return tile;
+    }
+    final double box = widget.size * 1.6;
+    return SizedBox(
+      width: box,
+      height: box,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          AnimatedBuilder(
+            animation: _turn,
+            builder: (BuildContext context, Widget? _) => CustomPaint(
+              size: Size.square(box),
+              painter: _LogoLoaderRing(
+                _turn.value,
+                accent: p.accent,
+                line: p.line,
+              ),
+            ),
+          ),
+          tile,
+        ],
+      ),
+    );
+  }
+}
+
+/// 1.4 秒一圈：底环固定，accent 弧转一圈；光晕每圈扩散淡出一次。
+class _LogoLoaderRing extends CustomPainter {
+  const _LogoLoaderRing(this.t, {required this.accent, required this.line});
+
+  final double t;
+  final Color accent;
+  final Color line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset center = size.center(Offset.zero);
+    final double radius = size.width / 2 - 3;
+    final double pulse = Curves.easeOut.transform(t);
+    canvas.drawCircle(
+      center,
+      radius * (0.9 + 0.22 * pulse),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = accent.withValues(alpha: 0.30 * (1 - pulse)),
+    );
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = line,
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      t * 2 * pi,
+      0.22 * 2 * pi,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
+        ..color = accent,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LogoLoaderRing old) =>
+      old.t != t || old.accent != accent || old.line != line;
 }
 
 /// 面板与消息气泡共用的表情图片组件：异步读本地持久化磁盘缓存（`FileImage` 复用 Flutter 内存缓存，
