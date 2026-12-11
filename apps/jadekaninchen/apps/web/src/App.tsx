@@ -9,6 +9,7 @@ import {
 } from './api.js';
 import { AppShell } from './components/AppShell.js';
 import { AccountsSection } from './components/AccountsSection.js';
+import { ActivationChecklist } from './components/ActivationChecklist.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ConnectionDrawer, runConnectionAction } from './components/ConnectionDrawer.js';
 import { ConnectionCard, MoodCard } from './components/ConnectionAndMoodSection.js';
@@ -18,7 +19,7 @@ import { MemoryEditorCard, PersonaEditorCard } from './components/MemoryAndPerso
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { PresetsSection } from './components/PresetsSection.js';
 import { LogsCard, SettingsCard } from './components/SettingsAndLogsSection.js';
-import { Btn, Card, Field, RabbitIcon, type ToastItem } from './components/ui.js';
+import { Btn, Card, Field, type ToastItem } from './components/ui.js';
 import { createTranslator, type LocaleCode } from './locale/index.js';
 import {
   parseViewFromHash,
@@ -43,6 +44,7 @@ import type {
   CostSummary,
   DesktopAppMeta,
   GlobalConfig,
+  HumanError,
   LogEntry,
   MoodResponse,
   PersonasResponse,
@@ -126,6 +128,12 @@ export function App() {
   const [costData, setCostData] = useState<CostSummary | null>(null);
   const [requestedMemoryConv, setRequestedMemoryConv] = useState('');
   const [forceOnboarding, setForceOnboarding] = useState(false);
+  // A failed auto-start is not kept by the daemon runtime map, so memory carries it
+  // to the error banner and the activation checklist until a retry succeeds.
+  const [createdStartError, setCreatedStartError] = useState<{
+    accountId: string;
+    error: HumanError;
+  } | null>(null);
   const [globalError, setGlobalError] = useState('');
   const [commandOpen, setCommandOpen] = useState(false);
   const [connectionDrawerOpen, setConnectionDrawerOpen] = useState(false);
@@ -413,9 +421,15 @@ export function App() {
         currentAccount.runtime.running,
         'restart',
       );
+      setCreatedStartError(null);
       await refreshAll();
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), 'error');
+      const message = err instanceof Error ? err.message : String(err);
+      setCreatedStartError({
+        accountId: currentAccount.id,
+        error: { category: 'connection', title: message.split('\n')[0], suggestion: '', raw: message },
+      });
+      pushToast(message, 'error');
     } finally {
       setRetryBusy(false);
     }
@@ -493,7 +507,11 @@ export function App() {
 
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
   const currentStats = currentAccount?.runtime.stats;
-  const showOnboarding = forceOnboarding;
+  const showOnboarding = forceOnboarding || (status !== null && accounts.length === 0);
+  const pendingStartError =
+    createdStartError && createdStartError.accountId === selectedAccountId
+      ? createdStartError.error
+      : null;
   const loading = status === null && !authNeeded && !globalError;
   const viewLabel: Record<ViewKey, string> = {
     overview: t('navOverview'),
@@ -558,7 +576,10 @@ export function App() {
 
   const humanError = currentAccount?.runtime.humanError ?? null;
   const accountErrorTitle =
-    humanError?.title ?? currentAccount?.runtime.lastError?.split('\n')[0] ?? '';
+    humanError?.title ??
+    pendingStartError?.title ??
+    currentAccount?.runtime.lastError?.split('\n')[0] ??
+    '';
   const banner = globalError
     ? {
         title: t('daemonUnreachable', { message: globalError.split('\n')[0] }),
@@ -571,7 +592,8 @@ export function App() {
     : accountErrorTitle
       ? {
           title: accountErrorTitle,
-          detail: humanError?.raw ?? currentAccount?.runtime.lastError ?? '',
+          detail:
+            humanError?.raw ?? pendingStartError?.raw ?? currentAccount?.runtime.lastError ?? '',
           retrying: retryBusy,
           onDetails: () => setConnectionDrawerOpen(true),
           onLogs: handleOpenLogs,
@@ -624,20 +646,6 @@ export function App() {
       </Card>
     ) : null;
 
-  const emptyAccountsState = (
-    <div className="jk-empty-state">
-      <div className="jk-empty-icon" aria-hidden="true">
-        <RabbitIcon size={34} />
-      </div>
-      <h2>{t('emptyAccountsTitle')}</h2>
-      <p>{t('emptyAccountsDesc')}</p>
-      <Btn kind="primary" onClick={() => setForceOnboarding(true)}>
-        {t('emptyAccountsCta')}
-      </Btn>
-      <p className="jk-note">{t('emptyAccountsHint')}</p>
-    </div>
-  );
-
   const unavailableState = (
     <div className="jk-empty-state" role="alert">
       <div className="jk-empty-icon" aria-hidden="true">
@@ -661,20 +669,35 @@ export function App() {
           defaultWorkspaceRoot={globalConfig?.workspaceRoot ?? ''}
           canDismiss={accounts.length > 0}
           onDismiss={() => setForceOnboarding(false)}
-          onCreated={async (accId, startErr) => {
+          onCreated={async (accId, startError) => {
             setForceOnboarding(false);
-            if (startErr) {
-              pushToast(startErr, 'error');
-            } else {
-              pushToast(t('accountAdded'));
-            }
+            setCreatedStartError(startError ? { accountId: accId, error: startError } : null);
+            setSelectedAccountId(accId);
+            applyView('overview');
+            pushToast(t('accountCreatedConnecting'));
             await refreshAll(accId);
           }}
         />
       ) : null}
 
       {!showOnboarding && status === null ? unavailableState : null}
-      {!showOnboarding && status !== null && accounts.length === 0 ? emptyAccountsState : null}
+
+      {currentAccount && !showOnboarding ? (
+        <ActivationChecklist
+          key={currentAccount.id}
+          t={t}
+          account={currentAccount}
+          conversations={conversations}
+          retrying={retryBusy}
+          startError={pendingStartError}
+          onRetry={() => void handleRetryConnection()}
+          onOpenLogs={handleOpenLogs}
+          onEditConfig={() =>
+            document.getElementById('accounts-section')?.scrollIntoView({ block: 'start' })
+          }
+        />
+      ) : null}
+
       {accounts.length > 0 ? (
         <AccountsSection
           t={t}

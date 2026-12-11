@@ -179,6 +179,7 @@ export function AccountsSection({
 
   return (
     <Card
+      id="accounts-section"
       title={t('accountsTitle')}
       desc={t('accountsDesc')}
       className="jk-span2"

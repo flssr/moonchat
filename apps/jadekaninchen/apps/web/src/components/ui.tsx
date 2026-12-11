@@ -122,6 +122,7 @@ export function Btn({
   type = 'button',
   disabled,
   title,
+  ariaLabel,
   onClick,
   children,
 }: {
@@ -130,6 +131,7 @@ export function Btn({
   type?: 'button' | 'submit';
   disabled?: boolean;
   title?: string;
+  ariaLabel?: string;
   onClick?: () => void;
   children: ReactNode;
 }) {
@@ -137,6 +139,7 @@ export function Btn({
     <button
       type={type}
       title={title}
+      aria-label={ariaLabel}
       disabled={disabled}
       className={cx('jk-btn', kind, small && 'sm')}
       onClick={onClick}

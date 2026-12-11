@@ -77,6 +77,25 @@ function NavIcon({ view }: { view: ViewKey | 'logs' }) {
   }
 }
 
+function SearchIcon() {
+  return (
+    <svg
+      width={13}
+      height={13}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+      aria-hidden="true"
+      className="jk-topbar-command-icon"
+    >
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="M15.5 15.5L20 20" />
+    </svg>
+  );
+}
+
 export function AppShell({
   t,
   locale,
@@ -187,9 +206,11 @@ export function AppShell({
 
         <Btn
           small
-          title={t('commandOpen')}
+          title={`${t('commandOpen')} (${shortcutLabel})`}
+          ariaLabel={t('commandOpen')}
           onClick={onOpenCommandPalette}
         >
+          <SearchIcon />
           <span className="jk-topbar-command-label">{t('commandOpen')}</span>
           <kbd className="jk-kbd">{shortcutLabel}</kbd>
         </Btn>
