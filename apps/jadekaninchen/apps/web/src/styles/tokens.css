@@ -1,52 +1,130 @@
+/* ── Bundled JetBrains Mono (offline woff2 variable font, latin + latin-ext) ── */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-ext-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Optical CJK fallback scaled to harmonize with JetBrains Mono's tall x-height. */
+@font-face {
+  font-family: 'JK CJK';
+  font-style: normal;
+  font-weight: 100 540;
+  src:
+    local('PingFang SC'),
+    local('Hiragino Sans GB'),
+    local('HarmonyOS Sans SC'),
+    local('MiSans'),
+    local('Noto Sans CJK SC'),
+    local('Source Han Sans SC'),
+    local('Microsoft YaHei UI'),
+    local('Microsoft YaHei');
+  size-adjust: 95%;
+}
+
+@font-face {
+  font-family: 'JK CJK';
+  font-style: normal;
+  font-weight: 550 800;
+  src:
+    local('PingFang SC Semibold'),
+    local('PingFang SC Medium'),
+    local('HarmonyOS Sans SC Medium'),
+    local('MiSans Semibold'),
+    local('Noto Sans CJK SC Medium'),
+    local('Microsoft YaHei UI Bold'),
+    local('Microsoft YaHei Bold');
+  size-adjust: 95%;
+}
+
 :root {
   color-scheme: light dark;
 
-  /* ── 1. 颜色（浅色主题） ── */
-  --bg-base: #f6f8fb;         /* 应用底色 / 输入框底色 */
-  --bg-rail: #f0f3f8;         /* 左栏底色，与主栏形成 1 级色差 */
+  /* ── 1. 颜色（浅色：温润石纸中性灰 + 墨色主操作 + 克制矿玉点缀） ── */
+  --bg-base: #f7f7f5;         /* 应用底色 / 表单凹槽底色 */
+  --bg-rail: #f1f1ee;         /* 左栏底色，与主栏形成 1 级克制色差 */
   --bg-surface: #ffffff;      /* 主内容面板 / 卡片 / 顶栏 / 抽屉 */
-  --bg-subtle: #eef2f7;       /* 次级按钮 / 表头 / chip / hover 前底色 */
-  --bg-hover: #e6ecf5;        /* 列表行 hover / 次级按钮 hover */
+  --bg-subtle: #eeeeea;       /* 轻量标签 / 分段轨道 / 表头底色 */
+  --bg-hover: #e6e6e1;        /* 列表行 hover / 次级控件 hover */
+  --bg-active: #deded8;       /* 按下 / 选中微态 */
+  --bg-control: #ffffff;      /* 次级按钮与下拉框表面 */
   --bg-elevated: #ffffff;     /* Popover / CommandPalette / Toast */
-  --bg-code: #0f141c;         /* 仅用于展开后的日志 raw 与代码片段 */
-  --bg-backdrop: rgba(15, 23, 42, 0.28);
+  --bg-code: #141618;         /* 展开后的日志 raw 与代码片段 */
+  --bg-code-hover: rgba(255, 255, 255, 0.1);
+  --bg-backdrop: rgba(15, 16, 18, 0.16);
 
-  --border-l1: rgba(15, 23, 42, 0.09);  /* 面板分隔线、默认卡片 1px 边 */
-  --border-l2: rgba(15, 23, 42, 0.16);  /* 控件边框、次级按钮边 */
-  --border-strong: rgba(15, 23, 42, 0.26);
-  --border-code: rgba(255, 255, 255, 0.24);
+  --border-l1: rgba(20, 21, 23, 0.08);   /* 1px hairline 面板分隔线与卡片边 */
+  --border-l2: rgba(20, 21, 23, 0.145);  /* 控件边框、次级按钮边 */
+  --border-strong: rgba(20, 21, 23, 0.25);
+  --border-code: rgba(255, 255, 255, 0.16);
 
-  --text-primary: #17202e;
-  --text-secondary: #526074;
-  --text-tertiary: #758396;
-  --text-inverse: #ffffff;
-  --text-code: #e2e8f0;
+  --text-primary: #161719;
+  --text-secondary: #53565b;
+  --text-tertiary: #70747a;
+  --text-inverse: #fafaf9;
+  --text-code: #e4e6e9;
 
-  --accent: #4c6ef5;
-  --accent-hover: #3b5bdb;
-  --accent-soft: rgba(76, 110, 245, 0.1);
-  --accent-border: rgba(76, 110, 245, 0.34);
+  /* 主按钮：建筑感墨黑（避免廉价高饱和蓝块） */
+  --primary-bg: #18191b;
+  --primary-hover: #2c2e32;
+  --primary-text: #fafaf9;
+  --switch-knob: #ffffff;
+  --switch-knob-on: #ffffff;
 
-  /* 语义状态（前景 / 软底 / 边框） */
-  --state-live: #15803d;
-  --state-live-bg: rgba(21, 128, 61, 0.11);
-  --state-live-border: rgba(21, 128, 61, 0.28);
+  /* 品牌徽标 */
+  --logo-bg: #18191b;
+  --logo-fg: #e9f2ee;
+  --logo-border: rgba(20, 21, 23, 0.18);
 
-  --state-syncing: #b45309;
-  --state-syncing-bg: rgba(217, 119, 6, 0.12);
-  --state-syncing-border: rgba(217, 119, 6, 0.32);
+  /* 单一克制点缀色：矿玉青（呼应 Jadekaninchen，仅用于焦点、激活指示与进度） */
+  --accent: #1f6b58;
+  --accent-hover: #175747;
+  --accent-soft: rgba(31, 107, 88, 0.085);
+  --accent-border: rgba(31, 107, 88, 0.28);
 
-  --state-ready: #1d4ed8;
-  --state-ready-bg: rgba(37, 99, 235, 0.11);
-  --state-ready-border: rgba(37, 99, 235, 0.28);
+  /* 语义状态（低饱和矿物质色阶，无霓虹刺眼） */
+  --state-live: #1d6f50;
+  --state-live-bg: rgba(29, 111, 80, 0.085);
+  --state-live-border: rgba(29, 111, 80, 0.24);
 
-  --state-connecting: #4f46e5;
-  --state-connecting-bg: rgba(99, 102, 241, 0.11);
-  --state-connecting-border: rgba(99, 102, 241, 0.28);
+  --state-syncing: #9a5b14;
+  --state-syncing-bg: rgba(154, 91, 20, 0.09);
+  --state-syncing-border: rgba(154, 91, 20, 0.25);
 
-  --state-err: #dc2626;
-  --state-err-bg: rgba(220, 38, 38, 0.1);
-  --state-err-border: rgba(220, 38, 38, 0.32);
+  --state-ready: #2d5a82;
+  --state-ready-bg: rgba(45, 90, 130, 0.085);
+  --state-ready-border: rgba(45, 90, 130, 0.24);
+
+  --state-connecting: #5c5396;
+  --state-connecting-bg: rgba(92, 83, 150, 0.085);
+  --state-connecting-border: rgba(92, 83, 150, 0.24);
+
+  --state-err: #b83737;
+  --state-err-bg: rgba(184, 55, 55, 0.08);
+  --state-err-border: rgba(184, 55, 55, 0.25);
+
+  --scrollbar-thumb: rgba(20, 21, 23, 0.16);
+  --scrollbar-thumb-hover: rgba(20, 21, 23, 0.28);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2353565b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   /* ── 2. 间距刻度（4px 基准） ── */
   --space-1: 4px;
@@ -56,22 +134,24 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  /* ── 3. 字体与字号 ── */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
-    'Microsoft YaHei', sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Cascadia Mono', monospace;
+  /* ── 3. 字体与字号（全局 JetBrains Mono + 光学对齐中文回退） ── */
+  --font-sans: 'JetBrains Mono', 'JK CJK', 'PingFang SC', 'Hiragino Sans GB',
+    'HarmonyOS Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    ui-monospace, monospace;
+  --font-mono: 'JetBrains Mono', 'JK CJK', 'PingFang SC', 'Microsoft YaHei UI',
+    'Microsoft YaHei', ui-monospace, monospace;
 
   --text-xs: 11px;            /* 元数据、快捷键提示、时间戳 */
   --text-sm: 12px;            /* 次要文案、字段 label、日志行 */
-  --text-base: 13px;          /* 正文、输入框值、列表主文本 */
-  --text-md: 15px;            /* 区块标题、会话顶栏 key */
-  --text-lg: 20px;            /* 视图标题、引导步骤标题 */
-  --text-xl: 28px;            /* 空状态大标题、首屏数字 */
+  --text-base: 12.5px;        /* 正文、输入框值、列表主文本（适配等宽视宽） */
+  --text-md: 14px;            /* 区块标题、会话顶栏 key */
+  --text-lg: 18px;            /* 视图标题、引导步骤标题 */
+  --text-xl: 24px;            /* 空状态大标题、首屏数字 */
 
-  --lh-tight: 1.3;
-  --lh-base: 1.5;
-  --lh-relaxed: 1.65;
-  --lh-editor: 1.7;
+  --lh-tight: 1.32;
+  --lh-base: 1.56;
+  --lh-relaxed: 1.68;
+  --lh-editor: 1.72;
 
   /* ── 4. 骨架与控件尺寸 ── */
   --topbar-h: 48px;
@@ -94,20 +174,21 @@
   --row-h-conv: 52px;
   --row-h-preset: 56px;
 
-  /* ── 5. 圆角 ── */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  /* ── 5. 圆角（克制几何锐度，去泡泡感） ── */
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 9px;
   --radius-pill: 999px;
 
-  /* ── 6. 阴影（卡片零阴影，仅浮层使用） ── */
+  /* ── 6. 阴影（卡片零阴影；仅浮层与浅色控件微质感） ── */
   --shadow-none: none;
-  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-popover: 0 6px 20px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.08);
-  --shadow-drawer: -8px 0 28px rgba(15, 23, 42, 0.12);
-  --shadow-drawer-bottom: 0 -8px 28px rgba(15, 23, 42, 0.12);
-  --shadow-command: 0 16px 48px rgba(15, 23, 42, 0.2), 0 2px 8px rgba(15, 23, 42, 0.08);
-  --shadow-toast: 0 8px 24px rgba(15, 23, 42, 0.14);
+  --shadow-control: 0 1px 1px rgba(15, 16, 18, 0.04);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-popover: 0 8px 24px rgba(15, 16, 18, 0.1), 0 1px 3px rgba(15, 16, 18, 0.06);
+  --shadow-drawer: -12px 0 32px rgba(15, 16, 18, 0.09);
+  --shadow-drawer-bottom: 0 -10px 28px rgba(15, 16, 18, 0.09);
+  --shadow-command: 0 20px 56px rgba(15, 16, 18, 0.18), 0 2px 8px rgba(15, 16, 18, 0.06);
+  --shadow-toast: 0 10px 28px rgba(15, 16, 18, 0.12);
 
   /* ── 7. 层级 z-index ── */
   --z-topbar: 10;
@@ -120,8 +201,8 @@
   --z-toast: 80;
 
   /* ── 8. 动效时长 ── */
-  --dur-fast: 90ms;
-  --dur-drawer: 120ms;
+  --dur-fast: 110ms;
+  --dur-drawer: 140ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* ── 9. 焦点环 ── */
@@ -131,55 +212,75 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg-base: #0d1117;
-    --bg-rail: #11161f;
-    --bg-surface: #151b23;
-    --bg-subtle: #1c2430;
-    --bg-hover: #232d3c;
-    --bg-elevated: #19212c;
-    --bg-code: #090d12;
-    --bg-backdrop: rgba(0, 0, 0, 0.52);
+    /* ── 深色：纯中性黑曜石 / 石墨灰阶，无蓝灰发浑 ── */
+    --bg-base: #0c0d0e;
+    --bg-rail: #101113;
+    --bg-surface: #141618;
+    --bg-subtle: #1b1d20;
+    --bg-hover: #222529;
+    --bg-active: #2a2e33;
+    --bg-control: #17191c;
+    --bg-elevated: #181a1d;
+    --bg-code: #08090a;
+    --bg-code-hover: rgba(255, 255, 255, 0.09);
+    --bg-backdrop: rgba(0, 0, 0, 0.44);
 
-    --border-l1: rgba(240, 246, 252, 0.1);
-    --border-l2: rgba(240, 246, 252, 0.18);
-    --border-strong: rgba(240, 246, 252, 0.28);
+    --border-l1: rgba(255, 255, 255, 0.075);
+    --border-l2: rgba(255, 255, 255, 0.135);
+    --border-strong: rgba(255, 255, 255, 0.24);
+    --border-code: rgba(255, 255, 255, 0.14);
 
-    --text-primary: #e6edf3;
-    --text-secondary: #9aa7b8;
-    --text-tertiary: #738294;
-    --text-inverse: #ffffff;
-    --text-code: #e2e8f0;
+    --text-primary: #eceeed;
+    --text-secondary: #989ea6;
+    --text-tertiary: #798089;
+    --text-inverse: #0e0f11;
+    --text-code: #e4e6e9;
 
-    --accent: #6c8cff;
-    --accent-hover: #5878f3;
-    --accent-soft: rgba(108, 140, 255, 0.15);
-    --accent-border: rgba(108, 140, 255, 0.38);
+    --primary-bg: #eceeed;
+    --primary-hover: #ffffff;
+    --primary-text: #0e0f11;
+    --switch-knob: #d0d4d9;
+    --switch-knob-on: #0c0d0e;
 
-    --state-live: #4ade80;
-    --state-live-bg: rgba(74, 222, 128, 0.14);
-    --state-live-border: rgba(74, 222, 128, 0.32);
+    --logo-bg: #1e2124;
+    --logo-fg: #75c6ac;
+    --logo-border: rgba(255, 255, 255, 0.12);
 
-    --state-syncing: #fbbf24;
-    --state-syncing-bg: rgba(251, 191, 36, 0.15);
-    --state-syncing-border: rgba(251, 191, 36, 0.34);
+    --accent: #63b89e;
+    --accent-hover: #77c7ae;
+    --accent-soft: rgba(99, 184, 158, 0.12);
+    --accent-border: rgba(99, 184, 158, 0.3);
 
-    --state-ready: #60a5fa;
-    --state-ready-bg: rgba(96, 165, 250, 0.15);
-    --state-ready-border: rgba(96, 165, 250, 0.32);
+    --state-live: #62c29b;
+    --state-live-bg: rgba(98, 194, 155, 0.11);
+    --state-live-border: rgba(98, 194, 155, 0.26);
 
-    --state-connecting: #818cf8;
-    --state-connecting-bg: rgba(129, 140, 248, 0.15);
-    --state-connecting-border: rgba(129, 140, 248, 0.32);
+    --state-syncing: #d9ac59;
+    --state-syncing-bg: rgba(217, 172, 89, 0.12);
+    --state-syncing-border: rgba(217, 172, 89, 0.28);
 
-    --state-err: #f87171;
-    --state-err-bg: rgba(248, 113, 113, 0.15);
-    --state-err-border: rgba(248, 113, 113, 0.34);
+    --state-ready: #73a7d1;
+    --state-ready-bg: rgba(115, 167, 209, 0.11);
+    --state-ready-border: rgba(115, 167, 209, 0.26);
 
-    --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.45);
-    --shadow-drawer: -8px 0 32px rgba(0, 0, 0, 0.48);
-    --shadow-drawer-bottom: 0 -8px 32px rgba(0, 0, 0, 0.48);
-    --shadow-command: 0 20px 56px rgba(0, 0, 0, 0.6);
-    --shadow-toast: 0 10px 28px rgba(0, 0, 0, 0.48);
+    --state-connecting: #9b93d4;
+    --state-connecting-bg: rgba(155, 147, 212, 0.11);
+    --state-connecting-border: rgba(155, 147, 212, 0.26);
+
+    --state-err: #e07272;
+    --state-err-bg: rgba(224, 114, 114, 0.12);
+    --state-err-border: rgba(224, 114, 114, 0.28);
+
+    --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23989ea6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+    --shadow-control: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+    --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    --shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.54);
+    --shadow-drawer-bottom: 0 -10px 32px rgba(0, 0, 0, 0.54);
+    --shadow-command: 0 24px 64px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.52);
   }
 }
 
