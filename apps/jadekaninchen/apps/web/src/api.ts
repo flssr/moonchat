@@ -1,8 +1,15 @@
+import type { DesktopAppMeta, UpdateCheckResult } from './types.js';
+
 declare global {
   interface Window {
     jkDesktop?: {
       invoke?: (action: string, payload?: unknown) => Promise<unknown>;
       request?: (method: string, path: string, body?: unknown) => Promise<unknown>;
+      getAppMeta?: () => Promise<DesktopAppMeta>;
+      setAutoLaunch?: (enabled: boolean) => Promise<{ enabled: boolean }>;
+      checkForUpdates?: () => Promise<UpdateCheckResult>;
+      pickDirectory?: (defaultPath?: string) => Promise<{ canceled: boolean; path: string }>;
+      openExternal?: (url: string) => Promise<void>;
     };
   }
 }
@@ -18,6 +25,42 @@ export class AuthRequiredError extends Error {
 
 export function isElectronBridge(): boolean {
   return typeof window !== 'undefined' && typeof window.jkDesktop?.request === 'function';
+}
+
+export async function getDesktopAppMeta(): Promise<DesktopAppMeta | null> {
+  if (!isElectronBridge() || !window.jkDesktop?.getAppMeta) return null;
+  return window.jkDesktop.getAppMeta();
+}
+
+export async function setDesktopAutoLaunch(enabled: boolean): Promise<{ enabled: boolean }> {
+  if (!window.jkDesktop?.setAutoLaunch) {
+    throw new Error('Auto-launch is only available in the desktop app.');
+  }
+  return window.jkDesktop.setAutoLaunch(enabled);
+}
+
+export async function checkDesktopUpdates(): Promise<UpdateCheckResult> {
+  if (!window.jkDesktop?.checkForUpdates) {
+    throw new Error('Update check is only available in the desktop app.');
+  }
+  return window.jkDesktop.checkForUpdates();
+}
+
+export async function pickDesktopDirectory(
+  defaultPath?: string,
+): Promise<{ canceled: boolean; path: string }> {
+  if (!window.jkDesktop?.pickDirectory) {
+    return { canceled: true, path: '' };
+  }
+  return window.jkDesktop.pickDirectory(defaultPath);
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (window.jkDesktop?.openExternal) {
+    await window.jkDesktop.openExternal(url);
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 export function bootstrapControlToken(): string {

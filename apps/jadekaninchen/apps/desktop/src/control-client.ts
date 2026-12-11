@@ -73,7 +73,7 @@ export class DesktopControlClient {
     });
   }
 
-  async health(): Promise<{ ok: boolean; pid: number }> {
+  async health(): Promise<{ ok: boolean; pid?: number; version?: string }> {
     return this.request('/api/health');
   }
 

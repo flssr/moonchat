@@ -76,14 +76,21 @@ async function main(): Promise<void> {
   }
 
   if (cmd === 'start') {
+    const envControlToken = process.env.JK_CONTROL_TOKEN?.trim() || undefined;
+    const managedByDesktop = Boolean(envControlToken);
+    const omitTokenFromPidFile = process.env.JK_OMIT_PID_TOKEN === '1';
     const daemon = new JadekaninchenDaemon({
       homeDir,
       host: typeof flags.host === 'string' ? flags.host : undefined,
       port: typeof flags.port === 'string' ? Number(flags.port) : undefined,
+      controlToken: envControlToken,
+      omitTokenFromPidFile,
       onLog: (entry) => {
-        console.log(
-          `[${entry.ts}] [${entry.level.toUpperCase()}] [${entry.scope}${entry.accountId ? `:${entry.accountId}` : ''}] ${entry.message}`,
-        );
+        if (!managedByDesktop) {
+          console.log(
+            `[${entry.ts}] [${entry.level.toUpperCase()}] [${entry.scope}${entry.accountId ? `:${entry.accountId}` : ''}] ${entry.message}`,
+          );
+        }
       },
     });
     const detachErrorGuards = installProcessErrorGuards((kind, err) => {
@@ -95,9 +102,21 @@ async function main(): Promise<void> {
       console.error(`[process:${kind}]`, err);
     });
     const addr = await daemon.start();
-    console.log(`Jadekaninchen 已运行：${addr.url}`);
-    console.log(`控制面访问链接（含令牌，请勿分享）：${addr.url}/?token=${addr.token}`);
-    console.log('按 Ctrl+C 停止守护进程。');
+    if (managedByDesktop) {
+      // Structured stdout handshake for Electron desktop main process (never prints token!)
+      process.stdout.write(
+        `JK_DAEMON_READY ${JSON.stringify({
+          host: addr.host,
+          port: addr.port,
+          version: daemon.version,
+          pid: process.pid,
+        })}\n`,
+      );
+    } else {
+      console.log(`Jadekaninchen 守护进程已运行（v${daemon.version}）：${addr.url}`);
+      console.log(`[调试用 Web 面板，请勿分享] ${addr.url}/?token=${addr.token}`);
+      console.log('按 Ctrl+C 停止守护进程。');
+    }
 
     const shutdown = async () => {
       console.log('\n正在优雅停止 Jadekaninchen（清理连接与 ACP 进程树）...');

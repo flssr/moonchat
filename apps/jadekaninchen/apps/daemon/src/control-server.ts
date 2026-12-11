@@ -10,6 +10,7 @@ export interface ControlHttpServerOptions {
   host?: string;
   port?: number;
   controlToken?: string;
+  version?: string;
   webDistDir?: string;
   store: ConfigStore;
   accountManager: AccountManager;
@@ -52,6 +53,7 @@ function safeTokenEquals(a: string, b: string): boolean {
 
 export class ControlHttpServer {
   readonly controlToken: string;
+  readonly version: string;
   private readonly host: string;
   private readonly requestedPort: number;
   private readonly webDistDir?: string;
@@ -69,6 +71,7 @@ export class ControlHttpServer {
       throw new Error(`Control API only allows loopback binding (127.0.0.1 / localhost / ::1), got: ${host}`);
     }
     this.controlToken = options.controlToken?.trim() || randomBytes(24).toString('hex');
+    this.version = options.version?.trim() || '0.0.0';
     this.host = host;
     this.requestedPort = options.port ?? 17890;
     this.webDistDir = options.webDistDir;
@@ -176,7 +179,7 @@ export class ControlHttpServer {
       }
 
       if (method === 'GET' && pathname === '/api/health') {
-        json(200, { ok: true });
+        json(200, { ok: true, pid: process.pid, version: this.version });
         return;
       }
 
@@ -192,6 +195,9 @@ export class ControlHttpServer {
           if (typeof body.language === 'string') patch.language = body.language.trim();
           if (typeof body.defaultApiBase === 'string' && body.defaultApiBase.trim()) {
             patch.defaultApiBase = body.defaultApiBase.trim().replace(/\/+$/, '');
+          }
+          if (typeof body.workspaceRoot === 'string') {
+            patch.workspaceRoot = body.workspaceRoot.trim();
           }
           if (typeof body.debounceMs === 'number' && Number.isFinite(body.debounceMs)) {
             patch.debounceMs = Math.max(0, Math.round(body.debounceMs));
@@ -219,6 +225,7 @@ export class ControlHttpServer {
         json(200, {
           ok: true,
           pid: process.pid,
+          version: this.version,
           homeDir: this.store.homeDir,
           uptimeSec: (Date.now() - this.startedAtMs) / 1000,
           accounts,

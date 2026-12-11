@@ -59,14 +59,21 @@ export function getGlobalPaths(homeDir: string) {
   };
 }
 
-export function getAccountPaths(homeDir: string, accountId: string) {
+export function getAccountPaths(
+  homeDir: string,
+  accountId: string,
+  workspaceRootOverride?: string,
+) {
   const safeId = sanitizeSegment(accountId);
   const accountsRoot = path.join(homeDir, 'accounts');
   const root = resolveInsideDir(accountsRoot, safeId);
   const memoryDir = path.join(root, 'memory');
   const rawDir = path.join(memoryDir, 'raw');
   const conversationsDir = path.join(memoryDir, 'conversations');
-  const workspacesDir = path.join(root, 'workspaces');
+  const customWsRoot = workspaceRootOverride?.trim();
+  const workspacesDir = customWsRoot
+    ? resolveInsideDir(path.resolve(customWsRoot), safeId)
+    : path.join(root, 'workspaces');
   const personasDir = path.join(root, 'personas');
 
   return {

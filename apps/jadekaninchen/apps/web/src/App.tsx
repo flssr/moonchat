@@ -3,6 +3,7 @@ import {
   apiRequest,
   AuthRequiredError,
   bootstrapControlToken,
+  getDesktopAppMeta,
   isElectronBridge,
   setStoredToken,
 } from './api.js';
@@ -27,6 +28,7 @@ import { createTranslator, type LocaleCode } from './locale/index.js';
 import type {
   ConversationItem,
   CostSummary,
+  DesktopAppMeta,
   GlobalConfig,
   LogEntry,
   MoodResponse,
@@ -54,6 +56,7 @@ export function App() {
   const [authError, setAuthError] = useState('');
 
   const [status, setStatus] = useState<StatusResponse | null>(null);
+  const [appMeta, setAppMeta] = useState<DesktopAppMeta | null>(null);
   const [presets, setPresets] = useState<PresetItem[]>([]);
   const [globalConfig, setGlobalConfig] = useState<GlobalConfig | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -80,6 +83,11 @@ export function App() {
 
   useEffect(() => {
     bootstrapControlToken();
+    if (isElectronBridge()) {
+      void getDesktopAppMeta()
+        .then((meta) => setAppMeta(meta))
+        .catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -232,7 +240,9 @@ export function App() {
           <div className="jk-hero-main">
             <div className="jk-hero-top">
               <h1>{t('title')}</h1>
-              {status ? (
+              {isElectronBridge() ? (
+                appMeta ? <span className="jk-note">v{appMeta.version}</span> : null
+              ) : status ? (
                 <span className="jk-note">
                   PID {status.pid} · {Math.floor(status.uptimeSec)}s
                 </span>
@@ -306,6 +316,7 @@ export function App() {
                 t={t}
                 presets={presets}
                 defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
+                defaultWorkspaceRoot={globalConfig?.workspaceRoot ?? ''}
                 canDismiss={accounts.length > 0}
                 onDismiss={() => setForceOnboarding(false)}
                 onCreated={async (accId, startErr) => {
@@ -417,6 +428,8 @@ export function App() {
                 t={t}
                 config={globalConfig}
                 cost={costData}
+                appMeta={appMeta}
+                onAppMetaChange={setAppMeta}
                 onSaved={() => refreshCore()}
               />
               <LogsCard

@@ -418,6 +418,7 @@ export interface GlobalConfig {
   timezone: string;
   language: string;
   defaultApiBase: string;
+  workspaceRoot?: string;
   backlogThresholdMs: number;
   debounceMs: number;
   chunkPauseMs: number;

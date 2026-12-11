@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CompanionService } from '@jadekaninchen/companion';
 import {
   AccountManager,
@@ -21,6 +23,9 @@ export interface DaemonOptions {
   homeDir?: string;
   host?: string;
   port?: number;
+  controlToken?: string;
+  omitTokenFromPidFile?: boolean;
+  version?: string;
   webDistDir?: string;
   autoStartAccounts?: boolean;
   writePidFile?: boolean;
@@ -75,22 +80,36 @@ export function createRuntimeFromPreset(params: {
   });
 }
 
+export function readDaemonPackageVersion(): string {
+  try {
+    const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+    return typeof pkg.version === 'string' && pkg.version.trim() ? pkg.version.trim() : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
 export class JadekaninchenDaemon {
+  readonly version: string;
   readonly store: ConfigStore;
   readonly companion: CompanionService | null;
   readonly accountManager: AccountManager;
   readonly controlServer: ControlHttpServer;
   private readonly writePidFile: boolean;
+  private readonly omitTokenFromPidFile: boolean;
   private readonly autoStartAccounts: boolean;
   private readonly proactiveTickMs: number;
   private proactiveTimer: NodeJS.Timeout | null = null;
   private stopped = false;
 
   constructor(options: DaemonOptions = {}) {
+    this.version = options.version?.trim() || readDaemonPackageVersion();
     this.store = new ConfigStore(options.homeDir);
     const cfg = this.store.getGlobalConfig();
     const globalPaths = getGlobalPaths(this.store.homeDir);
     this.writePidFile = options.writePidFile ?? true;
+    this.omitTokenFromPidFile = options.omitTokenFromPidFile ?? false;
     this.autoStartAccounts = options.autoStartAccounts ?? true;
     this.proactiveTickMs = options.proactiveTickMs ?? 60_000;
 
@@ -130,6 +149,8 @@ export class JadekaninchenDaemon {
     this.controlServer = new ControlHttpServer({
       host: options.host ?? cfg.controlHost,
       port: options.port ?? cfg.controlPort,
+      controlToken: options.controlToken,
+      version: this.version,
       webDistDir: options.webDistDir,
       store: this.store,
       accountManager: this.accountManager,
@@ -204,18 +225,18 @@ export class JadekaninchenDaemon {
     const addr = await this.controlServer.start();
     if (this.writePidFile) {
       const pidFile = getGlobalPaths(this.store.homeDir).pidFile;
-      writeJsonAtomic(
-        pidFile,
-        {
-          pid: process.pid,
-          host: addr.host,
-          port: addr.port,
-          token: addr.token,
-          scriptMarker: 'jadekaninchen',
-          startedAt: new Date().toISOString(),
-        },
-        0o600,
-      );
+      const pidPayload: Record<string, unknown> = {
+        pid: process.pid,
+        host: addr.host,
+        port: addr.port,
+        version: this.version,
+        scriptMarker: 'jadekaninchen',
+        startedAt: new Date().toISOString(),
+      };
+      if (!this.omitTokenFromPidFile) {
+        pidPayload.token = addr.token;
+      }
+      writeJsonAtomic(pidFile, pidPayload, 0o600);
     }
 
     this.accountManager.log({

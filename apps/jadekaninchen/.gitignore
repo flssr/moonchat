@@ -12,3 +12,7 @@ secrets.json
 *.log
 *.pid
 .jadekaninchen-test-*
+release/
+dist_electron/
+staged-resources/
+*.exe

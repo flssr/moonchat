@@ -181,6 +181,7 @@ export class AccountManager {
     const coordinator = new ConversationCoordinator({
       accountId,
       homeDir: this.store.homeDir,
+      workspaceRoot: globalCfg.workspaceRoot,
       transport,
       runtime,
       companion: this.companion,

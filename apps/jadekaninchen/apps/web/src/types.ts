@@ -63,6 +63,7 @@ export interface AccountItem {
 export interface StatusResponse {
   ok: boolean;
   pid: number;
+  version?: string;
   homeDir: string;
   uptimeSec: number;
   accounts: AccountItem[];
@@ -208,10 +209,41 @@ export interface GlobalConfig {
   timezone: string;
   language: string;
   defaultApiBase: string;
+  workspaceRoot?: string;
   backlogThresholdMs: number;
   debounceMs: number;
   chunkPauseMs: number;
 }
+
+export interface DesktopAppMeta {
+  version: string;
+  autoLaunch: boolean;
+  autoLaunchSupported: boolean;
+  packaged: boolean;
+  protocol?: string;
+}
+
+export type UpdateCheckResult =
+  | {
+      status: 'up-to-date';
+      currentVersion: string;
+      latestVersion: string;
+      checkedAt: string;
+    }
+  | {
+      status: 'available';
+      currentVersion: string;
+      latestVersion: string;
+      downloadUrl: string;
+      releaseNotes?: string;
+      checkedAt: string;
+    }
+  | {
+      status: 'error';
+      currentVersion: string;
+      message: string;
+      checkedAt: string;
+    };
 
 export interface LogEntry {
   ts: string;

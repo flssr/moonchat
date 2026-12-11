@@ -22,9 +22,14 @@ export function resolveWsProtoPath(): string {
     return resolved;
   }
 
-  // Walk upward from this module to find the real repository ws.proto.
+  // Walk upward from this module to find either a packaged `proto/ws.proto`
+  // or the repository `backend/mondchat-common/src/main/proto/ws.proto`.
   let dir = path.dirname(fileURLToPath(import.meta.url));
   for (let depth = 0; depth < 10; depth += 1) {
+    const packagedCandidate = path.join(dir, 'proto', 'ws.proto');
+    if (fs.existsSync(packagedCandidate)) {
+      return packagedCandidate;
+    }
     const candidate = path.join(
       dir,
       'backend',

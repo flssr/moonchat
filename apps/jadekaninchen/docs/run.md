@@ -1,58 +1,45 @@
-# Jadekaninchen 运行与配置指南
+# Jadekaninchen 使用与运行指南
 
-Jadekaninchen 是脱离 DSH 与 OneBot 12 跳板的 MondChat 独立常驻 Agent 宿主。采用四层解耦架构（L1 Transport / L2 Orchestration / L3 Companion / L4 Runtime），以 Headless 守护进程为核心，提供 `127.0.0.1` 本机控制面 API、极简 Web 面板与 `jk` CLI。
+Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用，内置完整运行环境（用户机器**不需要安装 Node.js**，也**不需要打开浏览器或敲命令行**）。
 
-## 1. 环境要求与安装
+## 1. 快速开始（推荐唯一主路径：安装并双击桌面 App）
 
-- Node.js `>= 22.0.0`
-- pnpm `>= 9`（或 `npx pnpm@9`）
+### 安装或解压
 
-```bash
-cd apps/jadekaninchen
-pnpm install
-pnpm test
-pnpm run selftest
-```
+- **方式一（安装版）**：运行 Windows 安装包 `Jadekaninchen Setup <version>.exe`，按向导完成安装后，从桌面快捷方式或开始菜单打开 **Jadekaninchen**。
+- **方式二（免安装绿色版）**：解压 `win-unpacked` 目录，直接双击 `Jadekaninchen.exe`（或 `Start Jadekaninchen.cmd`）。
 
-## 2. 快速启动
+### 首次启动 5 步引导
 
-### 方式 A：CLI + 本机 Web 面板（推荐）
+双击应用后，桌面端会自动启动内置后台服务并直接呈现主界面（若重复双击会聚焦已有窗口，不会多开实例）。首次运行时自动进入 5 步引导：
 
-```bash
-# 1. 启动守护进程（默认监听 http://127.0.0.1:17890）
-node apps/daemon/dist/cli.js start
-# 或 pnpm run jk -- start
-```
+1. **填入账号密钥**：给 Agent 起个名字，粘贴在 MondChat「账号 → 创建 agent」获取的一次性 `account_key`（仅写入本机 `0600 secrets.json`，界面永不回显）。
+2. **选择工作方式**：二选一：
+   - **ACP（外部 CLI Agent）**：接入本机 OpenCode / Gemini CLI 等 ACP 工具，适合完整工具链与编码协作。
+   - **Direct-LLM（内置轻量直连）**：无需安装外部 CLI，直接通过 OpenAI 兼容 HTTP API 对话。
+3. **选择工作区目录**（可选）：为 ACP 会话指定工作区根目录（留空则使用应用自动管理的隔离目录）。
+4. **选择预设**：挑选内置预设（`opencode-acp`、`gemini-acp`、`direct-llm`）或自定义预设；Direct-LLM 模式可在此填入模型 API Key。
+5. **确认并启动**：点击「创建并启动」，在主界面观察连接状态流转 `CONNECTING → READY → SYNCING → LIVE`，到达 `LIVE` 后即可在 MondChat 自动收发消息。
 
-打开 `jk start` 终端打印的带令牌链接（`http://127.0.0.1:17890/?token=...`，面板会自动存入 `sessionStorage` 并从地址栏移除），或访问 `http://127.0.0.1:17890` 后粘贴 `$JADEKANINCHEN_HOME/daemon.pid` 中的 `token` 解锁控制面。首次启动会展示 3 步引导：
-1. 填入 MondChat 归属者建号时获取的一次性 `account_key`（只写不回显，落盘到账号隔离目录的 `secrets.json`）。
-2. 选择 Agent 预设（内置 `opencode-acp`、`gemini-acp`、`direct-llm`）。注意：为防止宿主环境变量中的第三方 API Key 意外泄漏，ACP 子进程采用环境变量白名单，对应 CLI 所需的 API Key 请显式写入该预设的 `env` 字段。
-3. 点击「创建并启动」，观察状态流转 `CONNECTING → READY → SYNCING → LIVE`。
+### 日常运行与退出
 
-### 方式 B：纯 CLI 配置与管理
+- **关窗后台常驻**：首次关闭主窗口时会弹出一次「仍在后台运行」确认提示，同意后最小化到系统托盘并记住选择（写入 `$JADEKANINCHEN_HOME/background-close-confirmed`），后续关闭窗口直接收入托盘。
+- **托盘菜单**：右键系统托盘图标仅保留清晰两项：
+  - **打开主界面**：恢复并聚焦主窗口。
+  - **退出（停止托管守护进程）**：优雅停止所有账号连接与后台服务，并彻底清理整棵进程树（不留孤儿进程）。
+- **开机自启与更新检查**：在「应用设置」卡片中可一键开关**开机自动启动**，也可点击**检查更新**查询 GitHub Releases `latest.json`（仅检查并提示下载链接，不做静默自动升级）。
 
-```bash
-# 添加账号（account_key 写入隔离目录 0600 secrets.json）
-pnpm run jk -- account add --label "小兔助手" --key "<account_key>" --preset opencode-acp
+## 2. 内置预设说明
 
-# 添加自定义 ACP 预设
-pnpm run jk -- preset add --id my-acp --name "Custom ACP" --type acp --command opencode --args "acp"
-
-# 查看状态、日志、停止守护进程
-pnpm run jk -- status
-pnpm run jk -- logs --limit 50
-pnpm run jk -- stop
-```
-
-## 3. 内置预设示例
-
-预设示例位于 `apps/jadekaninchen/presets/`，守护进程首次初始化时会自动写入 `$JADEKANINCHEN_HOME/presets.json`：
+应用首次初始化会自动写入内置预设到 `$JADEKANINCHEN_HOME/presets.json`：
 
 - `opencode-acp`：`opencode acp`（开源原生 ACP，支持 DeepSeek / OpenAI / Anthropic / Gemini / Ollama BYOK）
 - `gemini-acp`：`gemini --experimental-acp`（官方第一方 ACP；请配置 `GEMINI_API_KEY`，勿使用消费者 OAuth）
-- `direct-llm`：轻量 OpenAI 兼容 HTTP 直连（支持无 ACP 场景，并供 Phase 1 后台能力复用）
+- `direct-llm`：轻量 OpenAI 兼容 HTTP 直连（无需外部 CLI，并供记忆压缩等后台能力复用）
 
-## 4. 数据目录布局（`$JADEKANINCHEN_HOME`）
+> 安全提示：为防止宿主环境变量中的第三方密钥泄漏，ACP 子进程采用环境变量白名单，对应 CLI 所需的变量名需在预设的 `passEnv` 或 `env` 中显式声明。
+
+## 3. 数据目录与崩溃诊断（`$JADEKANINCHEN_HOME`）
 
 默认根目录：
 - Windows：`%APPDATA%\Jadekaninchen\`
@@ -61,42 +48,78 @@ pnpm run jk -- stop
 
 ```text
 $JADEKANINCHEN_HOME/
-├─ config.json                     # 全局默认配置（端口、时区、防抖与分条停顿、积压阈值）
+├─ config.json                     # 应用级默认配置（时区、工作区根目录、防抖与分条停顿、积压阈值）
 ├─ accounts.json                   # 多账号配置清单（不含任何密钥）
 ├─ presets.json                    # Agent 预设清单（ACP / Direct-LLM）
-├─ daemon.pid                      # [0600] 运行时 PID、控制面端口与 256-bit 访问令牌
-├─ daemon.log                      # 守护进程日志
+├─ background-close-confirmed      # 首次关窗最小化到托盘的确认标记
+├─ daemon.log                      # 后台服务运行日志
+├─ logs/crash-*.log                # 异常退出或启动失败时的结构化崩溃诊断日志
 └─ accounts/<accountId>/           # 按账号分目录隔离
    ├─ secrets.json                 # [0600] 仅存 account_key 与可选 llmApiKey，永不进日志与 API
-   ├─ sync-cursors.json            # L1 每会话同步游标与 __meta.lastOnlineAt
-   ├─ mood.json                    # Phase 1 心情标量、toneTag、reason 与最近 20 条历史
-   ├─ proactive-state.json         # Phase 1 主动话题配额、unansweredStreak、silentStreak 与提醒
-   ├─ cost-usage.json              # Phase 1 CostGuard 按本地日期统计的后台 LLM 调用与费用
-   ├─ personas/<personaId>.md      # Phase 1 人格卡 Markdown（与心情解耦）
+   ├─ sync-cursors.json            # 每会话同步游标与上次在线时间
+   ├─ mood.json                    # 心情分值、语气标签与最近 20 条历史
+   ├─ proactive-state.json         # 主动话题配额与提醒状态
+   ├─ cost-usage.json              # CostGuard 按日统计的后台 LLM 调用与费用
+   ├─ personas/<personaId>.md      # 人格卡 Markdown
    ├─ memory/
-   │  ├─ index.sqlite              # Phase 1 SQLite FTS5 派生可重建索引
-   │  ├─ self/MEMORY.md            # 账号公开自我设定（人工维护、跨会话只读）
-   │  ├─ raw/<convKey>.jsonl       # 原话只追加日志（自动按 30 天保留清理，保留最近 12 条）
+   │  ├─ index.sqlite              # SQLite FTS5 派生可重建索引
+   │  ├─ self/MEMORY.md            # 账号公开自我设定
+   │  ├─ raw/<convKey>.jsonl       # 原话只追加日志（30 天保留清理）
    │  └─ conversations/<convKey>/  # 单会话 summary.md / MEMORY.md / archive.md / topics/*.md
-   └─ workspaces/<convKey>/        # ACP 独立工作目录 cwd，仅含该会话的 AGENTS.md（上下文隔离；OS 级强隔离请配合专用系统用户/容器）
+   └─ workspaces/<convKey>/        # 默认 ACP 独立工作目录 cwd（如设置了 workspaceRoot 则位于其下）
 ```
 
-## 5. 常见错误提示说明
+若后台服务启动失败或运行中意外退出，应用会弹出错误恢复窗（提供「重试」「复制诊断信息」「查看日志」「退出」），同时把包含版本、Electron/Node 版本、平台、locale、PID 与阶段信息的诊断日志写入 `logs/crash-*.log`。
 
-控制面与 Web 面板会对错误进行分类人话化提示：
-- `connection`：无法连接 MondChat API 或 Dispatch WS（守护进程自动指数退避重连）。
+## 4. 常见错误分类提示
+
+- `connection`：无法连接 MondChat API 或 Dispatch WS（后台自动指数退避重连）。
 - `auth`：`account_key` 无效、凭据过期或账号已被冻结（`401` / `403 account_frozen`，不盲目重连）。
 - `rate_limit`：触发 Biz `429` 限流（按 `Retry-After` 退避，并冻结低优出站）。
 - `acp`：ACP 进程找不到可执行文件、异常退出或超过 45s 空闲 / 180s 总时长（已杀整棵进程树，**严格不自动重试**）。
 
-## 6. 真实 MondChat 账号冒烟补测
+---
 
-自动化测试与 `selftest` 使用内建 Mock MondChat（真 `ws.proto` + 假 Dispatch/Biz）+ Mock ACP Agent，无需外网密钥即可全绿运行。若需使用真实账号冒烟验证：
+## 5. 高级 / 调试用（非必需入口：源码开发、CLI 与内部 Web 面板）
+
+> **普通用户完全不需要本节内容**。桌面 App 已经是唯一推荐入口；CLI 与浏览器 Web 面板仅用于开发调试、CI 测试或无桌面环境的 Linux 服务器 / NAS 托管。
+
+### 从源码构建与打包
+
+前置依赖：Node.js `>= 22.0.0`、pnpm `>= 9`。
+
+```bash
+cd apps/jadekaninchen
+pnpm install
+pnpm run build
+pnpm test
+pnpm run selftest
+
+# 打包 Windows NSIS 安装包与 win-unpacked 绿色目录（产物在 apps/jadekaninchen/release/）
+pnpm run package:win
+```
+
+### Headless CLI 与内部 Web 调试面板
+
+仅在无桌面服务器或开发排障时使用：
+
+```bash
+# 启动无头守护进程（默认监听 127.0.0.1:17890，并在终端输出带令牌的内部调试链接）
+pnpm run jk -- start
+
+# 添加账号 / 查看状态 / 查看日志 / 停止
+pnpm run jk -- account add --label "小兔助手" --key "<account_key>" --preset opencode-acp
+pnpm run jk -- status
+pnpm run jk -- logs --limit 50
+pnpm run jk -- stop
+```
+
+### 真实 MondChat 账号冒烟补测
+
+自动化测试与 `selftest` 使用内建 Mock MondChat（真 `ws.proto` + 假 Dispatch/Biz）+ Mock ACP Agent，无需外网密钥即可全绿运行。若需针对真实账号冒烟验证，可使用桌面 App 新建测试账号，或在隔离目录通过 CLI 验证：
 
 ```bash
 export JADEKANINCHEN_HOME=/tmp/jk-smoke
 pnpm run jk -- account add --label "SmokeBot" --key "$MONDCHAT_ACCOUNT_KEY" --preset opencode-acp --api-base "https://api.mondchat.com"
 pnpm run jk -- start
 ```
-
-用归属者客户端向该 Agent 发一条私聊，确认日志出现 `LIVE`、对端看到输入态并收到回复，同时检查 `$JADEKANINCHEN_HOME/accounts/*/sync-cursors.json` 游标已推进。

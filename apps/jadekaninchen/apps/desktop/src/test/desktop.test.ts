@@ -4,12 +4,28 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import {
+  acquireSingleInstance,
+  BACKGROUND_CLOSE_MARKER_FILE,
+  focusMainWindow,
+  handleWindowCloseToTray,
+  resolveProtocolStaticFile,
+  startDaemonWithRecovery,
+  TRAY_MENU_LABELS,
+} from '../app-lifecycle.js';
 import { DesktopControlClient } from '../control-client.js';
-import { buildDaemonSpawnEnv } from '../daemon-launcher.js';
+import {
+  buildDaemonSpawnEnv,
+  DaemonLauncher,
+  DaemonVersionMismatchError,
+  verifyVersionLockstep,
+} from '../daemon-launcher.js';
+import { writeCrashDiagnosticLog } from '../diagnostics.js';
+import { checkForUpdates, compareSemver } from '../updater.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
-describe('Phase 2: Electron Thin Shell Isolation & Control API Contract', () => {
+describe('Phase 2: Electron Desktop Shell Isolation, Lifecycle & Control API Contract', () => {
   it('isolates Electron dependency strictly inside apps/desktop and keeps headless packages Electron-free', () => {
     const headlessPackages = [
       path.join(REPO_ROOT, 'package.json'),
@@ -34,7 +50,7 @@ describe('Phase 2: Electron Thin Shell Isolation & Control API Contract', () => 
     assert.ok(desktopPkg.devDependencies?.electron, 'apps/desktop must declare electron');
   });
 
-  it('#6/#7/#9 enforces CJS preload under sandbox, launch error dialog, ELECTRON_RUN_AS_NODE=1, and loopback-only client', () => {
+  it('#6/#7/#9 enforces CJS preload under sandbox, launch error dialog, ELECTRON_RUN_AS_NODE=1, jk-app protocol, and loopback-only client', () => {
     assert.throws(
       () => new DesktopControlClient({ baseUrl: 'http://192.168.1.50:17890' }),
       /loopback/i,
@@ -49,21 +65,332 @@ describe('Phase 2: Electron Thin Shell Isolation & Control API Contract', () => 
     assert.ok(preloadCjs.includes('require("electron")'), 'preload.cjs must use CommonJS require("electron")');
     assert.equal(/^\s*import\s+/m.test(preloadCjs), false, 'preload.cjs must not contain ESM import');
 
-    // #6 & #7: Verify secure BrowserWindow flags, preload.cjs reference, and startup error dialog
+    // #6 & #7: Verify secure BrowserWindow flags, preload.cjs reference, jk-app:// protocol, tray labels, and startup error dialog
     const mainSrc = fs.readFileSync(path.join(REPO_ROOT, 'apps/desktop/src/main.ts'), 'utf8');
     assert.ok(mainSrc.includes('./preload.cjs'));
     assert.ok(mainSrc.includes('contextIsolation: true'));
     assert.ok(mainSrc.includes('nodeIntegration: false'));
     assert.ok(mainSrc.includes('sandbox: true'));
     assert.ok(mainSrc.includes('dialog.showErrorBox'));
+    assert.ok(mainSrc.includes('dialog.showMessageBox'));
     assert.ok(mainSrc.includes('app.exit(1)'));
+    assert.ok(mainSrc.includes('jk-app'));
+    assert.ok(mainSrc.includes('acquireSingleInstance'));
+    assert.equal(TRAY_MENU_LABELS.OPEN_MAIN, '打开主界面');
+    assert.equal(TRAY_MENU_LABELS.QUIT_AND_STOP, '退出（停止托管守护进程）');
 
-    // #9: Daemon launcher sets ELECTRON_RUN_AS_NODE=1 so Electron spawns Node instead of a 2nd Electron GUI
-    const env = buildDaemonSpawnEnv({ PATH: '/usr/bin' });
+    // #9: Daemon launcher sets ELECTRON_RUN_AS_NODE=1 and passes ephemeral token via env
+    const env = buildDaemonSpawnEnv(
+      { PATH: '/usr/bin' },
+      { controlToken: 'ephemeral_tok', omitTokenFromPidFile: true },
+    );
     assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
+    assert.equal(env.JK_CONTROL_TOKEN, 'ephemeral_tok');
+    assert.equal(env.JK_OMIT_PID_TOKEN, '1');
   });
 
-  it('consumes live headless JadekaninchenDaemon Control API end-to-end (accounts, mood, memory edit + FTS5 recall, cost, logs)', async () => {
+  it('enforces single-instance lock: second instance quits immediately; primary focuses existing window on second-instance', () => {
+    // 1. Secondary instance (lock denied) -> quits immediately, never registers listener
+    let quitCalled = 0;
+    let secondInstanceHandlers = 0;
+    const secondaryOk = acquireSingleInstance(
+      {
+        requestSingleInstanceLock: () => false,
+        quit: () => {
+          quitCalled += 1;
+        },
+        on: () => {
+          secondInstanceHandlers += 1;
+        },
+      },
+      () => {
+        throw new Error('Should not be invoked on secondary instance');
+      },
+    );
+    assert.equal(secondaryOk, false);
+    assert.equal(quitCalled, 1);
+    assert.equal(secondInstanceHandlers, 0);
+
+    // 2. Primary instance (lock acquired) -> focuses & restores minimized window on second-instance
+    let capturedListener: (() => void) | null = null;
+    const actions: string[] = [];
+    const fakeWindow = {
+      isMinimized: () => true,
+      restore: () => actions.push('restore'),
+      show: () => actions.push('show'),
+      focus: () => actions.push('focus'),
+    };
+    const primaryOk = acquireSingleInstance(
+      {
+        requestSingleInstanceLock: () => true,
+        quit: () => {
+          throw new Error('Primary instance must not quit');
+        },
+        on: (_evt, listener) => {
+          capturedListener = listener;
+        },
+      },
+      () => focusMainWindow(fakeWindow),
+    );
+    assert.equal(primaryOk, true);
+    assert.ok(capturedListener);
+    (capturedListener as () => void)();
+    assert.deepEqual(actions, ['restore', 'show', 'focus']);
+  });
+
+  it('handles daemon startup failure: records crash diagnostic log, supports copy-diag/open-log/retry, and exits cleanly with code 1 on quit', async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p2-fail-'));
+    try {
+      // Scenario A: Failure -> copy diagnostics -> open log -> quit (exit 1)
+      const choices: Array<'copy-diag' | 'open-log' | 'quit'> = ['copy-diag', 'open-log', 'quit'];
+      let stopCalls = 0;
+      const copied: string[] = [];
+      const opened: string[] = [];
+      let exitCode: number | null = null;
+      let crashLogPath = '';
+
+      const resQuit = await startDaemonWithRecovery({
+        ensureRunning: async () => {
+          throw new Error('simulated daemon boot failure');
+        },
+        stopIfOwned: async () => {
+          stopCalls += 1;
+        },
+        logFilePath: path.join(tmpHome, 'daemon.log'),
+        dataDir: tmpHome,
+        recordCrashDiagnostic: (err) => {
+          const diag = writeCrashDiagnosticLog({
+            homeDir: tmpHome,
+            appVersion: '0.1.0',
+            electronVersion: '35.7.5',
+            nodeVersion: process.versions.node,
+            platform: `${process.platform}-${process.arch}`,
+            locale: 'zh-CN',
+            shellPid: process.pid,
+            phase: 'daemon-start',
+            detail: err instanceof Error ? err.message : String(err),
+          });
+          crashLogPath = diag.filePath;
+          return diag;
+        },
+        showFailureDialog: async () => choices.shift() ?? 'quit',
+        copyToClipboard: (text) => copied.push(text),
+        openPath: async (p) => {
+          opened.push(p);
+        },
+        exit: (code) => {
+          exitCode = code;
+        },
+      });
+
+      assert.equal(resQuit, null);
+      assert.equal(stopCalls, 1);
+      assert.equal(exitCode, 1);
+      assert.equal(copied.length, 1);
+      assert.ok(copied[0].includes('appVersion: 0.1.0'));
+      assert.ok(copied[0].includes('phase: daemon-start'));
+      assert.ok(copied[0].includes('simulated daemon boot failure'));
+      assert.ok(fs.existsSync(crashLogPath), 'Crash diagnostic file must exist under logs/crash-*.log');
+      assert.equal(opened[0], crashLogPath);
+
+      // Scenario B: Failure on 1st attempt -> user clicks retry -> succeeds on 2nd attempt
+      let attempts = 0;
+      const resRetry = await startDaemonWithRecovery({
+        ensureRunning: async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error('transient port error');
+          return { ok: true };
+        },
+        stopIfOwned: async () => {},
+        logFilePath: path.join(tmpHome, 'daemon.log'),
+        dataDir: tmpHome,
+        showFailureDialog: async () => 'retry',
+        openPath: async () => {},
+        exit: () => {
+          throw new Error('Should not exit when retry succeeds');
+        },
+      });
+      assert.deepEqual(resRetry, { ok: true });
+      assert.equal(attempts, 2);
+    } finally {
+      fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    }
+  });
+
+  it('asks once before minimizing to tray and persists background-close-confirmed marker', async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p2-close-'));
+    try {
+      let promptCount = 0;
+      let hideCount = 0;
+      let quitCount = 0;
+
+      // 1. First close -> asks once, writes marker, hides
+      const first = await handleWindowCloseToTray({
+        isQuitting: false,
+        homeDir: tmpHome,
+        confirmBackgroundClose: async () => {
+          promptCount += 1;
+          return 'minimize';
+        },
+        hideWindow: () => {
+          hideCount += 1;
+        },
+        quitApp: () => {
+          quitCount += 1;
+        },
+      });
+      assert.equal(first, 'hidden');
+      assert.equal(promptCount, 1);
+      assert.equal(hideCount, 1);
+      assert.equal(quitCount, 0);
+      assert.ok(fs.existsSync(path.join(tmpHome, BACKGROUND_CLOSE_MARKER_FILE)));
+
+      // 2. Second close -> marker already exists -> hides silently without asking again
+      const second = await handleWindowCloseToTray({
+        isQuitting: false,
+        homeDir: tmpHome,
+        confirmBackgroundClose: async () => {
+          promptCount += 1;
+          return 'minimize';
+        },
+        hideWindow: () => {
+          hideCount += 1;
+        },
+        quitApp: () => {
+          quitCount += 1;
+        },
+      });
+      assert.equal(second, 'hidden');
+      assert.equal(promptCount, 1);
+      assert.equal(hideCount, 2);
+
+      // 3. When user chooses quit on first close (fresh dir) -> quits without writing marker
+      const tmpHome2 = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p2-close-quit-'));
+      try {
+        const third = await handleWindowCloseToTray({
+          isQuitting: false,
+          homeDir: tmpHome2,
+          confirmBackgroundClose: async () => 'quit',
+          hideWindow: () => {
+            throw new Error('Should not hide when user chose quit');
+          },
+          quitApp: () => {
+            quitCount += 1;
+          },
+        });
+        assert.equal(third, 'quit');
+        assert.equal(quitCount, 1);
+        assert.equal(fs.existsSync(path.join(tmpHome2, BACKGROUND_CLOSE_MARKER_FILE)), false);
+      } finally {
+        fs.rmSync(tmpHome2, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+      }
+    } finally {
+      fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    }
+  });
+
+  it('enforces exact version lockstep across workspace packages and spawns daemon on random ephemeral port with memory-only token', async () => {
+    const rootPkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+      version: string;
+    };
+    for (const rel of [
+      'apps/daemon/package.json',
+      'apps/desktop/package.json',
+      'apps/web/package.json',
+      'packages/core/package.json',
+      'packages/companion/package.json',
+      'packages/runtime-acp/package.json',
+      'packages/runtime-direct-llm/package.json',
+    ]) {
+      const p = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8')) as { version: string };
+      assert.equal(p.version, rootPkg.version, `Version lockstep mismatch in ${rel}`);
+    }
+
+    assert.doesNotThrow(() => verifyVersionLockstep('0.1.0', '0.1.0'));
+    assert.throws(
+      () => verifyVersionLockstep('0.1.0', '0.0.9'),
+      (err) => err instanceof DaemonVersionMismatchError && err.phase === 'version-lockstep',
+    );
+
+    // Spawn real daemon via DaemonLauncher using port=0 (ephemeral random port) + memory-only token
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p2-ephemeral-'));
+    const launcher = new DaemonLauncher({
+      homeDir: tmpHome,
+      port: 0,
+      expectedVersion: rootPkg.version,
+      nodeExecPath: process.execPath,
+    });
+    try {
+      const started = await launcher.ensureRunning();
+      assert.equal(started.spawnedByDesktop, true);
+      assert.equal(started.daemonVersion, rootPkg.version);
+      const boundPort = Number(new URL(started.controlUrl).port);
+      assert.ok(boundPort > 0 && boundPort !== 17890, `Expected ephemeral random port, got ${boundPort}`);
+
+      // Token MUST NOT be written to daemon.pid when managed by Desktop
+      const pidFile = path.join(tmpHome, 'daemon.pid');
+      assert.ok(fs.existsSync(pidFile));
+      const pidInfo = JSON.parse(fs.readFileSync(pidFile, 'utf8')) as { token?: string; version?: string };
+      assert.equal(pidInfo.token, undefined, 'Managed desktop daemon must not write control token to daemon.pid');
+      assert.equal(pidInfo.version, rootPkg.version);
+
+      // Authenticated status call works via main-process DesktopControlClient
+      const status = await started.client.getStatus();
+      assert.equal(status.ok, true);
+      assert.equal(status.version, rootPkg.version);
+    } finally {
+      await launcher.stopIfOwned();
+      fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    }
+  });
+
+  it('checks lightweight GitHub Releases latest.json updates and resolves jk-app:// static files safely', async () => {
+    assert.equal(compareSemver('0.2.0', '0.1.9'), 1);
+    assert.equal(compareSemver('0.1.0', '0.1.0'), 0);
+    assert.equal(compareSemver('0.1.0', '0.1.1'), -1);
+
+    const upToDate = await checkForUpdates({
+      currentVersion: '0.1.0',
+      feedUrl: 'https://example.test/latest.json',
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ version: '0.1.0', url: 'https://example.test/dl' }), {
+          status: 200,
+        }),
+    });
+    assert.equal(upToDate.status, 'up-to-date');
+
+    const available = await checkForUpdates({
+      currentVersion: '0.1.0',
+      feedUrl: 'https://example.test/latest.json',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ version: '0.2.0', url: 'https://github.com/flssr/moonchat/releases' }),
+          { status: 200 },
+        ),
+    });
+    assert.equal(available.status, 'available');
+    if (available.status === 'available') {
+      assert.equal(available.latestVersion, '0.2.0');
+    }
+
+    const failed = await checkForUpdates({
+      currentVersion: '0.1.0',
+      feedUrl: 'https://example.test/latest.json',
+      fetchImpl: async () => new Response('Not Found', { status: 404 }),
+    });
+    assert.equal(failed.status, 'error');
+
+    // jk-app:// static resolver blocks path traversal and falls back SPA routes to index.html
+    const webDist = path.join(REPO_ROOT, 'apps/web/dist');
+    assert.equal(resolveProtocolStaticFile(webDist, '/../../etc/passwd'), null);
+    assert.equal(resolveProtocolStaticFile(webDist, '/assets/nonexistent.js'), null);
+    const rootFile = resolveProtocolStaticFile(webDist, '/');
+    assert.ok(rootFile && rootFile.endsWith('index.html'));
+    const spaFile = resolveProtocolStaticFile(webDist, '/settings');
+    assert.ok(spaFile && spaFile.endsWith('index.html'));
+  });
+
+  it('consumes live headless JadekaninchenDaemon Control API end-to-end (accounts, mood, memory edit + FTS5 recall, cost, logs, workspaceRoot)', async () => {
     // Dynamically import built headless daemon (proving desktop only talks HTTP to it).
     const daemonMod = (await import('../../../daemon/dist/daemon.js')) as {
       JadekaninchenDaemon: new (opts: Record<string, unknown>) => {
@@ -87,6 +414,16 @@ describe('Phase 2: Electron Thin Shell Isolation & Control API Contract', () => 
     try {
       const health = await client.health();
       assert.equal(health.ok, true);
+      assert.ok(health.version, '/api/health must report daemon version');
+
+      // Update global workspaceRoot via Control API
+      const customWs = path.join(tmpHome, 'custom-workspaces');
+      const cfgRes = await client.apiRequest<{ config: { workspaceRoot?: string } }>(
+        'PUT',
+        '/api/config',
+        { workspaceRoot: customWs },
+      );
+      assert.equal(cfgRes.config.workspaceRoot, customWs);
 
       // Add account via Control API (write-only accountKey)
       await client.addAccount({

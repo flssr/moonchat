@@ -19,6 +19,7 @@ import { splitOutboundText } from './text-splitter.js';
 export interface ConversationCoordinatorOptions {
   accountId: string;
   homeDir: string;
+  workspaceRoot?: string;
   transport: TransportPort;
   runtime: ConversationRuntime;
   companion: CompanionPort;
@@ -73,6 +74,7 @@ function defaultSleep(ms: number): Promise<void> {
 export class ConversationCoordinator {
   private readonly accountId: string;
   private readonly homeDir: string;
+  private readonly workspaceRoot?: string;
   private readonly transport: TransportPort;
   private readonly runtime: ConversationRuntime;
   private readonly companion: CompanionPort;
@@ -106,6 +108,7 @@ export class ConversationCoordinator {
   constructor(options: ConversationCoordinatorOptions) {
     this.accountId = options.accountId;
     this.homeDir = options.homeDir;
+    this.workspaceRoot = options.workspaceRoot?.trim() || undefined;
     this.transport = options.transport;
     this.runtime = options.runtime;
     this.companion = options.companion;
@@ -298,7 +301,11 @@ export class ConversationCoordinator {
         messages: batch,
       });
 
-      const workspaceDir = getAccountPaths(this.homeDir, this.accountId).workspaceDirFor(convKey);
+      const workspaceDir = getAccountPaths(
+        this.homeDir,
+        this.accountId,
+        this.workspaceRoot,
+      ).workspaceDirFor(convKey);
       const turnId = randomUUID().slice(0, 12);
       // Intentional behavior: deduplicate identical reply text within the same turn via (turnId, text, chunkIndex)
       // so MCP tool retries after transient errors never double-send already delivered chunks.
@@ -436,7 +443,11 @@ export class ConversationCoordinator {
         ],
       });
       const context = { ...baseContext, isProactive: true };
-      const workspaceDir = getAccountPaths(this.homeDir, this.accountId).workspaceDirFor(params.convKey);
+      const workspaceDir = getAccountPaths(
+        this.homeDir,
+        this.accountId,
+        this.workspaceRoot,
+      ).workspaceDirFor(params.convKey);
 
       const result = await this.runtime.runTurn({
         accountId: this.accountId,
