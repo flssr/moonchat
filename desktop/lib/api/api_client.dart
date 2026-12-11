@@ -76,7 +76,7 @@ class ApiException implements Exception {
       case 'upload_failed':
         return '上传失败，请重试';
       case 'limit_exceeded':
-        return '数量已达上限';
+        return '表情包最多 20 个，每个包最多 100 个表情';
       case 'upstream_unavailable':
         return '服务暂时不可用，请重试';
       case 'captcha_unavailable':
@@ -590,6 +590,20 @@ class ApiClient {
       value: StickerPack.fromJson(json),
       etag: res.headers['etag'],
     );
+  }
+
+  Future<String?> renameStickerPack({
+    required String token,
+    required int packId,
+    required String name,
+  }) async {
+    final (http.Response res, _) = await _sendRaw(
+      'PATCH',
+      '/api/sticker-packs/$packId',
+      token: token,
+      body: {'name': name},
+    );
+    return res.headers['etag'];
   }
 
   Future<String?> deleteStickerPack({

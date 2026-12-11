@@ -77,8 +77,11 @@ Future<void> _pump(WidgetTester tester, AppState state) async {
       locale: const Locale('zh', 'CN'),
       supportedLocales: const <Locale>[Locale('zh', 'CN')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: Scaffold(
-        body: MessagesView(state: state, showList: false, showInfo: true),
+      home: ListenableBuilder(
+        listenable: state,
+        builder: (BuildContext context, Widget? _) => Scaffold(
+          body: MessagesView(state: state, showList: false, showInfo: true),
+        ),
       ),
     ),
   );

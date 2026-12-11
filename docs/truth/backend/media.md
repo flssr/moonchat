@@ -56,6 +56,7 @@
 | --- | --- |
 | `GET /api/sticker-packs` | 我的表情包与其中已启用的表情；支持 `ETag` / `If-None-Match` 条件请求（未变化回 `304 Not Modified`） |
 | `POST /api/sticker-packs` | 新建包，名字 1–20 字符；响应头带最新 `ETag` |
+| `PATCH /api/sticker-packs/{packId}` | 重命名包，名字规则同新建；只有包主能改，响应头带最新 `ETag` |
 | `DELETE /api/sticker-packs/{packId}` | 软删包；响应头带最新 `ETag` |
 | `POST /api/sticker-packs/{packId}/stickers/upload-ticket` | 签发单个表情的上传凭证（支持 SHA-256 去重复用） |
 | `POST /api/sticker-packs/{packId}/stickers` | 上传完成后确认并落库；响应头带最新 `ETag` |

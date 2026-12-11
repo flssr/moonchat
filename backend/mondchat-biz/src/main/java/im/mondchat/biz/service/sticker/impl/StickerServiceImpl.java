@@ -102,6 +102,17 @@ public class StickerServiceImpl implements StickerService {
         return new Versioned<>(item, computeEtag(me.accountId()));
     }
 
+    /** 只改包名；软删的包不在这里复活，归属校验与列表一致。 */
+    @Override
+    @Transactional
+    public String renamePack(CurrentAccount me, long packId, StickerRequests.RenamePackRequest request) {
+        ownedPack(me, packId);
+        packMapper.update(null, new LambdaUpdateWrapper<StickerPack>()
+                .eq(StickerPack::getId, packId)
+                .set(StickerPack::getName, request.name()));
+        return computeEtag(me.accountId());
+    }
+
     /** 软删：列表里消失，但历史消息仍可按 sticker_id 读取原图；按引用计数决定对象是否清理。 */
     @Override
     @Transactional

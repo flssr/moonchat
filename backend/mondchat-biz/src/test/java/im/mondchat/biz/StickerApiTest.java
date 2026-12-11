@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -123,6 +124,40 @@ class StickerApiTest extends ApiTestSupport {
         mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void 包主能重命名表情包且推进版本() throws Exception {
+        Caller me = newCaller();
+        long packId = createPack(me, "日常");
+        String before = mockMvc.perform(get("/api/sticker-packs")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        String after = mockMvc.perform(patch("/api/sticker-packs/" + packId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"新名字"}
+                                """))
+                .andExpect(status().isNoContent())
+                .andExpect(header().exists(HttpHeaders.ETAG))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        assertThat(after).isNotEqualTo(before);
+        mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].name").value("新名字"));
+
+        Caller other = newCaller();
+        mockMvc.perform(patch("/api/sticker-packs/" + packId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(other.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"抢改"}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
     }
 
     @Test

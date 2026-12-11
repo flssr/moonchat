@@ -265,8 +265,12 @@ class AppState extends ChangeNotifier {
   String? _stickerPacksEtag;
   bool _hasStickerCache = false;
 
+  /// 最近发送过的表情 id（本机偏好，最近在前，最多 [kRecentStickerLimit] 条）。
+  List<String> _recentStickerIds = const <String>[];
+
   bool get hasLocalStickerPacks => _hasStickerCache;
   String? get stickerPacksEtag => _stickerPacksEtag;
+  List<String> get recentStickerIds => _recentStickerIds;
 
   final Map<int, Paged<RoomMember>> _members = <int, Paged<RoomMember>>{};
   final Map<int, int> _roomMemberCounts = <int, int>{};
@@ -1920,6 +1924,7 @@ class AppState extends ChangeNotifier {
     rooms = const <Room>[];
     stickerPacks = const <StickerPack>[];
     _stickerPacksEtag = null;
+    _recentStickerIds = const <String>[];
     _hasStickerCache = false;
     _stickerCache.clearAll();
     // 退登/401 保留本地图片磁盘缓存（仅含哈希文件名与图片字节、不含 token，供重登复用）；
@@ -2147,6 +2152,7 @@ class AppState extends ChangeNotifier {
       _historyFailed.clear();
       stickerPacks = const <StickerPack>[];
       _stickerPacksEtag = null;
+      _recentStickerIds = const <String>[];
       _hasStickerCache = false;
       _resetNavigation();
       await _openSession(accountId);
@@ -2329,16 +2335,20 @@ class AppState extends ChangeNotifier {
 
   // —— 表情包（本地副本 + ETag 懒拉取 + 增删增量更新）——
 
+  static const int kRecentStickerLimit = 24;
+
   void _restoreStickerCache(int accountId) {
     final StickerCacheSnapshot? cached = _stickerCache.load(accountId);
     if (cached == null) {
       stickerPacks = const <StickerPack>[];
       _stickerPacksEtag = null;
+      _recentStickerIds = const <String>[];
       _hasStickerCache = false;
       return;
     }
     stickerPacks = cached.packs;
     _stickerPacksEtag = cached.etag;
+    _recentStickerIds = cached.recentIds;
     _hasStickerCache = true;
   }
 
@@ -2357,6 +2367,7 @@ class AppState extends ChangeNotifier {
     }
     stickerPacks = cached.packs;
     _stickerPacksEtag = cached.etag;
+    _recentStickerIds = cached.recentIds;
     _hasStickerCache = true;
     return true;
   }
@@ -2364,8 +2375,26 @@ class AppState extends ChangeNotifier {
   void _saveStickerCache(int accountId) {
     _stickerCache.save(
       accountId,
-      StickerCacheSnapshot(packs: stickerPacks, etag: _stickerPacksEtag),
+      StickerCacheSnapshot(
+        packs: stickerPacks,
+        etag: _stickerPacksEtag,
+        recentIds: _recentStickerIds,
+      ),
     );
+  }
+
+  /// 记一次表情发送：同一条只保留最近一次，超出上限截断；只写本机偏好。
+  void noteStickerUsed(String stickerId) {
+    final int? meId = account?.accountId;
+    if (meId == null) {
+      return;
+    }
+    _recentStickerIds = <String>[
+      stickerId,
+      ..._recentStickerIds.where((String id) => id != stickerId),
+    ].take(kRecentStickerLimit).toList(growable: false);
+    _saveStickerCache(meId);
+    notifyListeners();
   }
 
   /// 拉取表情包列表：`force=false` 带 `If-None-Match` 静默校验版本，
@@ -2422,6 +2451,38 @@ class AppState extends ChangeNotifier {
     _saveStickerCache(meId);
     notifyListeners();
     return created.value;
+  }
+
+  Future<void> renameStickerPack(int packId, String name) async {
+    final String? token = loginToken;
+    final int? meId = account?.accountId;
+    if (token == null || meId == null) {
+      throw ApiException(code: 'unauthenticated', message: 'signed out');
+    }
+    final String? etag = await api.renameStickerPack(
+      token: token,
+      packId: packId,
+      name: name,
+    );
+    if (loginToken != token || account?.accountId != meId) {
+      return;
+    }
+    stickerPacks = stickerPacks
+        .map(
+          (StickerPack p) => p.packId == packId
+              ? StickerPack(
+                  packId: p.packId,
+                  name: name,
+                  createdAt: p.createdAt,
+                  stickers: p.stickers,
+                )
+              : p,
+        )
+        .toList(growable: false);
+    _stickerPacksEtag = etag;
+    _hasStickerCache = true;
+    _saveStickerCache(meId);
+    notifyListeners();
   }
 
   Future<void> deleteStickerPack(int packId) async {

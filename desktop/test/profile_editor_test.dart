@@ -146,6 +146,8 @@ void main() {
     expect(find.text('双子座'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, '新名字');
+    await tester.ensureVisible(find.text('女'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('女'));
     await tester.pump();
     await _tapSave(tester);
@@ -180,6 +182,8 @@ void main() {
     await _pumpShell(tester, state);
 
     await _openEditor(tester);
+    await tester.ensureVisible(find.text('选择生日'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('选择生日'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('20'));
@@ -204,6 +208,8 @@ void main() {
     await _pumpShell(tester, state);
 
     await _openEditor(tester);
+    await tester.ensureVisible(find.text('清除'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('清除'));
     await tester.pump();
     await _tapSave(tester);

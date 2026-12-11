@@ -900,6 +900,54 @@
         }
       }
     },
+    "/api/sticker-packs/{packId}" : {
+      "delete" : {
+        "tags" : [ "sticker-controller" ],
+        "operationId" : "deletePack",
+        "parameters" : [ {
+          "name" : "packId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        }
+      },
+      "patch" : {
+        "tags" : [ "sticker-controller" ],
+        "operationId" : "renamePack",
+        "parameters" : [ {
+          "name" : "packId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RenamePackRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        }
+      }
+    },
     "/api/stickers/{stickerId}" : {
       "get" : {
         "tags" : [ "sticker-controller" ],
@@ -1114,26 +1162,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/api/sticker-packs/{packId}" : {
-      "delete" : {
-        "tags" : [ "sticker-controller" ],
-        "operationId" : "deletePack",
-        "parameters" : [ {
-          "name" : "packId",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK"
           }
         }
       }
@@ -1975,6 +2003,17 @@
           }
         }
       },
+      "RenamePackRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "name" ]
+      },
       "PacksResponse" : {
         "type" : "object",
         "properties" : {
@@ -2035,6 +2074,10 @@
             "format" : "int64"
           },
           "member_count" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "member_limit" : {
             "type" : "integer",
             "format" : "int64"
           },
