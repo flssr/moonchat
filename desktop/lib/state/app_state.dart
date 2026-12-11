@@ -2694,6 +2694,20 @@ class AppState extends ChangeNotifier {
     await refreshAll();
   }
 
+  /// 对端账号可能已经注销：资料页 404 时没有「有效好友关系」也要能收尾。
+  /// 好友关系删得掉就删；删不掉就把本地私聊隐藏，别让它一直占着会话列表。
+  Future<void> removeUnavailableFriend(int peerAccountId) async {
+    try {
+      await api.deleteFriend(token: loginToken!, peerAccountId: peerAccountId);
+    } on ApiException catch (e) {
+      if (!e.isNotFound) rethrow;
+    }
+    _profiles.remove(peerAccountId);
+    _drafts.remove('dm:$peerAccountId');
+    hideConversation('dm:$peerAccountId');
+    await refreshAll();
+  }
+
   /// 删除好友并拉黑：双方均不能再发起好友申请或私聊（后端拉黑对称拦截）。
   Future<void> deleteFriendAndBlock(int peerAccountId) async {
     await api.deleteFriend(token: loginToken!, peerAccountId: peerAccountId);

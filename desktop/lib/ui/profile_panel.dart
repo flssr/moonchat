@@ -31,6 +31,7 @@ class ProfilePanel extends StatefulWidget {
 
 class _ProfilePanelState extends State<ProfilePanel> {
   String? _error;
+  bool _notFound = false;
   bool _busy = false;
   bool _requested = false;
 
@@ -45,6 +46,7 @@ class _ProfilePanelState extends State<ProfilePanel> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.accountId != widget.accountId) {
       _error = null;
+      _notFound = false;
       _requested = false;
       _load();
     }
@@ -53,9 +55,18 @@ class _ProfilePanelState extends State<ProfilePanel> {
   Future<void> _load() async {
     try {
       await widget.state.loadProfile(widget.accountId);
+      if (mounted) {
+        setState(() {
+          _error = null;
+          _notFound = false;
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() => _error = e.displayText);
+        setState(() {
+          _error = e.displayText;
+          _notFound = e.isNotFound;
+        });
       }
     }
   }
@@ -88,11 +99,46 @@ class _ProfilePanelState extends State<ProfilePanel> {
 
   bool get _hasIncoming => widget.state.pending.any((Friendship f) => f.peerAccountId == widget.accountId);
 
+  /// 资料页 404 的收尾：删得掉好友就删，删不掉（账号已注销）就把本地会话收起来。
+  Future<void> _removeUnavailable() async {
+    setState(() => _busy = true);
+    try {
+      await widget.state.removeUnavailableFriend(widget.accountId);
+      if (mounted) {
+        widget.state.closeProfile();
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.displayTextIn(context), style: TextStyle(color: context.moon.ink)),
+            backgroundColor: context.moon.surface,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final MoonPalette p = context.moon;
     if (_error != null) {
-      return MoonEmpty(title: context.tr(_error!));
+      // 对端账号可能已注销：给一个收尾入口，别让这条会话永远留在列表里。
+      return MoonEmpty(
+        title: context.tr(_error!),
+        action: _notFound
+            ? MoonButton(
+                label: context.tr('删除好友'),
+                kind: MoonButtonKind.danger,
+                small: true,
+                onPressed: _busy ? null : _removeUnavailable,
+              )
+            : null,
+      );
     }
     final Profile? profile = widget.state.profileOf(widget.accountId);
     if (profile == null) {
