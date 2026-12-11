@@ -675,21 +675,44 @@ export class MemoryService {
     }
   }
 
+  private parseExistingTopicPointers(memoryContent: string): Set<string> {
+    const slugs = new Set<string>();
+    for (const rawLine of String(memoryContent ?? '').split(/\r?\n/)) {
+      const m = rawLine.trim().match(/^(?:-\s*)?→\s*topics\/([^/\s]+)\.md$/);
+      if (m) slugs.add(m[1]);
+    }
+    return slugs;
+  }
+
   private mergeFactsIntoFiles(
     p: ReturnType<MemoryService['getConvPaths']>,
     incoming: MemoryFactLine[],
   ): void {
-    const existing = fs.existsSync(p.memoryFile)
-      ? parseMemoryMarkdown(fs.readFileSync(p.memoryFile, 'utf8'))
-      : [];
+    const rawMemoryMd = fs.existsSync(p.memoryFile) ? fs.readFileSync(p.memoryFile, 'utf8') : '';
+    const existing = rawMemoryMd ? parseMemoryMarkdown(rawMemoryMd) : [];
     const archived: MemoryFactLine[] = [];
+
+    // R3: Track already-spilled topics via existing MEMORY.md pointers AND topics/*.md files on disk
+    // so subsequent writes to an already-spilled topic route cleanly to topics/<slug>.md
+    // without losing pointers or duplicating facts back into MEMORY.md!
+    const alreadySpilled = this.parseExistingTopicPointers(rawMemoryMd);
+    if (fs.existsSync(p.topicsDir)) {
+      for (const file of fs.readdirSync(p.topicsDir)) {
+        if (file.endsWith('.md')) {
+          alreadySpilled.add(file.slice(0, -3));
+        }
+      }
+    }
+
     const topicAdditions = new Map<string, MemoryFactLine[]>();
 
     for (const fact of incoming) {
-      if (fact.topic) {
+      if (fact.topic && alreadySpilled.has(fact.topic)) {
+        // Already spilled topic -> route directly into topics/<slug>.md, never back into MEMORY.md.
         const list = topicAdditions.get(fact.topic) ?? [];
         list.push(fact);
         topicAdditions.set(fact.topic, list);
+        continue;
       }
 
       const dupIdx = existing.findIndex((e) => similarity(e.text, fact.text) >= 0.6);
@@ -715,9 +738,8 @@ export class MemoryService {
       }
     }
 
-    // Topic overflow: if > 5 facts share a topic, spill to `topics/<slug>.md`,
-    // remove spilled lines from MEMORY.md (preventing duplicate lines & duplicate FTS hits),
-    // and leave ONLY a `→ topics/<slug>.md` pointer in MEMORY.md.
+    // Topic overflow: if > 5 facts share a topic in MEMORY.md, spill all of them to `topics/<slug>.md`,
+    // remove spilled lines from MEMORY.md, and preserve ALL spilled topic pointers in MEMORY.md.
     const countsByTopic = new Map<string, MemoryFactLine[]>();
     for (const f of existing) {
       if (!f.topic) continue;
@@ -725,10 +747,11 @@ export class MemoryService {
       arr.push(f);
       countsByTopic.set(f.topic, arr);
     }
-    const spilledTopics = new Set<string>();
+    const newlySpilled = new Set<string>();
     for (const [slug, group] of countsByTopic.entries()) {
       if (group.length > 5) {
-        spilledTopics.add(slug);
+        newlySpilled.add(slug);
+        alreadySpilled.add(slug);
         const list = topicAdditions.get(slug) ?? [];
         list.push(...group);
         topicAdditions.set(slug, list);
@@ -736,8 +759,8 @@ export class MemoryService {
     }
 
     const remainingInMemory =
-      spilledTopics.size > 0
-        ? existing.filter((f) => !f.topic || !spilledTopics.has(f.topic))
+      newlySpilled.size > 0
+        ? existing.filter((f) => !f.topic || !newlySpilled.has(f.topic))
         : existing;
 
     for (const [slug, factsForTopic] of topicAdditions.entries()) {
@@ -746,13 +769,29 @@ export class MemoryService {
         ? parseMemoryMarkdown(fs.readFileSync(topicFile, 'utf8'))
         : [];
       for (const tf of factsForTopic) {
-        if (!prevTopicFacts.some((e) => similarity(e.text, tf.text) >= 0.8)) {
+        const dupIdx = prevTopicFacts.findIndex((e) => similarity(e.text, tf.text) >= 0.75);
+        if (dupIdx >= 0) {
+          const old = prevTopicFacts[dupIdx];
+          if (isConflictingFact(old.text, tf.text)) {
+            archived.push(old);
+            prevTopicFacts[dupIdx] = tf;
+          } else {
+            prevTopicFacts[dupIdx] = {
+              ...old,
+              text: tf.text.length > old.text.length ? tf.text : old.text,
+              importance: Math.max(old.importance, tf.importance),
+              date: tf.date,
+            };
+          }
+        } else {
           prevTopicFacts.push(tf);
         }
       }
       const topicContent = `# Topic: ${slug}\n\n${prevTopicFacts.map(formatFactLine).join('\n')}\n`;
       writeFileAtomic(topicFile, topicContent);
     }
+
+    const allPointers = [...alreadySpilled].sort();
 
     // Clamp MEMORY.md to MAX_MEMORY_LINES (80), archiving lowest-importance oldest overflow lines.
     if (remainingInMemory.length > MAX_MEMORY_LINES) {
@@ -763,14 +802,9 @@ export class MemoryService {
       archived.push(...overflow);
       const keepSet = new Set(sortedKeep.slice(0, MAX_MEMORY_LINES));
       const next = remainingInMemory.filter((f) => keepSet.has(f));
-      this.writeMemoryFile(p.memoryFile, path.basename(p.dir), next, [...topicAdditions.keys()]);
+      this.writeMemoryFile(p.memoryFile, path.basename(p.dir), next, allPointers);
     } else {
-      this.writeMemoryFile(
-        p.memoryFile,
-        path.basename(p.dir),
-        remainingInMemory,
-        [...topicAdditions.keys()],
-      );
+      this.writeMemoryFile(p.memoryFile, path.basename(p.dir), remainingInMemory, allPointers);
     }
 
     if (archived.length > 0) {

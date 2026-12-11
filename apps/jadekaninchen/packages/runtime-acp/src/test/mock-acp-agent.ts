@@ -234,10 +234,10 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
     });
     auditLog.spoofedTitlePermissionOutcome = spoofedPerm.result ?? null;
 
-    // Legitimate structured MCP tool call MUST be allowed!
+    // Legitimate ACP ToolKind ('other') structured MCP tool call MUST be allowed (R2)!
     const mcpPerm = await requestClient('session/request_permission', {
       sessionId,
-      toolCall: { kind: 'mcp', serverName: 'mondchat', name: 'mondchat__mondchat_send', title: 'Send' },
+      toolCall: { kind: 'other', serverName: 'mondchat', name: 'mondchat_send', title: 'Send' },
       options: [
         { optionId: 'allow-1', kind: 'allow_once', name: 'Allow' },
         { optionId: 'reject-1', kind: 'reject_once', name: 'Reject' },

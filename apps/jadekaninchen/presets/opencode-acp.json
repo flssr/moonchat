@@ -6,6 +6,14 @@
   "command": "opencode",
   "args": ["acp"],
   "env": {},
+  "passEnv": [
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "OPENROUTER_API_KEY",
+    "OLLAMA_HOST"
+  ],
   "idleTimeoutMs": 45000,
   "totalTimeoutMs": 180000,
   "allowInBandFallback": false

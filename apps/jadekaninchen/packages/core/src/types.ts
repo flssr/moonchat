@@ -119,6 +119,8 @@ export interface SyncCursorRecord {
   latestSeq: string;
   unreadCount: number;
   lastSnapshotAt: string;
+  /** Set when visible history exhausted before snapshot latest_seq (e.g. invisible pre-join room range). */
+  historyExhaustedTargetSeq?: string;
 }
 
 export type SyncCursorMap = Record<string, SyncCursorRecord>;
@@ -290,6 +292,8 @@ export interface AcpPresetConfig {
   command: string;
   args: string[];
   env?: Record<string, string>;
+  /** Explicit host env var names allowed to pass through to this ACP preset (e.g. ["GEMINI_API_KEY"]). */
+  passEnv?: string[];
   handshakeTimeoutMs?: number;
   idleTimeoutMs?: number;
   totalTimeoutMs?: number;

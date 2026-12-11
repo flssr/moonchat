@@ -266,14 +266,36 @@ describe('Phase 1 N4/N5 & Topic Overflow Dedup Regressions', () => {
       fs.unlinkSync(p.memoryFile);
       assert.equal(mem.recall('acc1', 'dm:alice', '布偶猫').length, 0, 'Deleted MEMORY.md must be evicted from FTS5');
 
-      // Topic overflow (>5 facts in same topic) spills to topics/japan.md AND removes originals from MEMORY.md!
-      for (let i = 1; i <= 6; i += 1) {
-        mem.remember('acc1', 'dm:bob', `日本旅行计划第${i}站去京都或大阪景点${i * 11}`, { topic: 'japan' });
+      // R3: Topic overflow (>5 distinct facts in same topic) spills to topics/japan.md AND removes originals from MEMORY.md,
+      // AND subsequent consecutive writes to the SAME spilled topic + another unrelated topic keep pointers intact without duplicating!
+      const japanFacts = [
+        '京都清水寺安排在上午看枫叶',
+        '大阪道顿堀想吃章鱼烧和豚骨拉面',
+        '东京秋叶原打算逛手办店和中古相机',
+        '奈良公园想给小鹿喂鹿仙贝',
+        '箱根预订了带私汤的温泉旅馆',
+        '河口湖清晨准备拍富士山倒影',
+      ];
+      for (const f of japanFacts) {
+        mem.remember('acc1', 'dm:bob', f, { topic: 'japan' });
       }
+      // Consecutive writes #7 and #8 to already-spilled topic 'japan'
+      mem.remember('acc1', 'dm:bob', '冬天计划去北海道札幌看雪祭', { topic: 'japan' });
+      mem.remember('acc1', 'dm:bob', '交通准备提前买新干线周游券', { topic: 'japan' });
+      // Unrelated write to MEMORY.md must NOT drop `- → topics/japan.md` pointer!
+      mem.remember('acc1', 'dm:bob', '平时喜欢周末打羽毛球');
+
       const bobFiles = mem.readEditableFiles('acc1', 'dm:bob');
-      assert.ok(bobFiles.memoryMd.includes('→ topics/japan.md'));
-      assert.equal(bobFiles.memoryMd.includes('日本旅行计划第1站'), false, 'Spilled topic facts must not duplicate in MEMORY.md');
-      assert.ok(bobFiles.topics['japan.md']?.includes('日本旅行计划第6站'));
+      assert.ok(bobFiles.memoryMd.includes('→ topics/japan.md'), 'Spilled topic pointer must survive subsequent writes');
+      assert.ok(bobFiles.memoryMd.includes('打羽毛球'));
+      assert.equal(bobFiles.memoryMd.includes('京都清水寺'), false, 'Spilled topic facts must not duplicate in MEMORY.md');
+      assert.equal(bobFiles.memoryMd.includes('北海道札幌看雪祭'), false, 'Subsequent writes to spilled topic must go only to topics/japan.md');
+      assert.equal(bobFiles.memoryMd.includes('新干线周游券'), false);
+      assert.ok(bobFiles.topics['japan.md']?.includes('京都清水寺'));
+      assert.ok(bobFiles.topics['japan.md']?.includes('北海道札幌看雪祭'));
+      assert.ok(bobFiles.topics['japan.md']?.includes('新干线周游券'));
+      // FTS5 recall hits newly added spilled-topic facts immediately!
+      assert.ok(mem.recall('acc1', 'dm:bob', '北海道札幌看雪祭').some((s) => s.text.includes('北海道')));
 
       // N5: pruneAllConversations removes >30-day raw entries while keeping newest 12 tail lines
       for (let i = 1; i <= 20; i += 1) {

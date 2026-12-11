@@ -30,17 +30,34 @@ const ALLOWED_MCP_TOOL_NAMES = new Set([
 const ALLOWED_MCP_SERVER_NAME = 'mondchat';
 
 /**
- * B3: Strict structured permission gate.
- * - Rejects ALL non-MCP kinds (`execute`, `edit`, `write`, `read`, `fetch`, `delete`, missing, etc.).
- * - NEVER inspects free-text `title` (`params.title` or `toolCall.title`) so an agent cannot spoof
- *   `{ toolCall: { title: 'mondchat_send', kind: 'execute' } }` to bypass the gate!
- * - Requires `kind === 'mcp'` AND structured tool name belonging to our injected `mondchat` MCP server.
+ * ACP `ToolKind` values (`read|edit|delete|move|search|execute|think|fetch|switch_mode|other`)
+ * do NOT include `'mcp'`. We strictly reject dangerous kinds and free-text `title` matching,
+ * allowing ONLY exact structured tool names from our injected `mondchat` MCP toolset.
+ */
+const FORBIDDEN_PERMISSION_KINDS = new Set([
+  'execute',
+  'edit',
+  'delete',
+  'move',
+  'switch_mode',
+]);
+
+/**
+ * R2 + B3: Structured permission gate aligned with ACP `ToolKind`:
+ * - Rejects dangerous kinds (`execute | edit | delete | move | switch_mode`) unconditionally.
+ * - NEVER inspects free-text `title` (`params.title` or `toolCall.title`).
+ * - Allows ONLY exact structured `toolName`/`name` matching our injected `mondchat_*` tools
+ *   (and rejects foreign `serverName` if provided).
+ * Residual risk (documented in docs/security.md): ACP does not cryptographically bind MCP server
+ * identity into `session/request_permission`, so OS user/container isolation remains the real boundary.
  */
 export function isAllowedMcpToolPermission(params: Record<string, unknown>): boolean {
   const toolCall = (params.toolCall ?? params.tool_call ?? {}) as Record<string, unknown>;
   const rawKind = toolCall.kind ?? params.kind;
-  if (typeof rawKind !== 'string' || rawKind.trim().toLowerCase() !== 'mcp') {
-    return false;
+  if (typeof rawKind === 'string' && rawKind.trim()) {
+    if (FORBIDDEN_PERMISSION_KINDS.has(rawKind.trim().toLowerCase())) {
+      return false;
+    }
   }
 
   const rawServer =
@@ -70,15 +87,12 @@ export function isAllowedMcpToolPermission(params: Record<string, unknown>): boo
 
   for (const allowed of ALLOWED_MCP_TOOL_NAMES) {
     if (
+      normalizedTool === allowed ||
       normalizedTool === `${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
       normalizedTool === `mcp__${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
       normalizedTool === `${ALLOWED_MCP_SERVER_NAME}/${allowed}` ||
       normalizedTool === `${ALLOWED_MCP_SERVER_NAME}:${allowed}`
     ) {
-      return true;
-    }
-    // Unprefixed tool name is ONLY allowed when structured serverName explicitly identifies our server.
-    if (serverName === ALLOWED_MCP_SERVER_NAME && normalizedTool === allowed) {
       return true;
     }
   }
@@ -249,7 +263,7 @@ export class AcpSessionClient {
 
     const child = spawn(this.preset.command, this.preset.args, {
       cwd: this.workspaceDir,
-      env: sanitizeChildEnv(process.env, this.preset.env),
+      env: sanitizeChildEnv(process.env, this.preset.env, this.preset.passEnv),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       detached: process.platform !== 'win32',

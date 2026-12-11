@@ -366,18 +366,21 @@ export class SyncEngine {
           const pageBudgetMsgs = BigInt(this.maxHistoryPagesPerConv * 50);
 
           // Repair missing messages if snapshot.latest_seq > local lastAppliedSeq.
-          let repairedThrough = prevApplied;
+          let repair: { cursor: bigint; status: 'caught_up' | 'page_cap' | 'history_exhausted' } = {
+            cursor: prevApplied,
+            status: 'caught_up',
+          };
           if (targetLatest > prevApplied) {
             if (isColdStart) {
-              // B2 + E: Cold-start without cursor -> anchor at max(readSeq, latest - tailLimit),
-              // pull only recent unread tail tagged `isBacklog: true`, never replay full history.
+              // B2 + E + R4: Cold-start without cursor -> anchor at max(readSeq, latest - tailLimit),
+              // pull recent unread tail tagged `isBacklog: true`, and ALWAYS honor repairGap's returned cursor/status!
               if (this.coldStartTailLimit > 0) {
                 const tailFloor =
                   targetLatest > BigInt(this.coldStartTailLimit)
                     ? targetLatest - BigInt(this.coldStartTailLimit)
                     : 0n;
                 const tailStart = tailFloor > snapshotReadSeq ? tailFloor : snapshotReadSeq;
-                await this.repairGap(
+                repair = await this.repairGap(
                   gen,
                   state.conversationType,
                   state.conversationRef,
@@ -386,16 +389,17 @@ export class SyncEngine {
                   true,
                 );
                 if (gen !== this.generation) return;
+              } else {
+                repair = { cursor: targetLatest, status: 'caught_up' };
               }
-              repairedThrough = targetLatest;
             } else if (isLongDisconnect && targetLatest - prevApplied > pageBudgetMsgs) {
-              // B2 + S1: Long disconnect with huge backlog (> 1000 msgs) -> pull recent tail as backlog
-              // and advance cleanly instead of silently dropping or spinning forever.
+              // B2 + S1 + R4: Long disconnect with huge backlog (> pageBudgetMsgs) -> pull recent tail as backlog
+              // and honor repairGap's returned cursor/status.
               const tailStart =
                 this.coldStartTailLimit > 0 && targetLatest > BigInt(this.coldStartTailLimit)
                   ? targetLatest - BigInt(this.coldStartTailLimit)
                   : prevApplied;
-              await this.repairGap(
+              repair = await this.repairGap(
                 gen,
                 state.conversationType,
                 state.conversationRef,
@@ -404,9 +408,8 @@ export class SyncEngine {
                 true,
               );
               if (gen !== this.generation) return;
-              repairedThrough = targetLatest;
             } else {
-              repairedThrough = await this.repairGap(
+              repair = await this.repairGap(
                 gen,
                 state.conversationType,
                 state.conversationRef,
@@ -418,13 +421,29 @@ export class SyncEngine {
             }
           }
 
-          const finalApplied = repairedThrough > prevApplied ? repairedThrough : prevApplied;
-          // S1: NEVER advance latestSeq beyond finalApplied if repairGap hit the per-pass page cap!
-          const hitCapShortfall = finalApplied < targetLatest;
-          if (hitCapShortfall) {
+          const finalApplied = repair.cursor > prevApplied ? repair.cursor : prevApplied;
+          let committedLatest: bigint;
+          let historyExhaustedTargetSeq: string | undefined;
+
+          if (repair.status === 'page_cap') {
+            // R5 + S1: Hit per-pass page cap -> NEVER advance latestSeq past finalApplied; keep paging!
+            committedLatest = finalApplied;
             needsRetry = true;
+          } else if (repair.status === 'history_exhausted') {
+            // R5: Visible history exhausted before targetLatest -> record & alert clearly,
+            // do NOT falsify lastAppliedSeq as targetLatest!
+            this.callbacks.onError?.(
+              new Error(
+                `SYNC visible history exhausted for ${key}: applied=${finalApplied.toString()}, snapshot_latest=${targetLatest.toString()}`,
+              ),
+            );
+            historyExhaustedTargetSeq = targetLatest.toString();
+            committedLatest = targetLatest;
+          } else {
+            // 'caught_up'
+            committedLatest = targetLatest;
           }
-          const committedLatest = hitCapShortfall ? finalApplied : targetLatest;
+
           const committedRead =
             snapshotReadSeq > committedLatest ? committedLatest : snapshotReadSeq;
 
@@ -437,6 +456,7 @@ export class SyncEngine {
             latestSeq: committedLatest.toString(),
             unreadCount: state.unreadCount,
             lastSnapshotAt: snapshotAt,
+            ...(historyExhaustedTargetSeq ? { historyExhaustedTargetSeq } : {}),
           };
         }
       } catch (err) {
@@ -503,19 +523,25 @@ export class SyncEngine {
     afterSeq: bigint,
     targetLatest: bigint,
     isBacklog: boolean,
-  ): Promise<bigint> {
+  ): Promise<{ cursor: bigint; status: 'caught_up' | 'page_cap' | 'history_exhausted' }> {
     let cursor = afterSeq;
     for (let page = 0; page < this.maxHistoryPagesPerConv; page += 1) {
-      if (gen !== this.generation) return cursor;
+      if (gen !== this.generation) {
+        return { cursor, status: cursor >= targetLatest ? 'caught_up' : 'page_cap' };
+      }
       const fetched = await this.dataSource.getHistory(type, ref, {
         afterSeq: cursor.toString(),
         limit: 50,
       });
-      if (gen !== this.generation) return cursor;
+      if (gen !== this.generation) {
+        return { cursor, status: cursor >= targetLatest ? 'caught_up' : 'page_cap' };
+      }
       if (!fetched.length) {
-        // New room member may have visibility_start_seq > 1 so no messages visible before join;
-        // advance applied seq to targetLatest so we don't spin forever.
-        return targetLatest > cursor ? targetLatest : cursor;
+        // R5: Distinguish genuine caught-up vs visible history exhausted before targetLatest.
+        return {
+          cursor,
+          status: cursor >= targetLatest ? 'caught_up' : 'history_exhausted',
+        };
       }
 
       // Sort ascending by conv_seq to ensure strict visible ordering.
@@ -533,11 +559,17 @@ export class SyncEngine {
         this.callbacks.onMessage?.({ ...msg, isBacklog });
       }
 
-      if (!progressed || cursor >= targetLatest || fetched.length < 50) {
-        break;
+      if (cursor >= targetLatest) {
+        return { cursor, status: 'caught_up' };
+      }
+      if (!progressed || fetched.length < 50) {
+        return { cursor, status: 'history_exhausted' };
       }
     }
-    return cursor;
+    return {
+      cursor,
+      status: cursor >= targetLatest ? 'caught_up' : 'page_cap',
+    };
   }
 
   private applyRealtimeMessage(

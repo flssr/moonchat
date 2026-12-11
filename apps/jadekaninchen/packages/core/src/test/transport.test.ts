@@ -521,6 +521,114 @@ describe('L1 Transport: SyncEngine state machine', () => {
     assert.equal(engine.getCursors()['dm:200'].latestSeq, '120');
   });
 
+  it('R4 honors repairGap return cursor on cold-start multi-page tail; R5 distinguishes history_exhausted from page_cap with alert', async () => {
+    // R4: Cold-start tailLimit=80 with maxHistoryPagesPerConv=1 (50/page) -> MUST take 2 passes and deliver all 80 msgs (21..100)!
+    const r4Delivered: string[] = [];
+    const r4Engine = new SyncEngine({
+      periodicSnapshotMs: 0,
+      maxHistoryPagesPerConv: 1,
+      coldStartTailLimit: 80,
+      dataSource: {
+        async getUnreadSnapshot() {
+          return [
+            {
+              conversationId: 'c1',
+              conversationType: 'dm',
+              conversationRef: '200',
+              readSeq: '0',
+              latestSeq: '100',
+              unreadCount: 100,
+              latestMessage: null,
+            },
+          ];
+        },
+        async getHistory(_t, _r, q) {
+          const after = Number(q?.afterSeq ?? '0');
+          const limit = q?.limit ?? 50;
+          const out: ChatMessage[] = [];
+          for (let s = after + 1; s <= Math.min(100, after + limit); s += 1) {
+            out.push({
+              messageId: `m${s}`,
+              conversationId: 'c1',
+              convSeq: String(s),
+              senderId: '200',
+              clientMessageId: null,
+              text: `m${s}`,
+              sentAt: '2026-12-11T00:00:01Z',
+              unreadDelta: 1,
+              conversationType: 'dm',
+              conversationRef: '200',
+              replyTo: null,
+            });
+          }
+          return out;
+        },
+      },
+      onMessage: (m) => r4Delivered.push(m.convSeq),
+    });
+
+    await r4Engine.handleReady();
+    assert.equal(r4Engine.state, 'LIVE');
+    assert.equal(r4Delivered.length, 80, 'Cold-start tail must honor page_cap across 2 passes and deliver 21..100');
+    assert.equal(r4Delivered[0], '21');
+    assert.equal(r4Delivered[r4Delivered.length - 1], '100');
+
+    // R5: History exhausted (server snapshot says latest=50, but visible history stops at seq=10 with short page <50)
+    const r5Errors: string[] = [];
+    const r5Engine = new SyncEngine({
+      periodicSnapshotMs: 0,
+      maxHistoryPagesPerConv: 2,
+      coldStartTailLimit: 100,
+      dataSource: {
+        async getUnreadSnapshot() {
+          return [
+            {
+              conversationId: 'c2',
+              conversationType: 'room',
+              conversationRef: '99',
+              readSeq: '0',
+              latestSeq: '50',
+              unreadCount: 10,
+              latestMessage: null,
+            },
+          ];
+        },
+        async getHistory(_t, _r, q) {
+          const after = Number(q?.afterSeq ?? '0');
+          const out: ChatMessage[] = [];
+          for (let s = after + 1; s <= 10; s += 1) {
+            out.push({
+              messageId: `r${s}`,
+              conversationId: 'c2',
+              convSeq: String(s),
+              senderId: '300',
+              clientMessageId: null,
+              text: `r${s}`,
+              sentAt: '2026-12-11T00:00:01Z',
+              unreadDelta: 1,
+              conversationType: 'room',
+              conversationRef: '99',
+              replyTo: null,
+            });
+          }
+          return out;
+        },
+      },
+      onError: (e) => r5Errors.push(e.message),
+    });
+
+    await r5Engine.handleReady();
+    assert.equal(r5Engine.state, 'LIVE');
+    const roomCursor = r5Engine.getCursors()['room:99'];
+    // lastAppliedSeq MUST stay honestly at 10 (NOT falsified to 50!), and an alert must be recorded!
+    assert.equal(roomCursor.lastAppliedSeq, '10');
+    assert.equal(roomCursor.historyExhaustedTargetSeq, '50');
+    assert.ok(
+      r5Errors.some((e) => e.includes('history exhausted')),
+      `Expected history exhausted alert, got: ${JSON.stringify(r5Errors)}`,
+    );
+  });
+
   it('S3 schedules reconnect backoff on transient initial startup failure instead of dying permanently', async () => {
     const codec = loadWsCodec();
     const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });

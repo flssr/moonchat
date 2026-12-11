@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { TurnContext } from '@jadekaninchen/core';
+import { DEFAULT_PRESETS, type AcpPresetConfig, type TurnContext } from '@jadekaninchen/core';
 import {
   AcpAgentAdapter,
   isAllowedMcpToolPermission,
@@ -283,57 +283,88 @@ describe('L4 ACP Runtime Security Guardrails', () => {
     }
   });
 
-  it('B3 rejects spoofed free-text title and non-mcp kinds; C allowlists child env', () => {
-    // B3: spoofed execute/edit/write or title-only mcp MUST be rejected
+  it('R2 allows valid ACP ToolKind mondchat tools while rejecting execute/edit/delete/title-spoof; R1 passes explicit preset passEnv only', () => {
+    // R2 + B3: dangerous kinds & free-text title spoofs MUST be rejected
     assert.equal(
       isAllowedMcpToolPermission({ toolCall: { title: 'mondchat_send', kind: 'execute' } }),
       false,
     );
     assert.equal(
-      isAllowedMcpToolPermission({ toolCall: { title: 'mondchat_send', kind: 'edit' } }),
+      isAllowedMcpToolPermission({ toolCall: { name: 'mondchat_send', kind: 'execute' } }),
       false,
     );
     assert.equal(
-      isAllowedMcpToolPermission({ toolCall: { title: 'mondchat_send', kind: 'mcp' } }),
+      isAllowedMcpToolPermission({ toolCall: { name: 'mondchat_send', kind: 'edit' } }),
+      false,
+    );
+    assert.equal(
+      isAllowedMcpToolPermission({ toolCall: { name: 'mondchat_send', kind: 'delete' } }),
+      false,
+    );
+    assert.equal(
+      isAllowedMcpToolPermission({ toolCall: { title: 'mondchat_send', kind: 'other' } }),
+      false,
+    );
+    assert.equal(
+      isAllowedMcpToolPermission({ toolCall: { name: 'bash', kind: 'other' } }),
       false,
     );
     assert.equal(
       isAllowedMcpToolPermission({
-        toolCall: { kind: 'mcp', serverName: 'evil-mcp', name: 'mondchat_send' },
+        toolCall: { kind: 'other', serverName: 'evil-mcp', name: 'mondchat_send' },
       }),
       false,
     );
-    // Structured valid mondchat MCP calls allowed
+    // R2: Valid real ACP ToolKind ('other' / 'read' / omitted) with exact mondchat tool name MUST be allowed!
     assert.equal(
       isAllowedMcpToolPermission({
-        toolCall: { kind: 'mcp', serverName: 'mondchat', name: 'mondchat_send' },
+        toolCall: { kind: 'other', name: 'mondchat_send' },
       }),
       true,
     );
     assert.equal(
       isAllowedMcpToolPermission({
-        toolCall: { kind: 'mcp', name: 'mondchat__mondchat_unread' },
+        toolCall: { kind: 'read', name: 'mondchat_unread' },
+      }),
+      true,
+    );
+    assert.equal(
+      isAllowedMcpToolPermission({
+        toolCall: { kind: 'other', name: 'mondchat__mondchat_send' },
       }),
       true,
     );
 
-    // C: sanitizeChildEnv strips host LLM keys & unknown secrets via allowlist
-    const env = sanitizeChildEnv(
-      {
-        PATH: '/usr/bin',
-        JADEKANINCHEN_LLM_API_KEY: 'sk-host',
-        GEMINI_API_KEY: 'gem-host',
-        OPENAI_API_KEY: 'oa-host',
-        MONDCHAT_ACCOUNT_KEY: 'mc-host',
-      },
-      { PRESET_CUSTOM_FLAG: '1', JADEKANINCHEN_LLM_API_KEY: 'blocked-even-in-extra' },
-    );
-    assert.equal(env.PATH, '/usr/bin');
-    assert.equal(env.PRESET_CUSTOM_FLAG, '1');
-    assert.equal(env.JADEKANINCHEN_LLM_API_KEY, undefined);
-    assert.equal(env.GEMINI_API_KEY, undefined);
-    assert.equal(env.OPENAI_API_KEY, undefined);
-    assert.equal(env.MONDCHAT_ACCOUNT_KEY, undefined);
+    // R1: Default presets (gemini-acp & opencode-acp) explicitly pass ONLY their declared provider credentials,
+    // while ALWAYS stripping MondChat & Jadekaninchen platform secrets.
+    const hostEnv = {
+      PATH: '/usr/bin',
+      JADEKANINCHEN_LLM_API_KEY: 'sk-host-jk',
+      GEMINI_API_KEY: 'gem-host-key',
+      OPENAI_API_KEY: 'oa-host-key',
+      MONDCHAT_ACCOUNT_KEY: 'mc-host-secret',
+    };
+
+    const geminiPreset = DEFAULT_PRESETS.find((p) => p.id === 'gemini-acp') as AcpPresetConfig;
+    const geminiEnv = sanitizeChildEnv(hostEnv, geminiPreset.env, geminiPreset.passEnv);
+    assert.equal(geminiEnv.GEMINI_API_KEY, 'gem-host-key');
+    assert.equal(geminiEnv.OPENAI_API_KEY, undefined);
+    assert.equal(geminiEnv.JADEKANINCHEN_LLM_API_KEY, undefined);
+    assert.equal(geminiEnv.MONDCHAT_ACCOUNT_KEY, undefined);
+
+    const opencodePreset = DEFAULT_PRESETS.find((p) => p.id === 'opencode-acp') as AcpPresetConfig;
+    const opencodeEnv = sanitizeChildEnv(hostEnv, opencodePreset.env, opencodePreset.passEnv);
+    assert.equal(opencodeEnv.OPENAI_API_KEY, 'oa-host-key');
+    assert.equal(opencodeEnv.GEMINI_API_KEY, 'gem-host-key');
+    assert.equal(opencodeEnv.JADEKANINCHEN_LLM_API_KEY, undefined);
+    assert.equal(opencodeEnv.MONDCHAT_ACCOUNT_KEY, undefined);
+
+    // Preset with no passEnv receives zero LLM keys
+    const bareEnv = sanitizeChildEnv(hostEnv, { PRESET_CUSTOM_FLAG: '1' }, []);
+    assert.equal(bareEnv.PATH, '/usr/bin');
+    assert.equal(bareEnv.PRESET_CUSTOM_FLAG, '1');
+    assert.equal(bareEnv.GEMINI_API_KEY, undefined);
+    assert.equal(bareEnv.OPENAI_API_KEY, undefined);
   });
 
   it('B times out cleanly on unresponsive initialize handshake and kills child process without hanging', async () => {

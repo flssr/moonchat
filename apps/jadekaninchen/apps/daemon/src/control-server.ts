@@ -365,6 +365,7 @@ export class ControlHttpServer {
                   body.env && typeof body.env === 'object'
                     ? (body.env as Record<string, string>)
                     : undefined,
+                passEnv: Array.isArray(body.passEnv) ? body.passEnv.map(String) : undefined,
                 idleTimeoutMs:
                   typeof body.idleTimeoutMs === 'number' ? body.idleTimeoutMs : 45_000,
                 totalTimeoutMs:

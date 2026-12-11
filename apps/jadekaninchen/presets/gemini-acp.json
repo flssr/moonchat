@@ -6,6 +6,7 @@
   "command": "gemini",
   "args": ["--experimental-acp"],
   "env": {},
+  "passEnv": ["GEMINI_API_KEY"],
   "idleTimeoutMs": 45000,
   "totalTimeoutMs": 180000,
   "allowInBandFallback": false

@@ -45,13 +45,16 @@ const ALLOWED_HOST_ENV_KEYS = new Set([
 ]);
 
 /**
- * Allowlists essential OS runtime env vars from `baseEnv` and merges preset-specific `extraEnv`,
- * always stripping MondChat/Jadekaninchen platform secrets.
+ * Allowlists essential OS runtime env vars from `baseEnv`, explicitly passes through ONLY
+ * host env names declared in `passEnv` (e.g. `["GEMINI_API_KEY"]`), and merges preset-specific
+ * `extraEnv`, ALWAYS stripping MondChat/Jadekaninchen platform secrets.
  */
 export function sanitizeChildEnv(
   baseEnv: NodeJS.ProcessEnv,
   extraEnv: Record<string, string> = {},
+  passEnv: string[] = [],
 ): Record<string, string> {
+  const passSet = new Set(passEnv.map((k) => String(k).trim().toUpperCase()).filter(Boolean));
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(baseEnv)) {
     if (value === undefined) continue;
@@ -59,7 +62,7 @@ export function sanitizeChildEnv(
     if (FORBIDDEN_ENV_KEYS.has(upper) || upper.startsWith('JK_SECRET_')) {
       continue;
     }
-    if (!ALLOWED_HOST_ENV_KEYS.has(upper)) {
+    if (!ALLOWED_HOST_ENV_KEYS.has(upper) && !passSet.has(upper)) {
       continue;
     }
     result[key] = value;
