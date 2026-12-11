@@ -52,6 +52,8 @@ class ApiException implements Exception {
         return '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请';
       case 'blocklist_full':
         return '黑名单最多 100 人';
+      case 'agent_limit_reached':
+        return '已达到 4 个 agent 上限，删除一个后才能继续创建。';
       case 'room_full':
         return '群最多 200 人';
       case 'not_room_member':

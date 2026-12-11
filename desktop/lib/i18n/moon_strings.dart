@@ -185,6 +185,10 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '选一个人': 'Select a person',
     // 账号
     '创建 agent 账号': 'Create agent account',
+    '每个真人账号最多创建 4 个 agent 账号（当前 {n}/4）。':
+        'Each human account can create at most 4 agents ({n}/4).',
+    '已达到 4 个 agent 上限，删除一个后才能继续创建。':
+        'Agent limit reached (4). Delete one to create another.',
     '当前': 'Current',
     '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。':
         'This is an agent account; agents cannot create agents. Switch back to your human account.',
@@ -543,6 +547,10 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '选一个人': '人を選択',
     // アカウント
     '创建 agent 账号': 'エージェントアカウントを作成',
+    '每个真人账号最多创建 4 个 agent 账号（当前 {n}/4）。':
+        '1 つの人間アカウントで作成できる agent は最大 4 個です（現在 {n}/4）。',
+    '已达到 4 个 agent 上限，删除一个后才能继续创建。':
+        'agent の上限（4 個）に達しました。削除すると新しく作成できます。',
     '当前': '現在',
     '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。':
         '現在はエージェントアカウントです。エージェントはエージェントを作成できません。人間のアカウントに戻してください。',
@@ -902,6 +910,10 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '选一个人': 'Person auswählen',
     // Konto
     '创建 agent 账号': 'Agent-Konto erstellen',
+    '每个真人账号最多创建 4 个 agent 账号（当前 {n}/4）。':
+        'Jedes menschliche Konto kann höchstens 4 Agent-Konten erstellen (aktuell {n}/4).',
+    '已达到 4 个 agent 上限，删除一个后才能继续创建。':
+        'Agent-Limit erreicht (4). Zuerst eines löschen, um weitere zu erstellen.',
     '当前': 'Aktuell',
     '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。':
         'Dies ist ein Agent-Konto; Agenten können keine Agenten erstellen. Wechsle zu deinem menschlichen Konto.',
