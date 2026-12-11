@@ -12,8 +12,7 @@ import { AccountDetailView } from './components/AccountDetailView.js';
 import { BatchActionBar } from './components/BatchActionBar.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ConnectionDrawer, runConnectionAction } from './components/ConnectionDrawer.js';
-import { ConversationsSection } from './components/ConversationsSection.js';
-import { MemoryEditorCard } from './components/MemoryAndPersonaSection.js';
+import { ConversationWorkbench } from './components/ConversationWorkbench.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { OverviewView } from './components/OverviewView.js';
 import { PresetListView } from './components/PresetListView.js';
@@ -69,6 +68,12 @@ type DetailPending =
   | { kind: 'view'; view: ViewKey }
   | { kind: 'account'; id: string }
   | { kind: 'summary' }
+  | { kind: 'add' };
+
+/** A navigation request held while the conversation workbench has a memory draft. */
+type WorkbenchPending =
+  | { kind: 'view'; view: ViewKey }
+  | { kind: 'account'; id: string }
   | { kind: 'add' };
 
 export function App() {
@@ -168,8 +173,10 @@ export function App() {
   // view switch must be intercepted and where the user wanted to go.
   const settingsDirtyRef = useRef(false);
   const detailDirtyRef = useRef(false);
+  const workbenchDirtyRef = useRef(false);
   const pendingAddAccountRef = useRef(false);
   const [pendingView, setPendingView] = useState<ViewKey | null>(null);
+  const [workbenchPending, setWorkbenchPending] = useState<WorkbenchPending | null>(null);
 
   const accounts = status?.accounts ?? [];
   const currentAccount = accounts.find((a) => a.id === selectedAccountId) ?? null;
@@ -245,6 +252,11 @@ export function App() {
     if (!dirty) setDetailPending(null);
   }, []);
 
+  const handleWorkbenchDirtyChange = useCallback((dirty: boolean) => {
+    workbenchDirtyRef.current = dirty;
+    if (!dirty) setWorkbenchPending(null);
+  }, []);
+
   const openQuickAdd = useCallback(() => {
     setOverviewSubView('summary');
     setDetailAnchor('base');
@@ -252,6 +264,29 @@ export function App() {
     setForceOnboarding(true);
     setGlobalError('');
   }, []);
+
+  const resolveWorkbenchPending = useCallback(
+    (discard: boolean) => {
+      const pending = workbenchPending;
+      setWorkbenchPending(null);
+      if (!discard || !pending) return;
+      if (pending.kind === 'view') {
+        applyView(pending.view);
+        return;
+      }
+      if (pending.kind === 'add') {
+        applyView('overview');
+        openQuickAdd();
+        return;
+      }
+      setConversations([]);
+      setMemoryConversations([]);
+      setRequestedMemoryConv('');
+      setSelectedAccountId(pending.id);
+      setGlobalError('');
+    },
+    [applyView, openQuickAdd, workbenchPending],
+  );
 
   /** Run or drop the navigation that the account detail page guarded. */
   const resolveDetailPending = useCallback(
@@ -299,6 +334,10 @@ export function App() {
       if (view === 'settings' && settingsDirtyRef.current) {
         pendingAddAccountRef.current = false;
         setPendingView(next);
+        return;
+      }
+      if (view === 'conversations' && workbenchDirtyRef.current) {
+        setWorkbenchPending({ kind: 'view', view: next });
         return;
       }
       if (view === 'overview' && overviewSubView === 'detail' && detailDirtyRef.current) {
@@ -481,6 +520,11 @@ export function App() {
   const refreshAll = useCallback(
     async (nextSelectedId?: string) => {
       if (nextSelectedId !== undefined) {
+        if (nextSelectedId !== selectedAccountId) {
+          setConversations([]);
+          setMemoryConversations([]);
+          setRequestedMemoryConv('');
+        }
         setSelectedAccountId(nextSelectedId);
       }
       await refreshCore();
@@ -552,6 +596,14 @@ export function App() {
       setDetailPending({ kind: 'account', id });
       return;
     }
+    if (view === 'conversations' && workbenchDirtyRef.current) {
+      setWorkbenchPending({ kind: 'account', id });
+      return;
+    }
+    // Never paint the previous account's list under the new account's workbench.
+    setConversations([]);
+    setMemoryConversations([]);
+    setRequestedMemoryConv('');
     setSelectedAccountId(id);
     setGlobalError('');
   };
@@ -560,6 +612,10 @@ export function App() {
     if (view === 'settings' && settingsDirtyRef.current) {
       pendingAddAccountRef.current = true;
       setPendingView('overview');
+      return;
+    }
+    if (view === 'conversations' && workbenchDirtyRef.current) {
+      setWorkbenchPending({ kind: 'add' });
       return;
     }
     if (view === 'overview' && overviewSubView === 'detail' && detailDirtyRef.current) {
@@ -667,12 +723,19 @@ export function App() {
       setDetailAnchor('base');
       setDetailPending(null);
     }
+    if (view !== 'conversations') {
+      workbenchDirtyRef.current = false;
+      setWorkbenchPending(null);
+    }
   }, [view]);
 
   useEffect(() => {
     setOverviewSubView('summary');
     setDetailAnchor('base');
     setDetailPending(null);
+    workbenchDirtyRef.current = false;
+    setWorkbenchPending(null);
+    setRequestedMemoryConv('');
   }, [selectedAccountId]);
 
   const handleRetryConnection = useCallback(async () => {
@@ -1026,23 +1089,23 @@ export function App() {
   ) : null;
 
   const conversationsContent = currentAccount ? (
-    <div className="jk-view">
-      <ConversationsSection
-        t={t}
-        conversations={conversations}
-        onSelectMemoryConv={(convKey) => {
-          setRequestedMemoryConv(convKey);
-          document.getElementById('memory-section')?.scrollIntoView({ behavior: 'smooth' });
-        }}
-      />
-      <MemoryEditorCard
-        t={t}
-        accountId={currentAccount.id}
-        conversations={memoryConversations}
-        requestedConvKey={requestedMemoryConv}
-        onClearRequested={() => setRequestedMemoryConv('')}
-      />
-    </div>
+    <ConversationWorkbench
+      key={currentAccount.id}
+      t={t}
+      platform={platform}
+      accountId={currentAccount.id}
+      conversations={conversations}
+      memoryConversations={memoryConversations}
+      requestedConvKey={requestedMemoryConv}
+      onClearRequested={() => setRequestedMemoryConv('')}
+      pendingLeave={workbenchPending !== null}
+      onDirtyChange={handleWorkbenchDirtyChange}
+      onDiscardLeave={() => resolveWorkbenchPending(true)}
+      onStay={() => resolveWorkbenchPending(false)}
+      onRefresh={() => void handleRefresh()}
+      onOpenLogs={handleOpenLogsForError}
+      onToast={pushToast}
+    />
   ) : (
     emptyAccountHint
   );
