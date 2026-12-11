@@ -515,6 +515,129 @@ describe('L2 ConversationCoordinator (echo filter, debounce batching, serial loc
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('(c) enforces single-call total send budget across multi-chunk sends before MCP bridge timeout and supports idempotent retry', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-coord-budget-'));
+    try {
+      const sentTexts: string[] = [];
+      let msgSeq = 0;
+
+      const transport = {
+        state: 'LIVE' as const,
+        accountId: '100',
+        displayName: 'Bunny',
+        async start() {},
+        async stop() {},
+        async sendMessage(_type, _ref, input) {
+          msgSeq += 1;
+          sentTexts.push(input.text);
+          return {
+            messageId: `bm_${msgSeq}`,
+            conversationId: 'c1',
+            convSeq: String(msgSeq),
+            senderId: '100',
+            clientMessageId: input.clientMessageId ?? null,
+            text: input.text,
+            sentAt: new Date().toISOString(),
+            conversationType: 'dm' as const,
+            conversationRef: '200',
+            replyTo: null,
+          };
+        },
+        sendTyping() { return true; },
+        async markRead(type, ref, readSeq) {
+          return {
+            conversationId: 'c1',
+            conversationType: type,
+            conversationRef: ref,
+            readSeq,
+            latestSeq: readSeq,
+            unreadCount: 0,
+            latestMessage: null,
+          };
+        },
+        async getHistory() { return []; },
+        async getUnreadSnapshot() { return []; },
+        async getMyProfile() { return { accountId: '100', displayName: 'Bunny', avatar: null }; },
+        async getProfile(id) { return { accountId: id, displayName: 'U', avatar: null }; },
+        async listFriends() { return []; },
+        async listRooms() { return []; },
+        async getRoomInfo(id) { return { roomId: id, name: 'R', ownerAccountId: '1' }; },
+        async getRoomMembers() { return []; },
+        getCursors() { return {}; },
+      } satisfies TransportPort;
+
+      const runtime: ConversationRuntime = {
+        type: 'acp',
+        async runTurn() {
+          return { sentViaTool: false, sentCount: 0, silent: true, durationMs: 1 };
+        },
+        async resetConversation() {},
+        async shutdown() {},
+      };
+
+      // 1-token bucket + 65s per-chunk wait, but total call budget is clamped to 120ms!
+      const tinyLimiter = new OutboundRateLimiter({ accountPerMinute: 1, conversationPerMinute: 1 });
+      const coord = new ConversationCoordinator({
+        accountId: 'acc1',
+        homeDir: tmpDir,
+        transport,
+        runtime,
+        companion: new NoopCompanionService(tmpDir),
+        rateLimiter: tinyLimiter,
+        groupPolicy: { requireMentionOrReply: true },
+        debounceMs: 10,
+        chunkPauseMs: 0,
+        rateLimitMaxWaitMs: 65_000,
+        sendTotalBudgetMs: 120,
+      });
+
+      const multiChunkText = '第一段内容。'.repeat(25) + '\n\n' + '第二段内容。'.repeat(25);
+      const expectedChunks = splitOutboundText(multiChunkText).length;
+      assert.ok(expectedChunks >= 2);
+      const sentInTurnKeys = new Map<string, string>();
+      const startedAt = Date.now();
+      await assert.rejects(
+        () =>
+          coord.sendOutbound('dm:200', multiChunkText, {
+            priority: 'P0',
+            turnId: 'turn-budget-1',
+            sentInTurnKeys,
+          }),
+        /Outbound send total budget \(120ms\) exceeded.*retryable/,
+      );
+      const elapsedMs = Date.now() - startedAt;
+      assert.ok(elapsedMs < 1500, `Expected fast abort within total budget, took ${elapsedMs}ms`);
+      assert.equal(sentTexts.length, 1, 'Chunk 1 succeeded before chunk 2 hit total budget');
+      assert.equal(sentInTurnKeys.size, 1, 'Chunk 1 idempotency key recorded for safe same-turn retry');
+
+      // Retry with a fresh limiter & the same turnId/sentInTurnKeys -> chunk 1 skipped, only remaining chunks sent!
+      const coordRetry = new ConversationCoordinator({
+        accountId: 'acc1',
+        homeDir: tmpDir,
+        transport,
+        runtime,
+        companion: new NoopCompanionService(tmpDir),
+        rateLimiter: new OutboundRateLimiter({ accountPerMinute: 10, conversationPerMinute: 10 }),
+        groupPolicy: { requireMentionOrReply: true },
+        debounceMs: 10,
+        chunkPauseMs: 0,
+        sendTotalBudgetMs: 120_000,
+      });
+      const retryRes = await coordRetry.sendOutbound('dm:200', multiChunkText, {
+        priority: 'P0',
+        turnId: 'turn-budget-1',
+        sentInTurnKeys,
+      });
+      assert.equal(retryRes.sentCount, expectedChunks);
+      assert.equal(sentTexts.length, expectedChunks, 'Chunk 1 must NOT be duplicated on retry');
+
+      coord.stop();
+      coordRetry.stop();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('Storage Path Traversal Guard (#2)', () => {

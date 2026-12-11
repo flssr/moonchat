@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { JadekaninchenDaemon } from '../daemon.js';
+import { installProcessErrorGuards, JadekaninchenDaemon } from '../daemon.js';
 import { verifyDaemonPid } from '../pid-guard.js';
 import { renderWebPanelHtml } from '../web-panel.js';
 
@@ -211,5 +212,34 @@ describe('OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Gua
       }),
     );
     assert.equal(exactMatch.match, true);
+  });
+
+  it('(b) installs process-level unhandledRejection & uncaughtException logging guards and detaches cleanly', () => {
+    // Verify real process attachment & clean detach
+    const beforeRej = process.listenerCount('unhandledRejection');
+    const beforeExc = process.listenerCount('uncaughtException');
+    const detachReal = installProcessErrorGuards(() => {});
+    assert.equal(process.listenerCount('unhandledRejection'), beforeRej + 1);
+    assert.equal(process.listenerCount('uncaughtException'), beforeExc + 1);
+    detachReal();
+    assert.equal(process.listenerCount('unhandledRejection'), beforeRej);
+    assert.equal(process.listenerCount('uncaughtException'), beforeExc);
+
+    // Verify both unhandledRejection & uncaughtException delivery on an isolated target
+    const fakeProc = new EventEmitter();
+    const captured: Array<{ kind: string; msg: string }> = [];
+    const detachFake = installProcessErrorGuards(
+      (kind, err) => captured.push({ kind, msg: err.message }),
+      fakeProc as unknown as Pick<NodeJS.Process, 'on' | 'off'>,
+    );
+    fakeProc.emit('unhandledRejection', new Error('simulated EISDIR rejection'), Promise.resolve());
+    fakeProc.emit('uncaughtException', new Error('simulated uncaught error'));
+    assert.deepEqual(captured, [
+      { kind: 'unhandledRejection', msg: 'simulated EISDIR rejection' },
+      { kind: 'uncaughtException', msg: 'simulated uncaught error' },
+    ]);
+    detachFake();
+    assert.equal(fakeProc.listenerCount('unhandledRejection'), 0);
+    assert.equal(fakeProc.listenerCount('uncaughtException'), 0);
   });
 });

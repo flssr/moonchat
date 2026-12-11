@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import { ConfigStore, getGlobalPaths, resolveHomeDir } from '@jadekaninchen/core';
-import { JadekaninchenDaemon } from './daemon.js';
+import { installProcessErrorGuards, JadekaninchenDaemon } from './daemon.js';
 import { verifyDaemonPid, type PidFileInfo } from './pid-guard.js';
 
 function parseArgs(argv: string[]) {
@@ -86,6 +86,14 @@ async function main(): Promise<void> {
         );
       },
     });
+    const detachErrorGuards = installProcessErrorGuards((kind, err) => {
+      daemon.accountManager.log({
+        level: 'error',
+        scope: 'process',
+        message: `捕获未处理异常 (${kind})，守护进程保持运行: ${err.message}`,
+      });
+      console.error(`[process:${kind}]`, err);
+    });
     const addr = await daemon.start();
     console.log(`Jadekaninchen 已运行：${addr.url}`);
     console.log(`控制面访问链接（含令牌，请勿分享）：${addr.url}/?token=${addr.token}`);
@@ -93,6 +101,7 @@ async function main(): Promise<void> {
 
     const shutdown = async () => {
       console.log('\n正在优雅停止 Jadekaninchen（清理连接与 ACP 进程树）...');
+      detachErrorGuards();
       await daemon.stop();
       process.exit(0);
     };

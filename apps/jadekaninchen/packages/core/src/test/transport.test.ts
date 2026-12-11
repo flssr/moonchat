@@ -720,6 +720,154 @@ describe('L1 Transport: SyncEngine state machine', () => {
     );
   });
 
+  it('(a) does NOT advance latestSeq on transient empty page when unreadCount > 0 and recovers 11..40 on retry', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-sync-empty-unread-'));
+    const cursorsFile = path.join(tmpDir, 'sync-cursors.json');
+    try {
+      // Seed local cursor at seq 10
+      fs.writeFileSync(
+        cursorsFile,
+        JSON.stringify({
+          'dm:500': {
+            conversationId: 'c5',
+            conversationType: 'dm',
+            conversationRef: '500',
+            lastAppliedSeq: '10',
+            lastReadSeq: '10',
+            latestSeq: '10',
+            unreadCount: 0,
+            lastSnapshotAt: new Date().toISOString(),
+          },
+        }),
+      );
+
+      let historyCalls = 0;
+      const delivered: string[] = [];
+      const errors: string[] = [];
+      let latestAfterEmptyPage: string | null = null;
+
+      const engine = new SyncEngine({
+        cursorsFile,
+        periodicSnapshotMs: 0,
+        syncRetryDelayMs: 60,
+        dataSource: {
+          async getUnreadSnapshot() {
+            return [
+              {
+                conversationId: 'c5',
+                conversationType: 'dm',
+                conversationRef: '500',
+                readSeq: '10',
+                latestSeq: '40',
+                unreadCount: 30,
+                latestMessage: null,
+              },
+            ];
+          },
+          async getHistory(_t, _r, q) {
+            historyCalls += 1;
+            if (historyCalls === 1) {
+              // Simulate transient empty page glitch
+              return [];
+            }
+            const after = Number(q?.afterSeq ?? '0');
+            const out: ChatMessage[] = [];
+            for (let s = after + 1; s <= 40; s += 1) {
+              out.push({
+                messageId: `rec_${s}`,
+                conversationId: 'c5',
+                convSeq: String(s),
+                senderId: '500',
+                clientMessageId: null,
+                text: `msg-${s}`,
+                sentAt: '2026-12-11T00:00:01Z',
+                unreadDelta: 1,
+                conversationType: 'dm',
+                conversationRef: '500',
+                replyTo: null,
+              });
+            }
+            return out;
+          },
+        },
+        onMessage: (m) => delivered.push(m.convSeq),
+        onError: (e) => errors.push(e.message),
+      });
+
+      await engine.handleReady();
+      latestAfterEmptyPage = engine.getCursors()['dm:500']?.latestSeq ?? null;
+      assert.equal(engine.state, 'SYNCING', 'Transient empty page with unread > 0 must stay SYNCING');
+      assert.equal(latestAfterEmptyPage, '10', 'latestSeq must NOT advance to 40 on empty page with unread > 0');
+      assert.ok(errors.some((e) => e.includes('empty page while unread remains')));
+
+      // Wait for backoff retry to recover 11..40
+      const deadline = Date.now() + 2000;
+      while ((engine.state as SyncState) !== 'LIVE' && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 30));
+      }
+
+      assert.equal(engine.state, 'LIVE');
+      assert.equal(delivered.length, 30, 'All 30 messages (11..40) must be recovered after transient empty page');
+      assert.equal(delivered[0], '11');
+      assert.equal(delivered[29], '40');
+      assert.equal(engine.getCursors()['dm:500'].lastAppliedSeq, '40');
+      assert.equal(engine.getCursors()['dm:500'].latestSeq, '40');
+      engine.handleDisconnected('cleanup');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('(b) survives saveCursors EISDIR failure without throwing or emitting unhandledRejection', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-sync-eisdir-'));
+    // Create a directory at the exact cursorsFile path so atomic rename/write triggers EISDIR/EPERM!
+    const dirAsFile = path.join(tmpDir, 'sync-cursors.json');
+    fs.mkdirSync(dirAsFile);
+    const rejections: unknown[] = [];
+    const onUnhandled = (reason: unknown) => rejections.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const errors: string[] = [];
+      const engine = new SyncEngine({
+        cursorsFile: dirAsFile,
+        periodicSnapshotMs: 0,
+        dataSource: {
+          async getUnreadSnapshot() {
+            return [
+              {
+                conversationId: 'c1',
+                conversationType: 'dm',
+                conversationRef: '600',
+                readSeq: '1',
+                latestSeq: '1',
+                unreadCount: 0,
+                latestMessage: null,
+              },
+            ];
+          },
+          async getHistory() {
+            return [];
+          },
+        },
+        onError: (e) => errors.push(e.message),
+      });
+
+      // Must NOT reject even though persisting cursors fails on EISDIR/EPERM
+      await engine.handleReady();
+      assert.equal(engine.state, 'LIVE');
+      assert.ok(
+        errors.some((e) => e.includes('failed to persist cursors')),
+        `Expected cursor persistence error callback, got: ${JSON.stringify(errors)}`,
+      );
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(rejections.length, 0, 'Must never produce an unhandledRejection on cursor save failure');
+      engine.handleDisconnected('cleanup');
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('S3 schedules reconnect backoff on transient initial startup failure instead of dying permanently', async () => {
     const codec = loadWsCodec();
     const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });

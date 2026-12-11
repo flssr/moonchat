@@ -31,6 +31,32 @@ export interface DaemonOptions {
   onLog?: (entry: LogEntry) => void;
 }
 
+/**
+ * (b) Process-level fault guards for the headless daemon:
+ * - Captures unhandledRejection & uncaughtException so transient async errors (e.g. disk/EISDIR)
+ *   are logged without crashing Node 22.
+ * Returns a disposer to detach listeners cleanly on shutdown or in tests.
+ */
+export function installProcessErrorGuards(
+  onError: (kind: 'unhandledRejection' | 'uncaughtException', error: Error) => void,
+  target: Pick<NodeJS.Process, 'on' | 'off'> = process,
+): () => void {
+  const onUnhandledRejection = (reason: unknown) => {
+    const err = reason instanceof Error ? reason : new Error(String(reason));
+    onError('unhandledRejection', err);
+  };
+  const onUncaughtException = (err: Error) => {
+    const error = err instanceof Error ? err : new Error(String(err));
+    onError('uncaughtException', error);
+  };
+  target.on('unhandledRejection', onUnhandledRejection);
+  target.on('uncaughtException', onUncaughtException);
+  return () => {
+    target.off('unhandledRejection', onUnhandledRejection);
+    target.off('uncaughtException', onUncaughtException);
+  };
+}
+
 export function createRuntimeFromPreset(params: {
   preset: AgentPresetConfig;
   llmApiKey?: string;
@@ -202,7 +228,13 @@ export class JadekaninchenDaemon {
 
     if (this.companion && this.proactiveTickMs > 0) {
       this.proactiveTimer = setInterval(() => {
-        void this.runProactiveTick();
+        void this.runProactiveTick().catch((err) => {
+          this.accountManager.log({
+            level: 'error',
+            scope: 'proactive',
+            message: `主动引擎后台轮询异常: ${(err as Error).message}`,
+          });
+        });
       }, this.proactiveTickMs);
       this.proactiveTimer.unref?.();
     }

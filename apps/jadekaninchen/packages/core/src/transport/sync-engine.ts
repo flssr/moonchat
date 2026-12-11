@@ -90,6 +90,7 @@ export class SyncEngine {
   private syncRetryTimer: NodeJS.Timeout | null = null;
   private syncRetryAttempt = 0;
   private lastMessageTimeBySender = new Map<string, number>();
+  private recheckedExhausted = new Set<string>();
 
   constructor(options: SyncEngineOptions) {
     this.cursorsFile = options.cursorsFile;
@@ -145,6 +146,7 @@ export class SyncEngine {
     this.stopSyncRetryTimer();
     this.buffer = [];
     this.pendingResync = false;
+    this.recheckedExhausted.clear();
     // B2: Only record the initial drop timestamp when leaving LIVE/SYNCING/READY;
     // NEVER overwrite `disconnectedAt` on repeated CONNECTING -> DISCONNECTED reconnect failures!
     if (
@@ -179,7 +181,7 @@ export class SyncEngine {
       // Gap detected (conv_seq > latest_seq + 1): enter SYNCING, buffer this event, repair.
       this.transition('SYNCING', `gap:${message.conversationType}:${message.conversationRef}`);
       this.pushToBuffer({ kind: 'message', message });
-      void this.triggerSync(this.generation);
+      this.safeTriggerSync(this.generation);
     }
   }
 
@@ -197,7 +199,7 @@ export class SyncEngine {
     if (!ok) {
       // Regressed state: discard and resync.
       this.transition('SYNCING', `read-regression:${state.conversationType}:${state.conversationRef}`);
-      void this.triggerSync(this.generation);
+      this.safeTriggerSync(this.generation);
     }
   }
 
@@ -280,11 +282,17 @@ export class SyncEngine {
       }
       if (this._state === 'SYNCING' && (this.pendingResync || gen !== this.generation)) {
         this.pendingResync = false;
-        void this.triggerSync(this.generation);
+        this.safeTriggerSync(this.generation);
       }
     });
     this.syncInFlight = run;
     return run;
+  }
+
+  private safeTriggerSync(gen: number): void {
+    void this.triggerSync(gen).catch((err) => {
+      this.callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+    });
   }
 
   private scheduleSyncRetry(gen: number): void {
@@ -296,7 +304,7 @@ export class SyncEngine {
     this.syncRetryTimer = setTimeout(() => {
       this.syncRetryTimer = null;
       if (gen === this.generation && this._state === 'SYNCING') {
-        void this.triggerSync(gen);
+        this.safeTriggerSync(gen);
       }
     }, delay);
     this.syncRetryTimer.unref?.();
@@ -339,6 +347,7 @@ export class SyncEngine {
       if (gen !== this.generation) return;
 
       let needsRetry = false;
+      let needsBackoffRetry = false;
       const snapshotAt = new Date(this.now()).toISOString();
 
       try {
@@ -442,31 +451,29 @@ export class SyncEngine {
               ),
             );
             committedLatest = finalApplied;
-            this.cursors[key] = {
-              conversationId: state.conversationId,
-              conversationType: state.conversationType,
-              conversationRef: state.conversationRef,
-              lastAppliedSeq: finalApplied.toString(),
-              lastReadSeq: (
-                snapshotReadSeq > committedLatest ? committedLatest : snapshotReadSeq
-              ).toString(),
-              latestSeq: committedLatest.toString(),
-              unreadCount: state.unreadCount,
-              lastSnapshotAt: snapshotAt,
-            };
-            this.saveCursors();
-            this.scheduleSyncRetry(gen);
-            return;
+            needsBackoffRetry = true;
           } else if (repair.status === 'empty_gap') {
-            // Server explicitly returned 0 visible messages after `finalApplied` (e.g. invisible pre-join room history).
-            // Keep honest lastAppliedSeq and alert via onError instead of silently pretending caught_up.
-            this.callbacks.onError?.(
-              new Error(
-                `SYNC visible history exhausted (empty page) for ${key}: applied=${finalApplied.toString()}, snapshot_latest=${targetLatest.toString()}`,
-              ),
-            );
-            historyExhaustedTargetSeq = targetLatest.toString();
-            committedLatest = targetLatest;
+            if (state.unreadCount > 0) {
+              // (a) Transient empty page while snapshot still reports unread messages:
+              // NEVER advance latestSeq to targetLatest; keep latestSeq at finalApplied and retry with backoff.
+              this.callbacks.onError?.(
+                new Error(
+                  `SYNC empty page while unread remains for ${key}: applied=${finalApplied.toString()}, snapshot_latest=${targetLatest.toString()}, unread=${state.unreadCount}`,
+                ),
+              );
+              committedLatest = finalApplied;
+              needsBackoffRetry = true;
+            } else {
+              // Explicit 0-unread empty gap (e.g. invisible pre-join room history):
+              // Keep honest lastAppliedSeq, record historyExhaustedTargetSeq for periodic re-verification, and alert.
+              this.callbacks.onError?.(
+                new Error(
+                  `SYNC visible history exhausted (empty page) for ${key}: applied=${finalApplied.toString()}, snapshot_latest=${targetLatest.toString()}`,
+                ),
+              );
+              historyExhaustedTargetSeq = targetLatest.toString();
+              committedLatest = targetLatest;
+            }
           } else {
             // 'caught_up'
             committedLatest = targetLatest;
@@ -496,6 +503,11 @@ export class SyncEngine {
       }
 
       this.saveCursors();
+
+      if (needsBackoffRetry) {
+        this.scheduleSyncRetry(gen);
+        return;
+      }
 
       if (needsRetry) {
         // Keep buffer intact and continue repairing/re-snapshotting.
@@ -700,11 +712,46 @@ export class SyncEngine {
         const key = makeConversationKey(state.conversationType, state.conversationRef);
         const existing = this.cursors[key];
         const localLatest = existing ? seqBigInt(existing.latestSeq) : 0n;
-        if (seqBigInt(state.latestSeq) > localLatest) {
+        const localApplied = existing ? seqBigInt(existing.lastAppliedSeq) : 0n;
+        const remoteLatest = seqBigInt(state.latestSeq);
+
+        if (remoteLatest > localLatest) {
           // Missed tail event exposed by periodic snapshot -> enter SYNCING to repair!
           this.transition('SYNCING', `periodic-gap:${key}`);
-          void this.triggerSync(gen);
+          this.safeTriggerSync(gen);
           return;
+        }
+
+        if (existing && remoteLatest > localApplied && state.unreadCount > 0) {
+          // Unread messages exist beyond lastAppliedSeq -> roll latestSeq back and repair.
+          existing.latestSeq = existing.lastAppliedSeq;
+          delete existing.historyExhaustedTargetSeq;
+          this.saveCursors();
+          this.transition('SYNCING', `periodic-unread-mismatch:${key}`);
+          this.safeTriggerSync(gen);
+          return;
+        }
+
+        if (existing?.historyExhaustedTargetSeq && remoteLatest > localApplied) {
+          // (a) Re-verify historyExhaustedTargetSeq once in LIVE so a transient 0-unread empty page still recovers.
+          const checkKey = `${key}@${existing.historyExhaustedTargetSeq}`;
+          if (!this.recheckedExhausted.has(checkKey)) {
+            this.recheckedExhausted.add(checkKey);
+            const probe = await this.dataSource.getHistory(
+              state.conversationType,
+              state.conversationRef,
+              { afterSeq: existing.lastAppliedSeq, limit: 1 },
+            );
+            if (gen !== this.generation || this._state !== 'LIVE') return;
+            if (probe.length > 0) {
+              existing.latestSeq = existing.lastAppliedSeq;
+              delete existing.historyExhaustedTargetSeq;
+              this.saveCursors();
+              this.transition('SYNCING', `periodic-exhausted-recheck:${key}`);
+              this.safeTriggerSync(gen);
+              return;
+            }
+          }
         }
       }
     } catch {
@@ -750,6 +797,14 @@ export class SyncEngine {
     if (this.lastOnlineAtMs !== null) {
       payload.__meta = { lastOnlineAt: new Date(this.lastOnlineAtMs).toISOString() };
     }
-    writeJsonAtomic(this.cursorsFile, payload);
+    try {
+      writeJsonAtomic(this.cursorsFile, payload);
+    } catch (err) {
+      // (b) Never let disk/EISDIR/ENOSPC cursor save failures reject triggerSync and crash the daemon.
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.callbacks.onError?.(
+        new Error(`SYNC failed to persist cursors (${this.cursorsFile}): ${error.message}`),
+      );
+    }
   }
 }

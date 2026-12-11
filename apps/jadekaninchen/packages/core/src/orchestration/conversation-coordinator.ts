@@ -29,6 +29,8 @@ export interface ConversationCoordinatorOptions {
   chunkPauseMs?: number;
   typingIntervalMs?: number;
   rateLimitMaxWaitMs?: number;
+  /** Unified wall-clock budget for a single sendOutbound call across all chunks (default 120s, strictly < 150s MCP bridge timeout < 180s ACP turn limit). */
+  sendTotalBudgetMs?: number;
   sleep?: (ms: number) => Promise<void>;
   onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
   onTurnError?: (convKey: ConversationKey, error: Error) => void;
@@ -68,6 +70,7 @@ export class ConversationCoordinator {
   private readonly chunkPauseMs: number;
   private readonly typingIntervalMs: number;
   private readonly rateLimitMaxWaitMs: number;
+  private readonly sendTotalBudgetMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
   private readonly onTurnError?: (convKey: ConversationKey, error: Error) => void;
@@ -100,6 +103,7 @@ export class ConversationCoordinator {
     this.chunkPauseMs = options.chunkPauseMs ?? 400;
     this.typingIntervalMs = options.typingIntervalMs ?? 1500;
     this.rateLimitMaxWaitMs = options.rateLimitMaxWaitMs ?? 65_000;
+    this.sendTotalBudgetMs = options.sendTotalBudgetMs ?? 120_000;
     this.sleep = options.sleep ?? defaultSleep;
     this.onLog = options.onLog;
     this.onTurnError = options.onTurnError;
@@ -258,6 +262,8 @@ export class ConversationCoordinator {
 
       const workspaceDir = getAccountPaths(this.homeDir, this.accountId).workspaceDirFor(convKey);
       const turnId = randomUUID().slice(0, 12);
+      // Intentional behavior: deduplicate identical reply text within the same turn via (turnId, text, chunkIndex)
+      // so MCP tool retries after transient errors never double-send already delivered chunks.
       const sentInTurnKeys = new Map<string, string>();
 
       // STRICT RULE: Never retry runtime.runTurn (session/prompt) on failure or timeout!
@@ -456,10 +462,14 @@ export class ConversationCoordinator {
     const { type, ref } = parseConversationKey(convKey);
     const priority = options.priority ?? 'P0';
     const messageIds: string[] = [];
+    // (c) Enforce a single-call wall-clock total budget across all chunks (< 150s MCP bridge timeout < 180s turn limit).
+    // When using standard budgets (> 30s), reserve 25s headroom (20s REST timeout + 5s margin) before starting a chunk's REST call.
+    const callDeadline = Date.now() + this.sendTotalBudgetMs;
+    const restHeadroomMs = this.sendTotalBudgetMs > 30_000 ? 25_000 : 0;
 
     for (let i = 0; i < chunks.length; i += 1) {
       // S4: Deterministic idempotency key per (turnId, text, chunkIndex) so same-turn retries
-      // reuse `client_message_id` and skip already-succeeded identical chunks locally.
+      // reuse `client_message_id` and skip already-succeeded identical chunks locally (intentional same-turn dedup).
       const clientMessageId = options.turnId
         ? `jk_${createHash('sha256').update(`${options.turnId}:${text}:${i}`).digest('hex').slice(0, 24)}`
         : `jk_${randomUUID()}`;
@@ -470,17 +480,46 @@ export class ConversationCoordinator {
         continue;
       }
 
+      const remainingMs = callDeadline - Date.now();
+      const budgetWaitCap = Math.max(0, remainingMs - restHeadroomMs);
+      if (remainingMs <= 0 || (restHeadroomMs > 0 && remainingMs <= restHeadroomMs)) {
+        this.log(
+          'warn',
+          'rate-limiter',
+          `出站总预算已耗尽，提前中止以避免命中 MCP bridge 超时 (${convKey}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`,
+        );
+        if (priority === 'P2' && i === 0) {
+          return { sentCount: 0, messageIds: [] };
+        }
+        throw new Error(
+          `Outbound send total budget (${this.sendTotalBudgetMs}ms) exceeded before chunk ${i + 1}/${chunks.length} (${convKey}); retryable with same turn idempotency key`,
+        );
+      }
+
+      const maxWaitForChunk = Math.min(this.rateLimitMaxWaitMs, budgetWaitCap);
       const allowed = await this.rateLimiter.acquire(
         this.accountId,
         convKey,
         priority,
-        this.rateLimitMaxWaitMs,
+        maxWaitForChunk,
       );
       if (!allowed) {
-        this.log('warn', 'rate-limiter', `出站限流已拒绝消息发送 (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length})`);
+        const hitTotalBudget = maxWaitForChunk < this.rateLimitMaxWaitMs;
+        this.log(
+          'warn',
+          'rate-limiter',
+          hitTotalBudget
+            ? `出站总预算内未能拿到限流令牌 (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`
+            : `出站限流已拒绝消息发送 (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length})`,
+        );
         // S6: Never silently truncate a P0/P1 or mid-message multi-chunk reply!
         if (priority === 'P2' && i === 0) {
           return { sentCount: 0, messageIds: [] };
+        }
+        if (hitTotalBudget) {
+          throw new Error(
+            `Outbound send total budget (${this.sendTotalBudgetMs}ms) exceeded while waiting for rate limit (${convKey}, sent ${i}/${chunks.length} chunks); retryable with same turn idempotency key`,
+          );
         }
         throw new Error(
           `Outbound rate limit exhausted (${convKey}, priority=${priority}, sent ${i}/${chunks.length} chunks)`,
@@ -504,7 +543,10 @@ export class ConversationCoordinator {
       }
 
       if (i < chunks.length - 1 && this.chunkPauseMs > 0) {
-        await this.sleep(this.chunkPauseMs);
+        const pauseBudget = Math.max(0, callDeadline - Date.now() - restHeadroomMs);
+        if (pauseBudget > 0) {
+          await this.sleep(Math.min(this.chunkPauseMs, pauseBudget));
+        }
       }
     }
 

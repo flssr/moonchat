@@ -96,7 +96,8 @@ async function callBridge(tool: string, args: Record<string, unknown>): Promise<
       'x-jk-bridge-token': BRIDGE_TOKEN,
     },
     body: JSON.stringify({ tool, args }),
-    // S4: Must exceed worst-case multi-chunk outbound wait + REST timeout (stays under 180s turn limit).
+    // S4 + (c): Budget hierarchy: sendOutbound total budget (120s incl. 25s REST headroom)
+    // < MCP bridge timeout (150s) < ACP turn timeout (180s), so multi-chunk sends return a retryable error before bridge timeout.
     signal: AbortSignal.timeout(150_000),
   });
   const body = (await res.json()) as { ok?: boolean; result?: unknown; error?: string };
