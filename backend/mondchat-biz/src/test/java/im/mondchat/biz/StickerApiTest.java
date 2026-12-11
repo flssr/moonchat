@@ -161,6 +161,27 @@ class StickerApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 确认时重算摘要并拒绝与key不符的表情对象() throws Exception {
+        Caller me = newCaller();
+        long packId = createPack(me, "校验");
+        byte[] declared = new byte[] {1, 2, 3, 4};
+        byte[] tampered = new byte[] {4, 3, 2, 1};
+        String sha = sha256(declared);
+        String ticket = postTicket(me.token(), packId, "image/webp", tampered.length, sha)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String stickerId = JsonPath.read(ticket, "$.sticker_id");
+        String key = JsonPath.read(ticket, "$.object_key");
+        storage.put(key, "image/webp", tampered);
+
+        addSticker(me.token(), packId, stickerId, key, sha, "image/webp", tampered.length)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("content_mismatch"))
+                .andExpect(jsonPath("$.field").value("content_sha256"));
+        assertThat(storage.objects).doesNotContainKey(key);
+    }
+
+    @Test
     void 同包同图两次上传HEAD命中复用且删除严格按引用计数() throws Exception {
         Caller me = newCaller();
         long packId = createPack(me, "去重");

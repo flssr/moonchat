@@ -442,6 +442,15 @@ public class AccountServiceImpl implements AccountService {
             deleteAvatarIfUnreferenced(key.key());
             throw ApiException.unsupportedImageType("头像类型与扩展名不一致");
         }
+        // 去重不能只信客户端声明的 SHA-256：从 OSS 读回内容重算一次，防止拿别人的 key 顶替。
+        ObjectStorage.StoredFile file = objectStorage.read(key.key(), ImageRules.AVATAR_MAX_BYTES);
+        if (file == null) {
+            throw ApiException.uploadNotReady("头像还没上传完成，请重试");
+        }
+        if (!ImageRules.sha256Hex(file.bytes()).equals(key.sha256())) {
+            deleteAvatarIfUnreferenced(key.key());
+            throw ApiException.contentMismatch("头像内容与声明的 SHA-256 不一致");
+        }
     }
 
     private void deleteAvatarIfUnreferencedAfterCommit(String key) {

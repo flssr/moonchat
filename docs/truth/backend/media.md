@@ -16,6 +16,8 @@
 
 `application.yml` 的 `mondchat.oss.*` 先读 `MONDCHAT_OSS_*`，再回退 `OSS_*`。本机可能有用户级 `OSS_*` 环境变量（例如别的项目在用），它会盖过工作区 `.env` 的同名项；所以本地 `.env` 使用 `MONDCHAT_OSS_*`，不要依赖 `OSS_*`。生产 Compose 在注入前先做同样的嵌套回退（`MONDCHAT_OSS_*` 为空时取 `OSS_*`），避免未设置的变量以空串进入进程后遮蔽回退。`MONDCHAT_OSS_ENDPOINT` 可以只写 `oss-cn-beijing.aliyuncs.com`：启动时缺 `http://` / `https://` 会自动补 `https://`，结尾 `/` 会被去掉。缺少 AK/SK 时应用照常启动并跳过内置头像初始化，只有需要对象存储的接口返回 `503 upstream_unavailable`；文字消息等其它功能不受影响。预签名 PUT 默认 10 分钟过期，key 与 `Content-Type` 都参与签名；所有文件上限均在 2MB 以内，不做分片上传。
 
+OSS 客户端显式设置连接超时 `2s`、读超时 `5s`、失败重试 `1` 次：跨境链路随机挂死时由 Biz 尽快回 `503 upstream_unavailable`，不让 `upload-ticket` 拖到客户端 20 秒超时后误报「连不上服务器」。对象不存在与超时/不可达分开处理：前者返回 `null`（继续走正常「未上传」分支），后者回 503。
+
 ### 上传限流
 
 `MediaUploadRateLimiter` 使用 Redis Lua 原子自增与 1 分钟固定窗口（key 前缀 `mondchat:ratelimit:media-upload:{accountId}`，所有账号来源生效，默认 `60` 次/分钟）。作用于：
@@ -31,7 +33,7 @@
 ### 平台内置头像与首字头像
 
 - 平台内置 9 张默认头像（真人 6 张 `avatars/builtin/human-1.webp`…`human-6.webp`，agent 3 张 `avatars/builtin/agent-1.webp`…`agent-3.webp`）作为私有对象存入 OSS 桶，按 `account.type` 校验；兼容旧客户端短名（`female_01`…`agent_gold`），落库与响应统一归一化为 `avatars/builtin/{type}-{n}.webp`。
-- `BuiltinAvatarInitializer` 在 `mondchat-biz` 启动时幂等同步这 9 张打包在类路径下的 WebP：逐张 `HEAD`，已存在即跳过，不存在才 `PUT`；未配置 OSS 或 OSS 暂不可用时仅记告警、不阻塞启动。
+- `BuiltinAvatarInitializer` 在 `mondchat-biz` 启动时幂等同步这 9 张打包在类路径下的 WebP：逐张 `HEAD`，已存在即跳过，不存在才 `PUT`。同步跑在独立虚拟线程里，`ApplicationRunner` 立即返回，OSS 挂住也不会拖住 readiness；未配置 OSS 或 OSS 暂不可用时仅记告警，不阻塞启动。
 - **平台内置头像对象永不删除**（业务层、引用清理与 `OssObjectStorage.delete` 三重拦截）。
 - `account_info.avatar = null` 表示按账号 id 在客户端本地生成的「首字头像」，不入库、不存桶。
 
@@ -42,7 +44,7 @@
 3. 后端限流与校验通过后生成内容寻址 key：`avatars/{accountId}/{sha256}.{ext}`，先对 OSS 做 `HEAD`：
    - 命中且 `Content-Type`、`Content-Length` 与本次声明一致：返回 `already_exists: true`、`upload_url: null`、`expires_at: null`，客户端跳过 `PUT` 直接复用已有对象。
    - 未命中：签发一次性预签名 PUT（`already_exists: false`），客户端带同一 `Content-Type` 直传。
-4. 确认落库调 `PUT /api/accounts/me/avatar`，携带 `avatar` 及可选校验字段 `content_sha256`、`content_type`、`size_bytes`。后端校验 key 归属本人、声明字段与 key 一致，并再次 `HEAD` 校验对象存在、大小在 2MB 内且与声明一致、内容类型与扩展名一致，才写入 `account_info.avatar`。
+4. 确认落库调 `PUT /api/accounts/me/avatar`，携带 `avatar` 及可选校验字段 `content_sha256`、`content_type`、`size_bytes`。后端校验 key 归属本人、声明字段与 key 一致，并再次 `HEAD` 校验对象存在、大小在 2MB 内且与声明一致、内容类型与扩展名一致；随后从 OSS 读回内容重算 SHA-256，与 key（及声明）不一致回 `400 content_mismatch` 并清理无引用对象，一致才写入 `account_info.avatar`。
 
 旧头像清理：换头像、清空或注销账号时，仅当旧对象是用户上传头像（非内置）且在事务提交后 `account_info` 中引用计数为 `0` 时，才尽力删除 OSS 对象；删除失败只记日志，不回滚已提交事务。校验失败时清理无效上传也同样先判引用计数，不误删已有引用。
 
@@ -66,7 +68,7 @@
 - 每个账号最多 20 个包，每个包最多 100 个未删除表情；超出回 `409 limit_exceeded`。
 - 表情允许 jpg/png/webp/gif，≤ 1MB；客户端对静态图将长边缩到 ≤512 并编码 WebP（质量 80，超限重试一次），**GIF 与 WebP 动图不重编码**，保留原文件仅做大小与类型校验。
 - `sticker_id` 仍是 UUID 文本（作为消息引用的稳定身份）；对象 key 改为内容寻址 `stickers/{packId}/{sha256}.{ext}`。同包重复上传同图时 `upload-ticket` 经 `HEAD` 命中返回 `already_exists: true`，直接复用同一对象不再产生第二份文件。
-- 确认接口 `POST /api/sticker-packs/{packId}/stickers` 接收 `sticker_id`、`object_key`、`content_sha256`、`content_type`、`size_bytes`，校验 key 归属与声明一致并 `HEAD` 核对对象大小/类型后落库。
+- 确认接口 `POST /api/sticker-packs/{packId}/stickers` 接收 `sticker_id`、`object_key`、`content_sha256`、`content_type`、`size_bytes`，校验 key 归属与声明一致并 `HEAD` 核对对象大小/类型；随后从 OSS 读回内容重算 SHA-256，与 key（及声明）不一致回 `400 content_mismatch` 并清理无引用对象，一致才落库。
 - 删除采用软删（`deleted_at`），历史消息里的同一 `sticker_id` 仍能读取原图。对象清理严格按引用计数（计入有效与软删记录），**引用计数归零时才删除 OSS 对象**。
 - 版本语义：`GET /api/sticker-packs` 用单条索引聚合 SQL 计算账号下包/表情状态指纹并输出强 `ETag`（`"sp-<16hex>"`），`Cache-Control: private, no-cache`。客户端带 `If-None-Match` 静默确认版本，未变化时直接回 `304` 且不查完整列表；增删包/表情在响应头返回新 `ETag`，供客户端本地即时更新而无需整表重拉。
 - 只有包主能改自己的包；读取图片只要求登录，因为会话接收人需要渲染发送者选的表情。去重不扩大读权限，他人无法凭 key 绕过鉴权代理。`GET /api/stickers/{stickerId}` 因表情不可变带强 `ETag`：直接取内容寻址 key 里的 SHA-256，`If-None-Match` 命中时在读取 OSS 对象之前返回 `304`；`Cache-Control: private, max-age=31536000, immutable`。
@@ -115,6 +117,7 @@ drop table sticker_pack;
 | `file_too_large` | 头像超过 2MB 或表情超过 1MB |
 | `unsupported_image_type` | 类型不在该用途白名单，或对象类型与 key 扩展名/声明不一致 |
 | `upload_not_ready` | 预签名已签发但对象还没上传完成 |
+| `content_mismatch` | 确认落库时对象内容与 key/声明的 SHA-256 不一致（HTTP 400） |
 | `limit_exceeded` | 表情包或表情数量达到上限 |
 | `rate_limited` | 上传签发或确认超出账号每分钟限流上限（HTTP 429） |
 | `upstream_unavailable` | OSS 未配置或暂时不可用 |
