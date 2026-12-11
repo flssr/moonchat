@@ -13,12 +13,12 @@ import 'package:mondchat/api/models.dart';
 import 'package:mondchat/captcha/captcha_challenge.dart';
 import 'package:mondchat/dispatch/client.dart';
 import 'package:mondchat/app.dart';
+import 'package:mondchat/greeting.dart';
 import 'package:mondchat/message_cache.dart';
 import 'package:mondchat/session/session_store.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/home_shell.dart';
-import 'package:mondchat/ui/messages_view.dart';
 import 'package:mondchat/ui/profile_panel.dart';
 
 class _StubCaptcha implements CaptchaChallenge {
@@ -1956,6 +1956,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.activeConversationKey, isNull);
     expect(state.view, 'messages');
+    expect(find.text(greeting), findsOneWidget);
+    state.dispose();
+  });
+
+  testWidgets('联系人未选人时显示与消息页相同的问候', (WidgetTester tester) async {
+    final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
+    final AppState state = await _loggedIn();
+    await tester.pumpWidget(_shell(state));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('联系人'));
+    await tester.pumpAndSettle();
+
     expect(find.text(greeting), findsOneWidget);
     state.dispose();
   });

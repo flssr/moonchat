@@ -101,7 +101,7 @@ void main() {
     // 入口已禁用：点击不会打开好友选择弹窗。
     await tester.tap(find.text('邀请'));
     await tester.pumpAndSettle();
-    expect(find.text('选一个人'), findsNothing);
+    expect(find.text('选择好友'), findsNothing);
   });
 
   testWidgets('未满员不显示满员提示，邀请入口保留', (WidgetTester tester) async {

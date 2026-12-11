@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../account_id.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../greeting.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
 import '../stickers.dart';
@@ -14,24 +15,6 @@ import 'friend_picker.dart';
 import 'profile_panel.dart';
 import 'sticker_panel.dart';
 import 'widgets.dart';
-
-/// 空会话区的问候语：按本地时间分五档，和右侧昵称拼成一句。
-String greetingKeyFor(DateTime now) {
-  final int hour = now.hour;
-  if (hour >= 18 || hour < 6) {
-    return '晚上好';
-  }
-  if (hour < 9) {
-    return '早上好';
-  }
-  if (hour < 12) {
-    return '上午好';
-  }
-  if (hour < 14) {
-    return '中午好';
-  }
-  return '下午好';
-}
 
 /// S3 消息：会话列表 + 消息区 + 信息栏（`docs/truth/frontend/README.md`）。
 /// 当前会话、筛选、跳转都在 `AppState` 里，这里只读状态、只调动作。
@@ -805,23 +788,7 @@ class _MessagesViewState extends State<MessagesView> {
         // 消息区。
         Expanded(
           child: active == null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      trArgs(context, '{g}，{name}', <String, String>{
-                        'g': context.tr(greetingKeyFor(DateTime.now())),
-                        'name': widget.state.account?.displayName ?? '',
-                      }),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
-                        color: p.ink2,
-                      ),
-                    ),
-                  ),
-                )
+              ? MoonGreeting(name: widget.state.account?.displayName ?? '')
               : Column(
                   children: <Widget>[
                     Container(
