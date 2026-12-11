@@ -96,9 +96,10 @@ class _ProfilePanelState extends State<ProfilePanel> {
     }
     final Profile? profile = widget.state.profileOf(widget.accountId);
     if (profile == null) {
+      // 资料页取数是唯一会明显停顿的一步：用品牌加载动画占位，别只留一个小转圈。
       return const Padding(
-        padding: EdgeInsets.all(24),
-        child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.5)),
+        padding: EdgeInsets.only(top: 72, left: 24, right: 24),
+        child: Center(child: MoonLogoLoader(size: 52)),
       );
     }
 
