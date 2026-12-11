@@ -47,6 +47,7 @@ import {
   type PlatformKind,
 } from './lib/shortcuts.js';
 import { useVisibilityPoll } from './lib/use-visibility-poll.js';
+import { runOptimisticMoodUpdate } from './lib/mood-model.js';
 import type {
   ConversationItem,
   CostSummary,
@@ -54,6 +55,7 @@ import type {
   GlobalConfig,
   HumanError,
   LogEntry,
+  MoodResponse,
   PersonasResponse,
   PresetItem,
   ProactiveResponse,
@@ -133,6 +135,8 @@ export function App() {
   const toastTimersRef = useRef<number[]>([]);
   const accountSeqRef = useRef(0);
   const logsSeqRef = useRef(0);
+  // Polling must not repaint the pre-request value over an optimistic mood.
+  const moodUpdatePendingRef = useRef(false);
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>(() => {
     try {
@@ -147,6 +151,7 @@ export function App() {
   const [personasData, setPersonasData] = useState<PersonasResponse | null>(null);
   const [proactiveData, setProactiveData] = useState<ProactiveResponse | null>(null);
   const [costData, setCostData] = useState<CostSummary | null>(null);
+  const [moodData, setMoodData] = useState<MoodResponse | null>(null);
   const [requestedMemoryConv, setRequestedMemoryConv] = useState('');
   const [forceOnboarding, setForceOnboarding] = useState(false);
   // `quick-add` reuses the wizard's first two steps; the first-run flow keeps all three.
@@ -466,11 +471,12 @@ export function App() {
       setPersonasData(null);
       setProactiveData(null);
       setCostData(null);
+      setMoodData(null);
       return;
     }
     try {
       const encoded = encodeURIComponent(accId);
-      const [convRes, memRes, personaRes, proRes, costRes] = await Promise.all([
+      const [convRes, memRes, personaRes, proRes, costRes, moodRes] = await Promise.all([
         apiRequest<{ conversations: ConversationItem[] }>(`/api/accounts/${encoded}/conversations`),
         apiRequest<{ conversations: string[] }>(`/api/accounts/${encoded}/memory`).catch(() => ({
           conversations: [],
@@ -478,6 +484,7 @@ export function App() {
         apiRequest<PersonasResponse>(`/api/accounts/${encoded}/personas`).catch(() => null),
         apiRequest<ProactiveResponse>(`/api/accounts/${encoded}/proactive`).catch(() => null),
         apiRequest<{ cost: CostSummary }>(`/api/accounts/${encoded}/cost`).catch(() => null),
+        apiRequest<MoodResponse>(`/api/accounts/${encoded}/mood`).catch(() => null),
       ]);
       if (seq !== accountSeqRef.current) return;
       setConversations(convRes.conversations ?? []);
@@ -489,6 +496,7 @@ export function App() {
       setPersonasData(personaRes);
       setProactiveData(proRes);
       setCostData(costRes?.cost ?? null);
+      if (moodRes && !moodUpdatePendingRef.current) setMoodData(moodRes);
     } catch (err) {
       if (err instanceof AuthRequiredError) {
         setAuthNeeded(true);
@@ -516,6 +524,40 @@ export function App() {
       setLogsError(err instanceof Error ? err.message : String(err));
     }
   }, [logsDrawer.accountFilter]);
+
+  const handleSaveMood = useCallback(
+    async (value: number, reason: string) => {
+      if (!selectedAccountId) return;
+      const accountId = selectedAccountId;
+      const cleanReason = reason.trim() || t('moodReasonManual');
+      const previous = moodData;
+      moodUpdatePendingRef.current = true;
+      try {
+        await runOptimisticMoodUpdate(previous, value, cleanReason, {
+          request: (nextValue, nextReason) =>
+            apiRequest(`/api/accounts/${encodeURIComponent(accountId)}/mood`, {
+              method: 'POST',
+              body: { value: nextValue, reason: nextReason },
+            }),
+          onOptimistic: setMoodData,
+          onRollback: setMoodData,
+        });
+        moodUpdatePendingRef.current = false;
+        await refreshAccountDetails(accountId);
+      } catch (err) {
+        moodUpdatePendingRef.current = false;
+        pushToast(
+          t('moodUpdateFailed', {
+            message: err instanceof Error ? err.message : String(err),
+          }),
+          'error',
+          { label: t('errorLogs'), onClick: handleOpenLogsForError },
+        );
+        throw err;
+      }
+    },
+    [handleOpenLogsForError, moodData, pushToast, refreshAccountDetails, selectedAccountId, t],
+  );
 
   const refreshAll = useCallback(
     async (nextSelectedId?: string) => {
@@ -736,6 +778,7 @@ export function App() {
     workbenchDirtyRef.current = false;
     setWorkbenchPending(null);
     setRequestedMemoryConv('');
+    setMoodData(null);
   }, [selectedAccountId]);
 
   const handleRetryConnection = useCallback(async () => {
@@ -1071,6 +1114,8 @@ export function App() {
         startError={pendingStartError}
         retrying={retryBusy}
         batchRunning={batchRunning}
+        moodData={moodData}
+        onSaveMood={handleSaveMood}
         onChanged={() => refreshAll()}
         onRetry={() => void handleRetryConnection()}
         onOpenLogs={handleOpenLogsForError}
@@ -1105,6 +1150,8 @@ export function App() {
       onRefresh={() => void handleRefresh()}
       onOpenLogs={handleOpenLogsForError}
       onToast={pushToast}
+      moodData={moodData}
+      onSaveMood={handleSaveMood}
     />
   ) : (
     emptyAccountHint

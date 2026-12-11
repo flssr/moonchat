@@ -243,17 +243,6 @@ export function formatClock(ts?: string | number | null): string {
     : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function parseGroupNumbers(value: string): string[] {
-  return [
-    ...new Set(
-      String(value ?? '')
-        .split(/[,，\s]+/)
-        .map((item) => item.trim().replace(/^[Gg]/, ''))
-        .filter((item) => /^\d+$/.test(item)),
-    ),
-  ];
-}
-
 export function formatGroupNumberList(numbers: string[]): string {
   const shown = numbers.slice(0, 12).map((n) => `G${n}`).join('、');
   return numbers.length > 12 ? `${shown} …` : shown;
@@ -459,6 +448,7 @@ export function Popover({
   align = 'start',
   width = 280,
   ariaLabel,
+  trapFocus,
   children,
 }: {
   open: boolean;
@@ -467,6 +457,8 @@ export function Popover({
   align?: 'start' | 'end';
   width?: number;
   ariaLabel?: string;
+  /** Keep Tab inside the dialog until Esc/outside-click closes it. */
+  trapFocus?: boolean;
   children?: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -534,6 +526,27 @@ export function Popover({
 
   if (!open) return null;
 
+  const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!trapFocus || event.key !== 'Tab') return;
+    const root = panelRef.current;
+    if (!root) return;
+    const nodes = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
+    if (nodes.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === root)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   return (
     <div
       ref={panelRef}
@@ -541,6 +554,8 @@ export function Popover({
       style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, width }}
       role="dialog"
       aria-label={ariaLabel}
+      tabIndex={-1}
+      onKeyDown={onPanelKeyDown}
     >
       {children}
     </div>

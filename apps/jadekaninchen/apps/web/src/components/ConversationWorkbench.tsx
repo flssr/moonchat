@@ -14,8 +14,9 @@ import {
   relativeTime,
 } from '../lib/memory-model.js';
 import { formatShortcutLabel, type PlatformKind } from '../lib/shortcuts.js';
-import type { ConversationItem, MemoryFilesResponse } from '../types.js';
+import type { ConversationItem, MemoryFilesResponse, MoodResponse } from '../types.js';
 import { MemoryTabs } from './MemoryTabs.js';
+import { MoodPopover } from './MoodPopover.js';
 import {
   Btn,
   CopyBtn,
@@ -47,6 +48,8 @@ export function ConversationWorkbench({
   onRefresh,
   onOpenLogs,
   onToast,
+  moodData,
+  onSaveMood,
 }: {
   t: Translator;
   platform: PlatformKind;
@@ -63,6 +66,8 @@ export function ConversationWorkbench({
   onRefresh: () => void;
   onOpenLogs: () => void;
   onToast: (message: string, tone?: 'info' | 'error', action?: ToastAction) => void;
+  moodData: MoodResponse | null;
+  onSaveMood: (value: number, reason: string) => Promise<void>;
 }) {
   const merged = useMemo(
     () => mergeConversations(conversations, memoryConversations),
@@ -417,6 +422,11 @@ export function ConversationWorkbench({
             />
           ) : null}
           <div className="jk-conv-head-actions" data-slot="mood">
+            <MoodPopover
+              t={t}
+              moodData={moodData}
+              onSaveMood={onSaveMood}
+            />
             {dirty ? (
               <span
                 className="jk-dirty-dot"

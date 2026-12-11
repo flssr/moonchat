@@ -55,8 +55,6 @@ export type OnboardingAction =
   | { type: 'submitFailed'; message: string }
   | { type: 'submitted' };
 
-export const ONBOARDING_STEPS: readonly number[] = [1, 2, 3];
-
 export function onboardingStepCount(mode: OnboardingMode): number {
   return mode === 'quick-add' ? 2 : 3;
 }

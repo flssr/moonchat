@@ -4,11 +4,13 @@ import type {
   AccountItem,
   ConversationItem,
   CostSummary,
+  MoodResponse,
   PresetItem,
   ProactiveResponse,
 } from '../types.js';
 import { ActivationChecklist } from './ActivationChecklist.js';
 import { runConnectionAction, type ConnectionAction } from './ConnectionDrawer.js';
+import { MoodPopover } from './MoodPopover.js';
 import {
   Btn,
   Card,
@@ -39,6 +41,8 @@ export function OverviewView({
   startError,
   retrying,
   batchRunning,
+  moodData,
+  onSaveMood,
   onChanged,
   onRetry,
   onOpenLogs,
@@ -58,6 +62,8 @@ export function OverviewView({
   startError?: { title?: string; raw?: string } | null;
   retrying: boolean;
   batchRunning: boolean;
+  moodData: MoodResponse | null;
+  onSaveMood: (value: number, reason: string) => Promise<void>;
   onChanged: () => Promise<void>;
   onRetry: () => void;
   onOpenLogs: () => void;
@@ -121,6 +127,12 @@ export function OverviewView({
           </div>
         </div>
         <div className="jk-spacer" />
+        <MoodPopover
+          key={account.id}
+          t={t}
+          moodData={moodData}
+          onSaveMood={onSaveMood}
+        />
         <Btn small kind="primary" onClick={() => onOpenDetail()}>
           {t('overviewManage')}
         </Btn>
