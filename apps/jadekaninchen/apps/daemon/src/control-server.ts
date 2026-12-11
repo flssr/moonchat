@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { CompanionService } from '@jadekaninchen/companion';
@@ -8,6 +9,7 @@ import { renderWebPanelHtml } from './web-panel.js';
 export interface ControlHttpServerOptions {
   host?: string;
   port?: number;
+  controlToken?: string;
   store: ConfigStore;
   accountManager: AccountManager;
   companion?: CompanionService | null;
@@ -15,9 +17,40 @@ export interface ControlHttpServerOptions {
   onShutdownRequested?: () => Promise<void>;
 }
 
-const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
+
+function parseHostHeaderHostname(hostHeader: string | undefined): string | null {
+  if (!hostHeader || !hostHeader.trim()) return null;
+  try {
+    const parsed = new URL(`http://${hostHeader.trim()}`);
+    return parsed.hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function isAllowedLoopbackOrigin(originOrReferer: string, expectedPort: number): boolean {
+  try {
+    const u = new URL(originOrReferer);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    if (!ALLOWED_LOOPBACK_HOSTS.has(u.hostname.toLowerCase())) return false;
+    const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
+    return port === expectedPort;
+  } catch {
+    return false;
+  }
+}
+
+function safeTokenEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
 export class ControlHttpServer {
+  readonly controlToken: string;
   private readonly host: string;
   private readonly requestedPort: number;
   private readonly store: ConfigStore;
@@ -33,6 +66,7 @@ export class ControlHttpServer {
     if (!ALLOWED_LOOPBACK_HOSTS.has(host)) {
       throw new Error(`Control API only allows loopback binding (127.0.0.1 / localhost / ::1), got: ${host}`);
     }
+    this.controlToken = options.controlToken?.trim() || randomBytes(24).toString('hex');
     this.host = host;
     this.requestedPort = options.port ?? 17890;
     this.store = options.store;
@@ -42,18 +76,26 @@ export class ControlHttpServer {
     this.onShutdownRequested = options.onShutdownRequested;
   }
 
-  get address(): { host: string; port: number; url: string } {
+  get address(): { host: string; port: number; url: string; token: string } {
     return {
       host: this.host,
       port: this.actualPort,
       url: `http://${this.host}:${this.actualPort}`,
+      token: this.controlToken,
     };
   }
 
-  async start(): Promise<{ host: string; port: number; url: string }> {
+  async start(): Promise<{ host: string; port: number; url: string; token: string }> {
     if (this.server) return this.address;
     const server = http.createServer((req, res) => {
-      void this.handle(req, res);
+      this.handle(req, res).catch((err) => {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+        } else if (!res.writableEnded) {
+          res.end();
+        }
+      });
     });
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
@@ -80,15 +122,54 @@ export class ControlHttpServer {
     const method = (req.method ?? 'GET').toUpperCase();
 
     const json = (status: number, body: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+      res.writeHead(status, {
+        'content-type': 'application/json; charset=utf-8',
+        'x-content-type-options': 'nosniff',
+        'x-frame-options': 'DENY',
+        vary: 'Origin',
+      });
       res.end(JSON.stringify(body));
     };
+
+    // 1. Anti-DNS-rebinding: reject any request whose Host header is not loopback.
+    const reqHostname = parseHostHeaderHostname(req.headers.host);
+    if (!reqHostname || !ALLOWED_LOOPBACK_HOSTS.has(reqHostname)) {
+      json(403, { error: 'Forbidden: non-loopback Host header rejected' });
+      return;
+    }
+
+    // 2. Anti-CSRF / cross-origin guard: reject foreign Origin (and Referer on mutations).
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    if (originHeader && !isAllowedLoopbackOrigin(originHeader, this.actualPort)) {
+      json(403, { error: 'Forbidden: cross-origin request rejected' });
+      return;
+    }
+
+    if (STATE_CHANGING_METHODS.has(method)) {
+      const refererHeader = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
+      if (!originHeader && refererHeader && !isAllowedLoopbackOrigin(refererHeader, this.actualPort)) {
+        json(403, { error: 'Forbidden: cross-origin Referer rejected' });
+        return;
+      }
+
+      // 3. Per-daemon control token required on ALL state-changing routes (POST/PUT/DELETE/PATCH).
+      const rawToken = req.headers['x-jk-token'];
+      const providedToken = typeof rawToken === 'string' ? rawToken.trim() : '';
+      if (!providedToken || !safeTokenEquals(providedToken, this.controlToken)) {
+        json(403, { error: 'Forbidden: missing or invalid X-JK-Token' });
+        return;
+      }
+    }
 
     try {
       // Minimal Web Panel
       if (method === 'GET' && pathname === '/') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-        res.end(renderWebPanelHtml());
+        res.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'x-content-type-options': 'nosniff',
+          'x-frame-options': 'DENY',
+        });
+        res.end(renderWebPanelHtml(this.controlToken));
         return;
       }
 

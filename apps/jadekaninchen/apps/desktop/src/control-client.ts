@@ -5,11 +5,13 @@
  */
 export interface DesktopControlClientOptions {
   baseUrl?: string;
+  controlToken?: string;
   fetchImpl?: typeof fetch;
 }
 
 export class DesktopControlClient {
   private readonly baseUrl: string;
+  private readonly controlToken: string;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: DesktopControlClientOptions = {}) {
@@ -19,6 +21,7 @@ export class DesktopControlClient {
       throw new Error(`Desktop thin shell only connects to loopback Control API, refused: ${raw}`);
     }
     this.baseUrl = raw;
+    this.controlToken = options.controlToken?.trim() ?? '';
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -27,12 +30,16 @@ export class DesktopControlClient {
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      ...(init.headers as Record<string, string> | undefined),
+    };
+    if (this.controlToken) {
+      headers['x-jk-token'] = this.controlToken;
+    }
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
       ...init,
-      headers: {
-        'content-type': 'application/json',
-        ...(init.headers ?? {}),
-      },
+      headers,
       signal: init.signal ?? AbortSignal.timeout(10_000),
     });
     const text = await res.text();

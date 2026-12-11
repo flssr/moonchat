@@ -5,10 +5,12 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   ConversationCoordinator,
+  getAccountPaths,
   GroupGate,
   HARD_UTF16_LIMIT,
   NoopCompanionService,
   OutboundRateLimiter,
+  sanitizeSegment,
   splitOutboundText,
   type ChatMessage,
   type ConversationRuntime,
@@ -301,6 +303,117 @@ describe('L2 ConversationCoordinator (echo filter, debounce batching, serial loc
       coordinator.stop();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('#1 does not deadlock queue.inFlight when transport.sendTyping throws synchronously', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-coord-typing-'));
+    try {
+      const turns: string[] = [];
+      const throwingTransport = {
+        state: 'LIVE' as const,
+        accountId: '100',
+        displayName: 'Bunny',
+        async start() {},
+        async stop() {},
+        async sendMessage(_type, _ref, input) {
+          return {
+            messageId: 'out1',
+            conversationId: 'c1',
+            convSeq: '10',
+            senderId: '100',
+            clientMessageId: null,
+            text: input.text,
+            sentAt: new Date().toISOString(),
+            conversationType: 'dm' as const,
+            conversationRef: '200',
+            replyTo: null,
+          };
+        },
+        sendTyping(): boolean {
+          throw new Error('simulated sync sendTyping failure');
+        },
+        async markRead(type, ref, readSeq) {
+          return {
+            conversationId: 'c1',
+            conversationType: type,
+            conversationRef: ref,
+            readSeq,
+            latestSeq: readSeq,
+            unreadCount: 0,
+            latestMessage: null,
+          };
+        },
+        async getHistory() { return []; },
+        async getUnreadSnapshot() { return []; },
+        async getMyProfile() { return { accountId: '100', displayName: 'Bunny', avatar: null }; },
+        async getProfile(id) { return { accountId: id, displayName: 'User', avatar: null }; },
+        async listFriends() { return []; },
+        async listRooms() { return []; },
+        async getRoomInfo(id) { return { roomId: id, name: 'Room', ownerAccountId: '1' }; },
+        async getRoomMembers() { return []; },
+        getCursors() { return {}; },
+      } satisfies TransportPort;
+
+      const runtime: ConversationRuntime = {
+        type: 'acp',
+        async runTurn(input) {
+          turns.push(input.context.messages.map((m) => m.text).join(','));
+          return { sentViaTool: false, sentCount: 0, silent: true, durationMs: 5 };
+        },
+        async resetConversation() {},
+        async shutdown() {},
+      };
+
+      const coordinator = new ConversationCoordinator({
+        accountId: 'acc1',
+        homeDir: tmpDir,
+        transport: throwingTransport,
+        runtime,
+        companion: new NoopCompanionService(tmpDir),
+        rateLimiter: new OutboundRateLimiter(),
+        groupPolicy: { requireMentionOrReply: true },
+        debounceMs: 20,
+        chunkPauseMs: 0,
+      });
+
+      await coordinator.handleInboundMessage(makeMsg({ messageId: 'm1', convSeq: '1', text: 'first' }));
+      await new Promise((r) => setTimeout(r, 80));
+      await coordinator.handleInboundMessage(makeMsg({ messageId: 'm2', convSeq: '2', text: 'second' }));
+      await new Promise((r) => setTimeout(r, 80));
+
+      assert.deepEqual(turns, ['first', 'second'], 'Queue must remain healthy after sendTyping throws');
+      coordinator.stop();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Storage Path Traversal Guard (#2)', () => {
+  it('blocks dot segments and ensures all account/workspace/raw paths stay strictly inside homeDir', () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-paths-'));
+    try {
+      assert.throws(() => sanitizeSegment('..'), /Invalid path segment/);
+      assert.throws(() => sanitizeSegment('.'), /Invalid path segment/);
+      assert.throws(() => sanitizeSegment('   '), /Invalid path segment/);
+      assert.throws(() => sanitizeSegment('../../../'), /Unsafe path segment/);
+      assert.throws(() => getAccountPaths(tmpHome, '..'), /Invalid path segment/);
+
+      // Even tricky mixed traversal inputs get neutralized and verified inside homeDir
+      const acc = getAccountPaths(tmpHome, 'acc..1');
+      assert.ok(path.resolve(acc.root).startsWith(path.resolve(tmpHome, 'accounts')));
+      assert.equal(acc.root.includes('..'), false);
+
+      const ws = acc.workspaceDirFor('dm:../../evil');
+      assert.ok(path.resolve(ws).startsWith(path.resolve(acc.workspacesDir)));
+      assert.equal(ws.includes('..'), false);
+
+      const raw = acc.rawFileFor('dm:../../evil');
+      assert.ok(path.resolve(raw).startsWith(path.resolve(acc.rawDir)));
+      assert.equal(raw.includes('..'), false);
+    } finally {
+      fs.rmSync(tmpHome, { recursive: true, force: true });
     }
   });
 });

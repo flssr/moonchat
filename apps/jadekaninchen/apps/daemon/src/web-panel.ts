@@ -1,9 +1,23 @@
-export function renderWebPanelHtml(): string {
+function escapeHtmlAttr(value: string): string {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => {
+    switch (c) {
+      case '&': return '&amp;';
+      case '<': return '&lt;';
+      case '>': return '&gt;';
+      case '"': return '&quot;';
+      case "'": return '&#39;';
+      default: return c;
+    }
+  });
+}
+
+export function renderWebPanelHtml(controlToken = ''): string {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="jk-token" content="${escapeHtmlAttr(controlToken)}" />
   <title>Jadekaninchen 控制面板</title>
   <style>
     :root {
@@ -169,7 +183,7 @@ export function renderWebPanelHtml(): string {
     <section class="card">
       <h2>
         <span>账号运行状态</span>
-        <button class="secondary" type="button" onclick="refreshAll()">立即刷新</button>
+        <button class="secondary" type="button" id="refreshAllBtn">立即刷新</button>
       </h2>
       <div id="accountsContainer" class="muted">加载中...</div>
     </section>
@@ -210,10 +224,10 @@ export function renderWebPanelHtml(): string {
       <h2>
         <span>运行日志尾部</span>
         <div class="row-actions">
-          <select id="logAccountFilter" onchange="refreshLogs()">
+          <select id="logAccountFilter">
             <option value="">全部账号</option>
           </select>
-          <button class="secondary" type="button" onclick="refreshLogs()">刷新日志</button>
+          <button class="secondary" type="button" id="refreshLogsBtn">刷新日志</button>
         </div>
       </h2>
       <div class="log-box" id="logBox">加载中...</div>
@@ -221,9 +235,15 @@ export function renderWebPanelHtml(): string {
   </main>
 
   <script>
+    const JK_TOKEN = (document.querySelector('meta[name="jk-token"]') || {}).content || '';
+
     async function api(path, init = {}) {
       const res = await fetch(path, {
-        headers: { 'content-type': 'application/json', ...(init.headers || {}) },
+        headers: {
+          'content-type': 'application/json',
+          'x-jk-token': JK_TOKEN,
+          ...(init.headers || {}),
+        },
         ...init,
       });
       const data = await res.json().catch(() => ({}));
@@ -274,9 +294,9 @@ export function renderWebPanelHtml(): string {
             '<td class="muted">' + esc(stats) + '</td>' +
             '<td><div class="row-actions">' +
               (rt.running
-                ? '<button class="secondary" onclick="stopAcc(\\'' + esc(a.id) + '\\')">停止</button>'
-                : '<button onclick="startAcc(\\'' + esc(a.id) + '\\')">启动</button>') +
-              '<button class="danger" onclick="delAcc(\\'' + esc(a.id) + '\\')">删除</button>' +
+                ? '<button type="button" class="secondary" data-action="stop-acc" data-id="' + esc(a.id) + '">停止</button>'
+                : '<button type="button" data-action="start-acc" data-id="' + esc(a.id) + '">启动</button>') +
+              '<button type="button" class="danger" data-action="del-acc" data-id="' + esc(a.id) + '">删除</button>' +
             '</div></td>' +
           '</tr>';
         }).join('') +
@@ -301,7 +321,7 @@ export function renderWebPanelHtml(): string {
             '<td><span class="badge">' + esc(p.type) + '</span></td>' +
             '<td>' + detail + '</td>' +
             '<td class="muted">' + esc(p.description || '') + '</td>' +
-            '<td><button class="danger" onclick="delPreset(\\'' + esc(p.id) + '\\')">删</button></td></tr>';
+            '<td><button type="button" class="danger" data-action="del-preset" data-id="' + esc(p.id) + '">删</button></td></tr>';
         }).join('') +
         '</tbody></table>';
     }
@@ -395,6 +415,26 @@ export function renderWebPanelHtml(): string {
     async function refreshAll() {
       await Promise.all([refreshStatus(), refreshPresets(), refreshLogs()]);
     }
+
+    document.getElementById('refreshAllBtn').addEventListener('click', () => void refreshAll());
+    document.getElementById('refreshLogsBtn').addEventListener('click', () => void refreshLogs());
+    document.getElementById('logAccountFilter').addEventListener('change', () => void refreshLogs());
+
+    document.getElementById('accountsContainer').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const id = btn.dataset.id || '';
+      if (action === 'start-acc') void startAcc(id);
+      else if (action === 'stop-acc') void stopAcc(id);
+      else if (action === 'del-acc') void delAcc(id);
+    });
+
+    document.getElementById('presetsContainer').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      if (btn.dataset.action === 'del-preset') void delPreset(btn.dataset.id || '');
+    });
 
     refreshAll();
     setInterval(() => { refreshStatus(); refreshLogs(); }, 4000);

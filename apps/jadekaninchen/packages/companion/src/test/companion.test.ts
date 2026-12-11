@@ -8,10 +8,12 @@ import {
   CostGuard,
   formatMoodPromptBlock,
   isInQuietHours,
+  MemoryIndexError,
   MemoryService,
   MoodService,
   PersonaService,
   ProactiveEngine,
+  SqliteMemoryIndex,
 } from '../index.js';
 
 function makeMsg(seq: number, text: string, convRef = 'alice'): ChatMessage {
@@ -222,6 +224,64 @@ describe('Phase 1: ProactiveEngine (quiet hours, 2-unanswered breaker, reminders
       assert.equal(engine.evaluateAccount('acc1', true).length, 0);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Phase 1 Medium Hardening: CostGuard reservations/validation/local-day & FTS error surfacing', () => {
+  it('handles corrupt cost JSON safely, rolls over by local timezone, and prevents concurrent budget overshoot via tryReserve', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p1-cost-'));
+    try {
+      // 2026-12-11T00:30:00+08:00 is 2026-12-10T16:30:00Z in UTC -> local day MUST be 2026-12-11!
+      const localMidnightPlus30m = Date.parse('2026-12-11T00:30:00+08:00');
+      const guard = new CostGuard({
+        homeDir: tmp,
+        config: { dailyBudgetUsd: 0.1, dailyCallCap: 1, utcOffsetHours: 8 },
+        now: () => localMidnightPlus30m,
+      });
+
+      // Write corrupted JSON with NaN/null fields
+      const usageFile = path.join(tmp, 'accounts', 'acc1', 'cost-usage.json');
+      fs.mkdirSync(path.dirname(usageFile), { recursive: true });
+      fs.writeFileSync(
+        usageFile,
+        JSON.stringify({ date: '2026-12-11', calls: 'corrupt', spentUsd: null, byScope: 'bad' }),
+        'utf8',
+      );
+
+      const loaded = guard.getDailyUsage('acc1');
+      assert.equal(loaded.date, '2026-12-11');
+      assert.equal(loaded.calls, 0);
+      assert.equal(loaded.spentUsd, 0);
+
+      // Concurrent reservation blocks 2nd call while 1st is in-flight
+      const r1 = guard.tryReserve('acc1', 0.001);
+      assert.ok(r1);
+      const r2 = guard.tryReserve('acc1', 0.001);
+      assert.equal(r2, null, 'Second concurrent call must be blocked by dailyCallCap=1 reservation');
+      guard.recordUsage('acc1', 'test', { promptTokens: 100, completionTokens: 50 }, r1);
+      assert.equal(guard.getDailyUsage('acc1').calls, 1);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('surfaces MemoryIndexError on broken FTS table instead of silently returning []', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-p1-fts-err-'));
+    const dbPath = path.join(tmp, 'index.sqlite');
+    const idx = new SqliteMemoryIndex(dbPath);
+    try {
+      // Force creation, then drop virtual table directly to simulate corruption
+      idx.needsReindex('/fake/file.md', 1);
+      const internalDb = (idx as unknown as { db: { exec(s: string): void } }).db;
+      internalDb.exec('DROP TABLE memory_fts;');
+      assert.throws(
+        () => idx.search('dm:alice', '花生过敏'),
+        (err: unknown) => err instanceof MemoryIndexError && err.code === 'sqlite_corrupt_or_io',
+      );
+    } finally {
+      idx.close();
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
     }
   });
 });

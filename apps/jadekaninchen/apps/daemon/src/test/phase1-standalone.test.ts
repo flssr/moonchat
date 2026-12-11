@@ -126,7 +126,7 @@ describe('Phase 1 E2E: Standalone Direct-LLM Companion (Zero ACP CLI)', () => {
       ).json()) as { memoryMd: string };
       await fetch(`${ctrl.url}/api/accounts/bunny-p1/memory/${encodeURIComponent('dm:100000077')}`, {
         method: 'PUT',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-jk-token': ctrl.token },
         body: JSON.stringify({ memoryMd: `${memBefore.memoryMd}\n- 周日早上九点去爬山\n` }),
       });
       const recall2 = (await (

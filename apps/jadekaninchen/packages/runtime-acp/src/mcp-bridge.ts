@@ -50,7 +50,19 @@ export class McpTurnBridge {
   async start(): Promise<string> {
     if (this.server) return this.baseUrl;
     const server = http.createServer((req, res) => {
-      void this.handleRequest(req, res);
+      this.handleRequest(req, res).catch((err) => {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        } else if (!res.writableEnded) {
+          res.end();
+        }
+      });
     });
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
@@ -94,16 +106,30 @@ export class McpTurnBridge {
       return;
     }
 
-    let payload: { tool?: string; args?: Record<string, unknown> };
+    let parsed: unknown;
     try {
       const raw = await readBody(req, 256 * 1024);
-      payload = JSON.parse(raw) as { tool?: string; args?: Record<string, unknown> };
+      parsed = JSON.parse(raw);
     } catch {
-      sendJson(400, { error: 'invalid_json' });
+      sendJson(400, { ok: false, error: 'invalid_json' });
       return;
     }
 
-    const tool = String(payload.tool ?? '');
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      sendJson(400, { ok: false, error: 'invalid_payload: expected JSON object' });
+      return;
+    }
+
+    const payload = parsed as { tool?: unknown; args?: unknown };
+    if (
+      payload.args !== undefined &&
+      (payload.args === null || typeof payload.args !== 'object' || Array.isArray(payload.args))
+    ) {
+      sendJson(400, { ok: false, error: 'invalid_args: expected JSON object' });
+      return;
+    }
+
+    const tool = typeof payload.tool === 'string' ? payload.tool : '';
     const args = (payload.args ?? {}) as Record<string, unknown>;
 
     try {

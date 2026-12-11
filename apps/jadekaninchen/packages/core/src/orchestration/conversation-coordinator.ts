@@ -218,23 +218,31 @@ export class ConversationCoordinator {
 
     queue.inFlight = true;
     const batch = queue.pending.splice(0, queue.pending.length);
-    const { type, ref } = parseConversationKey(convKey);
-
-    // Start DM TypingSignal keepalive while runtime runs.
     let typingTimer: NodeJS.Timeout | null = null;
-    if (type === 'dm') {
-      this.transport.sendTyping(ref);
-      typingTimer = setInterval(() => {
-        if (!this.stopped) {
-          this.transport.sendTyping(ref);
-        }
-      }, this.typingIntervalMs);
-      typingTimer.unref?.();
-    }
-
     let sentInTurn = 0;
 
+    const safeSendTyping = (peerRef: string) => {
+      try {
+        this.transport.sendTyping(peerRef);
+      } catch (err) {
+        this.log('warn', 'transport', `发送 TypingSignal 失败 (${convKey}): ${(err as Error).message}`);
+      }
+    };
+
     try {
+      const { type, ref } = parseConversationKey(convKey);
+
+      // Start DM TypingSignal keepalive inside try/finally so a throwing transport never deadlocks queue.inFlight.
+      if (type === 'dm') {
+        safeSendTyping(ref);
+        typingTimer = setInterval(() => {
+          if (!this.stopped) {
+            safeSendTyping(ref);
+          }
+        }, this.typingIntervalMs);
+        typingTimer.unref?.();
+      }
+
       this.stats.turnsExecuted += 1;
       const context = await this.companion.buildContext({
         accountId: this.accountId,

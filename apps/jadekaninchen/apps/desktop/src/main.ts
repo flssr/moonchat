@@ -1,15 +1,15 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Tray } from 'electron';
 import type { DesktopControlClient } from './control-client.js';
 import { DaemonLauncher } from './daemon-launcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RENDERER_HTML = path.resolve(__dirname, '../src/renderer/index.html');
-const PRELOAD_JS = path.resolve(__dirname, './preload.js');
+const PRELOAD_CJS = path.resolve(__dirname, './preload.cjs');
 
 export const SECURE_WEB_PREFERENCES = {
-  preload: PRELOAD_JS,
+  preload: PRELOAD_CJS,
   contextIsolation: true,
   nodeIntegration: false,
   sandbox: true,
@@ -145,19 +145,30 @@ function registerIpc(): void {
 }
 
 void app.whenReady().then(async () => {
-  const { client } = await launcher.ensureRunning();
-  controlClient = client;
-  registerIpc();
-  setupTray();
-  mainWindow = createWindow();
+  try {
+    const { client } = await launcher.ensureRunning();
+    controlClient = client;
+    registerIpc();
+    setupTray();
+    mainWindow = createWindow();
 
-  app.on('activate', () => {
-    if (!mainWindow) {
-      mainWindow = createWindow();
-    } else {
-      mainWindow.show();
-    }
-  });
+    app.on('activate', () => {
+      if (!mainWindow) {
+        mainWindow = createWindow();
+      } else {
+        mainWindow.show();
+      }
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    console.error('[jadekaninchen-desktop] Failed to start:', detail);
+    dialog.showErrorBox(
+      'Jadekaninchen 启动失败',
+      `无法连接或启动本机守护进程：\n\n${detail}\n\n请确认已完成工作区构建（pnpm run build），或先手动运行 jk start 排查端口与环境问题。`,
+    );
+    await launcher.stopIfOwned().catch(() => {});
+    app.exit(1);
+  }
 });
 
 app.on('before-quit', () => {

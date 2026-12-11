@@ -40,7 +40,7 @@ describe('End-to-End Integration: Mock MondChat <-> Jadekaninchen Daemon <-> Moc
       // 1. Register Mock ACP preset via Control HTTP API
       const presetRes = await fetch(`${control.url}/api/presets`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-jk-token': control.token },
         body: JSON.stringify({
           id: 'e2e-mock-acp',
           name: 'E2E Mock ACP',
@@ -56,7 +56,7 @@ describe('End-to-End Integration: Mock MondChat <-> Jadekaninchen Daemon <-> Moc
       // 2. Add account via Control HTTP API with write-only accountKey
       const createRes = await fetch(`${control.url}/api/accounts`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-jk-token': control.token },
         body: JSON.stringify({
           id: 'bunny-e2e',
           label: '小兔测试号',

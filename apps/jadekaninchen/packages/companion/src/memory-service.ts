@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   appendJsonl,
   getAccountPaths,
+  resolveInsideDir,
   sanitizeSegment,
   writeFileAtomic,
   type BackgroundLlmPort,
@@ -13,7 +14,7 @@ import {
   type SendMessageResult,
 } from '@jadekaninchen/core';
 import type { CostGuard } from './cost-guard.js';
-import { SqliteMemoryIndex, type IndexedFactEntry } from './memory-index.js';
+import { MemoryIndexError, SqliteMemoryIndex, type IndexedFactEntry } from './memory-index.js';
 import { isConflictingFact, similarity, slugifyTopic, tokenize } from './text-utils.js';
 
 export const MAX_MEMORY_LINES = 80;
@@ -209,7 +210,7 @@ export class MemoryService {
 
   getConvPaths(accountId: string, convKey: ConversationKey) {
     const acc = getAccountPaths(this.homeDir, accountId);
-    const dir = path.join(acc.conversationsDir, sanitizeSegment(convKey));
+    const dir = resolveInsideDir(acc.conversationsDir, sanitizeSegment(convKey));
     return {
       dir,
       rawFile: acc.rawFileFor(convKey),
@@ -384,6 +385,27 @@ export class MemoryService {
     return archived.length;
   }
 
+  private searchWithAutoHeal(
+    accountId: string,
+    convKey: ConversationKey,
+    query: string,
+    limit: number,
+  ) {
+    this.syncIndexForConversation(accountId, convKey);
+    const idx = this.getIndex(accountId);
+    try {
+      return idx.search(convKey, query, { limit, includeSelf: true, nowMs: this.now() });
+    } catch (err) {
+      if (err instanceof MemoryIndexError && err.code === 'sqlite_corrupt_or_io') {
+        // Derived index corrupted mid-run -> wipe, rebuild from Markdown truth, and retry once.
+        idx.resetCorruptDatabase();
+        this.syncIndexForConversation(accountId, convKey);
+        return idx.search(convKey, query, { limit, includeSelf: true, nowMs: this.now() });
+      }
+      throw err;
+    }
+  }
+
   /**
    * Searches strictly within `(accountId, convKey)` (plus read-only `self/MEMORY.md`).
    * Falls back to raw JSONL keyword scan if FTS5 returns fewer than `limit` hits.
@@ -394,13 +416,7 @@ export class MemoryService {
     query: string,
     limit = 6,
   ): MemorySnippet[] {
-    this.syncIndexForConversation(accountId, convKey);
-    const idx = this.getIndex(accountId);
-    const hits = idx.search(conversationKeyOrCast(convKey), query, {
-      limit,
-      includeSelf: true,
-      nowMs: this.now(),
-    });
+    const hits = this.searchWithAutoHeal(accountId, convKey, query, limit);
 
     const snippets: MemorySnippet[] = hits.map((h) => ({
       source: h.sourceKind === 'topic' ? 'topic' : 'memory',
@@ -451,11 +467,7 @@ export class MemoryService {
 
     // Top 4 FTS5 hits relevant to latest message
     const relevantHits = latestMessageText.trim()
-      ? this.getIndex(accountId).search(convKey, latestMessageText, {
-          limit: 4,
-          includeSelf: true,
-          nowMs: this.now(),
-        })
+      ? this.searchWithAutoHeal(accountId, convKey, latestMessageText, 4)
       : [];
 
     // Top 4 recent high-importance facts from this conversation
@@ -538,7 +550,8 @@ export class MemoryService {
       let extracted: ExtractionResult | null = null;
       let mode: 'llm' | 'heuristic' = 'heuristic';
 
-      const canUseLlm = Boolean(llm) && (!this.costGuard || this.costGuard.canSpend(accountId).allowed);
+      const reservation = llm ? (this.costGuard ? this.costGuard.tryReserve(accountId) : null) : null;
+      const canUseLlm = Boolean(llm) && (!this.costGuard || reservation !== null);
       if (canUseLlm && llm) {
         try {
           const transcript = slice
@@ -561,11 +574,16 @@ export class MemoryService {
             ],
           });
 
-          this.costGuard?.recordUsage(accountId, 'memory-compact', {
-            promptTokens: resp.usage?.promptTokens,
-            completionTokens: resp.usage?.completionTokens,
-            fallbackChars: transcript.length + prevSummary.body.length,
-          });
+          this.costGuard?.recordUsage(
+            accountId,
+            'memory-compact',
+            {
+              promptTokens: resp.usage?.promptTokens,
+              completionTokens: resp.usage?.completionTokens,
+              fallbackChars: transcript.length + prevSummary.body.length,
+            },
+            reservation,
+          );
 
           const jsonMatch = resp.text.match(/\{[\s\S]*\}/);
           if (jsonMatch) {
@@ -579,6 +597,7 @@ export class MemoryService {
             mode = 'llm';
           }
         } catch {
+          this.costGuard?.releaseReservation(reservation);
           // On LLM failure fall back to heuristic so compaction still stays safe or skips cleanly.
           extracted = null;
         }

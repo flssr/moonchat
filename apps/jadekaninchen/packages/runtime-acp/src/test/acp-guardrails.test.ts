@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { TurnContext } from '@jadekaninchen/core';
-import { AcpAgentAdapter } from '../index.js';
+import { AcpAgentAdapter, McpTurnBridge } from '../index.js';
 
 const MOCK_AGENT_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mock-acp-agent.js');
 
@@ -235,6 +235,36 @@ describe('L4 ACP Runtime Security Guardrails', () => {
     } finally {
       await adapter.shutdown();
       fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 });
+    }
+  });
+
+  it('#8 rejects null / non-object JSON payloads on McpTurnBridge with 400 without crashing host', async () => {
+    const bridge = new McpTurnBridge('dm:200');
+    const url = await bridge.start();
+    bridge.setActiveTurn({
+      getUnread: async () => ({
+        conversationKey: 'dm:200',
+        conversationType: 'dm',
+        conversationRef: '200',
+        messages: [],
+      }),
+      sendMessage: async () => ({ sentCount: 0, messageIds: [] }),
+    });
+
+    try {
+      for (const badBody of ['null', '[]', '123', '{"tool":"mondchat_send","args":null}']) {
+        const res = await fetch(`${url}/tool`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-jk-bridge-token': bridge.token,
+          },
+          body: badBody,
+        });
+        assert.equal(res.status, 400, `Expected 400 for body=${badBody}, got ${res.status}`);
+      }
+    } finally {
+      await bridge.stop();
     }
   });
 });

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { ConfigStore, getGlobalPaths, resolveHomeDir } from '@jadekaninchen/core';
 import { JadekaninchenDaemon } from './daemon.js';
+import { verifyDaemonPid, type PidFileInfo } from './pid-guard.js';
 
 function parseArgs(argv: string[]) {
   const positional: string[] = [];
@@ -24,20 +25,28 @@ function parseArgs(argv: string[]) {
   return { positional, flags };
 }
 
-function getControlUrl(homeDir: string, flags: Record<string, string | boolean>): string {
+function readPidFile(homeDir: string): PidFileInfo | null {
   const pidFile = getGlobalPaths(homeDir).pidFile;
+  if (!fs.existsSync(pidFile)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(pidFile, 'utf8')) as PidFileInfo;
+  } catch {
+    return null;
+  }
+}
+
+function getControlConnection(
+  homeDir: string,
+  flags: Record<string, string | boolean>,
+): { url: string; token: string } {
+  const info = readPidFile(homeDir);
   let host = typeof flags.host === 'string' ? flags.host : '127.0.0.1';
   let port = typeof flags.port === 'string' ? Number(flags.port) : 17890;
-  if (!flags.host && !flags.port && fs.existsSync(pidFile)) {
-    try {
-      const info = JSON.parse(fs.readFileSync(pidFile, 'utf8')) as { host?: string; port?: number };
-      if (info.host) host = info.host;
-      if (info.port) port = info.port;
-    } catch {
-      // use defaults
-    }
+  if (!flags.host && !flags.port && info) {
+    if (info.host) host = info.host;
+    if (info.port) port = info.port;
   }
-  return `http://${host}:${port}`;
+  return { url: `http://${host}:${port}`, token: info?.token ?? '' };
 }
 
 function printHelp(): void {
@@ -91,10 +100,11 @@ async function main(): Promise<void> {
   }
 
   if (cmd === 'stop') {
-    const url = getControlUrl(homeDir, flags);
+    const { url, token } = getControlConnection(homeDir, flags);
     try {
       const res = await fetch(`${url}/api/shutdown`, {
         method: 'POST',
+        headers: token ? { 'x-jk-token': token } : {},
         signal: AbortSignal.timeout(5000),
       });
       if (res.ok) {
@@ -102,20 +112,25 @@ async function main(): Promise<void> {
         return;
       }
     } catch {
-      // fallback to pid file
+      // fallback to verified pid file check
     }
     const pidFile = getGlobalPaths(homeDir).pidFile;
-    if (fs.existsSync(pidFile)) {
-      const info = JSON.parse(fs.readFileSync(pidFile, 'utf8')) as { pid?: number };
-      if (info.pid) {
+    const info = readPidFile(homeDir);
+    if (info?.pid) {
+      const check = verifyDaemonPid(info);
+      if (check.match) {
         try {
           process.kill(info.pid, 'SIGTERM');
-          console.log(`已发送 SIGTERM 至 PID ${info.pid}。`);
+          console.log(`已校验进程身份并发送 SIGTERM 至 PID ${info.pid}。`);
           return;
         } catch {
-          // stale pid file
+          // process exited between verify and kill
         }
+      } else {
+        console.warn(`已跳过 SIGTERM：PID ${info.pid} 身份校验未通过（${check.reason}），清理陈旧 daemon.pid。`);
       }
+    }
+    if (fs.existsSync(pidFile)) {
       fs.unlinkSync(pidFile);
     }
     console.log('未检测到正在运行的 Jadekaninchen 守护进程。');
@@ -123,7 +138,7 @@ async function main(): Promise<void> {
   }
 
   if (cmd === 'status') {
-    const url = getControlUrl(homeDir, flags);
+    const { url } = getControlConnection(homeDir, flags);
     try {
       const res = await fetch(`${url}/api/status`, { signal: AbortSignal.timeout(5000) });
       const data = (await res.json()) as {
@@ -158,7 +173,7 @@ async function main(): Promise<void> {
   if (cmd === 'logs') {
     const limit = typeof flags.limit === 'string' ? Number(flags.limit) : 50;
     const accountId = typeof flags.account === 'string' ? flags.account : undefined;
-    const url = getControlUrl(homeDir, flags);
+    const { url } = getControlConnection(homeDir, flags);
     try {
       const qs = new URLSearchParams({ limit: String(limit) });
       if (accountId) qs.set('accountId', accountId);

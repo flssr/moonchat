@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { JadekaninchenDaemon } from '../daemon.js';
+import { verifyDaemonPid } from '../pid-guard.js';
+import { renderWebPanelHtml } from '../web-panel.js';
+
+function rawHttpRequest(options: {
+  port: number;
+  method: string;
+  path: string;
+  headers?: Record<string, string>;
+  body?: string;
+}): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: options.port,
+        method: options.method,
+        path: options.path,
+        headers: options.headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () =>
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }),
+        );
+      },
+    );
+    req.on('error', reject);
+    if (options.body) req.write(options.body);
+    req.end();
+  });
+}
+
+describe('OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Guard', () => {
+  it('#3 blocks DNS rebinding Host, foreign Origin/Referer, and unauthenticated state-changing requests', async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-sec-ctrl-'));
+    const daemon = new JadekaninchenDaemon({
+      homeDir: tmpHome,
+      host: '127.0.0.1',
+      port: 0,
+      autoStartAccounts: false,
+      writePidFile: false,
+      proactiveTickMs: 0,
+    });
+    const addr = await daemon.start();
+
+    try {
+      // 1. DNS rebinding Host header rejected with 403 even on GET
+      const rebind = await rawHttpRequest({
+        port: addr.port,
+        method: 'GET',
+        path: '/api/status',
+        headers: { host: `evil.rebind.attacker:${addr.port}` },
+      });
+      assert.equal(rebind.status, 403);
+
+      // 2. Cross-origin POST without token -> 403
+      const csrfNoToken = await rawHttpRequest({
+        port: addr.port,
+        method: 'POST',
+        path: '/api/shutdown',
+        headers: {
+          host: `127.0.0.1:${addr.port}`,
+          origin: 'https://evil.example',
+        },
+      });
+      assert.equal(csrfNoToken.status, 403);
+
+      // 3. Same-origin POST missing X-JK-Token -> 403
+      const missingToken = await rawHttpRequest({
+        port: addr.port,
+        method: 'POST',
+        path: '/api/presets',
+        headers: {
+          host: `127.0.0.1:${addr.port}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ id: 'x', name: 'x', type: 'acp', command: 'echo', args: [] }),
+      });
+      assert.equal(missingToken.status, 403);
+
+      // 4. Valid token with foreign Origin -> STILL 403
+      const foreignOriginWithToken = await rawHttpRequest({
+        port: addr.port,
+        method: 'POST',
+        path: '/api/presets',
+        headers: {
+          host: `127.0.0.1:${addr.port}`,
+          origin: 'https://evil.example',
+          'x-jk-token': addr.token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ id: 'x', name: 'x', type: 'acp', command: 'echo', args: [] }),
+      });
+      assert.equal(foreignOriginWithToken.status, 403);
+
+      // 5. Valid loopback Host + valid X-JK-Token -> 200
+      const okRes = await rawHttpRequest({
+        port: addr.port,
+        method: 'POST',
+        path: '/api/presets',
+        headers: {
+          host: `127.0.0.1:${addr.port}`,
+          origin: `http://127.0.0.1:${addr.port}`,
+          'x-jk-token': addr.token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ id: 'safe-p', name: 'Safe', type: 'acp', command: 'echo', args: [] }),
+      });
+      assert.equal(okRes.status, 200);
+    } finally {
+      await daemon.stop();
+      fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    }
+  });
+
+  it('#4 eliminates inline onclick/onchange XSS vectors in Web Panel HTML', () => {
+    const html = renderWebPanelHtml('test-csrf-token-123');
+    assert.equal(/\bonclick\s*=/i.test(html), false, 'Inline onclick handler must not exist');
+    assert.equal(/\bonchange\s*=/i.test(html), false, 'Inline onchange handler must not exist');
+    assert.ok(html.includes('data-action="stop-acc"'));
+    assert.ok(html.includes('data-action="del-preset"'));
+    assert.ok(html.includes('<meta name="jk-token" content="test-csrf-token-123" />'));
+  });
+
+  it('#5 verifies daemon process identity & start time before SIGTERM to prevent PID reuse kill', () => {
+    const startedAt = '2026-12-11T02:00:00.000Z';
+    const startedMs = Date.parse(startedAt);
+
+    // Reused PID running an unrelated binary -> rejected
+    const wrongCmd = verifyDaemonPid(
+      { pid: 4242, startedAt, scriptMarker: 'jadekaninchen' },
+      () => ({ pid: 4242, commandLine: 'C:\\Windows\\notepad.exe', createdAtMs: startedMs }),
+    );
+    assert.equal(wrongCmd.match, false);
+    assert.ok(wrongCmd.reason.startsWith('cmdline_mismatch'));
+
+    // Same command line but started 5 minutes later (restarted/reused PID) -> rejected
+    const wrongTime = verifyDaemonPid(
+      { pid: 4242, startedAt, scriptMarker: 'jadekaninchen' },
+      () => ({
+        pid: 4242,
+        commandLine: 'node C:\\repo\\apps\\jadekaninchen\\apps\\daemon\\dist\\cli.js start',
+        createdAtMs: startedMs + 5 * 60_000,
+      }),
+    );
+    assert.equal(wrongTime.match, false);
+    assert.ok(wrongTime.reason.startsWith('start_time_mismatch'));
+
+    // Exact daemon command + start time within skew -> verified!
+    const exactMatch = verifyDaemonPid(
+      { pid: 4242, startedAt, scriptMarker: 'jadekaninchen' },
+      () => ({
+        pid: 4242,
+        commandLine: 'node C:\\repo\\apps\\jadekaninchen\\apps\\daemon\\dist\\cli.js start',
+        createdAtMs: startedMs + 2_000,
+      }),
+    );
+    assert.equal(exactMatch.match, true);
+  });
+});

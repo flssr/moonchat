@@ -5,6 +5,7 @@ import {
   ConfigStore,
   getGlobalPaths,
   NoopCompanionService,
+  writeJsonAtomic,
   type AgentPresetConfig,
   type BackgroundLlmPort,
   type CompanionPort,
@@ -163,15 +164,22 @@ export class JadekaninchenDaemon {
     return triggeredCount;
   }
 
-  async start(): Promise<{ host: string; port: number; url: string }> {
+  async start(): Promise<{ host: string; port: number; url: string; token: string }> {
     this.stopped = false;
     const addr = await this.controlServer.start();
     if (this.writePidFile) {
       const pidFile = getGlobalPaths(this.store.homeDir).pidFile;
-      fs.writeFileSync(
+      writeJsonAtomic(
         pidFile,
-        JSON.stringify({ pid: process.pid, host: addr.host, port: addr.port, startedAt: new Date().toISOString() }),
-        'utf8',
+        {
+          pid: process.pid,
+          host: addr.host,
+          port: addr.port,
+          token: addr.token,
+          scriptMarker: 'jadekaninchen',
+          startedAt: new Date().toISOString(),
+        },
+        0o600,
       );
     }
 

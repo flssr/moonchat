@@ -90,12 +90,37 @@ function buildFtsQuery(tokens: string[]): string {
  * `index.sqlite` automatically reindexes any file whose mtime changed (including manual edits)
  * and cleanly rebuilds if deleted or corrupted.
  */
+export class MemoryIndexError extends Error {
+  readonly code: 'sqlite_corrupt_or_io' | 'fts_query_error';
+  readonly causeError: unknown;
+
+  constructor(code: 'sqlite_corrupt_or_io' | 'fts_query_error', message: string, causeError: unknown) {
+    super(message);
+    this.name = 'MemoryIndexError';
+    this.code = code;
+    this.causeError = causeError;
+  }
+}
+
 export class SqliteMemoryIndex {
   readonly dbPath: string;
   private db: SqliteDb | null = null;
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
+  }
+
+  resetCorruptDatabase(): void {
+    this.close();
+    for (const suffix of ['', '-wal', '-shm']) {
+      try {
+        if (fs.existsSync(`${this.dbPath}${suffix}`)) {
+          fs.unlinkSync(`${this.dbPath}${suffix}`);
+        }
+      } catch {
+        // ignore
+      }
+    }
   }
 
   private ensureOpen(): SqliteDb {
@@ -211,8 +236,14 @@ export class SqliteMemoryIndex {
     let rows: Array<Record<string, unknown>>;
     try {
       rows = db.prepare(sql).all(fts, conversationKey);
-    } catch {
-      return [];
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isSyntax = /fts5:\s*syntax error|unterminated string/i.test(msg);
+      throw new MemoryIndexError(
+        isSyntax ? 'fts_query_error' : 'sqlite_corrupt_or_io',
+        `SQLite FTS5 search failed: ${msg}`,
+        err,
+      );
     }
 
     return rows

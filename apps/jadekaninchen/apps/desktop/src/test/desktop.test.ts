@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DesktopControlClient } from '../control-client.js';
+import { buildDaemonSpawnEnv } from '../daemon-launcher.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -33,7 +34,7 @@ describe('Phase 2: Electron Thin Shell Isolation & Control API Contract', () => 
     assert.ok(desktopPkg.devDependencies?.electron, 'apps/desktop must declare electron');
   });
 
-  it('enforces loopback-only Control API client and secure Electron BrowserWindow flags', () => {
+  it('#6/#7/#9 enforces CJS preload under sandbox, launch error dialog, ELECTRON_RUN_AS_NODE=1, and loopback-only client', () => {
     assert.throws(
       () => new DesktopControlClient({ baseUrl: 'http://192.168.1.50:17890' }),
       /loopback/i,
@@ -41,18 +42,32 @@ describe('Phase 2: Electron Thin Shell Isolation & Control API Contract', () => 
     const client = new DesktopControlClient({ baseUrl: 'http://127.0.0.1:17890' });
     assert.equal(client.url, 'http://127.0.0.1:17890');
 
-    // Verify Electron main process enforces contextIsolation=true, nodeIntegration=false, sandbox=true
+    // #6: Preload must compile as CommonJS (.cjs) so Electron sandbox: true loads it cleanly
+    const preloadCjsPath = path.join(REPO_ROOT, 'apps/desktop/dist/preload.cjs');
+    assert.ok(fs.existsSync(preloadCjsPath), 'dist/preload.cjs must exist');
+    const preloadCjs = fs.readFileSync(preloadCjsPath, 'utf8');
+    assert.ok(preloadCjs.includes('require("electron")'), 'preload.cjs must use CommonJS require("electron")');
+    assert.equal(/^\s*import\s+/m.test(preloadCjs), false, 'preload.cjs must not contain ESM import');
+
+    // #6 & #7: Verify secure BrowserWindow flags, preload.cjs reference, and startup error dialog
     const mainSrc = fs.readFileSync(path.join(REPO_ROOT, 'apps/desktop/src/main.ts'), 'utf8');
+    assert.ok(mainSrc.includes('./preload.cjs'));
     assert.ok(mainSrc.includes('contextIsolation: true'));
     assert.ok(mainSrc.includes('nodeIntegration: false'));
     assert.ok(mainSrc.includes('sandbox: true'));
+    assert.ok(mainSrc.includes('dialog.showErrorBox'));
+    assert.ok(mainSrc.includes('app.exit(1)'));
+
+    // #9: Daemon launcher sets ELECTRON_RUN_AS_NODE=1 so Electron spawns Node instead of a 2nd Electron GUI
+    const env = buildDaemonSpawnEnv({ PATH: '/usr/bin' });
+    assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
   });
 
   it('consumes live headless JadekaninchenDaemon Control API end-to-end (accounts, mood, memory edit + FTS5 recall, cost, logs)', async () => {
     // Dynamically import built headless daemon (proving desktop only talks HTTP to it).
     const daemonMod = (await import('../../../daemon/dist/daemon.js')) as {
       JadekaninchenDaemon: new (opts: Record<string, unknown>) => {
-        start(): Promise<{ url: string }>;
+        start(): Promise<{ url: string; token: string }>;
         stop(): Promise<void>;
       };
     };
@@ -67,7 +82,7 @@ describe('Phase 2: Electron Thin Shell Isolation & Control API Contract', () => 
       proactiveTickMs: 0,
     });
     const addr = await daemon.start();
-    const client = new DesktopControlClient({ baseUrl: addr.url });
+    const client = new DesktopControlClient({ baseUrl: addr.url, controlToken: addr.token });
 
     try {
       const health = await client.health();
