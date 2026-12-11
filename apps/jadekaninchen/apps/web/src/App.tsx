@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   apiRequest,
   AuthRequiredError,
@@ -7,6 +7,7 @@ import {
   isElectronBridge,
   setStoredToken,
 } from './api.js';
+import { AppShell } from './components/AppShell.js';
 import { AccountsSection } from './components/AccountsSection.js';
 import { ConnectionCard, MoodCard } from './components/ConnectionAndMoodSection.js';
 import { ConversationsSection } from './components/ConversationsSection.js';
@@ -15,16 +16,19 @@ import { MemoryEditorCard, PersonaEditorCard } from './components/MemoryAndPerso
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { PresetsSection } from './components/PresetsSection.js';
 import { LogsCard, SettingsCard } from './components/SettingsAndLogsSection.js';
-import {
-  Btn,
-  Card,
-  Field,
-  moodIcon,
-  moodLabelKey,
-  RabbitIcon,
-  StateBadge,
-} from './components/ui.js';
+import { Btn, Card, Field, Skeleton, type ToastItem } from './components/ui.js';
 import { createTranslator, type LocaleCode } from './locale/index.js';
+import {
+  parseViewFromHash,
+  RAIL_STORAGE_KEY,
+  readStoredView,
+  resolveInitialView,
+  viewToHash,
+  writeRailCollapsed,
+  writeStoredView,
+  type ViewKey,
+} from './lib/navigation.js';
+import { useVisibilityPoll } from './lib/use-visibility-poll.js';
 import type {
   ConversationItem,
   CostSummary,
@@ -62,6 +66,36 @@ export function App() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [logAccountFilter, setLogAccountFilter] = useState('');
 
+  const [view, setView] = useState<ViewKey>(() => {
+    try {
+      return resolveInitialView({
+        hash: window.location.hash,
+        stored: readStoredView(window.localStorage),
+        allowHash: !isElectronBridge(),
+      });
+    } catch {
+      return 'overview';
+    }
+  });
+
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
+    try {
+      const stored = window.localStorage.getItem(RAIL_STORAGE_KEY);
+      if (stored === '1') return true;
+      if (stored === '0') return false;
+      return window.matchMedia('(max-width: 1059px)').matches;
+    } catch {
+      return false;
+    }
+  });
+
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastSeqRef = useRef(0);
+  const toastTimersRef = useRef<number[]>([]);
+  const accountSeqRef = useRef(0);
+
   const [selectedAccountId, setSelectedAccountId] = useState<string>(() => {
     try {
       return window.localStorage.getItem(ACCOUNT_STORAGE_KEY) || '';
@@ -79,7 +113,81 @@ export function App() {
   const [requestedMemoryConv, setRequestedMemoryConv] = useState('');
   const [forceOnboarding, setForceOnboarding] = useState(false);
   const [globalError, setGlobalError] = useState('');
-  const [globalNotice, setGlobalNotice] = useState('');
+
+  const pushToast = useCallback((message: string, tone: 'info' | 'error' = 'info') => {
+    const id = toastSeqRef.current + 1;
+    toastSeqRef.current = id;
+    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    const timer = window.setTimeout(() => {
+      setToasts((prev) => prev.filter((toast) => toast.id !== id));
+      toastTimersRef.current = toastTimersRef.current.filter((entry) => entry !== timer);
+    }, 4000);
+    toastTimersRef.current.push(timer);
+  }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((toast) => toast.id !== id));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of toastTimersRef.current) window.clearTimeout(timer);
+    };
+  }, []);
+
+  const applyView = useCallback((next: ViewKey) => {
+    setView(next);
+    try {
+      writeStoredView(window.localStorage, next);
+    } catch {
+      // ignore storage errors
+    }
+    if (!isElectronBridge()) {
+      const nextHash = viewToHash(next);
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isElectronBridge()) return;
+    const onHashChange = () => {
+      const parsed = parseViewFromHash(window.location.hash);
+      if (!parsed) return;
+      setView(parsed);
+      try {
+        writeStoredView(window.localStorage, parsed);
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    try {
+      writeStoredView(window.localStorage, view);
+    } catch {
+      // ignore storage errors
+    }
+  }, [view]);
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1059px)');
+    const onChange = () => {
+      try {
+        // A stored 0/1 means the user chose a side explicitly; only auto-fit when absent.
+        if (window.localStorage.getItem(RAIL_STORAGE_KEY) !== null) return;
+      } catch {
+        return;
+      }
+      setRailCollapsed(query.matches);
+    };
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     bootstrapControlToken();
@@ -127,6 +235,7 @@ export function App() {
       setPresets(presetsRes.presets ?? []);
       setGlobalConfig(configRes.config ?? null);
       setLogs(logsRes.logs ?? []);
+      setLastUpdatedAt(Date.now());
 
       const list = statusRes.accounts ?? [];
       setSelectedAccountId((prev) => {
@@ -143,6 +252,8 @@ export function App() {
   }, [logAccountFilter]);
 
   const refreshAccountDetails = useCallback(async (accId: string) => {
+    const seq = accountSeqRef.current + 1;
+    accountSeqRef.current = seq;
     if (!accId) {
       setConversations([]);
       setMemoryConversations([]);
@@ -164,6 +275,7 @@ export function App() {
         apiRequest<ProactiveResponse>(`/api/accounts/${encoded}/proactive`).catch(() => null),
         apiRequest<{ cost: CostSummary }>(`/api/accounts/${encoded}/cost`).catch(() => null),
       ]);
+      if (seq !== accountSeqRef.current) return;
       setConversations(convRes.conversations ?? []);
       const memKeys = new Set<string>([
         ...(memRes.conversations ?? []),
@@ -197,20 +309,29 @@ export function App() {
 
   useEffect(() => {
     void refreshCore();
-    const timer = window.setInterval(() => {
-      void refreshCore();
-    }, 4000);
-    return () => window.clearInterval(timer);
   }, [refreshCore]);
 
   useEffect(() => {
-    if (authNeeded || !selectedAccountId) return;
+    if (authNeeded) return;
     void refreshAccountDetails(selectedAccountId);
-    const timer = window.setInterval(() => {
-      void refreshAccountDetails(selectedAccountId);
-    }, 5000);
-    return () => window.clearInterval(timer);
   }, [authNeeded, selectedAccountId, refreshAccountDetails]);
+
+  useVisibilityPoll(() => refreshCore(), 4000, { enabled: !authNeeded });
+
+  useVisibilityPoll(
+    () => (selectedAccountId ? refreshAccountDetails(selectedAccountId) : undefined),
+    5000,
+    { enabled: !authNeeded && Boolean(selectedAccountId) },
+  );
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refreshAll();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshAll]);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -224,72 +345,65 @@ export function App() {
     }
   };
 
+  const handleLock = () => {
+    setStoredToken('');
+    setAuthNeeded(true);
+    setStatus(null);
+  };
+
+  const handleSelectAccount = (id: string) => {
+    setSelectedAccountId(id);
+    setGlobalError('');
+  };
+
+  const handleAddAccount = () => {
+    applyView('overview');
+    setForceOnboarding(true);
+    setGlobalError('');
+  };
+
+  const handleToggleRail = () => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      try {
+        writeRailCollapsed(window.localStorage, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const accounts = status?.accounts ?? [];
   const currentAccount = accounts.find((a) => a.id === selectedAccountId) ?? null;
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
   const currentStats = currentAccount?.runtime.stats;
   const showOnboarding = forceOnboarding || (status !== null && accounts.length === 0);
+  const loading = status === null && !authNeeded;
+  const metaNote = isElectronBridge()
+    ? appMeta
+      ? `v${appMeta.version}`
+      : ''
+    : status
+      ? `PID ${status.pid}`
+      : '';
+  const viewLabel: Record<ViewKey, string> = {
+    overview: t('navOverview'),
+    conversations: t('navConversations'),
+    presets: t('navPresets'),
+    settings: t('navSettings'),
+  };
 
-  return (
-    <div className="jk-root">
-      <div className="jk-wrap">
-        <header className="jk-hero">
-          <div className="jk-logo">
-            <RabbitIcon size={28} />
-          </div>
-          <div className="jk-hero-main">
-            <div className="jk-hero-top">
-              <h1>{t('title')}</h1>
-              {isElectronBridge() ? (
-                appMeta ? <span className="jk-note">v{appMeta.version}</span> : null
-              ) : status ? (
-                <span className="jk-note">
-                  PID {status.pid} · {Math.floor(status.uptimeSec)}s
-                </span>
-              ) : null}
-            </div>
-            <p className="jk-hero-sub">{t('subtitle')}</p>
-            {currentAccount ? (
-              <div className="jk-pills">
-                <span className="jk-pill">🤖 {currentAccount.label}</span>
-                <StateBadge state={currentAccount.runtime.syncState} />
-                <span className="jk-pill">🐰 {currentAccount.persona || 'default'}</span>
-                {moodData ? (
-                  <span className="jk-pill">
-                    {moodIcon(moodData.mood.level)} {t(moodLabelKey(moodData.mood.level))} (
-                    {moodData.mood.value})
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-          <div className="jk-hero-right">
-            <Btn small onClick={() => setLocale((l) => (l === 'zh' ? 'en' : 'zh'))}>
-              {locale === 'zh' ? 'EN' : '中文'}
-            </Btn>
-            <Btn small onClick={() => void refreshAll()}>
-              {t('refresh')}
-            </Btn>
-            {!isElectronBridge() && !authNeeded ? (
-              <Btn
-                small
-                onClick={() => {
-                  setStoredToken('');
-                  setAuthNeeded(true);
-                  setStatus(null);
-                }}
-              >
-                {t('authLogout')}
-              </Btn>
-            ) : null}
-          </div>
-        </header>
-
-        {globalError ? <p className="jk-error">{globalError}</p> : null}
-        {globalNotice ? <p className="jk-notice">{globalNotice}</p> : null}
-
-        {authNeeded ? (
-          <Card title={t('authTitle')} desc={t('authDesc')} highlight>
+  if (authNeeded) {
+    return (
+      <div className="jk-root">
+        <div className="jk-auth-shell">
+          <Card
+            title={t('authTitle')}
+            desc={t('authDesc')}
+            highlight
+            className="jk-auth-card"
+          >
             <form id="authForm" className="jk-form" onSubmit={(e) => void handleUnlock(e)}>
               <Field label={t('authLabel')} wide>
                 <input
@@ -309,141 +423,213 @@ export function App() {
             </form>
             {authError ? <p className="jk-error">{authError}</p> : null}
           </Card>
-        ) : (
-          <>
-            {showOnboarding ? (
-              <OnboardingWizard
-                t={t}
-                presets={presets}
-                defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
-                defaultWorkspaceRoot={globalConfig?.workspaceRoot ?? ''}
-                canDismiss={accounts.length > 0}
-                onDismiss={() => setForceOnboarding(false)}
-                onCreated={async (accId, startErr) => {
-                  setForceOnboarding(false);
-                  if (startErr) {
-                    setGlobalError(startErr);
-                  } else {
-                    setGlobalNotice(t('accountAdded'));
-                  }
-                  await refreshAll(accId);
-                }}
-              />
-            ) : null}
-
-            <AccountsSection
-              t={t}
-              accounts={accounts}
-              selectedId={selectedAccountId}
-              presets={presets}
-              personas={personasData?.personas ?? [{ id: 'default', name: 'Jadekaninchen', content: '' }]}
-              defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
-              onSelect={(id) => {
-                setSelectedAccountId(id);
-                setGlobalNotice('');
-                setGlobalError('');
-              }}
-              onChanged={(nextId) => refreshAll(nextId)}
-              onOpenOnboarding={() => setForceOnboarding(true)}
-            />
-
-            {currentAccount ? (
-              <>
-                <div className="jk-stats">
-                  <div className="jk-stat">
-                    <b>{conversations.length}</b>
-                    <span>{t('statsConversations')}</span>
-                  </div>
-                  <div className="jk-stat">
-                    <b>{totalUnread}</b>
-                    <span>{t('statsUnread')}</span>
-                  </div>
-                  <div className="jk-stat">
-                    <b>
-                      {currentStats
-                        ? `${currentStats.inboundReceived} / ${currentStats.outboundSent}`
-                        : '0 / 0'}
-                    </b>
-                    <span>{t('statsMessages')}</span>
-                  </div>
-                  <div className="jk-stat">
-                    <b>
-                      {costData ? `${costData.calls} / ${costData.dailyCallCap}` : '0'}
-                    </b>
-                    <span>{t('statsCost')}</span>
-                  </div>
-                </div>
-
-                <div className="jk-grid">
-                  <ConnectionCard
-                    t={t}
-                    account={currentAccount}
-                    onChanged={() => refreshAll()}
-                  />
-                  <MoodCard
-                    t={t}
-                    accountId={currentAccount.id}
-                    moodData={moodData}
-                    onUpdated={() => refreshAccountDetails(currentAccount.id)}
-                  />
-                  <GroupPolicyCard
-                    t={t}
-                    account={currentAccount}
-                    onSaved={() => refreshAll()}
-                  />
-                  <ProactiveCard
-                    t={t}
-                    accountId={currentAccount.id}
-                    proactiveData={proactiveData}
-                    onSaved={() => refreshAccountDetails(currentAccount.id)}
-                  />
-                  <ConversationsSection
-                    t={t}
-                    conversations={conversations}
-                    onSelectMemoryConv={(convKey) => {
-                      setRequestedMemoryConv(convKey);
-                      document.getElementById('memory-section')?.scrollIntoView({ behavior: 'smooth' });
-                    }}
-                  />
-                  <MemoryEditorCard
-                    t={t}
-                    accountId={currentAccount.id}
-                    conversations={memoryConversations}
-                    requestedConvKey={requestedMemoryConv}
-                    onClearRequested={() => setRequestedMemoryConv('')}
-                  />
-                  <PersonaEditorCard
-                    t={t}
-                    accountId={currentAccount.id}
-                    personasData={personasData}
-                    onChanged={() => refreshAll()}
-                  />
-                </div>
-              </>
-            ) : null}
-
-            <div className="jk-grid">
-              <PresetsSection t={t} presets={presets} onChanged={() => refreshAll()} />
-              <SettingsCard
-                t={t}
-                config={globalConfig}
-                cost={costData}
-                appMeta={appMeta}
-                onAppMetaChange={setAppMeta}
-                onSaved={() => refreshCore()}
-              />
-              <LogsCard
-                t={t}
-                accounts={accounts}
-                logs={logs}
-                accountFilter={logAccountFilter}
-                onAccountFilterChange={setLogAccountFilter}
-                onRefresh={() => void refreshCore()}
-              />
-            </div>
-          </>
-        )}
+        </div>
       </div>
+    );
+  }
+
+  const emptyAccountHint =
+    accounts.length === 0 ? (
+      <Card title={viewLabel[view]} desc={t('viewEmptyNoAccount')}>
+        <div className="jk-actions">
+          <Btn kind="primary" small onClick={() => applyView('overview')}>
+            {t('goConnect')}
+          </Btn>
+        </div>
+      </Card>
+    ) : null;
+
+  const overviewContent = (
+    <>
+      {showOnboarding ? (
+        <OnboardingWizard
+          t={t}
+          presets={presets}
+          defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
+          defaultWorkspaceRoot={globalConfig?.workspaceRoot ?? ''}
+          canDismiss={accounts.length > 0}
+          onDismiss={() => setForceOnboarding(false)}
+          onCreated={async (accId, startErr) => {
+            setForceOnboarding(false);
+            if (startErr) {
+              setGlobalError(startErr);
+            } else {
+              pushToast(t('accountAdded'));
+            }
+            await refreshAll(accId);
+          }}
+        />
+      ) : null}
+
+      <AccountsSection
+        t={t}
+        accounts={accounts}
+        selectedId={selectedAccountId}
+        presets={presets}
+        personas={personasData?.personas ?? [{ id: 'default', name: 'Jadekaninchen', content: '' }]}
+        defaultApiBase={globalConfig?.defaultApiBase ?? 'https://api.mondchat.com'}
+        onSelect={(id) => {
+          handleSelectAccount(id);
+        }}
+        onChanged={(nextId) => refreshAll(nextId)}
+        onOpenOnboarding={() => setForceOnboarding(true)}
+      />
+
+      {currentAccount ? (
+        <>
+          <div className="jk-stats">
+            <div className="jk-stat">
+              <b className="jk-num">{conversations.length}</b>
+              <span>{t('statsConversations')}</span>
+            </div>
+            <div className="jk-stat">
+              <b className="jk-num">{totalUnread}</b>
+              <span>{t('statsUnread')}</span>
+            </div>
+            <div className="jk-stat">
+              <b className="jk-num">
+                {currentStats
+                  ? `${currentStats.inboundReceived} / ${currentStats.outboundSent}`
+                  : '0 / 0'}
+              </b>
+              <span>{t('statsMessages')}</span>
+            </div>
+            <div className="jk-stat">
+              <b className="jk-num">
+                {costData ? `${costData.calls} / ${costData.dailyCallCap}` : '0'}
+              </b>
+              <span>{t('statsCost')}</span>
+            </div>
+          </div>
+
+          <div className="jk-view">
+            <ConnectionCard t={t} account={currentAccount} onChanged={() => refreshAll()} />
+            <MoodCard
+              t={t}
+              accountId={currentAccount.id}
+              moodData={moodData}
+              onUpdated={() => refreshAccountDetails(currentAccount.id)}
+            />
+            <GroupPolicyCard t={t} account={currentAccount} onSaved={() => refreshAll()} />
+            <ProactiveCard
+              t={t}
+              accountId={currentAccount.id}
+              proactiveData={proactiveData}
+              onSaved={() => refreshAccountDetails(currentAccount.id)}
+            />
+          </div>
+        </>
+      ) : null}
+    </>
+  );
+
+  const conversationsContent = currentAccount ? (
+    <div className="jk-view">
+      <ConversationsSection
+        t={t}
+        conversations={conversations}
+        onSelectMemoryConv={(convKey) => {
+          setRequestedMemoryConv(convKey);
+          document.getElementById('memory-section')?.scrollIntoView({ behavior: 'smooth' });
+        }}
+      />
+      <MemoryEditorCard
+        t={t}
+        accountId={currentAccount.id}
+        conversations={memoryConversations}
+        requestedConvKey={requestedMemoryConv}
+        onClearRequested={() => setRequestedMemoryConv('')}
+      />
+      <PersonaEditorCard
+        t={t}
+        accountId={currentAccount.id}
+        personasData={personasData}
+        onChanged={() => refreshAll()}
+      />
     </div>
+  ) : (
+    emptyAccountHint
+  );
+
+  const presetsContent = (
+    <div className="jk-view">
+      <PresetsSection t={t} presets={presets} onChanged={() => refreshAll()} />
+    </div>
+  );
+
+  const settingsContent = (
+    <div className="jk-view">
+      <SettingsCard
+        t={t}
+        config={globalConfig}
+        cost={costData}
+        appMeta={appMeta}
+        onAppMetaChange={setAppMeta}
+        onSaved={() => refreshCore()}
+      />
+      <LogsCard
+        t={t}
+        accounts={accounts}
+        logs={logs}
+        accountFilter={logAccountFilter}
+        onAccountFilterChange={setLogAccountFilter}
+        onRefresh={() => void refreshCore()}
+      />
+    </div>
+  );
+
+  return (
+    <AppShell
+      t={t}
+      locale={locale}
+      onToggleLocale={() => setLocale((l) => (l === 'zh' ? 'en' : 'zh'))}
+      accounts={accounts}
+      selectedAccountId={selectedAccountId}
+      currentState={currentAccount?.runtime.syncState ?? null}
+      onSelectAccount={handleSelectAccount}
+      onAddAccount={handleAddAccount}
+      view={view}
+      onViewChange={applyView}
+      railCollapsed={railCollapsed}
+      onToggleRail={handleToggleRail}
+      lastUpdatedAt={lastUpdatedAt}
+      refreshing={refreshing}
+      onRefresh={() => void handleRefresh()}
+      showLock={!isElectronBridge()}
+      onLock={handleLock}
+      metaNote={metaNote}
+      toasts={toasts}
+      onDismissToast={dismissToast}
+    >
+      {loading ? (
+        <div className="jk-skeleton-stack" role="status" aria-label={t('loadingWorkspace')}>
+          <Skeleton height={26} width="42%" />
+          <Skeleton height={140} />
+          <Skeleton height={180} />
+          <Skeleton height={120} />
+        </div>
+      ) : (
+        <>
+          <div className="jk-page-head">
+            <h1>{viewLabel[view]}</h1>
+          </div>
+          {globalError ? (
+            <div className="jk-error-line" role="alert">
+              <span>{globalError}</span>
+              <Btn small onClick={() => void handleRefresh()}>
+                {t('retry')}
+              </Btn>
+            </div>
+          ) : null}
+          {view === 'overview'
+            ? overviewContent
+            : view === 'conversations'
+              ? conversationsContent
+              : view === 'presets'
+                ? presetsContent
+                : settingsContent}
+        </>
+      )}
+    </AppShell>
   );
 }

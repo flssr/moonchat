@@ -1,0 +1,286 @@
+import type { ReactNode } from 'react';
+import { formatClockTime, type ViewKey } from '../lib/navigation.js';
+import type { AccountItem, SyncState } from '../types.js';
+import type { DictKey } from '../locale/index.js';
+import {
+  Btn,
+  cx,
+  RabbitIcon,
+  Spinner,
+  StateBadge,
+  stateClass,
+  ToastHost,
+  type ToastItem,
+  type Translator,
+} from './ui.js';
+
+const NAV_ITEMS: Array<{ view: ViewKey; labelKey: DictKey }> = [
+  { view: 'overview', labelKey: 'navOverview' },
+  { view: 'conversations', labelKey: 'navConversations' },
+  { view: 'presets', labelKey: 'navPresets' },
+  { view: 'settings', labelKey: 'navSettings' },
+];
+
+function NavIcon({ view }: { view: ViewKey | 'logs' }) {
+  const common = {
+    width: 16,
+    height: 16,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.7,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+  switch (view) {
+    case 'overview':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+          <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+          <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+          <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case 'conversations':
+      return (
+        <svg {...common}>
+          <path d="M4 5.5h16v10.5h-9.5L5 19.5v-3.5H4z" />
+        </svg>
+      );
+    case 'presets':
+      return (
+        <svg {...common}>
+          <path d="M12 3.5l8.5 4.5L12 12.5 3.5 8z" />
+          <path d="M3.5 12.5L12 17l8.5-4.5" />
+          <path d="M3.5 16.5L12 21l8.5-4.5" />
+        </svg>
+      );
+    case 'settings':
+      return (
+        <svg {...common}>
+          <path d="M4 7h16M4 12h16M4 17h16" />
+          <circle cx="9" cy="7" r="2" />
+          <circle cx="15" cy="12" r="2" />
+          <circle cx="7" cy="17" r="2" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <path d="M5 6.5h14M5 10.5h14M5 14.5h10M5 18.5h7" />
+        </svg>
+      );
+  }
+}
+
+export function AppShell({
+  t,
+  locale,
+  onToggleLocale,
+  accounts,
+  selectedAccountId,
+  currentState,
+  onSelectAccount,
+  onAddAccount,
+  view,
+  onViewChange,
+  railCollapsed,
+  onToggleRail,
+  lastUpdatedAt,
+  refreshing,
+  onRefresh,
+  showLock,
+  onLock,
+  metaNote,
+  toasts,
+  onDismissToast,
+  children,
+}: {
+  t: Translator;
+  locale: 'zh' | 'en';
+  onToggleLocale: () => void;
+  accounts: AccountItem[];
+  selectedAccountId: string;
+  currentState: SyncState | null;
+  onSelectAccount: (id: string) => void;
+  onAddAccount: () => void;
+  view: ViewKey;
+  onViewChange: (view: ViewKey) => void;
+  railCollapsed: boolean;
+  onToggleRail: () => void;
+  lastUpdatedAt: number | null;
+  refreshing: boolean;
+  onRefresh: () => void;
+  showLock: boolean;
+  onLock: () => void;
+  metaNote: string;
+  toasts: ToastItem[];
+  onDismissToast: (id: number) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="jk-root">
+      <header className="jk-topbar">
+        <div className="jk-logo" aria-hidden="true">
+          <RabbitIcon size={18} />
+        </div>
+        <div className="jk-topbar-brand">
+          <span className="jk-topbar-title">{t('title')}</span>
+          {metaNote ? <span className="jk-topbar-meta">{metaNote}</span> : null}
+        </div>
+
+        <select
+          className="jk-select jk-topbar-account"
+          aria-label={t('accountPicker')}
+          value={selectedAccountId}
+          disabled={accounts.length === 0}
+          onChange={(event) => onSelectAccount(event.target.value)}
+        >
+          {accounts.length === 0 ? (
+            <option value="">{t('selectAccount')}</option>
+          ) : (
+            accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.label}
+              </option>
+            ))
+          )}
+        </select>
+
+        {currentState ? <StateBadge state={currentState} /> : null}
+
+        <span className="jk-topbar-updated jk-num">
+          {lastUpdatedAt
+            ? t('updatedAt', { time: formatClockTime(lastUpdatedAt) })
+            : t('updatedNever')}
+        </span>
+
+        <div className="jk-topbar-spacer" />
+
+        <Btn small disabled={refreshing} onClick={onRefresh}>
+          {refreshing ? (
+            <>
+              <Spinner size={12} label={t('busy')} />
+              {t('refresh')}
+            </>
+          ) : (
+            t('refresh')
+          )}
+        </Btn>
+        <Btn small onClick={onToggleLocale}>
+          {locale === 'zh' ? 'EN' : '中文'}
+        </Btn>
+        {showLock ? (
+          <Btn small onClick={onLock}>
+            {t('authLogout')}
+          </Btn>
+        ) : null}
+      </header>
+
+      <div className="jk-shell-body">
+        <aside className={cx('jk-rail', railCollapsed && 'is-collapsed')} aria-label={t('railAccounts')}>
+          <div className="jk-rail-inner">
+            <div className="jk-rail-group">
+              <div className="jk-rail-section-label">{t('railAccounts')}</div>
+              <div className="jk-rail-accounts">
+                {accounts.length === 0 ? (
+                  <span className="jk-rail-empty">{t('noAccounts')}</span>
+                ) : (
+                  accounts.map((account) => {
+                    const isCurrent = account.id === selectedAccountId;
+                    return (
+                      <button
+                        key={account.id}
+                        type="button"
+                        className="jk-rail-account"
+                        aria-current={isCurrent ? 'true' : undefined}
+                        title={account.label}
+                        onClick={() => onSelectAccount(account.id)}
+                      >
+                        <span className={cx('jk-dot', stateClass(account.runtime.syncState))} />
+                        <span className="jk-rail-label">{account.label}</span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+              <button
+                type="button"
+                className="jk-rail-add"
+                title={t('railAddAccount')}
+                onClick={onAddAccount}
+              >
+                <span className="jk-rail-icon" aria-hidden="true">
+                  +
+                </span>
+                <span className="jk-rail-label jk-rail-add-label">{t('railAddAccount')}</span>
+              </button>
+            </div>
+
+            <div className="jk-rail-divider" />
+
+            <nav className="jk-rail-nav" aria-label={t('railViews')}>
+              {NAV_ITEMS.map((item) => {
+                const isCurrent = view === item.view;
+                return (
+                  <button
+                    key={item.view}
+                    type="button"
+                    aria-current={isCurrent ? 'page' : undefined}
+                    title={t(item.labelKey)}
+                    onClick={() => onViewChange(item.view)}
+                  >
+                    <span className="jk-rail-icon">
+                      <NavIcon view={item.view} />
+                    </span>
+                    <span className="jk-rail-label">{t(item.labelKey)}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="jk-rail-divider" />
+
+            <div className="jk-rail-logs" title={t('comingSoon')}>
+              <span className="jk-rail-icon">
+                <NavIcon view="logs" />
+              </span>
+              <span className="jk-rail-label">{t('navLogs')}</span>
+              <span className="jk-rail-soon">{t('comingSoon')}</span>
+            </div>
+
+            <div className="jk-rail-footer">
+              <button
+                type="button"
+                className="jk-rail-toggle"
+                aria-expanded={!railCollapsed}
+                title={railCollapsed ? t('railExpand') : t('railCollapse')}
+                onClick={onToggleRail}
+              >
+                <span className="jk-rail-icon" aria-hidden="true">
+                  {railCollapsed ? '»' : '«'}
+                </span>
+                <span className="jk-rail-label">
+                  {railCollapsed ? t('railExpand') : t('railCollapse')}
+                </span>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <main className="jk-main">
+          <div className="jk-main-inner">{children}</div>
+        </main>
+      </div>
+
+      <ToastHost
+        toasts={toasts}
+        onDismiss={onDismissToast}
+        regionLabel={t('notifications')}
+        dismissLabel={t('dismiss')}
+      />
+    </div>
+  );
+}
