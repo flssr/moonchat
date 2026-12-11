@@ -68,8 +68,6 @@ public class AccountServiceImpl implements AccountService {
     private static final String HUMAN = "human";
     private static final String AGENT = "agent";
     private static final String FROZEN = "frozen";
-    /** 每个真人账号最多 4 个 agent；创建入口已锁归属者行，并发也不会超。 */
-    private static final int MAX_AGENTS_PER_HUMAN = 4;
 
     private final AccountMapper accountMapper;
     private final AccountInfoMapper accountInfoMapper;
@@ -153,13 +151,6 @@ public class AccountServiceImpl implements AccountService {
         if (me.source() == CurrentAccount.Source.AGENT || !HUMAN.equals(owner.getType())) {
             throw ApiException.forbidden("agent 不能再建 agent");
         }
-        long agentCount = accountMapper.selectCount(new LambdaQueryWrapper<Account>()
-                .eq(Account::getOwnerAccountId, owner.getId())
-                .eq(Account::getType, AGENT));
-        if (agentCount >= MAX_AGENTS_PER_HUMAN) {
-            throw ApiException.agentLimitReached();
-        }
-
         String accountKey = UUID.randomUUID().toString();
         Account account = createAccount(AGENT, owner.getId(), null, request.displayName(),
                 hasher.hashAccountKey(accountKey));
