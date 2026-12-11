@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { DetailAnchor } from '../lib/account-detail-model.js';
 import type {
   AccountItem,
   ConversationItem,
@@ -41,7 +42,7 @@ export function OverviewView({
   onChanged,
   onRetry,
   onOpenLogs,
-  onManageAccounts,
+  onOpenDetail,
   onOpenConnectionDrawer,
   onOpenConversation,
   onRefresh,
@@ -60,7 +61,7 @@ export function OverviewView({
   onChanged: () => Promise<void>;
   onRetry: () => void;
   onOpenLogs: () => void;
-  onManageAccounts: () => void;
+  onOpenDetail: (anchor?: DetailAnchor) => void;
   onOpenConnectionDrawer: () => void;
   onOpenConversation: (convKey: string) => void;
   onRefresh: () => void;
@@ -120,7 +121,7 @@ export function OverviewView({
           </div>
         </div>
         <div className="jk-spacer" />
-        <Btn small kind="primary" onClick={onManageAccounts}>
+        <Btn small kind="primary" onClick={() => onOpenDetail()}>
           {t('overviewManage')}
         </Btn>
       </header>
@@ -134,7 +135,7 @@ export function OverviewView({
         startError={startError}
         onRetry={onRetry}
         onOpenLogs={onOpenLogs}
-        onEditConfig={onManageAccounts}
+        onEditConfig={() => onOpenDetail()}
       />
 
       <div className="jk-stats">
@@ -206,7 +207,7 @@ export function OverviewView({
           <div className="jk-card-head">
             <h2>{t('chatTitle')}</h2>
             <div className="jk-spacer" />
-            <Btn small onClick={onManageAccounts}>
+            <Btn small onClick={() => onOpenDetail('policy')}>
               {t('overviewConfigure')}
             </Btn>
           </div>
@@ -227,7 +228,7 @@ export function OverviewView({
           <div className="jk-card-head">
             <h2>{t('proactiveTitle')}</h2>
             <div className="jk-spacer" />
-            <Btn small onClick={onManageAccounts}>
+            <Btn small onClick={() => onOpenDetail('policy')}>
               {t('overviewConfigure')}
             </Btn>
           </div>

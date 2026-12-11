@@ -8,14 +8,12 @@ import {
   setStoredToken,
 } from './api.js';
 import { AppShell } from './components/AppShell.js';
-import { AccountsSection } from './components/AccountsSection.js';
+import { AccountDetailView } from './components/AccountDetailView.js';
 import { BatchActionBar } from './components/BatchActionBar.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ConnectionDrawer, runConnectionAction } from './components/ConnectionDrawer.js';
-import { MoodCard } from './components/ConnectionAndMoodSection.js';
 import { ConversationsSection } from './components/ConversationsSection.js';
-import { GroupPolicyCard, ProactiveCard } from './components/GroupAndProactiveSection.js';
-import { MemoryEditorCard, PersonaEditorCard } from './components/MemoryAndPersonaSection.js';
+import { MemoryEditorCard } from './components/MemoryAndPersonaSection.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { OverviewView } from './components/OverviewView.js';
 import { PresetsSection } from './components/PresetsSection.js';
@@ -23,6 +21,7 @@ import { SettingsView } from './components/SettingsView.js';
 import { LogsDrawer } from './components/LogsDrawer.js';
 import { Btn, Card, Field, type ToastAction, type ToastItem } from './components/ui.js';
 import { createTranslator, type LocaleCode } from './locale/index.js';
+import type { DetailAnchor } from './lib/account-detail-model.js';
 import { runBatch, type BatchAction, type BatchProgress } from './lib/batch-runner.js';
 import {
   closeLogsDrawer,
@@ -56,7 +55,6 @@ import type {
   GlobalConfig,
   HumanError,
   LogEntry,
-  MoodResponse,
   PersonasResponse,
   PresetItem,
   ProactiveResponse,
@@ -65,6 +63,13 @@ import type {
 
 const ACCOUNT_STORAGE_KEY = 'jadekaninchen.account';
 const LOCALE_STORAGE_KEY = 'jadekaninchen.locale';
+
+/** A navigation request held while the account detail page still has edits. */
+type DetailPending =
+  | { kind: 'view'; view: ViewKey }
+  | { kind: 'account'; id: string }
+  | { kind: 'summary' }
+  | { kind: 'add' };
 
 export function App() {
   const [locale, setLocale] = useState<LocaleCode>(() => {
@@ -134,7 +139,6 @@ export function App() {
 
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [memoryConversations, setMemoryConversations] = useState<string[]>([]);
-  const [moodData, setMoodData] = useState<MoodResponse | null>(null);
   const [personasData, setPersonasData] = useState<PersonasResponse | null>(null);
   const [proactiveData, setProactiveData] = useState<ProactiveResponse | null>(null);
   const [costData, setCostData] = useState<CostSummary | null>(null);
@@ -142,7 +146,9 @@ export function App() {
   const [forceOnboarding, setForceOnboarding] = useState(false);
   // `quick-add` reuses the wizard's first two steps; the first-run flow keeps all three.
   const [addMode, setAddMode] = useState<'onboarding' | 'quick-add'>('onboarding');
-  const [overviewManage, setOverviewManage] = useState(false);
+  const [overviewSubView, setOverviewSubView] = useState<'summary' | 'detail'>('summary');
+  const [detailAnchor, setDetailAnchor] = useState<DetailAnchor>('base');
+  const [detailPending, setDetailPending] = useState<DetailPending | null>(null);
   const [checkedAccountIds, setCheckedAccountIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -161,6 +167,7 @@ export function App() {
   // Settings drafts live inside SettingsView; App only needs to know whether a
   // view switch must be intercepted and where the user wanted to go.
   const settingsDirtyRef = useRef(false);
+  const detailDirtyRef = useRef(false);
   const pendingAddAccountRef = useRef(false);
   const [pendingView, setPendingView] = useState<ViewKey | null>(null);
 
@@ -232,7 +239,60 @@ export function App() {
     }
   }, [applyView, pendingView]);
 
-  /** Route every user-initiated view switch through the settings dirty guard. */
+  const handleDetailDirtyChange = useCallback((dirty: boolean) => {
+    detailDirtyRef.current = dirty;
+    // Saving or reverting removes the reason for a pending leave prompt.
+    if (!dirty) setDetailPending(null);
+  }, []);
+
+  const openQuickAdd = useCallback(() => {
+    setOverviewSubView('summary');
+    setDetailAnchor('base');
+    setAddMode('quick-add');
+    setForceOnboarding(true);
+    setGlobalError('');
+  }, []);
+
+  /** Run or drop the navigation that the account detail page guarded. */
+  const resolveDetailPending = useCallback(
+    (discard: boolean) => {
+      const pending = detailPending;
+      setDetailPending(null);
+      if (!discard || !pending) return;
+      if (pending.kind === 'view') {
+        applyView(pending.view);
+        return;
+      }
+      if (pending.kind === 'account') {
+        setSelectedAccountId(pending.id);
+        setGlobalError('');
+        return;
+      }
+      if (pending.kind === 'add') {
+        openQuickAdd();
+        return;
+      }
+      setOverviewSubView('summary');
+      setDetailAnchor('base');
+    },
+    [applyView, detailPending, openQuickAdd],
+  );
+
+  const handleDetailBack = useCallback(() => {
+    if (detailDirtyRef.current) {
+      setDetailPending({ kind: 'summary' });
+      return;
+    }
+    setOverviewSubView('summary');
+    setDetailAnchor('base');
+  }, []);
+
+  const handleOpenDetail = useCallback((anchor?: DetailAnchor) => {
+    setDetailAnchor(anchor ?? 'base');
+    setOverviewSubView('detail');
+  }, []);
+
+  /** Route every user-initiated view switch through the settings/details dirty guard. */
   const requestView = useCallback(
     (next: ViewKey) => {
       if (next === view) return;
@@ -241,9 +301,13 @@ export function App() {
         setPendingView(next);
         return;
       }
+      if (view === 'overview' && overviewSubView === 'detail' && detailDirtyRef.current) {
+        setDetailPending({ kind: 'view', view: next });
+        return;
+      }
       applyView(next);
     },
-    [applyView, view],
+    [applyView, overviewSubView, view],
   );
 
   const handleOpenLogs = useCallback(() => {
@@ -360,7 +424,6 @@ export function App() {
     if (!accId) {
       setConversations([]);
       setMemoryConversations([]);
-      setMoodData(null);
       setPersonasData(null);
       setProactiveData(null);
       setCostData(null);
@@ -368,12 +431,11 @@ export function App() {
     }
     try {
       const encoded = encodeURIComponent(accId);
-      const [convRes, memRes, moodRes, personaRes, proRes, costRes] = await Promise.all([
+      const [convRes, memRes, personaRes, proRes, costRes] = await Promise.all([
         apiRequest<{ conversations: ConversationItem[] }>(`/api/accounts/${encoded}/conversations`),
         apiRequest<{ conversations: string[] }>(`/api/accounts/${encoded}/memory`).catch(() => ({
           conversations: [],
         })),
-        apiRequest<MoodResponse>(`/api/accounts/${encoded}/mood`).catch(() => null),
         apiRequest<PersonasResponse>(`/api/accounts/${encoded}/personas`).catch(() => null),
         apiRequest<ProactiveResponse>(`/api/accounts/${encoded}/proactive`).catch(() => null),
         apiRequest<{ cost: CostSummary }>(`/api/accounts/${encoded}/cost`).catch(() => null),
@@ -385,7 +447,6 @@ export function App() {
         ...(convRes.conversations ?? []).map((c) => c.conversationKey),
       ]);
       setMemoryConversations([...memKeys].sort());
-      setMoodData(moodRes);
       setPersonasData(personaRes);
       setProactiveData(proRes);
       setCostData(costRes?.cost ?? null);
@@ -486,6 +547,11 @@ export function App() {
   };
 
   const handleSelectAccount = (id: string) => {
+    if (id === selectedAccountId) return;
+    if (view === 'overview' && overviewSubView === 'detail' && detailDirtyRef.current) {
+      setDetailPending({ kind: 'account', id });
+      return;
+    }
     setSelectedAccountId(id);
     setGlobalError('');
   };
@@ -496,11 +562,12 @@ export function App() {
       setPendingView('overview');
       return;
     }
+    if (view === 'overview' && overviewSubView === 'detail' && detailDirtyRef.current) {
+      setDetailPending({ kind: 'add' });
+      return;
+    }
     applyView('overview');
-    setOverviewManage(false);
-    setAddMode('quick-add');
-    setForceOnboarding(true);
-    setGlobalError('');
+    openQuickAdd();
   };
 
   const handleToggleRail = () => {
@@ -595,11 +662,17 @@ export function App() {
   }, [accounts]);
 
   useEffect(() => {
-    if (view !== 'overview') setOverviewManage(false);
+    if (view !== 'overview') {
+      setOverviewSubView('summary');
+      setDetailAnchor('base');
+      setDetailPending(null);
+    }
   }, [view]);
 
   useEffect(() => {
-    setOverviewManage(false);
+    setOverviewSubView('summary');
+    setDetailAnchor('base');
+    setDetailPending(null);
   }, [selectedAccountId]);
 
   const handleRetryConnection = useCallback(async () => {
@@ -879,7 +952,9 @@ export function App() {
       onDismiss={() => setForceOnboarding(false)}
       onCreated={async (accId, startError) => {
         setForceOnboarding(false);
-        setOverviewManage(false);
+        setOverviewSubView('summary');
+        setDetailAnchor('base');
+        setDetailPending(null);
         setCreatedStartError(startError ? { accountId: accId, error: startError } : null);
         setSelectedAccountId(accId);
         applyView('overview');
@@ -890,48 +965,37 @@ export function App() {
   ) : status === null ? (
     unavailableState
   ) : currentAccount ? (
-    overviewManage ? (
-      <div className="jk-overview">
-        <header className="jk-page-head jk-overview-head">
-          <Btn small onClick={() => setOverviewManage(false)}>
-            ← {t('overviewBack')}
-          </Btn>
-          <div className="jk-overview-title">
-            <h1>{currentAccount.label}</h1>
-            <p className="jk-note">{t('overviewManageHint')}</p>
-          </div>
-          <div className="jk-spacer" />
-        </header>
-
-        <AccountsSection
-          t={t}
-          accounts={accounts}
-          selectedId={selectedAccountId}
-          presets={presets}
-          personas={
-            personasData?.personas ?? [{ id: 'default', name: 'Jadekaninchen', content: '' }]
-          }
-          onSelect={(id) => handleSelectAccount(id)}
-          onChanged={(nextId) => refreshAll(nextId)}
-          onOpenOnboarding={handleAddAccount}
-        />
-
-        <div className="jk-view">
-          <MoodCard
-            t={t}
-            accountId={currentAccount.id}
-            moodData={moodData}
-            onUpdated={() => refreshAccountDetails(currentAccount.id)}
-          />
-          <GroupPolicyCard t={t} account={currentAccount} onSaved={() => refreshAll()} />
-          <ProactiveCard
-            t={t}
-            accountId={currentAccount.id}
-            proactiveData={proactiveData}
-            onSaved={() => refreshAccountDetails(currentAccount.id)}
-          />
-        </div>
-      </div>
+    overviewSubView === 'detail' ? (
+      <AccountDetailView
+        key={currentAccount.id}
+        t={t}
+        platform={platform}
+        account={currentAccount}
+        presets={presets}
+        personasData={personasData}
+        proactiveData={proactiveData}
+        anchor={detailAnchor}
+        pendingLeave={detailPending !== null}
+        onDirtyChange={handleDetailDirtyChange}
+        onDiscardLeave={() => resolveDetailPending(true)}
+        onStay={() => resolveDetailPending(false)}
+        onBack={handleDetailBack}
+        onChanged={(nextId) => refreshAll(nextId)}
+        onRemoved={async () => {
+          setOverviewSubView('summary');
+          setDetailAnchor('base');
+          detailDirtyRef.current = false;
+          await refreshAll();
+          pushToast(t('accountRemoved'));
+        }}
+        onToast={(message, tone, action) => pushToast(message, tone, action)}
+        onSaveError={(message) =>
+          pushToast(message, 'error', {
+            label: t('errorLogs'),
+            onClick: handleOpenLogsForError,
+          })
+        }
+      />
     ) : (
       <OverviewView
         t={t}
@@ -947,7 +1011,7 @@ export function App() {
         onChanged={() => refreshAll()}
         onRetry={() => void handleRetryConnection()}
         onOpenLogs={handleOpenLogsForError}
-        onManageAccounts={() => setOverviewManage(true)}
+        onOpenDetail={handleOpenDetail}
         onOpenConnectionDrawer={() => setConnectionDrawerOpen(true)}
         onOpenConversation={handleOpenConversation}
         onRefresh={() => void handleRefresh()}
@@ -977,12 +1041,6 @@ export function App() {
         conversations={memoryConversations}
         requestedConvKey={requestedMemoryConv}
         onClearRequested={() => setRequestedMemoryConv('')}
-      />
-      <PersonaEditorCard
-        t={t}
-        accountId={currentAccount.id}
-        personasData={personasData}
-        onChanged={() => refreshAll()}
       />
     </div>
   ) : (

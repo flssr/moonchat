@@ -298,6 +298,7 @@ export function InlineConfirm({
   cancelLabel,
   tone = 'danger',
   busy,
+  focusCancel,
   onConfirm,
   onCancel,
 }: {
@@ -306,9 +307,17 @@ export function InlineConfirm({
   cancelLabel: string;
   tone?: 'danger' | 'primary';
   busy?: boolean;
+  /** Land focus on Cancel so a stray Enter cannot confirm a destructive action. */
+  focusCancel?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (focusCancel) cancelRef.current?.focus();
+  }, [focusCancel]);
+
   return (
     <div className="jk-confirm-bar" role="alertdialog" aria-label={typeof message === 'string' ? message : undefined}>
       <span className="jk-confirm-msg">{message}</span>
@@ -321,9 +330,15 @@ export function InlineConfirm({
         >
           {confirmLabel}
         </Btn>
-        <Btn small disabled={busy} onClick={onCancel}>
+        <button
+          ref={cancelRef}
+          type="button"
+          className="jk-btn sm"
+          disabled={busy}
+          onClick={onCancel}
+        >
           {cancelLabel}
-        </Btn>
+        </button>
       </div>
     </div>
   );

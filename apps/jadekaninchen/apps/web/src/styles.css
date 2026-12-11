@@ -2697,3 +2697,179 @@ body {
     margin-left: 0;
   }
 }
+
+/* ── S7: four-section account detail page ────────────────────────────────── */
+.jk-account-detail {
+  width: 100%;
+  max-width: var(--form-max-w);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 104px);
+  min-width: 0;
+}
+
+.jk-detail-head {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-l1);
+  margin-bottom: var(--space-5);
+}
+
+.jk-detail-head-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.jk-detail-head h1 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 650;
+  letter-spacing: 0.1px;
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+
+.jk-detail-anchors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.jk-anchor {
+  border: 1px solid var(--border-l1);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  padding: 3px 10px;
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.jk-anchor:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.jk-anchor:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.jk-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--border-l1);
+  margin-bottom: var(--space-5);
+  min-width: 0;
+}
+
+.jk-detail-section:last-of-type {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+
+.jk-detail-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.jk-detail-section-head h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 620;
+}
+
+.jk-detail-section .jk-desc {
+  margin: 0;
+}
+
+/* The detail form is a single column even though the shared .jk-form is two. */
+.jk-detail-section .jk-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.jk-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.jk-detail-block + .jk-detail-block {
+  padding-top: var(--space-4);
+  border-top: 1px dashed var(--border-l1);
+}
+
+.jk-detail-block h3 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 610;
+}
+
+.jk-readonly-value {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border-l1);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.jk-secret-row {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-l1);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  min-width: 0;
+}
+
+.jk-secret-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.jk-secret-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.jk-danger-zone {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--state-err-border);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.jk-danger-zone h3 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 620;
+  color: var(--state-err);
+}
+
+.jk-danger-zone .jk-note {
+  margin: 0;
+}
