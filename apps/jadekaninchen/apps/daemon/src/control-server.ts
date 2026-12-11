@@ -4,12 +4,13 @@ import type { AddressInfo } from 'node:net';
 import type { CompanionService } from '@jadekaninchen/companion';
 import type { AccountManager, AgentPresetConfig, ConfigStore, ConversationKey } from '@jadekaninchen/core';
 import { humanizeError } from './error-humanizer.js';
-import { renderWebPanelHtml } from './web-panel.js';
+import { serveWebPanelStatic } from './web-panel.js';
 
 export interface ControlHttpServerOptions {
   host?: string;
   port?: number;
   controlToken?: string;
+  webDistDir?: string;
   store: ConfigStore;
   accountManager: AccountManager;
   companion?: CompanionService | null;
@@ -53,6 +54,7 @@ export class ControlHttpServer {
   readonly controlToken: string;
   private readonly host: string;
   private readonly requestedPort: number;
+  private readonly webDistDir?: string;
   private readonly store: ConfigStore;
   private readonly accountManager: AccountManager;
   private readonly companion: CompanionService | null;
@@ -69,6 +71,7 @@ export class ControlHttpServer {
     this.controlToken = options.controlToken?.trim() || randomBytes(24).toString('hex');
     this.host = host;
     this.requestedPort = options.port ?? 17890;
+    this.webDistDir = options.webDistDir;
     this.store = options.store;
     this.accountManager = options.accountManager;
     this.companion = options.companion ?? null;
@@ -164,21 +167,45 @@ export class ControlHttpServer {
     }
 
     try {
-      // Minimal Web Panel (S5: NEVER embeds controlToken into HTML response!)
-      if (method === 'GET' && pathname === '/') {
-        res.writeHead(200, {
-          'content-type': 'text/html; charset=utf-8',
-          'x-content-type-options': 'nosniff',
-          'x-frame-options': 'DENY',
-          'cache-control': 'no-store',
-        });
-        res.end(renderWebPanelHtml());
-        return;
+      // Static React SPA hosting (`apps/web/dist`) with SPA 404 fallback to `index.html`.
+      // S5: NEVER embeds controlToken into HTML response!
+      if (!pathname.startsWith('/api/') && pathname !== '/api') {
+        if (serveWebPanelStatic(method, pathname, res, this.webDistDir)) {
+          return;
+        }
       }
 
       if (method === 'GET' && pathname === '/api/health') {
         json(200, { ok: true });
         return;
+      }
+
+      if (pathname === '/api/config') {
+        if (method === 'GET') {
+          json(200, { config: this.store.getGlobalConfig() });
+          return;
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          const patch: Record<string, unknown> = {};
+          if (typeof body.timezone === 'string') patch.timezone = body.timezone.trim();
+          if (typeof body.language === 'string') patch.language = body.language.trim();
+          if (typeof body.defaultApiBase === 'string' && body.defaultApiBase.trim()) {
+            patch.defaultApiBase = body.defaultApiBase.trim().replace(/\/+$/, '');
+          }
+          if (typeof body.debounceMs === 'number' && Number.isFinite(body.debounceMs)) {
+            patch.debounceMs = Math.max(0, Math.round(body.debounceMs));
+          }
+          if (typeof body.chunkPauseMs === 'number' && Number.isFinite(body.chunkPauseMs)) {
+            patch.chunkPauseMs = Math.max(0, Math.round(body.chunkPauseMs));
+          }
+          if (typeof body.backlogThresholdMs === 'number' && Number.isFinite(body.backlogThresholdMs)) {
+            patch.backlogThresholdMs = Math.max(0, Math.round(body.backlogThresholdMs));
+          }
+          const updated = this.store.updateGlobalConfig(patch);
+          json(200, { config: updated });
+          return;
+        }
       }
 
       if (method === 'GET' && pathname === '/api/status') {
@@ -293,11 +320,132 @@ export class ControlHttpServer {
         return;
       }
 
-      const proactiveMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/proactive$/);
-      if (proactiveMatch && method === 'GET' && this.companion) {
-        const id = decodeURIComponent(proactiveMatch[1]);
-        json(200, { proactive: this.companion.proactive.getStateSnapshot(id) });
+      const convMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/conversations$/);
+      if (convMatch && method === 'GET') {
+        const id = decodeURIComponent(convMatch[1]);
+        const runtimeConvs = this.accountManager.getConversations(id);
+        const byKey = new Map<string, Record<string, unknown>>();
+        for (const c of runtimeConvs) {
+          byKey.set(c.conversationKey, { ...c, rawCount: 0 });
+        }
+        if (this.companion) {
+          const proState = this.companion.proactive.getStateSnapshot(id);
+          for (const key of this.companion.memory.listConversations(id)) {
+            const rawLines = this.companion.memory.readRawLines(id, key as ConversationKey);
+            const lastRaw = rawLines.length > 0 ? rawLines[rawLines.length - 1] : null;
+            const proConv = proState.conversations[key];
+            const existing = byKey.get(key);
+            const [type, ...rest] = key.split(':');
+            const convType = type === 'room' ? 'room' : 'dm';
+            const convRef = rest.join(':');
+            const proLastIso = proConv?.lastActivityAt ? new Date(proConv.lastActivityAt).toISOString() : null;
+            const lastActivityAt =
+              (existing?.lastActivityAt as string | null) ?? lastRaw?.ts ?? proLastIso ?? null;
+            byKey.set(key, {
+              conversationKey: key,
+              conversationType: existing?.conversationType ?? convType,
+              conversationRef: existing?.conversationRef ?? convRef,
+              unreadCount: existing?.unreadCount ?? 0,
+              pendingCount: existing?.pendingCount ?? 0,
+              latestSeq: existing?.latestSeq ?? lastRaw?.convSeq ?? '0',
+              lastReadSeq: existing?.lastReadSeq ?? '0',
+              lastActivityAt,
+              isBacklog: Boolean(existing?.isBacklog) || Boolean(lastRaw?.isBacklog),
+              inFlight: Boolean(existing?.inFlight),
+              acpSessionId: existing?.acpSessionId ?? null,
+              rawCount: rawLines.length,
+            });
+          }
+        }
+        const conversations = [...byKey.values()].sort((a, b) =>
+          String(b.lastActivityAt ?? '').localeCompare(String(a.lastActivityAt ?? '')),
+        );
+        json(200, { conversations });
         return;
+      }
+
+      const personasListMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/personas$/);
+      if (personasListMatch && method === 'GET' && this.companion) {
+        const id = decodeURIComponent(personasListMatch[1]);
+        const acc = this.store.getAccount(id);
+        json(200, {
+          current: acc?.persona || 'default',
+          personas: this.companion.persona.listPersonas(id),
+        });
+        return;
+      }
+
+      const personaItemMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/personas\/([^/]+)$/);
+      if (personaItemMatch && this.companion) {
+        const id = decodeURIComponent(personaItemMatch[1]);
+        const personaId = decodeURIComponent(personaItemMatch[2]);
+        if (method === 'GET') {
+          json(200, { persona: this.companion.persona.getPersona(id, personaId) });
+          return;
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          const content = String(body.content ?? '');
+          if (!content.trim()) {
+            throw new Error('人格内容不能为空');
+          }
+          const saved = this.companion.persona.savePersona(id, personaId, content);
+          if (body.activate) {
+            this.store.updateAccount(id, { persona: saved.id });
+          }
+          json(200, {
+            persona: saved,
+            personas: this.companion.persona.listPersonas(id),
+          });
+          return;
+        }
+        if (method === 'DELETE') {
+          const acc = this.store.getAccount(id);
+          if ((acc?.persona || 'default') === personaId) {
+            throw new Error('不能删除当前正在使用的人格');
+          }
+          const deleted = this.companion.persona.deletePersona(id, personaId);
+          json(deleted ? 200 : 404, {
+            ok: deleted,
+            personas: this.companion.persona.listPersonas(id),
+          });
+          return;
+        }
+      }
+
+      const proactiveMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/proactive$/);
+      if (proactiveMatch && this.companion) {
+        const id = decodeURIComponent(proactiveMatch[1]);
+        if (method === 'GET') {
+          json(200, {
+            proactive: this.companion.proactive.getStateSnapshot(id),
+            config: this.companion.proactive.getAccountConfig(id),
+          });
+          return;
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          const patch: Record<string, unknown> = {};
+          if (typeof body.enabled === 'boolean') patch.enabled = body.enabled;
+          if (typeof body.quietHours === 'string') patch.quietHours = body.quietHours.trim();
+          if (typeof body.idleMinutes === 'number' && Number.isFinite(body.idleMinutes)) {
+            patch.idleMinutes = Math.max(1, Math.round(body.idleMinutes));
+          }
+          if (typeof body.maxPerHourPerConv === 'number' && Number.isFinite(body.maxPerHourPerConv)) {
+            patch.maxPerHourPerConv = Math.max(1, Math.round(body.maxPerHourPerConv));
+          }
+          if (typeof body.maxPerDayPerConv === 'number' && Number.isFinite(body.maxPerDayPerConv)) {
+            patch.maxPerDayPerConv = Math.max(1, Math.round(body.maxPerDayPerConv));
+          }
+          if (typeof body.accountMaxPerHour === 'number' && Number.isFinite(body.accountMaxPerHour)) {
+            patch.accountMaxPerHour = Math.max(1, Math.round(body.accountMaxPerHour));
+          }
+          if (typeof body.allowGroupSilence === 'boolean') patch.allowGroupSilence = body.allowGroupSilence;
+          if (typeof body.allowGroupProactive === 'boolean') patch.allowGroupProactive = body.allowGroupProactive;
+          const config = this.companion.proactive.updateAccountConfig(id, patch);
+          json(200, { ok: true, config, proactive: this.companion.proactive.getStateSnapshot(id) });
+          return;
+        }
       }
 
       const memListMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/memory$/);
@@ -351,16 +499,19 @@ export class ControlHttpServer {
 
       if (method === 'POST' && pathname === '/api/presets') {
         const body = await readJsonBody(req);
+        const id = String(body.id ?? '').trim();
         const type = body.type === 'direct-llm' ? 'direct-llm' : 'acp';
+        const existing = id ? this.store.getPreset(id) : undefined;
         const preset: AgentPresetConfig =
           type === 'acp'
             ? {
-                id: String(body.id ?? ''),
+                id,
                 name: String(body.name ?? ''),
                 type: 'acp',
                 description: typeof body.description === 'string' ? body.description : undefined,
                 command: String(body.command ?? ''),
                 args: Array.isArray(body.args) ? body.args.map(String) : [],
+                cwd: typeof body.cwd === 'string' && body.cwd.trim() ? body.cwd.trim() : undefined,
                 env:
                   body.env && typeof body.env === 'object'
                     ? (body.env as Record<string, string>)
@@ -373,18 +524,31 @@ export class ControlHttpServer {
                 allowInBandFallback: Boolean(body.allowInBandFallback),
               }
             : {
-                id: String(body.id ?? ''),
+                id,
                 name: String(body.name ?? ''),
                 type: 'direct-llm',
                 description: typeof body.description === 'string' ? body.description : undefined,
                 baseUrl: String(body.baseUrl ?? ''),
                 model: String(body.model ?? ''),
+                apiKey:
+                  typeof body.apiKey === 'string' && body.apiKey.trim()
+                    ? body.apiKey.trim()
+                    : existing?.type === 'direct-llm'
+                      ? existing.apiKey
+                      : undefined,
                 apiKeyEnv:
                   typeof body.apiKeyEnv === 'string' ? body.apiKeyEnv : 'JADEKANINCHEN_LLM_API_KEY',
                 timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : 45_000,
+                temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
+                maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : undefined,
               };
         const saved = this.store.upsertPreset(preset);
-        json(200, { preset: saved });
+        if (saved.type === 'direct-llm') {
+          const { apiKey, ...rest } = saved;
+          json(200, { preset: { ...rest, hasApiKey: Boolean(apiKey?.trim()) } });
+        } else {
+          json(200, { preset: saved });
+        }
         return;
       }
 

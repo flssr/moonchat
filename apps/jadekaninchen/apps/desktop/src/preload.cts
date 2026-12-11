@@ -7,4 +7,6 @@ import { contextBridge, ipcRenderer } from 'electron';
 contextBridge.exposeInMainWorld('jkDesktop', {
   invoke: (action: string, payload?: unknown) =>
     ipcRenderer.invoke('jk:control', { action, payload }),
+  request: (method: string, path: string, body?: unknown) =>
+    ipcRenderer.invoke('jk:request', { method, path, body }),
 });

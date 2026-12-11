@@ -173,9 +173,88 @@ describe('OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Gua
     const html = renderWebPanelHtml();
     assert.equal(/\bonclick\s*=/i.test(html), false, 'Inline onclick handler must not exist');
     assert.equal(/\bonchange\s*=/i.test(html), false, 'Inline onchange handler must not exist');
-    assert.ok(html.includes('data-action="stop-acc"'));
-    assert.ok(html.includes('data-action="del-preset"'));
-    assert.ok(html.includes('id="authForm"'));
+    assert.ok(html.includes('Jadekaninchen 本地控制面'), 'SPA index.html must include expected title');
+    assert.ok(html.includes('id="root"'), 'SPA index.html must mount React root');
+  });
+
+  it('#4b hosts built React SPA static assets, blocks path traversal, and falls back unknown non-API routes to index.html', async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-spa-host-'));
+    const daemon = new JadekaninchenDaemon({
+      homeDir: tmpHome,
+      host: '127.0.0.1',
+      port: 0,
+      autoStartAccounts: false,
+      writePidFile: false,
+      proactiveTickMs: 0,
+    });
+    const addr = await daemon.start();
+
+    try {
+      // 1. Root `/` serves SPA index.html (200) and never leaks controlToken
+      const rootRes = await rawHttpRequest({
+        port: addr.port,
+        method: 'GET',
+        path: '/',
+        headers: { host: `127.0.0.1:${addr.port}` },
+      });
+      assert.equal(rootRes.status, 200);
+      assert.ok(rootRes.body.includes('<div id="root"></div>'));
+      assert.equal(rootRes.body.includes(addr.token), false);
+
+      // 2. Built asset referenced by index.html is served with 200
+      const assetMatch = rootRes.body.match(/src="\.?\/(assets\/[^"]+\.js)"/);
+      assert.ok(assetMatch, 'Expected built Vite JS bundle reference in index.html');
+      const assetRes = await rawHttpRequest({
+        port: addr.port,
+        method: 'GET',
+        path: `/${assetMatch[1]}`,
+        headers: { host: `127.0.0.1:${addr.port}` },
+      });
+      assert.equal(assetRes.status, 200);
+      assert.ok(assetRes.body.length > 100);
+
+      // 3. Unknown SPA client-side path falls back to index.html (200)
+      const spaFallback = await rawHttpRequest({
+        port: addr.port,
+        method: 'GET',
+        path: '/accounts/demo/memory',
+        headers: { host: `127.0.0.1:${addr.port}` },
+      });
+      assert.equal(spaFallback.status, 200);
+      assert.ok(spaFallback.body.includes('<div id="root"></div>'));
+      assert.ok(spaFallback.body.includes('<base href="/" />'));
+      assert.equal(spaFallback.body.includes(addr.token), false);
+
+      // 4. Missing static asset under /assets/ returns 404 (not HTML)
+      const missingAsset = await rawHttpRequest({
+        port: addr.port,
+        method: 'GET',
+        path: '/assets/does-not-exist.js',
+        headers: { host: `127.0.0.1:${addr.port}` },
+      });
+      assert.equal(missingAsset.status, 404);
+
+      // 5. Unknown /api/* route still enforces auth (401 without token) and returns 404 JSON (with token), never HTML
+      const apiNoAuth = await rawHttpRequest({
+        port: addr.port,
+        method: 'GET',
+        path: '/api/nonexistent',
+        headers: { host: `127.0.0.1:${addr.port}` },
+      });
+      assert.equal(apiNoAuth.status, 401);
+
+      const apiAuthed = await rawHttpRequest({
+        port: addr.port,
+        method: 'GET',
+        path: '/api/nonexistent',
+        headers: { host: `127.0.0.1:${addr.port}`, 'x-jk-token': addr.token },
+      });
+      assert.equal(apiAuthed.status, 404);
+      assert.ok(apiAuthed.body.includes('Not Found'));
+    } finally {
+      await daemon.stop();
+      fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    }
   });
 
   it('#5 verifies daemon process identity & start time before SIGTERM to prevent PID reuse kill', () => {

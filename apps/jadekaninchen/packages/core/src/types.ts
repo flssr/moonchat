@@ -291,6 +291,8 @@ export interface AcpPresetConfig {
   description?: string;
   command: string;
   args: string[];
+  /** Optional working directory override for ACP subprocess; defaults to isolated per-conversation workspace. */
+  cwd?: string;
   env?: Record<string, string>;
   /** Explicit host env var names allowed to pass through to this ACP preset (e.g. ["GEMINI_API_KEY"]). */
   passEnv?: string[];
@@ -362,6 +364,7 @@ export interface ConversationRuntime {
   readonly type: RuntimeType;
   runTurn(input: RuntimeTurnInput): Promise<RuntimeTurnResult>;
   resetConversation(accountId: string, conversationKey: ConversationKey): Promise<void>;
+  getSessionId?(accountId: string, conversationKey: ConversationKey): string | null;
   shutdown(): Promise<void>;
 }
 

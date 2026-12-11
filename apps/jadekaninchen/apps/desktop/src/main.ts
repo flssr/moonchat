@@ -5,7 +5,8 @@ import type { DesktopControlClient } from './control-client.js';
 import { DaemonLauncher } from './daemon-launcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const RENDERER_HTML = path.resolve(__dirname, '../src/renderer/index.html');
+// Electron renders the exact same built React SPA artifact (`apps/web/dist/index.html`) hosted by daemon.
+const RENDERER_HTML = path.resolve(__dirname, '../../web/dist/index.html');
 const PRELOAD_CJS = path.resolve(__dirname, './preload.cjs');
 
 export const SECURE_WEB_PREFERENCES = {
@@ -93,6 +94,16 @@ function setupTray(): void {
 }
 
 function registerIpc(): void {
+  ipcMain.handle(
+    'jk:request',
+    async (_event, req: { method: string; path: string; body?: unknown }) => {
+      if (!controlClient) {
+        throw new Error('Control API client is not initialized');
+      }
+      return controlClient.apiRequest(req.method, req.path, req.body);
+    },
+  );
+
   ipcMain.handle('jk:control', async (_event, req: { action: string; payload?: Record<string, unknown> }) => {
     if (!controlClient) {
       throw new Error('Control API client is not initialized');

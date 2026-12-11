@@ -261,8 +261,10 @@ export class AcpSessionClient {
     const bridgeUrl = await bridge.start();
     this.bridge = bridge;
 
+    const spawnCwd = this.preset.cwd?.trim() || this.workspaceDir;
+
     const child = spawn(this.preset.command, this.preset.args, {
-      cwd: this.workspaceDir,
+      cwd: spawnCwd,
       env: sanitizeChildEnv(process.env, this.preset.env, this.preset.passEnv),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
@@ -320,7 +322,7 @@ export class AcpSessionClient {
         this.request(
           'session/new',
           {
-            cwd: this.workspaceDir,
+            cwd: spawnCwd,
             mcpServers: [
               {
                 name: 'mondchat',

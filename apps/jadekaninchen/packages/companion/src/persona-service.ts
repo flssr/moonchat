@@ -63,6 +63,16 @@ export class PersonaService {
     return this.getPersona(accountId, personaId);
   }
 
+  deletePersona(accountId: string, personaId: string): boolean {
+    if (!personaId.trim() || personaId === 'default') {
+      throw new Error('默认人格 default 不可删除');
+    }
+    const file = this.personaFile(accountId, personaId);
+    if (!fs.existsSync(file)) return false;
+    fs.unlinkSync(file);
+    return true;
+  }
+
   listPersonas(accountId: string): PersonaCard[] {
     const dir = getAccountPaths(this.homeDir, accountId).personasDir;
     if (!fs.existsSync(dir)) {

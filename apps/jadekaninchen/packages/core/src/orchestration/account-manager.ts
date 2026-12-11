@@ -1,4 +1,5 @@
 import { NoopCompanionService } from '../companion/noop-companion.js';
+import { readJsonSafe } from '../storage/atomic-fs.js';
 import { ConfigStore } from '../storage/config-store.js';
 import { getAccountPaths } from '../storage/paths.js';
 import { MondChatTransport } from '../transport/mondchat-transport.js';
@@ -7,8 +8,11 @@ import type {
   AccountPublicView,
   AgentPresetConfig,
   CompanionPort,
+  ConversationKey,
   ConversationRuntime,
+  ConversationType,
   LogEntry,
+  SyncCursorMap,
   SyncState,
   TransportPort,
 } from '../types.js';
@@ -28,6 +32,20 @@ export type TransportFactory = (params: {
   cursorsFile: string;
   backlogThresholdMs: number;
 }) => TransportPort;
+
+export interface AccountConversationSummary {
+  conversationKey: ConversationKey;
+  conversationType: ConversationType;
+  conversationRef: string;
+  unreadCount: number;
+  pendingCount: number;
+  latestSeq: string;
+  lastReadSeq: string;
+  lastActivityAt: string | null;
+  isBacklog: boolean;
+  inFlight: boolean;
+  acpSessionId: string | null;
+}
 
 export interface AccountRuntimeStatus {
   id: string;
@@ -312,6 +330,58 @@ export class AccountManager {
       startedAt: running?.startedAt ?? null,
       stats: running ? running.coordinator.getStats() : null,
     };
+  }
+
+  getConversations(accountId: string): AccountConversationSummary[] {
+    const running = this.managed.get(accountId);
+    const cursors: SyncCursorMap = running
+      ? running.transport.getCursors()
+      : readJsonSafe<SyncCursorMap>(getAccountPaths(this.store.homeDir, accountId).syncCursorsFile, {});
+
+    const byKey = new Map<string, AccountConversationSummary>();
+
+    for (const [key, cursor] of Object.entries(cursors)) {
+      const convKey = key as ConversationKey;
+      byKey.set(convKey, {
+        conversationKey: convKey,
+        conversationType: cursor.conversationType,
+        conversationRef: cursor.conversationRef,
+        unreadCount: cursor.unreadCount ?? 0,
+        pendingCount: 0,
+        latestSeq: cursor.latestSeq ?? '0',
+        lastReadSeq: cursor.lastReadSeq ?? '0',
+        lastActivityAt: cursor.lastSnapshotAt ?? null,
+        isBacklog: Boolean(cursor.historyExhaustedTargetSeq),
+        inFlight: false,
+        acpSessionId: running?.runtime.getSessionId?.(accountId, convKey) ?? null,
+      });
+    }
+
+    if (running) {
+      for (const info of running.coordinator.getConversationStates()) {
+        const existing = byKey.get(info.conversationKey);
+        const [type, ...rest] = info.conversationKey.split(':');
+        const convType: ConversationType = type === 'room' ? 'room' : 'dm';
+        const convRef = rest.join(':');
+        byKey.set(info.conversationKey, {
+          conversationKey: info.conversationKey,
+          conversationType: existing?.conversationType ?? convType,
+          conversationRef: existing?.conversationRef ?? convRef,
+          unreadCount: existing?.unreadCount ?? info.pendingCount,
+          pendingCount: info.pendingCount,
+          latestSeq: existing?.latestSeq ?? '0',
+          lastReadSeq: existing?.lastReadSeq ?? '0',
+          lastActivityAt: info.lastActivityAt ?? existing?.lastActivityAt ?? null,
+          isBacklog: info.hasBacklog || Boolean(existing?.isBacklog),
+          inFlight: info.inFlight,
+          acpSessionId: info.acpSessionId ?? existing?.acpSessionId ?? null,
+        });
+      }
+    }
+
+    return [...byKey.values()].sort((a, b) =>
+      (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? ''),
+    );
   }
 
   listStatuses(): Array<AccountPublicView & { runtime: AccountRuntimeStatus }> {

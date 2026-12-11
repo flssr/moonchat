@@ -40,6 +40,18 @@ interface ConvQueueState {
   inFlight: boolean;
   pending: ChatMessage[];
   debounceTimer: NodeJS.Timeout | null;
+  lastActivityAt: string | null;
+  hasBacklog: boolean;
+  lastSessionId: string | null;
+}
+
+export interface ConversationRuntimeInfo {
+  conversationKey: ConversationKey;
+  inFlight: boolean;
+  pendingCount: number;
+  lastActivityAt: string | null;
+  hasBacklog: boolean;
+  acpSessionId: string | null;
 }
 
 function defaultSleep(ms: number): Promise<void> {
@@ -130,6 +142,22 @@ export class ConversationCoordinator {
     return { ...this.stats };
   }
 
+  getConversationStates(): ConversationRuntimeInfo[] {
+    const out: ConversationRuntimeInfo[] = [];
+    for (const [convKey, q] of this.queues.entries()) {
+      const liveSid = this.runtime.getSessionId?.(this.accountId, convKey) ?? null;
+      out.push({
+        conversationKey: convKey,
+        inFlight: q.inFlight,
+        pendingCount: q.pending.length,
+        lastActivityAt: q.lastActivityAt,
+        hasBacklog: q.hasBacklog,
+        acpSessionId: liveSid ?? q.lastSessionId,
+      });
+    }
+    return out;
+  }
+
   stop(): void {
     this.stopped = true;
     for (const q of this.queues.values()) {
@@ -165,11 +193,15 @@ export class ConversationCoordinator {
     }
 
     // 2. Long-disconnect backlog messages are recorded only, not auto-replied.
+    const queue = this.getQueue(convKey);
+    queue.lastActivityAt = message.sentAt || new Date().toISOString();
     if (message.isBacklog) {
+      queue.hasBacklog = true;
       this.stats.inboundFilteredBacklog += 1;
       this.log('info', 'orchestrator', `跳过长断线积压消息自动回复 (${convKey}, seq=${message.convSeq})`);
       return;
     }
+    queue.hasBacklog = false;
 
     // 3. Group chat gating & circuit breaker.
     if (message.conversationType === 'room') {
@@ -182,7 +214,6 @@ export class ConversationCoordinator {
     }
 
     // 4. Enqueue for per-conversation serial execution + 3s inbound debounce batching.
-    const queue = this.getQueue(convKey);
     queue.pending.push(message);
 
     if (queue.inFlight) {
@@ -196,7 +227,14 @@ export class ConversationCoordinator {
   private getQueue(convKey: ConversationKey): ConvQueueState {
     let q = this.queues.get(convKey);
     if (!q) {
-      q = { inFlight: false, pending: [], debounceTimer: null };
+      q = {
+        inFlight: false,
+        pending: [],
+        debounceTimer: null,
+        lastActivityAt: null,
+        hasBacklog: false,
+        lastSessionId: null,
+      };
       this.queues.set(convKey, q);
     }
     return q;
@@ -304,6 +342,10 @@ export class ConversationCoordinator {
             : undefined,
         },
       });
+
+      if (result.runtimeSessionId) {
+        queue.lastSessionId = result.runtimeSessionId;
+      }
 
       // Handle optional in-band text fallback only when runtime explicitly returned non-silent text
       // without having already invoked mondchat_send.

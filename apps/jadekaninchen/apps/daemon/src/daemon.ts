@@ -21,6 +21,7 @@ export interface DaemonOptions {
   homeDir?: string;
   host?: string;
   port?: number;
+  webDistDir?: string;
   autoStartAccounts?: boolean;
   writePidFile?: boolean;
   /** Enable Phase 1 companion capabilities (default true; false degrades to pure ACP bridge). */
@@ -129,6 +130,7 @@ export class JadekaninchenDaemon {
     this.controlServer = new ControlHttpServer({
       host: options.host ?? cfg.controlHost,
       port: options.port ?? cfg.controlPort,
+      webDistDir: options.webDistDir,
       store: this.store,
       accountManager: this.accountManager,
       companion: companionService,

@@ -36,6 +36,10 @@ export class AcpAgentAdapter implements ConversationRuntime {
     return this.sessions.get(this.sessionKey(accountId, convKey));
   }
 
+  getSessionId(accountId: string, convKey: ConversationKey): string | null {
+    return this.sessions.get(this.sessionKey(accountId, convKey))?.currentSessionId ?? null;
+  }
+
   async runTurn(input: RuntimeTurnInput): Promise<RuntimeTurnResult> {
     const key = this.sessionKey(input.accountId, input.conversationKey);
     let client = this.sessions.get(key);

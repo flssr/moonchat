@@ -31,6 +31,7 @@ export interface ConversationProactiveState {
 export interface PersistedProactiveFile {
   accountHourlyLog: number[];
   conversations: Record<string, ConversationProactiveState>;
+  config?: Partial<ProactiveConfig>;
 }
 
 export interface ProactiveConfig {
@@ -144,7 +145,25 @@ export class ProactiveEngine {
     return {
       accountHourlyLog: Array.isArray(loaded.accountHourlyLog) ? loaded.accountHourlyLog : [],
       conversations: loaded.conversations ?? {},
+      config: loaded.config && typeof loaded.config === 'object' ? loaded.config : undefined,
     };
+  }
+
+  getAccountConfig(accountId: string): ProactiveConfig {
+    const loaded = this.load(accountId);
+    return { ...this.config, ...(loaded.config ?? {}) };
+  }
+
+  updateAccountConfig(accountId: string, patch: Partial<ProactiveConfig>): ProactiveConfig {
+    const state = this.load(accountId);
+    const merged: ProactiveConfig = {
+      ...this.config,
+      ...(state.config ?? {}),
+      ...patch,
+    };
+    state.config = merged;
+    this.save(accountId, state);
+    return merged;
   }
 
   private save(accountId: string, state: PersistedProactiveFile): void {
@@ -281,17 +300,18 @@ export class ProactiveEngine {
    * Respects quiet hours, 3-level quotas, unansweredStreak circuit breaker, and mood modulation.
    */
   evaluateAccount(accountId: string, isTransportLive: boolean): ProactiveTrigger[] {
-    if (!this.config.enabled || !isTransportLive) return [];
+    const state = this.load(accountId);
+    const cfg: ProactiveConfig = { ...this.config, ...(state.config ?? {}) };
+    if (!cfg.enabled || !isTransportLive) return [];
     const nowMs = this.now();
 
     // Hard quiet hours guardrail: NEVER fires during quiet hours.
-    if (isInQuietHours(this.config.quietHours, nowMs, this.config.utcOffsetHours)) {
+    if (isInQuietHours(cfg.quietHours, nowMs, cfg.utcOffsetHours)) {
       return [];
     }
 
-    const state = this.load(accountId);
     state.accountHourlyLog = state.accountHourlyLog.filter((ts) => nowMs - ts < 3_600_000);
-    if (state.accountHourlyLog.length >= this.config.accountMaxPerHour) {
+    if (state.accountHourlyLog.length >= cfg.accountMaxPerHour) {
       return [];
     }
 
@@ -305,11 +325,11 @@ export class ProactiveEngine {
       const c = this.ensureConv(state, convKey, nowMs);
 
       if (c.backoffUntil > nowMs) continue;
-      if (c.hourlyLog.length >= this.config.maxPerHourPerConv) continue;
-      if (c.dailyCount >= this.config.maxPerDayPerConv) continue;
+      if (c.hourlyLog.length >= cfg.maxPerHourPerConv) continue;
+      if (c.dailyCount >= cfg.maxPerDayPerConv) continue;
 
       // N13: Enforce group proactive policy BEFORE due reminders so group reminders never bypass room gating!
-      if (type === 'room' && !this.config.allowGroupProactive && !this.config.allowGroupSilence) {
+      if (type === 'room' && !cfg.allowGroupProactive && !cfg.allowGroupSilence) {
         continue;
       }
 
@@ -332,19 +352,19 @@ export class ProactiveEngine {
       }
 
       // 2. Silence trigger (DM only by default; paused when sad in group; paused after unanswered/silent caps)
-      if (type === 'room' && (!this.config.allowGroupSilence || moodLevel === 'sad')) {
+      if (type === 'room' && (!cfg.allowGroupSilence || moodLevel === 'sad')) {
         continue;
       }
       if (
-        c.unansweredStreak >= this.config.maxUnansweredStreak ||
-        c.silentStreak >= this.config.maxSilentStreak
+        c.unansweredStreak >= cfg.maxUnansweredStreak ||
+        c.silentStreak >= cfg.maxSilentStreak
       ) {
         continue;
       }
 
       // Exponential backoff per unanswered streak: idle * 2^streak * moodFactor
       const effectiveIdleMs =
-        this.config.idleMinutes *
+        cfg.idleMinutes *
         60_000 *
         Math.pow(2, c.unansweredStreak) *
         moodFactor;

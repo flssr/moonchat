@@ -54,6 +54,25 @@ export class DesktopControlClient {
     return data as T;
   }
 
+  async apiRequest<T = Record<string, unknown>>(
+    method: string,
+    apiPath: string,
+    body?: unknown,
+  ): Promise<T> {
+    const cleanMethod = String(method || 'GET').toUpperCase();
+    if (!['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].includes(cleanMethod)) {
+      throw new Error(`Unsupported HTTP method: ${cleanMethod}`);
+    }
+    const cleanPath = String(apiPath || '');
+    if (!cleanPath.startsWith('/api/')) {
+      throw new Error(`Desktop Control API client only allows /api/* paths, refused: ${cleanPath}`);
+    }
+    return this.request<T>(cleanPath, {
+      method: cleanMethod,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  }
+
   async health(): Promise<{ ok: boolean; pid: number }> {
     return this.request('/api/health');
   }
