@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -591,5 +591,247 @@ void main() {
     expect(state.hasLocalStickerPacks, isFalse);
     expect(cache.load(1), isNull);
     expect(await images.getFile(ImageCacheKey.sticker(_stickerId)), isNotNull);
+  });
+
+  void stubFileSelector(String path) {
+    const MethodChannel channel = MethodChannel(
+      'plugins.flutter.io/file_selector',
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+          if (call.method == 'openFile') {
+            return <String>[path];
+          }
+          return null;
+        });
+    // 不复位会污染同文件后续测试。
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+  }
+
+  AppState managerState({
+    required StickerCacheStore cache,
+    required LocalImageCache images,
+    required List<List<int>> putBodies,
+    required List<String> ticketShas,
+    required List<int> putSizes,
+    required List<String> ticketIds,
+    required List<String> addStickerIds,
+    required bool Function() confirmShouldFail,
+    required String objectKey,
+  }) {
+    return _state(
+      MockClient((http.Request req) async {
+        final String path = req.url.path;
+        if (req.method == 'GET' && path == '/api/sticker-packs') {
+          return _json(<String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{
+                'pack_id': 7,
+                'name': '日常',
+                'created_at': '2026-12-09T00:00:00Z',
+                'stickers': <Object?>[],
+              },
+              <String, Object?>{
+                'pack_id': 8,
+                'name': '收藏',
+                'created_at': '2026-12-09T00:00:00Z',
+                'stickers': <Object?>[],
+              },
+            ],
+          }, etag: '"sp-p"');
+        }
+        if (req.method == 'POST' &&
+            path == '/api/sticker-packs/7/stickers/upload-ticket') {
+          final Map<String, dynamic> body =
+              jsonDecode(req.body) as Map<String, dynamic>;
+          ticketShas.add(body['content_sha256'] as String);
+          putSizes.add(body['size_bytes'] as int);
+          // 服务端每次 ticket 签一个新 UUID；确认步带哪个 id 由客户端 pending 决定。
+          final String issued = 'ticket-uuid-${ticketIds.length + 1}';
+          ticketIds.add(issued);
+          return _json(<String, Object?>{
+            'sticker_id': issued,
+            'object_key': objectKey,
+            'upload_url': 'http://mock.local/oss/$objectKey',
+            'expires_at': '2026-12-09T00:00:00Z',
+            'already_exists': false,
+          });
+        }
+        if (req.method == 'PUT' && path == '/oss/$objectKey') {
+          putBodies.add(req.bodyBytes);
+          return http.Response('', 200);
+        }
+        if (req.method == 'POST' && path == '/api/sticker-packs/7/stickers') {
+          final Map<String, dynamic> addBody =
+              jsonDecode(req.body) as Map<String, dynamic>;
+          addStickerIds.add(addBody['sticker_id'] as String);
+          if (confirmShouldFail()) {
+            return _json(<String, Object?>{
+              'code': 'validation_failed',
+              'message': 'bad',
+            }, status: 400);
+          }
+          return _json(
+            <String, Object?>{
+              'sticker_id': addBody['sticker_id'],
+              'content_type': 'image/webp',
+              'size_bytes': addBody['size_bytes'],
+              'created_at': '2026-12-09T00:00:00Z',
+            },
+            etag: '"sp-q"',
+            status: 201,
+          );
+        }
+        return http.Response('{}', 404);
+      }),
+      stickerCache: cache,
+      imageCache: images,
+    );
+  }
+
+  Future<void> openManager(WidgetTester tester, AppState state) async {
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (BuildContext context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => StickerManagerDialog(state: state),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('表情确认失败后保留待重试，按钮只在目标包出现且重试不再选图', (WidgetTester tester) async {
+    final Directory tempDir = Directory.systemTemp.createTempSync(
+      'mondchat-sticker-pending-',
+    );
+    final _FakeFileImageCache images = _FakeFileImageCache(tempDir);
+    addTearDown(() {
+      if (tempDir.existsSync()) {
+        try {
+          tempDir.deleteSync(recursive: true);
+        } catch (_) {}
+      }
+    });
+    final img.Image canvas = img.Image(width: 48, height: 48);
+    img.fill(canvas, color: img.ColorRgb8(200, 60, 160));
+    final File pngFile = File(
+      '${tempDir.path}${Platform.pathSeparator}pick.png',
+    )..writeAsBytesSync(img.encodePng(canvas));
+    stubFileSelector(pngFile.path);
+
+    final PreparedImage prepared = prepareSticker(
+      pngFile.readAsBytesSync(),
+      contentType: 'image/png',
+    );
+    final String objectKey = 'stickers/7/${prepared.sha256}.webp';
+    bool confirmFails = true;
+    final List<List<int>> putBodies = <List<int>>[];
+    final List<String> ticketShas = <String>[];
+    final List<int> putSizes = <int>[];
+    final List<String> ticketIds = <String>[];
+    final List<String> addStickerIds = <String>[];
+    final AppState state = managerState(
+      cache: _MemoryStickerCache(),
+      images: images,
+      putBodies: putBodies,
+      ticketShas: ticketShas,
+      putSizes: putSizes,
+      ticketIds: ticketIds,
+      addStickerIds: addStickerIds,
+      confirmShouldFail: () => confirmFails,
+      objectKey: objectKey,
+    );
+    addTearDown(state.dispose);
+
+    await openManager(tester, state);
+
+    // 选图 → 真实文件读 + isolate 压缩，只能在 runAsync 里跑。
+    await tester.runAsync(() async {
+      await tester.tap(find.text('添加表情'));
+      await Future<void>.delayed(const Duration(seconds: 2));
+    });
+    await tester.pumpAndSettle();
+
+    // 确认被 4xx 拒绝：保留已压缩字节的待重试，按钮在目标包（默认选中的日常）显示。
+    expect(find.text('有一项输入不合法，请检查后重试'), findsOneWidget);
+    expect(find.text('重试上传'), findsOneWidget);
+
+    // 切到别的包不该看到会传进上一个包的按钮；切回来又出现。
+    await tester.tap(find.text('收藏').first);
+    await tester.pumpAndSettle();
+    expect(find.text('重试上传'), findsNothing);
+    await tester.tap(find.text('日常').first);
+    await tester.pumpAndSettle();
+    expect(find.text('重试上传'), findsOneWidget);
+
+    // 重试：不再走选图器，直接复用同一份压缩字节再传一遍并落库。
+    confirmFails = false;
+    await tester.tap(find.text('重试上传'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('重试上传'), findsNothing);
+    expect(ticketIds, hasLength(2));
+    // 关键：第二次 ticket 签了新 uuid，但确认步仍带首次的 id——不会插第二行。
+    expect(addStickerIds, <String>[ticketIds.first, ticketIds.first]);
+    expect(
+      state.stickerPacks.first.stickers.single.stickerId,
+      ticketIds.first,
+    );
+    // 两轮流程用的是同一份已压缩字节：没有重新选图。
+    expect(ticketShas, <String>[prepared.sha256, prepared.sha256]);
+    expect(putSizes, <int>[prepared.bytes.length, prepared.bytes.length]);
+    expect(putBodies, hasLength(2));
+    expect(putBodies.first, orderedEquals(prepared.bytes));
+    expect(putBodies.last, orderedEquals(prepared.bytes));
+  });
+
+  testWidgets('本地压缩失败的表情不留待重试占位', (WidgetTester tester) async {
+    final Directory tempDir = Directory.systemTemp.createTempSync(
+      'mondchat-sticker-badimg-',
+    );
+    addTearDown(() {
+      if (tempDir.existsSync()) {
+        try {
+          tempDir.deleteSync(recursive: true);
+        } catch (_) {}
+      }
+    });
+    final File broken = File(
+      '${tempDir.path}${Platform.pathSeparator}broken.png',
+    )..writeAsBytesSync(Uint8List.fromList(<int>[1, 2, 3, 4]));
+    stubFileSelector(broken.path);
+
+    final AppState state = managerState(
+      cache: _MemoryStickerCache(),
+      images: _FakeFileImageCache(tempDir),
+      putBodies: <List<int>>[],
+      ticketShas: <String>[],
+      putSizes: <int>[],
+      ticketIds: <String>[],
+      addStickerIds: <String>[],
+      confirmShouldFail: () => false,
+      objectKey: 'stickers/7/${'a' * 64}.webp',
+    );
+    addTearDown(state.dispose);
+
+    await openManager(tester, state);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('添加表情'));
+      await Future<void>.delayed(const Duration(seconds: 1));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('不支持这种图片格式'), findsOneWidget);
+    expect(find.text('重试上传'), findsNothing);
   });
 }

@@ -111,27 +111,32 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     if (_busy) {
       return;
     }
+    // 进选图器前置忙：原生对话框出现前的双击/回车不能并发起第二条流水线。
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     const XTypeGroup images = XTypeGroup(
       label: 'images',
       extensions: <String>['jpg', 'jpeg', 'png', 'webp'],
     );
-    final XFile? file = await openFile(
-      acceptedTypeGroups: const <XTypeGroup>[images],
-    );
-    if (file == null) {
-      return;
-    }
-    final String? rawType = imageContentTypeForName(file.name);
-    if (rawType == null || rawType == 'image/gif') {
-      setState(() => _error = '只支持 JPG、PNG、WebP');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-      _stage = '正在压缩图片';
-    });
     try {
+      final XFile? file = await openFile(
+        acceptedTypeGroups: const <XTypeGroup>[images],
+      );
+      if (file == null) {
+        return;
+      }
+      final String? rawType = imageContentTypeForName(file.name);
+      if (rawType == null || rawType == 'image/gif') {
+        if (mounted) {
+          setState(() => _error = '只支持 JPG、PNG、WebP');
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() => _stage = '正在压缩图片');
+      }
       final Uint8List rawBytes = await file.readAsBytes();
       final PreparedImage prepared = await prepareAvatarAsync(
         rawBytes,
@@ -144,18 +149,22 @@ class _ProfileEditorState extends State<_ProfileEditor> {
         _pendingBytes = prepared.bytes;
         _pendingType = prepared.contentType;
         _error = null;
-        _stage = null;
       });
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() {
-          _error = e.displayText;
-          _stage = null;
-        });
+        setState(() => _error = e.displayText);
+      }
+    } catch (_) {
+      // 选图器、文件读取或 isolate 的原始错误：给通用兜底，不让阶段提示卡死。
+      if (mounted) {
+        setState(() => _error = '操作失败，请重试');
       }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _stage = null;
+        });
       }
     }
   }
@@ -199,19 +208,22 @@ class _ProfileEditorState extends State<_ProfileEditor> {
           _avatar = saved;
           _pendingBytes = null;
           _pendingType = null;
-          _stage = null;
         });
       }
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() {
-          _error = e.displayText;
-          _stage = null;
-        });
+        setState(() => _error = e.displayText);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = '操作失败，请重试');
       }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _stage = null;
+        });
       }
     }
   }

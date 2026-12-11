@@ -1,5 +1,21 @@
 # 头像与表情界面
 
+## 表情确认重试按首次 ticketId 收敛，选图并发前置忙（#157 二轮 review）
+
+2026-12-12 01:30 CST   [2026-12-11 17:30 UTC]
+
+**决策**：1）`uploadSticker` 增加 `reuseStickerId` / `onTicketIssued`：pending 记住首次签发的 `stickerId`，「重试上传」沿用它——服务端对同 id 的第二次确认回 `conflict`（409），客户端把它按「已落库」处理（`loadStickerPacks(force: true)` 对齐服务端后返回成功），确认「已提交但响应丢失」后重试不再插重复行、不占 100 额度；ticket 本身再签的新 id 只记不用。2）`_addSticker` 的「先压缩再落 pending」规则保留，头像与表情都在进选图器前就置 `_busy`，双击/回车不能并发两条流水线。3）`AppState.uploadRetryDelays` 暴露为测试可替换的静态字段（生产默认 0.5/1/2 秒不变），重试单测不再真等退避。4）测试加固：MockClient 回调内不再写 `expect`（`TestFailure` 会被包成 `network` 并被重试吞掉），断言回到测试主体；file_selector 通道 mock 加 `addTearDown` 复位；`api_error_test` 补 `room_full`、`invalid_reply`；新增「确认成功但响应丢失 → 自动重试/手动复用 id 都不插第二行」两个用例与「阶段置位后 `FileSystemException` → 文案清除、忙态复位」用例。
+
+**原因**：独立 review 与二轮 OCR 指出：服务端 `uploadTicket` 每次 `UUID.randomUUID()`，UI 级「重试上传」重新申请凭证后带新 id 确认，先前已提交的那行不会被感知，同一对象出现两张表情并占用额度；测试断言写在 http 回调里失败即被吞；选图器在 `_busy` 置位前可被双击。
+
+## 上传重试与待重试状态的验收复核修正
+
+2026-12-12 00:45 CST   [2026-12-11 16:45 UTC]
+
+**决策**：复核 PR #156（#150–#154）后修正客户端四处：1）表情「添加」改为先在 isolate 里压缩、成功才落 pending，`uploadSticker` 走 `alreadyPrepared`，手动「重试上传」复用同一份压缩字节，与头像侧对齐；本地压缩失败不再保留必然再次失败的 pending 占位。2）「重试上传」按钮只在 pending 目标包被选中时显示。3）头像与表情两侧对选图器、文件读取与 isolate 抛出的非 `ApiException` 增加通用兜底文案，阶段提示统一在 `finally` 清空，不再卡住。4）补重试分支测试：`upstream_unavailable`/5xx 自动重试、耗尽后共 4 次请求、非预压缩输入压缩一次且声明与 PUT 内容一致、isolate 错误保持 `ApiException.code`、`content_mismatch` 登记进错误码测试。后端 #150–#154 的实现复核结论为成立，未改动。
+
+**原因**：#156 合并前没有独立 review。原实现表情侧把原始字节存入 pending，本地超限/坏图失败后「重试上传」永远同样失败，且重试会重新压缩；失败后切到别的包仍显示会传进上一个包的重试按钮；非 `ApiException` 异常不被捕获，阶段文案永久停在「正在压缩」。
+
 ## 压缩移入 isolate，上传加阶段提示与自动重试
 
 2026-12-11 15:47 CET   [2026-12-11 14:47 UTC]
