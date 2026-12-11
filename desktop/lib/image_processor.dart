@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
@@ -52,7 +54,8 @@ bool isAnimatedWebp(Uint8List bytes) {
   if (bytes.length < 21) {
     return false;
   }
-  final bool isRiffWebp = bytes[0] == 0x52 && // R
+  final bool isRiffWebp =
+      bytes[0] == 0x52 && // R
       bytes[1] == 0x49 && // I
       bytes[2] == 0x46 && // F
       bytes[3] == 0x46 && // F
@@ -64,7 +67,8 @@ bool isAnimatedWebp(Uint8List bytes) {
     return false;
   }
   // 扩展 WebP（VP8X）第 20 字节 bit 1 (0x02) 表示包含动画帧。
-  final bool isVp8x = bytes[12] == 0x56 && // V
+  final bool isVp8x =
+      bytes[12] == 0x56 && // V
       bytes[13] == 0x50 && // P
       bytes[14] == 0x38 && // 8
       bytes[15] == 0x58; // X
@@ -93,10 +97,7 @@ PreparedImage prepareAvatar(
   }
   final img.Image? decoded = img.decodeImage(rawBytes);
   if (decoded == null) {
-    throw ApiException(
-      code: 'unsupported_image_type',
-      message: '无法解析图片内容',
-    );
+    throw ApiException(code: 'unsupported_image_type', message: '无法解析图片内容');
   }
   final img.Image oriented = img.bakeOrientation(decoded);
   final img.Image square = img.copyResizeCropSquare(
@@ -134,6 +135,24 @@ PreparedImage prepareAvatar(
     sha256: sha256Hex(encoded),
   );
 }
+
+/// 头像压缩放进独立 isolate：解码/缩放/编码 WebP 都不在 UI 线程上跑，选大图时窗口不冻。
+Future<PreparedImage> prepareAvatarAsync(
+  Uint8List rawBytes, {
+  required String contentType,
+  int maxBytes = kAvatarMaxBytes,
+}) => Isolate.run(
+  () => prepareAvatar(rawBytes, contentType: contentType, maxBytes: maxBytes),
+);
+
+/// 表情压缩放进独立 isolate。GIF/动图只是原样校验，也会在 isolate 里返回，保持调用方一处等待。
+Future<PreparedImage> prepareStickerAsync(
+  Uint8List rawBytes, {
+  required String contentType,
+  int maxBytes = kStickerMaxBytes,
+}) => Isolate.run(
+  () => prepareSticker(rawBytes, contentType: contentType, maxBytes: maxBytes),
+);
 
 /// 表情本地压缩：静态图长边缩到 ≤512 并编码 WebP（质量 80）；
 /// GIF 与 WebP 动图保留原文件不重编码（只做类型与 1MB 上限校验）；
@@ -181,10 +200,7 @@ PreparedImage prepareSticker(
 
   final img.Image? decoded = img.decodeImage(rawBytes);
   if (decoded == null) {
-    throw ApiException(
-      code: 'unsupported_image_type',
-      message: '无法解析图片内容',
-    );
+    throw ApiException(code: 'unsupported_image_type', message: '无法解析图片内容');
   }
   final img.Image oriented = img.bakeOrientation(decoded);
   final img.Image resized = _resizeLongestSide(oriented, 512);

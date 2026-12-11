@@ -151,10 +151,9 @@ class _StickerPanelState extends State<StickerPanel> {
   }
 
   List<_StickerEntry> get _allStickers => <_StickerEntry>[
-        for (final StickerPack pack in widget.state.stickerPacks)
-          for (final Sticker sticker in pack.stickers)
-            _StickerEntry(pack, sticker),
-      ];
+    for (final StickerPack pack in widget.state.stickerPacks)
+      for (final Sticker sticker in pack.stickers) _StickerEntry(pack, sticker),
+  ];
 
   List<_StickerEntry> _filtered(List<_StickerEntry> entries) {
     if (_query.isEmpty) {
@@ -313,8 +312,7 @@ class _StickerPanelState extends State<StickerPanel> {
                           MoonButton(
                             label: context.tr('重试'),
                             small: true,
-                            onPressed: () =>
-                                _sync(silent: false, force: true),
+                            onPressed: () => _sync(silent: false, force: true),
                           ),
                         ],
                       ),
@@ -400,9 +398,7 @@ class _StickerPanelState extends State<StickerPanel> {
           ),
         );
       }
-      return CustomScrollView(
-        slivers: <Widget>[_sliverGrid(context, matches)],
-      );
+      return CustomScrollView(slivers: <Widget>[_sliverGrid(context, matches)]);
     }
     final StickerPack selected = _selected!;
     return Row(
@@ -685,9 +681,7 @@ class _StickerTileState extends State<_StickerTile> {
               child: Container(
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
-                  border: Border.all(
-                    color: _hover ? p.lineStrong : p.line,
-                  ),
+                  border: Border.all(color: _hover ? p.lineStrong : p.line),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Center(
@@ -726,6 +720,12 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
   bool _refreshing = false;
   bool _busy = false;
   String? _error;
+  String? _stage;
+
+  /// 上传失败后保留原字节与目标包，点「重试上传」复用，不再让用户重新选图。
+  Uint8List? _pendingBytes;
+  String? _pendingType;
+  int? _pendingPackId;
   late List<StickerPack> _observedPacks;
 
   @override
@@ -844,10 +844,8 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
     }
     final String? name = await showDialog<String>(
       context: context,
-      builder: (BuildContext context) => _PackNameDialog(
-        title: context.tr('重命名表情包'),
-        initial: pack.name,
-      ),
+      builder: (BuildContext context) =>
+          _PackNameDialog(title: context.tr('重命名表情包'), initial: pack.name),
     );
     if (name == null || name.trim().isEmpty || !mounted) {
       return;
@@ -891,18 +889,51 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
       return;
     }
     setState(() {
+      _pendingBytes = bytes;
+      _pendingType = type;
+      _pendingPackId = pack.packId;
+      _error = null;
+    });
+    await _uploadPendingSticker();
+  }
+
+  Future<void> _uploadPendingSticker() async {
+    final Uint8List? bytes = _pendingBytes;
+    final String? type = _pendingType;
+    final int? packId = _pendingPackId;
+    if (bytes == null || type == null || packId == null || _busy) {
+      return;
+    }
+    setState(() {
       _busy = true;
       _error = null;
+      _stage = '正在压缩表情';
     });
     try {
       await widget.state.uploadSticker(
-        packId: pack.packId,
+        packId: packId,
         bytes: bytes,
         contentType: type,
+        onStage: (String stage) {
+          if (mounted) {
+            setState(() => _stage = stage);
+          }
+        },
       );
+      if (mounted) {
+        setState(() {
+          _pendingBytes = null;
+          _pendingType = null;
+          _pendingPackId = null;
+          _stage = null;
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() => _error = e.displayText);
+        setState(() {
+          _error = e.displayText;
+          _stage = null;
+        });
       }
     } finally {
       if (mounted) {
@@ -1169,6 +1200,14 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                           : _addSticker,
                     ),
                     const SizedBox(width: 4),
+                    if (_pendingBytes != null)
+                      MoonButton(
+                        label: context.tr('重试上传'),
+                        kind: MoonButtonKind.secondary,
+                        small: true,
+                        onPressed: _busy ? null : _uploadPendingSticker,
+                      ),
+                    if (_pendingBytes != null) const SizedBox(width: 4),
                     MoonButton(
                       label: context.tr('重命名'),
                       kind: MoonButtonKind.text,
@@ -1208,6 +1247,13 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                   Text(
                     context.tr(_error!),
                     style: TextStyle(fontSize: 11.5, color: p.accent),
+                  ),
+                ],
+                if (_stage != null) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    context.tr(_stage!),
+                    style: TextStyle(fontSize: 10.5, color: p.ink3),
                   ),
                 ],
                 const SizedBox(height: 10),

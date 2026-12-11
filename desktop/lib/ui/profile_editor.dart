@@ -46,6 +46,9 @@ class _ProfileEditorState extends State<_ProfileEditor> {
   Uint8List? _pendingBytes;
   String? _pendingType;
 
+  /// 压缩/申请凭证/直传/落库的当前阶段，给按钮旁的进度提示用。
+  String? _stage;
+
   bool _loading = true;
   String? _loadError;
   String? _nameError;
@@ -103,7 +106,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
   }
 
   /// 选一张本地图片：先裁切压缩为 512×512 WebP，停在圆形预览等用户确认；
-  /// 确认后才走「凭证 → 直传（去重则跳过）→ 落库」。
+  /// 确认后才走「凭证 → 直传（去重则跳过）→ 落库」。压缩在独立 isolate 里跑。
   Future<void> _pickUpload() async {
     if (_busy) {
       return;
@@ -118,24 +121,43 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     if (file == null) {
       return;
     }
-    final Uint8List rawBytes = await file.readAsBytes();
     final String? rawType = imageContentTypeForName(file.name);
     if (rawType == null || rawType == 'image/gif') {
       setState(() => _error = '只支持 JPG、PNG、WebP');
       return;
     }
-    final PreparedImage prepared;
-    try {
-      prepared = prepareAvatar(rawBytes, contentType: rawType);
-    } on ApiException catch (e) {
-      setState(() => _error = e.displayText);
-      return;
-    }
     setState(() {
-      _pendingBytes = prepared.bytes;
-      _pendingType = prepared.contentType;
+      _busy = true;
       _error = null;
+      _stage = '正在压缩图片';
     });
+    try {
+      final Uint8List rawBytes = await file.readAsBytes();
+      final PreparedImage prepared = await prepareAvatarAsync(
+        rawBytes,
+        contentType: rawType,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _pendingBytes = prepared.bytes;
+        _pendingType = prepared.contentType;
+        _error = null;
+        _stage = null;
+      });
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.displayText;
+          _stage = null;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
   }
 
   /// 取消待应用的上传：只丢本地预览，服务端仍是上一枚头像。
@@ -159,23 +181,33 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     setState(() {
       _busy = true;
       _error = null;
+      _stage = '申请上传凭证';
     });
     try {
       final String saved = await widget.state.uploadAvatar(
         bytes: bytes,
         contentType: type,
         alreadyPrepared: true,
+        onStage: (String stage) {
+          if (mounted) {
+            setState(() => _stage = stage);
+          }
+        },
       );
       if (mounted) {
         setState(() {
           _avatar = saved;
           _pendingBytes = null;
           _pendingType = null;
+          _stage = null;
         });
       }
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() => _error = e.displayText);
+        setState(() {
+          _error = e.displayText;
+          _stage = null;
+        });
       }
     } finally {
       if (mounted) {
@@ -492,9 +524,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
               if (_pendingBytes != null) ...<Widget>[
                 const SizedBox(width: 8),
                 MoonButton(
-                  label: context.tr(
-                    _error == null ? '应用头像' : '重试上传',
-                  ),
+                  label: context.tr(_error == null ? '应用头像' : '重试上传'),
                   small: true,
                   busy: _busy,
                   onPressed: _busy ? null : _uploadPending,
@@ -509,6 +539,13 @@ class _ProfileEditorState extends State<_ProfileEditor> {
               ],
             ],
           ),
+          if (_stage != null) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              context.tr(_stage!),
+              style: TextStyle(fontSize: 10.5, color: p.ink3),
+            ),
+          ],
           if (_pendingBytes != null) ...<Widget>[
             const SizedBox(height: 6),
             Text(

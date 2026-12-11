@@ -1,5 +1,13 @@
 # 头像与表情界面
 
+## 压缩移入 isolate，上传加阶段提示与自动重试
+
+2026-12-11 15:47 CET   [2026-12-11 14:47 UTC]
+
+**决策**：`prepareAvatarAsync` / `prepareStickerAsync` 用 `Isolate.run` 在独立 isolate 执行解码、裁切与 WebP 编码；头像选图后先置 `_busy` 再压缩。`AppState.uploadAvatar` / `uploadSticker` 增加 `onStage` 四段提示（压缩 / 申请凭证 / 上传 / 保存），对 `network`、`upstream_unavailable` 与 5xx 按 0.5/1/2 秒退避重试 3 次，复用已压缩字节；4xx 不重试。表情上传失败保留原字节与目标包，管理弹窗给出「重试上传」。
+
+**原因**：4–8MB 图片的同步压缩会冻住 Windows 客户端，用户先看到卡顿再看到转圈；上传失败后表情什么都不保留，只能重新选图。把压缩放进 isolate 让窗口保持响应，阶段提示与自动重试把「失败只能从头再来」收敛成一次可重试的操作。
+
 ## 图片缓存兜底到本机数据目录
 
 2026-12-10 21:40 CET   [2026-12-10 20:40 UTC]

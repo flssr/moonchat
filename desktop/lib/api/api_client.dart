@@ -77,6 +77,8 @@ class ApiException implements Exception {
         return '上传失败，请重试';
       case 'limit_exceeded':
         return '表情包最多 20 个，每个包最多 100 个表情';
+      case 'content_mismatch':
+        return '文件内容与声明不一致，请重新选择';
       case 'upstream_unavailable':
         return '服务暂时不可用，请重试';
       case 'captcha_unavailable':
@@ -543,9 +545,9 @@ class ApiClient {
     } on ApiException {
       rethrow;
     } on TimeoutException catch (e) {
-      throw ApiException(code: 'upload_failed', message: e.toString());
+      throw ApiException.network(e);
     } catch (e) {
-      throw ApiException(code: 'upload_failed', message: e.toString());
+      throw ApiException.network(e);
     }
   }
 
