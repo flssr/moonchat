@@ -11,26 +11,6 @@
     installer: `${RELEASE_BASE}MondChat-Setup-1.1.2.exe`,
   };
 
-  const root = document.documentElement;
-  const btn = document.getElementById('themeBtn');
-  const store = {
-    get() { try { return localStorage.getItem('mondchat-theme'); } catch { return null; } },
-    set(v) { try { localStorage.setItem('mondchat-theme', v); } catch { /* file:// or private mode */ } },
-  };
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-
-  const apply = (theme) => {
-    root.dataset.theme = theme;
-  };
-
-  apply(store.get() || (prefersDark ? 'dark' : 'light'));
-
-  btn?.addEventListener('click', () => {
-    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
-    apply(next);
-    store.set(next);
-  });
-
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   // 绿色压缩包只跑在 x64 的 Windows 10+：点「现在体验」先提醒解压运行，确认了才去下载。
