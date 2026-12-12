@@ -12,40 +12,30 @@
 }
 
 [data-theme="light"] {
-  --bg: #f7f9ff;
-  --surface: white;
-  --surface-2: #eeefff;
-  --ink: #141637;
-  --ink-2: #45496b;
-  --ink-3: #595e82;
-  --line: #32388e24;
-  --line-strong: #43499745;
-  --accent: #1762b6;
-  --accent-ink: white;
-  --purple: #653ad3;
-  --nebula: #ccd4ff;
-  --haze: #ece8ff;
-  --glass: #ffffffde;
-  --orbit: #645fecae;
+  --bg: #fafafa;
+  --surface: #fff;
+  --surface-2: #eeeeef;
+  --ink: #171719;
+  --ink-2: #49494e;
+  --ink-3: #63636b;
+  --line: #1515181c;
+  --line-strong: #15151830;
+  --glass: #fffffff2;
+  --orbit: #565c684d;
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --bg: #060817;
-  --surface: #12152d;
-  --surface-2: #10132a;
-  --ink: #f6f7ff;
-  --ink-2: #c1c6e2;
-  --ink-3: #989fbe;
-  --line: #c2caff26;
-  --line-strong: #c2caff46;
-  --accent: #76ecff;
-  --accent-ink: #101630;
-  --purple: #c1a1ff;
-  --nebula: #272161;
-  --haze: #161839;
-  --glass: #121531ce;
-  --orbit: #abcfffaa;
+  --bg: #090a0d;
+  --surface: #16171b;
+  --surface-2: #26272c;
+  --ink: #f6f6f7;
+  --ink-2: #c4c5c9;
+  --ink-3: #a1a2a9;
+  --line: #ffffff20;
+  --line-strong: #ffffff35;
+  --glass: #191b20eb;
+  --orbit: #dbe0ec66;
   color-scheme: dark;
 }
 
@@ -69,11 +59,11 @@ ul, ol { padding: 0; list-style: none; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
 svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-::selection { background: var(--accent); color: var(--accent-ink); }
+::selection { background: var(--ink); color: var(--bg); }
 
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
 .skip {
   position: fixed; left: 16px; top: -48px; z-index: 100;
@@ -142,8 +132,6 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
   overflow: hidden;
   position: relative;
   isolation: isolate;
-  background: radial-gradient(ellipse at 76% 45%, var(--nebula), transparent 48%),
-              radial-gradient(ellipse at 45% 0%, var(--haze), transparent 64%);
 }
 .sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; }
 [data-theme="light"] .sky { display: none; }
@@ -156,66 +144,37 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
   align-items: center;
   padding: 54px 0;
 }
-.signal {
-  font: 600 13px/1.5 var(--mono);
-  letter-spacing: .11em;
-  color: var(--accent);
-  display: flex; align-items: center; gap: 12px;
-}
-.signal::before {
-  content: ""; width: 7px; height: 7px;
-  border-radius: 50%; background: currentColor;
-  box-shadow: 0 0 12px currentColor;
-}
+.signal { font-size: 15px; color: var(--ink-2); letter-spacing: .08em; }
 h1 {
   font-size: clamp(42px, 6vw, 84px);
   font-weight: 700; line-height: 1.21; letter-spacing: .01em;
   margin: 26px 0;
 }
 h1 span span { display: inline-block; white-space: pre; }
-h1 > span:last-child span {
-  background: linear-gradient(108deg,var(--purple),var(--accent));
-  background-size: 700% 100%;
-  background-position: calc((var(--i) - 6) * 16.6667%) center;
-  background-clip: text;
-  color: transparent;
-}
+
 .lede { color: var(--ink-2); font-size: clamp(15px, 1.27vw, 18px); line-height: 1.94; }
 .actions, .primary, .hero__hint { display: flex; align-items: center; gap: 10px; }
 .actions { margin-top: 38px; gap: 30px; }
 .primary {
-  padding: 15px 24px; color: white;
+  padding: 14px 23px; color: var(--bg);
   font-weight: 600; font-size: 16px; border-radius: 13px;
-  background: linear-gradient(108deg,#7651eb,#4762eb);
-  box-shadow: inset 0 1px 1px #ffffff66, 0 6px 30px #6953ff48;
+  background: var(--ink);
   transition: transform .25s, filter .25s;
 }
 .primary:hover { transform: translateY(-3px); filter: brightness(1.14); }
 .primary svg { width: 21px; height: 21px; }
 .hero__hint, .about { font-size: 14px; color: var(--ink-2); }
-.hero__hint:hover, .about:hover { color: var(--accent); }
+.hero__hint:hover, .about:hover { color: var(--ink); }
 .hero__hint svg { width: 16px; }
-.hero__quote {
-  width: min(86%,1200px); margin: 0 auto;
-  border-top: 1px solid var(--line);
-  padding: 32px 0 46px;
-  color: var(--ink-3); font-size: 14px;
-  display: flex; align-items: center; gap: 14px;
-}
-.hero__quote::before { content: "“"; color: var(--purple); font: 52px/.45 Georgia,serif; padding-top: 14px; }
-.hero__quote figcaption { white-space: nowrap; }
-.hero__quote figcaption::before { content: "— "; }
-.hero__quote > * { transition: opacity .4s; }
-.is-swapping > * { opacity: 0; }
-
 /* 月面两侧的轨道分前后两段，后半段从月球背后经过。 */
 .demo { position: relative; }
 .space { width: 100%; aspect-ratio: 1.25; position: relative; isolation: isolate; }
 .moon {
   position: absolute; z-index: 1; inset: 11% 18.8%;
-  background: #292359 url("assets/luna.webp") center / cover;
+  background: #222 url("assets/luna.webp") center / cover;
   border-radius: 50%;
-  box-shadow: -10px -9px 34px #9baeff88, -32px -28px 94px #5956ed77, 22px 16px 75px #8843fb50;
+  filter: grayscale(1) brightness(1.14);
+  box-shadow: -8px -8px 36px #ffffff30, 0 0 80px #9ea5b21f;
 }
 .orbit {
   position: absolute; inset: 31% -3%;
@@ -229,9 +188,9 @@ h1 > span:last-child span {
 .orbit::before { clip-path: inset(0 0 50%); }
 .orbit i {
   position: absolute; inset: 0; z-index: 2;
-  color: var(--accent);
+  color: var(--ink);
 }
-.orbit--outer i { color: var(--purple); }
+.orbit--outer i { color: var(--ink-2); }
 @supports (offset-path: ellipse(50% 50%)) {
   .orbit i::after {
     content: ""; position: absolute; width: 7px; height: 7px;
@@ -251,20 +210,17 @@ h1 > span:last-child span {
   color: var(--ink);
   font-size: clamp(14px,1.15vw,17px);
   background: var(--glass); backdrop-filter: blur(18px);
-  border: 1px solid #b5b5ff66;
-  box-shadow: 0 15px 46px #08053230, inset 0 1px #ffffff22;
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 8px 28px #00000012;
 }
 .messages p:last-child {
   inset: auto 0 17% auto; border-radius: 19px 19px 5px 19px;
-  border-color: #83e7f580;
 }
 .messages svg {
   width: 40px; height: 40px; padding: 9px; border-radius: 50%;
-  background: linear-gradient(135deg,#ab8bff,#6c48df); color: white;
+  background: var(--surface-2); color: var(--ink);
 }
-.messages p:last-child svg { background: linear-gradient(135deg,#63eeff,#5799ff); color: #101946; }
-.messages b { display: block; font-size: 12px; color: var(--purple); }
-.messages p:last-child b { color: var(--accent); }
+.messages b { display: block; font-size: 12px; color: var(--ink-2); }
 .modes:not([hidden]) {
   display: flex; padding: 4px; width: fit-content; margin: 0 auto;
   border: 1px solid var(--line-strong); border-radius: 32px;
@@ -276,67 +232,35 @@ h1 > span:last-child span {
 }
 .modes button:hover { color: var(--ink); }
 .modes [aria-pressed="true"] {
-  background: color-mix(in srgb, var(--purple) 24%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--purple) 46%, transparent);
+  background: var(--surface-2);
   color: var(--ink);
-}
-
-/* ---------- essay ---------- */
-.essay {
-  position: relative;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: clamp(84px,9vw,130px) 28px;
-  /* 分节线画在顶上，配合滚动自己从左边拉出来。 */
-  background-image: linear-gradient(var(--line), var(--line));
-  background-repeat: no-repeat;
-  background-position: 0 0;
-  background-size: 100% 1px;
-}
-.essay .kicker { color: var(--accent); font-size: 13px; }
-.essay h2 {
-  margin-top: 18px;
-  font-size: clamp(30px, 4.6vw, 48px);
-  line-height: 1.24;
   font-weight: 600;
-  letter-spacing: -.022em;
-}
-.prose { margin-top: 40px; max-width: 600px; }
-.prose p {
-  font-size: 17px;
-  line-height: 1.92;
-  color: var(--ink-2);
-}
-.prose p + p { margin-top: 26px; }
-.prose p:first-child { color: var(--ink); }
-
-.essay--end { padding-bottom: 180px; }
-.endmark {
-  display: inline-block;
-  margin-top: 32px;
-  font-size: 14px;
-  color: var(--accent);
 }
 
-/* ---------- quote band ---------- */
-.band {
-  background: radial-gradient(ellipse at 82% 110%, #523caa, transparent 68%), #111431;
-  color: #f6f7ff;
-  padding: 130px 28px;
+.essay {
+  width: min(86%, 1080px);
+  margin: auto;
+  padding: clamp(64px, 7vw, 108px) 0;
+  background: linear-gradient(var(--line), var(--line)) top left / 100% 1px no-repeat;
 }
-.band figure { max-width: 704px; margin: 0 auto; }
-.band blockquote p {
-  font-size: clamp(26px, 3.6vw, 44px);
-  line-height: 1.42;
-  font-weight: 500;
-  letter-spacing: -.015em;
+.essay h2 {
+  font-size: clamp(23px, 4.6vw, 48px);
+  font-weight: 600;
+  line-height: 1.35;
+  margin-top: 14px;
 }
-.band figcaption {
-  margin-top: 32px;
-  font: 11px/1.4 var(--mono);
-  letter-spacing: .1em;
-  color: color-mix(in srgb, currentColor 58%, transparent);
+.essay .kicker { font-size: 14px; }
+.detail { font-size: clamp(16px, 1.5vw, 19px); color: var(--ink-2); margin-top: 18px; }
+.note { color: var(--ink-3); margin-top: 10px; font-size: 14px; }
+.shot {
+  display: block;
+  overflow: hidden;
+  margin-top: clamp(28px, 4vw, 48px);
+  border-radius: 12px;
+  box-shadow: 0 10px 48px #00000010;
+  cursor: zoom-in;
 }
+.shot img { display: block; width: 100%; height: auto; }
 
 /* ---------- download gate ---------- */
 .gate {
@@ -405,7 +329,7 @@ h1 > span:last-child span {
 /* ---------- footer ---------- */
 .foot { border-top: 1px solid var(--line); }
 .foot__inner {
-  max-width: 760px;
+  max-width: 1136px;
   margin: 0 auto;
   padding: 44px 28px 56px;
   display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
@@ -418,10 +342,7 @@ h1 > span:last-child span {
 }
 
 /* ---------- motion ---------- */
-/* 进场和退场都挂在滚动位置上（view timeline）：滑到哪就演到哪，往回滑会原路退回，
-   所以每次滑回来都能再来一次，也不会留下「停在屏幕中间却是透明」的死区。
-   标题按行从遮罩里推上来，小标签从左揭开，段落淡入上浮，分节线跟着一起画出来。
-   不支持这些特性的浏览器不加动画，正文照常可见。 */
+/* 正文跟随滚动渐入，不支持滚动时间线时直接显示。 */
 @keyframes rv {
   0%   { opacity: 0; transform: translateY(22px); filter: blur(5px); }
   14%  { opacity: 1; transform: none; filter: none; }
@@ -431,10 +352,6 @@ h1 > span:last-child span {
 @keyframes wipe {
   0%   { clip-path: inset(0 100% 0 0); opacity: .3; }
   100% { clip-path: inset(0); opacity: 1; }
-}
-@keyframes line-up {
-  0%   { transform: translateY(118%); }
-  100% { transform: none; }
 }
 @keyframes rule {
   0%   { background-size: 0% 1px; }
@@ -448,10 +365,6 @@ h1 > span:last-child span {
   0%   { opacity: 0; transform: translateY(10px); }
   100% { opacity: 1; transform: none; }
 }
-
-/* 行遮罩：overflow: clip 不建滚动容器，行里的 view() 时间线仍然对着页面算。 */
-.ln { display: block; overflow: clip; overflow-clip-margin: .12em; }
-.ln__i { display: block; }
 
 @keyframes transmit {
   0% { offset-distance: 0%; opacity: 0; }
@@ -469,12 +382,11 @@ h1 > span:last-child span {
   .orbit i::after { animation: transmit 14s linear -1s infinite; }
   .orbit--outer i::after { animation: transmit 18s linear -3s infinite reverse; }
   h1 span span { animation: materialize .65s var(--ease-out) calc(80ms + var(--i)*55ms) backwards; }
-  .signal, .lede, .actions, .hero__quote, .modes {
+  .signal, .lede, .actions, .modes {
     animation: fade-up .75s var(--ease-out) backwards;
   }
   .lede { animation-delay: .52s; }
   .actions, .modes { animation-delay: .7s; }
-  .hero__quote { animation-delay: .85s; }
   .messages p {
     animation: fade-up .65s var(--ease-out) .5s backwards, drift 3.5s ease-in-out infinite alternate;
   }
@@ -483,9 +395,7 @@ h1 > span:last-child span {
 
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    /* 段落和落款：淡入上浮。已经拆成行的标题、引言交给行遮罩。 */
-    .reveal :is(p, blockquote, figcaption):not(.kicker):not(:has(.ln)),
-    .reveal h2:not(:has(.ln)) {
+    .reveal .detail, .reveal .note, .reveal h2 {
       animation: rv linear both;
       animation-timeline: view();
       animation-range: cover 0% cover 100%;
@@ -496,13 +406,6 @@ h1 > span:last-child span {
       animation-timeline: view();
       animation-range: cover 6% cover 34%;
     }
-    /* 标题行：一行一行从自己的遮罩里推上来。 */
-    .reveal .ln__i {
-      animation: line-up linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 24%;
-    }
-    /* 分节线：滚到这一节，从左往右拉开。 */
     .essay {
       animation: rule linear both;
       animation-timeline: view();
@@ -529,7 +432,7 @@ h1 > span:last-child span {
 
 /* ---------- responsive ---------- */
 @media (max-width: 960px) {
-  .hero, .nav__inner, .hero__quote { width: 92%; }
+  .hero, .nav__inner { width: 92%; }
   .actions { gap: 16px; }
   .primary { padding: 13px 16px; }
   .messages p { padding: 10px 13px; gap: 9px; }
@@ -541,8 +444,8 @@ h1 > span:last-child span {
   .brand__name { font-size: 17px; }
   .brand__mark { width: 28px; height: 28px; }
   .hero { grid-template-columns: 100%; text-align: center; padding: 46px 0 34px; gap: 18px; }
-  .signal, .actions { justify-content: center; }
-  .signal { font-size: 11px; }
+  .actions { justify-content: center; }
+  .signal { font-size: 13px; }
   h1 { font-size: clamp(40px,12vw,60px); margin: 16px 0; }
   .lede { font-size: clamp(13px,3.7vw,16px); }
   .actions { margin-top: 22px; }
@@ -551,15 +454,11 @@ h1 > span:last-child span {
   .messages p { font-size: 13px; top: 12%; }
   .messages p:last-child { bottom: 11%; }
   .messages svg { width: 32px; height: 32px; padding: 7px; }
-  .hero__quote { display: block; padding: 24px 8px; min-height: 130px; }
-  .hero__quote::before { display: none; }
-  .hero__quote figcaption { margin-top: 6px; }
-  .essay { padding: 88px 22px; }
-  .essay h2 br { display: none; }
-  .band { padding: 110px 22px; }
-  .band blockquote p br { display: none; }
-  .foot { margin-top: 88px; }
+  .essay { width: 90%; }
+  .shot { border-radius: 8px; }
+  /* 窄屏先展示会话与创建表单，点按可浏览原图。 */
+  .shot img { width: 176%; transform: translateX(-24.35%); }
+  #manners .shot { aspect-ratio: 1.75; }
+  #manners img { width: 241%; transform: translate(-29.8%, -31.5%); }
   .foot__inner { padding: 36px 22px 44px; }
 }
-
-@media (forced-colors: active) { h1 > span:last-child span { color: CanvasText; } }

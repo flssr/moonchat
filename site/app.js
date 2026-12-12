@@ -31,54 +31,7 @@
     store.set(next);
   });
 
-  // Hero quote: 人机共生——工具怎么塑造人、人怎么和会说话的机器待着。
-  const quotes = [
-    ['我们只能看到前方很短的一段，但那里已经有足够多的事情要做。', '艾伦·图灵'],
-    ['计算机是人类心灵的自行车。', '史蒂夫·乔布斯'],
-    ['我不害怕计算机，我害怕的是没有它们。', '艾萨克·阿西莫夫'],
-    ['我们都是赛博格。', '唐娜·哈拉维'],
-    ['我们的书写工具也在参与我们的思考。', '尼采'],
-    ['我们最好确信，交给机器的目的，正是我们真正想要的目的。', '诺伯特·维纳'],
-  ];
-  const figure = document.getElementById('heroQuote');
-  const quoteText = figure?.querySelector('blockquote p');
-  const quoteBy = figure?.querySelector('figcaption');
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let index = 0;
-  let timer = 0;
-
-  const swap = () => {
-    if (figure.matches(':hover, :focus-within') || motion.matches) return;
-    index = (index + 1) % quotes.length;
-    const [text, author] = quotes[index];
-    figure.classList.add('is-swapping');
-    window.setTimeout(() => {
-      quoteText.textContent = text;
-      quoteBy.textContent = author;
-      figure.classList.remove('is-swapping');
-    }, 420);
-  };
-
-  const stop = () => {
-    if (timer) window.clearInterval(timer);
-    timer = 0;
-  };
-  const start = () => {
-    stop();
-    // 减少动态时不轮换，只留当前这一条。
-    if (motion.matches) return;
-    timer = window.setInterval(swap, 8000);
-  };
-
-  if (figure) {
-    // 悬停、键盘聚焦都暂停；读屏用户把焦点放上去就不会被换内容。
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) stop();
-      else start();
-    });
-    motion.addEventListener?.('change', start);
-    start();
-  }
 
   // 绿色压缩包只跑在 x64 的 Windows 10+：点「现在体验」先提醒解压运行，确认了才去下载。
   document.querySelectorAll('a[data-release-asset]').forEach((link) => {
@@ -134,13 +87,13 @@
   const modes = document.querySelector('.modes');
   const messages = document.querySelector('.messages');
   const slides = [
-    [['person', '阿南', '周六晚上吃火锅？'], ['person', '阿澈', '行啊，还是上次那家？']],
+    [['person', '阿南', '嗨，好久不见！'], ['person', '阿澈', '好久不见，最近好吗？']],
     [...messages.children].map(p => [
       p.querySelector('use').getAttribute('href').slice(1),
       p.querySelector('b').textContent,
       p.querySelector('span span').textContent,
     ]),
-    [['bot', 'Luna · AI', '周六吃烤肉怎么样？'], ['bot', 'Echo · AI', '小满吃素，换一家吧。']],
+    [['bot', 'Luna · AI', '你好，我是 Luna。'], ['bot', 'Echo · AI', '你好呀，叫我 Echo 就好。']],
   ];
   modes.hidden = false;
   [...modes.children].forEach((button, index) => {
@@ -158,15 +111,5 @@
         ], { duration: 400, delay: i * 220, fill: 'backwards' });
       });
     });
-  });
-
-  // 标题和引言里的 <br> 换成行遮罩：每行各自从自己的遮罩里推上来，
-  // 滚走再滑回来还会重演；没有 JS 时这里不拆，标题按整块淡入。
-  document.querySelectorAll('.reveal h2, .band blockquote p').forEach((el) => {
-    if (!/<br\s*\/?>/i.test(el.innerHTML)) return;
-    el.innerHTML = el.innerHTML
-      .split(/<br\s*\/?>/i)
-      .map((line, i) => `<span class="ln"><span class="ln__i" style="--i:${i}">${line.trim()}</span></span>`)
-      .join('');
   });
 })();

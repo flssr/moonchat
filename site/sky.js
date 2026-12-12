@@ -28,7 +28,7 @@
 
   const rand = (min, max) => min + Math.random() * (max - min);
 
-  const ink = alpha => `rgba(205,225,255,${alpha})`;
+  const ink = alpha => `rgba(226,231,240,${alpha})`;
 
   function buildStars() {
     const count = Math.max(14, Math.round((width * height) / 2800));
@@ -87,11 +87,11 @@
 
     const gradient = ctx.createLinearGradient(tailX, tailY, meteor.x, meteor.y);
     gradient.addColorStop(0, ink(0));
-    gradient.addColorStop(0.8, `rgba(139,135,255,${alpha * .78})`);
+    gradient.addColorStop(0.8, `rgba(178,189,204,${alpha * .78})`);
     gradient.addColorStop(1, ink(alpha));
 
     ctx.save();
-    ctx.shadowColor = '#87bcff';
+    ctx.shadowColor = '#ccd7e6';
     ctx.shadowBlur = 7;
     ctx.strokeStyle = gradient;
     ctx.lineWidth = 1.6;
