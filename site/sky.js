@@ -2,7 +2,6 @@
 (() => {
   const stage = document.querySelector('.hero-wrap');
   const canvas = document.querySelector('.sky');
-  const moon = document.querySelector('.moon');
   if (!stage || !canvas) return;
 
   const ctx = canvas.getContext('2d');
@@ -29,21 +28,14 @@
 
   const rand = (min, max) => min + Math.random() * (max - min);
 
-  function ink(alpha) {
-    const dark = document.documentElement.dataset.theme === 'dark';
-    const r = dark ? 237 : 26;
-    const g = dark ? 233 : 25;
-    const b = dark ? 225 : 23;
-    return `rgba(${r},${g},${b},${alpha})`;
-  }
+  const ink = alpha => `rgba(205,225,255,${alpha})`;
 
   function buildStars() {
-    // 稀疏就够了：平均每 16000 平方像素一颗。
-    const count = Math.max(14, Math.round((width * height) / 16000));
+    const count = Math.max(14, Math.round((width * height) / 2800));
     stars = Array.from({ length: count }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
-      r: rand(0.5, 1.15),
+      r: rand(0.35, 1.2),
       phase: rand(0, Math.PI * 2),
       speed: rand(0.25, 0.9),
       drift: rand(-0.5, 0.5),
@@ -62,11 +54,11 @@
 
   function spawnMeteor(now) {
     const angle = rand(0.3, 0.46); // 与水平线的夹角：往下、往左
-    const speed = rand(680, 960);
+    const speed = rand(360, 550);
     const vx = -Math.cos(angle) * speed;
     const vy = Math.sin(angle) * speed;
-    const x = rand(width * 0.35, width * 1.05);
-    const y = rand(-height * 0.16, height * 0.08);
+    const x = rand(width * 0.55, width * 1.05);
+    const y = rand(0, height * 0.1);
     // 只在上方那片空天里划完，不落到标题上。
     const maxLife = ((height * 0.3 - y) / vy) * 1000;
     if (maxLife < 120) {
@@ -78,12 +70,12 @@
       y,
       vx,
       vy,
-      length: rand(90, 160),
+      length: rand(130, 250),
       age: 0,
-      life: Math.min(rand(650, 1000), maxLife),
-      alpha: rand(0.42, 0.58),
+      life: Math.min(rand(950, 1450), maxLife),
+      alpha: rand(0.8, 1),
     });
-    nextMeteorAt = now + rand(3800, 7000);
+    nextMeteorAt = now + rand(1800, 3600);
   }
 
   function drawMeteor(meteor) {
@@ -95,20 +87,24 @@
 
     const gradient = ctx.createLinearGradient(tailX, tailY, meteor.x, meteor.y);
     gradient.addColorStop(0, ink(0));
-    gradient.addColorStop(0.8, ink(alpha * 0.45));
+    gradient.addColorStop(0.8, `rgba(139,135,255,${alpha * .78})`);
     gradient.addColorStop(1, ink(alpha));
 
+    ctx.save();
+    ctx.shadowColor = '#87bcff';
+    ctx.shadowBlur = 7;
     ctx.strokeStyle = gradient;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(tailX, tailY);
     ctx.lineTo(meteor.x, meteor.y);
     ctx.stroke();
 
-    ctx.fillStyle = ink(Math.min(alpha * 1.25, 0.4));
+    ctx.fillStyle = ink(Math.min(alpha * 1.25, 1));
     ctx.beginPath();
-    ctx.arc(meteor.x, meteor.y, 1.1, 0, Math.PI * 2);
+    ctx.arc(meteor.x, meteor.y, 1.75, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   function loop(now) {
@@ -119,6 +115,10 @@
       return;
     }
 
+    if (now - last < 30 && !reduceMotion.matches) {
+      frame = requestAnimationFrame(loop);
+      return;
+    }
     const dt = Math.min(now - last, 50);
     last = now;
     const still = reduceMotion.matches;
@@ -127,8 +127,8 @@
     ctx.clearRect(0, 0, width, height);
 
     for (const star of stars) {
-      const twinkle = 0.085 + 0.05 * Math.sin((now / 1000) * star.speed + star.phase);
-      ctx.fillStyle = ink(still ? 0.1 : twinkle);
+      const twinkle = 0.45 + 0.29 * Math.sin((now / 1000) * star.speed + star.phase);
+      ctx.fillStyle = ink(still ? 0.5 : twinkle);
       ctx.beginPath();
       ctx.arc(star.x, star.y - parallax, star.r, 0, Math.PI * 2);
       ctx.fill();
@@ -162,7 +162,7 @@
     if (frame) return;
     if (!isNight() || document.hidden || !visible) return;
     last = performance.now();
-    if (!meteors.length && performance.now() > nextMeteorAt) nextMeteorAt = last + rand(1200, 3000);
+    if (!meteors.length && performance.now() > nextMeteorAt) nextMeteorAt = last + rand(300, 750);
     frame = requestAnimationFrame(loop);
   }
 
@@ -194,19 +194,6 @@
     }, 120);
   });
 
-  // 月亮随页面轻微下沉：只给滚动一点纵深，不做视差特效。
-  let scrollFrame = 0;
-  function updateMoon() {
-    scrollFrame = 0;
-    if (!moon || reduceMotion.matches) return;
-    const offset = Math.min(window.scrollY || 0, height) * 0.06;
-    moon.style.transform = `translate3d(0, ${offset}px, 0)`;
-  }
-
-  window.addEventListener('scroll', () => {
-    if (!scrollFrame) scrollFrame = requestAnimationFrame(updateMoon);
-  }, { passive: true });
-
   new MutationObserver(() => {
     if (isNight()) {
       resize();
@@ -219,12 +206,10 @@
 
   onReducedChange(() => {
     stop();
-    if (reduceMotion.matches && moon) moon.style.transform = '';
-    else updateMoon();
+    meteors.length = 0;
     start();
   });
 
-  updateMoon();
   resize();
   start();
 })();
