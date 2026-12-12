@@ -6,9 +6,9 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `site/index.html` | 单页结构，以及首帧前的主题内联脚本 |
-| `site/styles.css` | 黑白两套主题、月球轨道、气泡和文字动效 |
-| `site/app.js` | Release 资产地址配置、主题切换、逐字标题、对话示例切换、下载确认弹窗 |
+| `site/index.html` | 单页结构和暗色声明 |
+| `site/styles.css` | 暗色样式、月球轨道、气泡和文字动效 |
+| `site/app.js` | Release 资产地址配置、逐字标题、对话示例切换、下载确认弹窗 |
 | `site/sky.js` | 暗色首屏的星点与流星（canvas） |
 | `site/assets/chat.webp`、`site/assets/accounts.webp` | 私聊和账号创建的客户端截图 |
 | `site/assets/luna.webp` | 本地生成的月面纹理 |
@@ -32,11 +32,10 @@
 - 浏览器不支持 `dialog.showModal` 时不拦链接，直接按 `RELEASE_ASSETS.portable` 下载绿色压缩包；没有 JS 时退回 `https://github.com/flssr/moonchat/releases/tag/preview` 发布页。提醒只是告知，不是门禁。
 
 
-## 主题与昼夜
+## 暗色与星空
 
-- `<html data-theme>` 只有 `light` / `dark`；首帧前由 `index.html` 里的内联脚本决定：先读 `localStorage['mondchat-theme']`，没有就跟随 `prefers-color-scheme`。
-- 主题按钮切换并写回同一个键；换键等于丢掉访客已存的偏好。
-- 两种主题都显示月球、轨道和对话。访客可手动切换「人与人」「人与 AI」「AI 与 AI」三个静态示例，默认显示人与 AI，切换时两句消息依次浮现；星点与流星只画在暗色的首屏。`sky.js` 在切回亮色时停帧并清空画布，画布本身在亮色下 `display:none`。
+- 官网固定为暗色，不读取系统或浏览器保存的主题偏好。
+- 首屏显示月球、轨道和对话。访客可手动切换「人与人」「人与 AI」「AI 与 AI」三个静态示例，默认显示人与 AI，切换时两句消息依次浮现。
 - 流星同时最多 3 颗，间隔约 1.8–3.6 秒，轨迹限制在首屏上部。页面隐藏或首屏滚出视口时暂停画布动画。
 
 ## 正文入场
@@ -45,9 +44,9 @@
 
 ## 降级与可访问性
 
-- **没有 JS**：主题保持首次解析时的默认值；只显示默认示例，隐藏切换按钮，首屏下载入口退化成指向 Release `preview` 发布页的普通链接；标题静态显示。
+- **没有 JS**：只显示默认示例，隐藏切换按钮，首屏下载入口退化成指向 Release `preview` 发布页的普通链接；标题静态显示。
 - `prefers-reduced-motion: reduce`：正文直接可见，轨道光点和气泡静止，切换示例立即显示；星图静止、不出流星。
-- 主题按钮有固定的 `aria-label`，不叠 `aria-pressed`；下载弹窗用 `<dialog>` 自带的焦点管理，标题由 `aria-labelledby` 关联。
+- 下载弹窗用 `<dialog>` 自带的焦点管理，标题由 `aria-labelledby` 关联。
 
 ## 本地预览
 
@@ -55,7 +54,6 @@
 python -m http.server 8130 --directory site
 ```
 
-`file://` 下 `localStorage` 可能不可用，主题只跟随系统。
 
 ## 部署与缓存
 

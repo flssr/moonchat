@@ -1,4 +1,3 @@
-/* 夜空只在暗色主题出现：稀疏星点、缓慢明灭与偶尔一颗流星；白天只留月亮。 */
 (() => {
   const stage = document.querySelector('.hero-wrap');
   const canvas = document.querySelector('.sky');
@@ -6,10 +5,9 @@
 
   const ctx = canvas.getContext('2d');
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const isNight = () => document.documentElement.dataset.theme === 'dark';
 
   // 这是锦上添花的一层：拿不到观察器就整层跳过，月亮仍在。
-  if (!('IntersectionObserver' in window) || !('MutationObserver' in window)) return;
+  if (!('IntersectionObserver' in window)) return;
 
   const onReducedChange = (handler) => {
     if (typeof reduceMotion.addEventListener === 'function') reduceMotion.addEventListener('change', handler);
@@ -110,10 +108,6 @@
   function loop(now) {
     frame = 0;
     if (document.hidden || !visible) return;
-    if (!isNight()) {
-      ctx.clearRect(0, 0, width, height);
-      return;
-    }
 
     if (now - last < 30 && !reduceMotion.matches) {
       frame = requestAnimationFrame(loop);
@@ -160,7 +154,7 @@
 
   function start() {
     if (frame) return;
-    if (!isNight() || document.hidden || !visible) return;
+    if (document.hidden || !visible) return;
     last = performance.now();
     if (!meteors.length && performance.now() > nextMeteorAt) nextMeteorAt = last + rand(300, 750);
     frame = requestAnimationFrame(loop);
@@ -193,16 +187,6 @@
       start();
     }, 120);
   });
-
-  new MutationObserver(() => {
-    if (isNight()) {
-      resize();
-      start();
-    } else {
-      stop();
-      ctx.clearRect(0, 0, width, height);
-    }
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   onReducedChange(() => {
     stop();
