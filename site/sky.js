@@ -18,7 +18,7 @@
   let height = 0;
   let stars = [];
   const meteors = [];
-  const MAX_METEORS = 3;
+  const MAX_METEORS = 2;
   let nextMeteorAt = 0;
   let frame = 0;
   let last = 0;
@@ -26,10 +26,10 @@
 
   const rand = (min, max) => min + Math.random() * (max - min);
 
-  const ink = alpha => `rgba(226,231,240,${alpha})`;
+  const ink = alpha => `rgba(215,226,255,${alpha})`;
 
   function buildStars() {
-    const count = Math.max(14, Math.round((width * height) / 2800));
+    const count = Math.max(12, Math.round((width * height) / 3800));
     stars = Array.from({ length: count }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
@@ -68,12 +68,12 @@
       y,
       vx,
       vy,
-      length: rand(130, 250),
+      length: rand(120, 220),
       age: 0,
       life: Math.min(rand(950, 1450), maxLife),
-      alpha: rand(0.8, 1),
+      alpha: rand(0.7, .9),
     });
-    nextMeteorAt = now + rand(1800, 3600);
+    nextMeteorAt = now + rand(2400, 4800);
   }
 
   function drawMeteor(meteor) {
@@ -85,14 +85,14 @@
 
     const gradient = ctx.createLinearGradient(tailX, tailY, meteor.x, meteor.y);
     gradient.addColorStop(0, ink(0));
-    gradient.addColorStop(0.8, `rgba(178,189,204,${alpha * .78})`);
+    gradient.addColorStop(0.8, `rgba(200,214,245,${alpha * .62})`);
     gradient.addColorStop(1, ink(alpha));
 
     ctx.save();
-    ctx.shadowColor = '#ccd7e6';
-    ctx.shadowBlur = 7;
+    ctx.shadowColor = '#C8D6F5';
+    ctx.shadowBlur = 6;
     ctx.strokeStyle = gradient;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(tailX, tailY);
     ctx.lineTo(meteor.x, meteor.y);
@@ -100,7 +100,7 @@
 
     ctx.fillStyle = ink(Math.min(alpha * 1.25, 1));
     ctx.beginPath();
-    ctx.arc(meteor.x, meteor.y, 1.75, 0, Math.PI * 2);
+    ctx.arc(meteor.x, meteor.y, 1.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -121,8 +121,8 @@
     ctx.clearRect(0, 0, width, height);
 
     for (const star of stars) {
-      const twinkle = 0.45 + 0.29 * Math.sin((now / 1000) * star.speed + star.phase);
-      ctx.fillStyle = ink(still ? 0.5 : twinkle);
+      const twinkle = 0.31 + 0.24 * Math.sin((now / 1000) * star.speed + star.phase);
+      ctx.fillStyle = ink(still ? 0.42 : twinkle);
       ctx.beginPath();
       ctx.arc(star.x, star.y - parallax, star.r, 0, Math.PI * 2);
       ctx.fill();
