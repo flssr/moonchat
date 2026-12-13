@@ -1133,12 +1133,14 @@ class _MessageList extends StatefulWidget {
 
 class _MessageListState extends State<_MessageList> {
   final ScrollController _scroll = ScrollController();
-  // 「全选」只作用于气泡正文：右键菜单自己调，不再用系统默认菜单。
-  final GlobalKey<SelectableRegionState> _selectionKey =
-      GlobalKey<SelectableRegionState>();
+  // 每条气泡一个选择区：「全选」只作用在右键的那条消息上，不会把整场会话都选上。
+  final Map<String, GlobalKey<SelectableRegionState>> _bubbleKeys =
+      <String, GlobalKey<SelectableRegionState>>{};
+  final Map<String, FocusNode> _bubbleFocus = <String, FocusNode>{};
 
-  /// 当前选中的正文：右键「复制」优先复制它，没选中才复制点中的那条消息。
-  String? _selected;
+  /// 当前选中的正文所属消息与内容：右键「复制」优先复制它，没选中才复制点中的那条消息。
+  String? _selectedId;
+  String? _selectedText;
 
   @override
   void initState() {
@@ -1151,6 +1153,9 @@ class _MessageListState extends State<_MessageList> {
     _scroll
       ..removeListener(_maybeLoadOlder)
       ..dispose();
+    for (final FocusNode node in _bubbleFocus.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -1166,21 +1171,23 @@ class _MessageListState extends State<_MessageList> {
   }
 
   /// 右键菜单：没选中正文时，气泡上给全选 / 复制 / 转发 / 回复，空白处什么都不弹；
-  /// 已经有选中正文时，气泡和空白处都只给「复制」。系统那层工具条由
-  /// `_noToolbarSelectionControls` + 空的 `contextMenuBuilder` 关掉。
+  /// 某条气泡里有选中正文时，在它上面右键只给「复制」，在别处右键不拿这份选中。
+  /// 系统那层工具条由 `_noToolbarSelectionControls` + 空的 `contextMenuBuilder` 关掉。
   Future<void> _menu(BuildContext context, ChatMessage? m, Offset at) async {
     final OverlayState? overlay = Overlay.maybeOf(context);
     if (overlay == null) {
       return;
     }
-    final String picked = _selected ?? '';
-    final bool hasSelection = picked.isNotEmpty;
+    // 选中只属于某一条气泡：右键别的气泡时不拿它。
+    final bool ownSelection =
+        m != null && _selectedText != null && _selectedId == m.localId;
+    final bool hasSelection = m != null ? ownSelection : _selectedText != null;
     // 空白处没有选中内容：不出菜单。
     if (m == null && !hasSelection) {
       return;
     }
     final RenderBox box = overlay.context.findRenderObject() as RenderBox;
-    final String copyText = hasSelection ? picked : (m?.text ?? '');
+    final String copyText = ownSelection ? _selectedText! : (m?.text ?? '');
     final String? choice = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(
@@ -1235,9 +1242,18 @@ class _MessageListState extends State<_MessageList> {
     }
     switch (choice) {
       case 'selectAll':
-        _selectionKey.currentState?.selectAll();
+        if (m != null) {
+          // 只选这条气泡：先拿焦点再全选，菜单关掉后选中高亮还在。
+          _bubbleFocus[m.localId]?.requestFocus();
+          _bubbleKeys[m.localId]?.currentState?.selectAll();
+        }
       case 'copy':
         await Clipboard.setData(ClipboardData(text: copyText));
+        // 复制完保留选中：把焦点还给选中内容所在的气泡，别让高亮跟着菜单一起消失。
+        final String? keepId = ownSelection ? m.localId : _selectedId;
+        if (keepId != null) {
+          _bubbleFocus[keepId]?.requestFocus();
+        }
       case 'forward':
         if (m != null) {
           await _forward(context, m);
@@ -1302,9 +1318,58 @@ class _MessageListState extends State<_MessageList> {
       widget.conversation.key,
     );
     final List<Object> rows = _rows(messages);
-    // 消息正文用 Flutter 自带的 SelectionArea 框选；选中内容只喂给右键「复制」，不画选中态。
+    // 每条气泡自己框选：选中与「全选」只落在这一条消息里。
+    return GestureDetector(
+      // 空白处右键也给「复制」：气泡之外仍然是消息区，只在有选中正文时出菜单。
+      onSecondaryTapDown: (TapDownDetails detail) =>
+          _menu(context, null, detail.globalPosition),
+      child: ListView.builder(
+        controller: _scroll,
+        reverse: true,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        itemCount: rows.length + (loadingOlder ? 1 : 0),
+        itemBuilder: (BuildContext context, int i) {
+          if (loadingOlder && i == rows.length) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 1.5),
+                ),
+              ),
+            );
+          }
+          final Object row = rows[rows.length - 1 - i];
+          if (row is DateTime) {
+            return _DayDivider(day: row);
+          }
+          return _MessageGroup(
+            group: row as List<ChatMessage>,
+            state: widget.state,
+            conversation: widget.conversation,
+            onRetry: widget.onRetry,
+            onReply: widget.onReply,
+            onMenu: (ChatMessage m, Offset at) => _menu(context, m, at),
+            selectable: _selectableBubble,
+          );
+        },
+      ),
+    );
+  }
+
+  /// 只包一条气泡的选择区：系统工具条关掉，选中内容按消息 id 记下来。
+  Widget _selectableBubble(ChatMessage m, Widget child) {
+    final String id = m.localId;
+    final GlobalKey<SelectableRegionState> key = _bubbleKeys.putIfAbsent(
+      id,
+      () => GlobalKey<SelectableRegionState>(),
+    );
+    final FocusNode focus = _bubbleFocus.putIfAbsent(id, () => FocusNode());
     return SelectableRegion(
-      key: _selectionKey,
+      key: key,
+      focusNode: focus,
       // 右键菜单全由 `_menu` 出。只有 controls 混了 `TextSelectionHandleControls`
       // 才会走 `contextMenuBuilder`；否则右键选中文字会再叠一层系统「复制」工具条。
       selectionControls: _noToolbarSelectionControls,
@@ -1312,46 +1377,20 @@ class _MessageListState extends State<_MessageList> {
         BuildContext context,
         SelectableRegionState state,
       ) => const SizedBox.shrink(),
-      // 选中内容只给右键「复制」用，不需要重建。
-      onSelectionChanged: (content) => _selected = content?.plainText,
-      child: GestureDetector(
-        // 空白处右键也给「复制」：气泡之外仍然是消息区，只在有选中正文时出菜单。
-        onSecondaryTapDown: (TapDownDetails detail) =>
-            _menu(context, null, detail.globalPosition),
-        child: ListView.builder(
-          controller: _scroll,
-          reverse: true,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          itemCount: rows.length + (loadingOlder ? 1 : 0),
-          itemBuilder: (BuildContext context, int i) {
-            if (loadingOlder && i == rows.length) {
-              return const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Center(
-                  child: SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 1.5),
-                  ),
-                ),
-              );
-            }
-            final Object row = rows[rows.length - 1 - i];
-            if (row is DateTime) {
-              // 日期行只是视觉分隔，不该进入「全选」的正文。
-              return SelectionContainer.disabled(child: _DayDivider(day: row));
-            }
-            return _MessageGroup(
-              group: row as List<ChatMessage>,
-              state: widget.state,
-              conversation: widget.conversation,
-              onRetry: widget.onRetry,
-              onReply: widget.onReply,
-              onMenu: (ChatMessage m, Offset at) => _menu(context, m, at),
-            );
-          },
-        ),
-      ),
+      // 选中的正文只给右键「复制」与「全选」用，不需要重建。
+      onSelectionChanged: (content) {
+        final String text = content?.plainText ?? '';
+        if (text.isEmpty) {
+          if (_selectedId == id) {
+            _selectedId = null;
+            _selectedText = null;
+          }
+        } else {
+          _selectedId = id;
+          _selectedText = text;
+        }
+      },
+      child: child,
     );
   }
 
@@ -1428,6 +1467,7 @@ class _MessageGroup extends StatelessWidget {
     required this.onRetry,
     required this.onReply,
     required this.onMenu,
+    required this.selectable,
   });
 
   final List<ChatMessage> group;
@@ -1436,6 +1476,9 @@ class _MessageGroup extends StatelessWidget {
   final ValueChanged<ChatMessage> onRetry;
   final ValueChanged<ChatMessage> onReply;
   final void Function(ChatMessage message, Offset at) onMenu;
+
+  /// 给一条气泡套上自己的选择区：选中与「全选」都只落在这一条消息里。
+  final Widget Function(ChatMessage message, Widget child) selectable;
 
   String _name() => state.senderNameFor(conversation, group.first);
 
@@ -1465,15 +1508,13 @@ class _MessageGroup extends StatelessWidget {
             : MainAxisAlignment.start,
         children: <Widget>[
           if (!mine) ...<Widget>[
-            SelectionContainer.disabled(
-              child: GestureDetector(
-                onTap: () => state.openProfileById(first.senderAccountId),
-                child: MoonAvatar(
-                  name: name,
-                  seed: first.senderAccountId,
-                  avatar: _avatar(),
-                  size: 26,
-                ),
+            GestureDetector(
+              onTap: () => state.openProfileById(first.senderAccountId),
+              child: MoonAvatar(
+                name: name,
+                seed: first.senderAccountId,
+                avatar: _avatar(),
+                size: 26,
               ),
             ),
             const SizedBox(width: 10),
@@ -1486,24 +1527,28 @@ class _MessageGroup extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 if (!mine && name.isNotEmpty)
-                  SelectionContainer.disabled(
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 2, bottom: 3),
-                      child: MonoText(name),
-                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, bottom: 3),
+                    child: MonoText(name),
                   ),
                 for (int i = 0; i < group.length; i++)
                   Padding(
                     padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
-                    child: GestureDetector(
-                      onSecondaryTapDown: (TapDownDetails detail) =>
-                          onMenu(group[i], detail.globalPosition),
-                      child: _bubble(context, group[i], i == group.length - 1),
+                    child: selectable(
+                      group[i],
+                      GestureDetector(
+                        onSecondaryTapDown: (TapDownDetails detail) =>
+                            onMenu(group[i], detail.globalPosition),
+                        child: _bubble(
+                          context,
+                          group[i],
+                          i == group.length - 1,
+                        ),
+                      ),
                     ),
                   ),
                 const SizedBox(height: 4),
-                // 时间、发送状态与头像都不在「对话气泡里的文字」范围内。
-                SelectionContainer.disabled(child: _meta(context, last)),
+                _meta(context, last),
               ],
             ),
           ),
