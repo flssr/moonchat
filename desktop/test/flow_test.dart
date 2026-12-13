@@ -2016,7 +2016,9 @@ void main() {
     state.dispose();
   });
 
-  testWidgets('右键气泡「全选」选中整场会话，不只当前消息', (WidgetTester tester) async {
+  testWidgets('右键气泡「全选」只选正文，选中后右键只给「复制」', (
+    WidgetTester tester,
+  ) async {
     final _FakeBiz biz = _FakeBiz()
       ..seedMessage('dm', '2', sender: 2, text: '第一条')
       ..seedMessage('dm', '2', sender: 2, text: '第二条')
@@ -2048,22 +2050,38 @@ void main() {
 
     final SelectableRegionState region = tester
         .state<SelectableRegionState>(find.byType(SelectableRegion).first);
-    await tester.tapAt(
-      tester.getCenter(find.text('第二条')),
-      buttons: kSecondaryMouseButton,
-    );
+    final Offset bubble = tester.getCenter(find.text('第二条'));
+
+    // 没选中正文：气泡菜单还是四项。
+    await tester.tapAt(bubble, buttons: kSecondaryMouseButton);
     await _pumpFrames(tester, 10);
     expect(find.text('全选'), findsOneWidget, reason: '右键气泡应弹出菜单');
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('转发'), findsOneWidget);
+    expect(find.text('回复'), findsOneWidget);
     await tester.tap(find.text('全选'));
     await _pumpFrames(tester, 10);
-    // ignore: deprecated_member_use
-    region.copySelection(SelectionChangedCause.toolbar);
-    await _pumpFrames(tester, 2);
+
+    // 选中正文后再右键：只剩一个「复制」，不再叠系统工具条，也没有转发 / 回复。
+    await tester.tapAt(bubble, buttons: kSecondaryMouseButton);
+    await _pumpFrames(tester, 10);
+    expect(find.text('复制'), findsOneWidget, reason: '系统工具条不能和自己菜单重复');
+    expect(find.text('全选'), findsNothing);
+    expect(find.text('转发'), findsNothing);
+    expect(find.text('回复'), findsNothing);
+
+    // 「全选」复制出来的是气泡正文：名字、时间、日期都不在内。
+    await tester.tap(find.text('复制'));
+    await _pumpFrames(tester, 6);
     expect(copied ?? '', contains('第一条'));
     expect(copied ?? '', contains('第二条'));
     expect(copied ?? '', contains('第三条'));
+    expect(copied ?? '', isNot(contains('小助手')), reason: '发送者名字不是气泡正文');
+    expect(copied ?? '', isNot(contains('2026')), reason: '日期分隔不在气泡里');
 
-    // 空白处右键：没选中内容时什么都不弹（不再有孤零零的「全选」）。
+    // 空白处右键：没选中正文时什么都不弹。
+    region.clearSelection();
+    await _pumpFrames(tester, 4);
     final Rect listRect = tester.getRect(find.byType(ListView).last);
     final Offset blank = Offset(listRect.left + 4, listRect.center.dy);
     await tester.tapAt(blank, buttons: kSecondaryMouseButton);
@@ -2071,29 +2089,17 @@ void main() {
     expect(find.text('全选'), findsNothing);
     expect(find.text('复制'), findsNothing);
 
-    // 气泡上「全选」之后，空白处右键只给「复制」，拿到的仍是整场会话。
-    await tester.tapAt(
-      tester.getCenter(find.text('第三条').last),
-      buttons: kSecondaryMouseButton,
-    );
+    // 有选中正文时，空白处右键也只给「复制」。
+    await tester.tapAt(bubble, buttons: kSecondaryMouseButton);
     await _pumpFrames(tester, 10);
     await tester.tap(find.text('全选'));
-    await _pumpFrames(tester, 6);
+    await _pumpFrames(tester, 10);
     await tester.tapAt(blank, buttons: kSecondaryMouseButton);
     await _pumpFrames(tester, 10);
     expect(find.text('全选'), findsNothing, reason: '空白处不再出「全选」');
-    expect(
-      tester
-          .widget<SelectableRegion>(find.byType(SelectableRegion).first)
-          .selectionControls,
-      same(emptyTextSelectionControls),
-      reason: '不能用 material 的选中控件：右键会再叠一层系统「复制 / 全选」工具条',
-    );
-    await tester.tap(find.text('复制'));
-    await _pumpFrames(tester, 4);
-    expect(copied ?? '', contains('第一条'));
-    expect(copied ?? '', contains('第二条'));
-    expect(copied ?? '', contains('第三条'));
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('转发'), findsNothing);
+    expect(find.text('回复'), findsNothing);
     state.dispose();
   });
 
