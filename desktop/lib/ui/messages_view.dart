@@ -1105,6 +1105,14 @@ class _MessagesViewState extends State<MessagesView> {
   }
 }
 
+/// 消息列表的选中控件：保留框选能力，但右键时不再弹系统工具条，
+/// 菜单统一由 [_MessageListState._menu] 出。
+class _NoToolbarSelectionControls extends EmptyTextSelectionControls
+    with TextSelectionHandleControls {}
+
+final TextSelectionControls _noToolbarSelectionControls =
+    _NoToolbarSelectionControls();
+
 class _MessageList extends StatefulWidget {
   const _MessageList({
     super.key,
@@ -1125,7 +1133,7 @@ class _MessageList extends StatefulWidget {
 
 class _MessageListState extends State<_MessageList> {
   final ScrollController _scroll = ScrollController();
-  // 「全选」只作用于消息列表：右键菜单自己调，不再用系统默认菜单。
+  // 「全选」只作用于气泡正文：右键菜单自己调，不再用系统默认菜单。
   final GlobalKey<SelectableRegionState> _selectionKey =
       GlobalKey<SelectableRegionState>();
 
@@ -1157,20 +1165,22 @@ class _MessageListState extends State<_MessageList> {
     }
   }
 
-  /// 右键菜单：气泡上有全选 / 复制 / 转发 / 回复；空白处只在有选中正文时给「复制」，
-  /// 没选中就什么都不弹。「复制」优先复制选中的正文。
+  /// 右键菜单：没选中正文时，气泡上给全选 / 复制 / 转发 / 回复，空白处什么都不弹；
+  /// 已经有选中正文时，气泡和空白处都只给「复制」。系统那层工具条由
+  /// `_noToolbarSelectionControls` + 空的 `contextMenuBuilder` 关掉。
   Future<void> _menu(BuildContext context, ChatMessage? m, Offset at) async {
     final OverlayState? overlay = Overlay.maybeOf(context);
     if (overlay == null) {
       return;
     }
     final String picked = _selected ?? '';
+    final bool hasSelection = picked.isNotEmpty;
     // 空白处没有选中内容：不出菜单。
-    if (m == null && picked.isEmpty) {
+    if (m == null && !hasSelection) {
       return;
     }
     final RenderBox box = overlay.context.findRenderObject() as RenderBox;
-    final String copyText = picked.isNotEmpty ? picked : (m?.text ?? '');
+    final String copyText = hasSelection ? picked : (m?.text ?? '');
     final String? choice = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(
@@ -1185,7 +1195,8 @@ class _MessageListState extends State<_MessageList> {
         side: BorderSide(color: context.moon.line),
       ),
       items: <PopupMenuEntry<String>>[
-        if (m != null)
+        // 选中正文是文字级操作：只留「复制」，不要再混进整条消息的转发 / 回复。
+        if (!hasSelection && m != null)
           PopupMenuItem<String>(
             value: 'selectAll',
             child: Text(
@@ -1201,7 +1212,7 @@ class _MessageListState extends State<_MessageList> {
               style: const TextStyle(fontSize: 12.5),
             ),
           ),
-        if (m != null) ...<PopupMenuEntry<String>>[
+        if (!hasSelection && m != null) ...<PopupMenuEntry<String>>[
           PopupMenuItem<String>(
             value: 'forward',
             child: Text(
@@ -1294,14 +1305,17 @@ class _MessageListState extends State<_MessageList> {
     // 消息正文用 Flutter 自带的 SelectionArea 框选；选中内容只喂给右键「复制」，不画选中态。
     return SelectableRegion(
       key: _selectionKey,
-      // 空控件：`SelectableRegion` 只有 selectionControls 是
-      // `TextSelectionHandleControls` 时才走 `contextMenuBuilder`，用 material 那套会
-      // 在右键时额外弹一层系统「复制 / 全选」工具条，和自己的菜单叠在一起。
-      selectionControls: emptyTextSelectionControls,
+      // 右键菜单全由 `_menu` 出。只有 controls 混了 `TextSelectionHandleControls`
+      // 才会走 `contextMenuBuilder`；否则右键选中文字会再叠一层系统「复制」工具条。
+      selectionControls: _noToolbarSelectionControls,
+      contextMenuBuilder: (
+        BuildContext context,
+        SelectableRegionState state,
+      ) => const SizedBox.shrink(),
       // 选中内容只给右键「复制」用，不需要重建。
       onSelectionChanged: (content) => _selected = content?.plainText,
       child: GestureDetector(
-        // 空白处右键也给「全选」「复制」：气泡之外仍然是消息区。
+        // 空白处右键也给「复制」：气泡之外仍然是消息区，只在有选中正文时出菜单。
         onSecondaryTapDown: (TapDownDetails detail) =>
             _menu(context, null, detail.globalPosition),
         child: ListView.builder(
@@ -1324,7 +1338,8 @@ class _MessageListState extends State<_MessageList> {
             }
             final Object row = rows[rows.length - 1 - i];
             if (row is DateTime) {
-              return _DayDivider(day: row);
+              // 日期行只是视觉分隔，不该进入「全选」的正文。
+              return SelectionContainer.disabled(child: _DayDivider(day: row));
             }
             return _MessageGroup(
               group: row as List<ChatMessage>,
@@ -1450,13 +1465,15 @@ class _MessageGroup extends StatelessWidget {
             : MainAxisAlignment.start,
         children: <Widget>[
           if (!mine) ...<Widget>[
-            GestureDetector(
-              onTap: () => state.openProfileById(first.senderAccountId),
-              child: MoonAvatar(
-                name: name,
-                seed: first.senderAccountId,
-                avatar: _avatar(),
-                size: 26,
+            SelectionContainer.disabled(
+              child: GestureDetector(
+                onTap: () => state.openProfileById(first.senderAccountId),
+                child: MoonAvatar(
+                  name: name,
+                  seed: first.senderAccountId,
+                  avatar: _avatar(),
+                  size: 26,
+                ),
               ),
             ),
             const SizedBox(width: 10),
@@ -1469,9 +1486,11 @@ class _MessageGroup extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 if (!mine && name.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 2, bottom: 3),
-                    child: MonoText(name),
+                  SelectionContainer.disabled(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 2, bottom: 3),
+                      child: MonoText(name),
+                    ),
                   ),
                 for (int i = 0; i < group.length; i++)
                   Padding(
@@ -1483,7 +1502,8 @@ class _MessageGroup extends StatelessWidget {
                     ),
                   ),
                 const SizedBox(height: 4),
-                _meta(context, last),
+                // 时间、发送状态与头像都不在「对话气泡里的文字」范围内。
+                SelectionContainer.disabled(child: _meta(context, last)),
               ],
             ),
           ),
