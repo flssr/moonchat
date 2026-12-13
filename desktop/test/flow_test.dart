@@ -2050,7 +2050,11 @@ void main() {
     final Offset first = tester.getCenter(find.text('第一条'));
 
     // 没选中正文：气泡菜单还是四项。
-    await tester.tapAt(second, buttons: kSecondaryMouseButton);
+    await tester.tapAt(
+      second,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
     await _pumpFrames(tester, 10);
     expect(find.text('全选'), findsOneWidget, reason: '右键气泡应弹出菜单');
     expect(find.text('复制'), findsOneWidget);
@@ -2060,7 +2064,11 @@ void main() {
     await _pumpFrames(tester, 10);
 
     // 选中后右键同一条气泡：只剩一个「复制」，系统工具条不再叠一层。
-    await tester.tapAt(second, buttons: kSecondaryMouseButton);
+    await tester.tapAt(
+      second,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
     await _pumpFrames(tester, 10);
     expect(find.text('复制'), findsOneWidget, reason: '系统工具条不能和自己菜单重复');
     expect(find.text('全选'), findsNothing);
@@ -2076,7 +2084,11 @@ void main() {
     expect(copied, isNot(contains('小助手')), reason: '发送者名字不是气泡正文');
 
     // 复制完选中还在：再右键同一条气泡仍只有「复制」。
-    await tester.tapAt(second, buttons: kSecondaryMouseButton);
+    await tester.tapAt(
+      second,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
     await _pumpFrames(tester, 10);
     expect(find.text('复制'), findsOneWidget);
     expect(find.text('全选'), findsNothing);
@@ -2084,7 +2096,11 @@ void main() {
     await _pumpFrames(tester, 6);
 
     // 选中属于这一条：右键另一条气泡给的是那条消息的普通菜单。
-    await tester.tapAt(first, buttons: kSecondaryMouseButton);
+    await tester.tapAt(
+      first,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
     await _pumpFrames(tester, 10);
     expect(find.text('全选'), findsOneWidget);
     expect(find.text('复制'), findsOneWidget);
@@ -2098,7 +2114,11 @@ void main() {
     await _pumpFrames(tester, 6);
     final Rect listRect = tester.getRect(find.byType(ListView).last);
     final Offset blank = Offset(listRect.left + 4, listRect.center.dy);
-    await tester.tapAt(blank, buttons: kSecondaryMouseButton);
+    await tester.tapAt(
+      blank,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
     await _pumpFrames(tester, 10);
     expect(find.text('全选'), findsNothing);
     expect(find.text('复制'), findsNothing);

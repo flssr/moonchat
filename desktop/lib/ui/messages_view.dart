@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -1187,7 +1188,10 @@ class _MessageListState extends State<_MessageList> {
       return;
     }
     final RenderBox box = overlay.context.findRenderObject() as RenderBox;
-    final String copyText = ownSelection ? _selectedText! : (m?.text ?? '');
+    // 空白处右键：复制当前选中的正文；气泡上右键：没选中就复制这条消息。
+    final String copyText = ownSelection
+        ? _selectedText!
+        : (m?.text ?? _selectedText ?? '');
     final String? choice = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(
@@ -1197,6 +1201,8 @@ class _MessageListState extends State<_MessageList> {
       // 底色跟面板一致，只靠阴影和描边分层，不用强调色抢视线。
       color: context.moon.surface,
       elevation: 6,
+      // 菜单不抢焦点：选择区一失焦就会清掉选中，复制完高亮也就没了。
+      requestFocus: false,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
         side: BorderSide(color: context.moon.line),
@@ -1319,10 +1325,15 @@ class _MessageListState extends State<_MessageList> {
     );
     final List<Object> rows = _rows(messages);
     // 每条气泡自己框选：选中与「全选」只落在这一条消息里。
-    return GestureDetector(
-      // 空白处右键也给「复制」：气泡之外仍然是消息区，只在有选中正文时出菜单。
-      onSecondaryTapDown: (TapDownDetails detail) =>
-          _menu(context, null, detail.globalPosition),
+    // 右键用原始指针事件接：Listener 不进手势竞技场，气泡上只会有这一份菜单。
+    return Listener(
+      onPointerDown: (PointerDownEvent event) {
+        if (event.kind != PointerDeviceKind.mouse ||
+            event.buttons != kSecondaryButton) {
+          return;
+        }
+        _menu(context, _messageAt(event.position), event.position);
+      },
       child: ListView.builder(
         controller: _scroll,
         reverse: true,
@@ -1351,12 +1362,28 @@ class _MessageListState extends State<_MessageList> {
             conversation: widget.conversation,
             onRetry: widget.onRetry,
             onReply: widget.onReply,
-            onMenu: (ChatMessage m, Offset at) => _menu(context, m, at),
             selectable: _selectableBubble,
           );
         },
       ),
     );
+  }
+
+  /// 右键位置落在哪条气泡上；落在空白处返回 null。
+  ChatMessage? _messageAt(Offset at) {
+    for (final ChatMessage m in widget.state.messagesOf(
+      widget.conversation.key,
+    )) {
+      final BuildContext? ctx = _bubbleKeys[m.localId]?.currentContext;
+      final RenderBox? box = ctx?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) {
+        continue;
+      }
+      if ((box.localToGlobal(Offset.zero) & box.size).contains(at)) {
+        return m;
+      }
+    }
+    return null;
   }
 
   /// 只包一条气泡的选择区：系统工具条关掉，选中内容按消息 id 记下来。
@@ -1466,7 +1493,6 @@ class _MessageGroup extends StatelessWidget {
     required this.conversation,
     required this.onRetry,
     required this.onReply,
-    required this.onMenu,
     required this.selectable,
   });
 
@@ -1475,7 +1501,6 @@ class _MessageGroup extends StatelessWidget {
   final Conversation conversation;
   final ValueChanged<ChatMessage> onRetry;
   final ValueChanged<ChatMessage> onReply;
-  final void Function(ChatMessage message, Offset at) onMenu;
 
   /// 给一条气泡套上自己的选择区：选中与「全选」都只落在这一条消息里。
   final Widget Function(ChatMessage message, Widget child) selectable;
@@ -1536,15 +1561,7 @@ class _MessageGroup extends StatelessWidget {
                     padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
                     child: selectable(
                       group[i],
-                      GestureDetector(
-                        onSecondaryTapDown: (TapDownDetails detail) =>
-                            onMenu(group[i], detail.globalPosition),
-                        child: _bubble(
-                          context,
-                          group[i],
-                          i == group.length - 1,
-                        ),
-                      ),
+                      _bubble(context, group[i], i == group.length - 1),
                     ),
                   ),
                 const SizedBox(height: 4),
