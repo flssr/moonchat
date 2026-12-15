@@ -15,6 +15,8 @@ void main() {
       'blocked',
       'blocklist_full',
       'not_room_member',
+      'room_full',
+      'invalid_reply',
       'not_found',
       'conflict',
       'owner_cannot_leave',
@@ -25,8 +27,14 @@ void main() {
       'unsupported_image_type',
       'upload_not_ready',
       'upload_failed',
+      'content_mismatch',
       'limit_exceeded',
       'upstream_unavailable',
+      'captcha_unavailable',
+      'captcha_failed',
+      'mail_send_failed',
+      'invalid_email_code',
+      'email_code_too_many_attempts',
       'network',
     ];
     for (final String code in codes) {

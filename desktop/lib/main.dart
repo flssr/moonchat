@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:local_notifier/local_notifier.dart';
@@ -48,6 +49,14 @@ Future<void> main() async {
   final DesktopSettingsStore settings = DesktopSettingsStore();
   final DiskImageCache imageCache = DiskImageCache(
     legacyCleanupDirs: legacyImageCacheDirs(),
+    // 标准缓存目录不可写时（受限令牌、便携启动）跟设置放同一个目录，
+    // 否则缓存静默失效，登录页头像和表情每次启动都要重新下载。
+    fallbackRootDir: () async {
+      final Directory? root = settings.dataDir;
+      return root == null
+          ? null
+          : Directory('${root.path}${Platform.pathSeparator}image_cache');
+    },
   );
   // 启动异步完成磁盘对账、损坏清理与 LRU 裁剪，不阻塞首帧渲染。
   unawaited(imageCache.initialize());

@@ -1,4 +1,4 @@
-/* MondChat official site — paper and charcoal, hairlines, room to breathe. */
+/* MondChat official site — lunar theme */
 
 :root {
   --sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
@@ -6,36 +6,18 @@
   --r1: 4px;
   --r2: 8px;
   --d1: 120ms;
-  --d2: 200ms;
   --ease: cubic-bezier(.2, .7, .2, 1);
   --ease-out: cubic-bezier(.16, 1, .3, 1);
-}
-
-[data-theme="light"] {
-  --bg: #f3f1ec;
-  --surface: #faf9f6;
-  --surface-2: #eae7df;
-  --ink: #1a1917;
-  --ink-2: #56534c;
-  --ink-3: #69645a;
-  --line: #dcd7cc;
-  --line-strong: #c8c2b3;
-  --accent: #a9432c;
-  --accent-ink: #faf7f1;
-  color-scheme: light;
-}
-
-[data-theme="dark"] {
-  --bg: #12110f;
-  --surface: #191816;
-  --surface-2: #232120;
-  --ink: #ede9e1;
-  --ink-2: #a9a49a;
-  --ink-3: #8f8a80;
-  --line: #2b2926;
-  --line-strong: #3d3a34;
-  --accent: #d2684c;
-  --accent-ink: #1b110d;
+  --bg: #090a0d;
+  --surface: #16171b;
+  --surface-2: #26272c;
+  --ink: #f6f6f7;
+  --ink-2: #c4c5c9;
+  --ink-3: #a1a2a9;
+  --line: #ffffff20;
+  --line-strong: #ffffff35;
+  --glass: #191b20eb;
+  --orbit: #dbe0ec66;
   color-scheme: dark;
 }
 
@@ -51,7 +33,6 @@ body {
   font: 400 16px/1.7 var(--sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
 }
 
 h1, h2, p, ul, ol, dl, dd, figure, blockquote { margin: 0; }
@@ -59,11 +40,11 @@ ul, ol { padding: 0; list-style: none; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
 svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-::selection { background: var(--accent); color: var(--accent-ink); }
+::selection { background: var(--ink); color: var(--bg); }
 
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
 .skip {
   position: fixed; left: 16px; top: -48px; z-index: 100;
@@ -97,202 +78,152 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
   pointer-events: none;
 }
 .nav__inner {
-  max-width: 1120px;
+  width: min(86%, 1200px);
   margin: 0 auto;
-  height: 64px;
-  padding: 0 28px;
+  height: 76px;
   display: flex; align-items: center; justify-content: space-between;
 }
 .brand { display: flex; align-items: center; gap: 9px; width: fit-content; }
 .brand__mark {
-  width: 22px; height: 22px;
+  width: 34px; height: 34px;
   border-radius: 6px;
   box-shadow: 0 0 0 1px var(--line);
 }
-.brand__name { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
-
-.nav__actions { display: flex; align-items: center; gap: 10px; }
-
-.cta {
-  display: inline-flex; align-items: center;
-  height: 32px; padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  font-size: 13px; letter-spacing: -.005em;
-  color: var(--ink);
-  transition: background-color var(--d1) var(--ease), border-color var(--d1) var(--ease), color var(--d1) var(--ease);
-}
-.cta:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-
-.themeBtn {
-  position: relative;
-  display: grid; place-items: center;
-  width: 32px; height: 32px;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
-  color: var(--ink-2);
-  transition: border-color var(--d1) var(--ease), color var(--d1) var(--ease);
-}
-.themeBtn:hover { border-color: var(--line-strong); color: var(--ink); }
-.themeBtn .ico { grid-area: 1 / 1; width: 16px; height: 16px; }
-[data-theme="light"] .ico--sun { opacity: 0; transform: scale(.7); }
-[data-theme="dark"] .ico--moon { opacity: 0; transform: scale(.7); }
-.themeBtn .ico { transition: opacity var(--d2) var(--ease), transform var(--d2) var(--ease); }
+.brand__name { font-size: 21px; font-weight: 700; letter-spacing: -.035em; }
 
 /* ---------- hero ---------- */
 .hero-wrap {
+  overflow: hidden;
   position: relative;
   isolation: isolate;
-  overflow: hidden;
 }
+.sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; }
 .hero {
-  position: relative;
-  z-index: 1;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 92px 28px 72px;
-  min-height: 88vh;
-  display: flex; flex-direction: column; justify-content: center;
+  width: min(86%, 1200px);
+  margin: auto;
+  min-height: clamp(590px, 76svh, 920px);
+  display: grid;
+  grid-template-columns: 46% 54%;
+  align-items: center;
+  padding: 54px 0;
 }
-.sky {
-  position: absolute; inset: 0; z-index: 0;
-  width: 100%; height: 100%;
-  pointer-events: none;
+.signal { font-size: 15px; color: var(--ink-2); letter-spacing: .08em; }
+h1 {
+  font-size: clamp(42px, 6vw, 84px);
+  font-weight: 700; line-height: 1.21; letter-spacing: .01em;
+  margin: 26px 0;
 }
-[data-theme="light"] .sky { display: none; }
+h1 span span { display: inline-block; white-space: pre; }
+
+.lede { color: var(--ink-2); font-size: clamp(15px, 1.27vw, 18px); line-height: 1.94; }
+.actions, .primary, .hero__hint { display: flex; align-items: center; gap: 10px; }
+.actions { margin-top: 38px; gap: 30px; }
+.primary {
+  padding: 14px 23px; color: var(--bg);
+  font-weight: 600; font-size: 16px; border-radius: 13px;
+  background: var(--ink);
+  transition: transform .25s, filter .25s;
+}
+.primary:hover { transform: translateY(-3px); filter: brightness(1.14); }
+.primary svg { width: 21px; height: 21px; }
+.hero__hint, .about { font-size: 14px; color: var(--ink-2); }
+.hero__hint:hover, .about:hover { color: var(--ink); }
+.hero__hint svg { width: 16px; }
+/* 月面两侧的轨道分前后两段，后半段从月球背后经过。 */
+.demo { position: relative; }
+.space { width: 100%; aspect-ratio: 1.25; position: relative; isolation: isolate; }
 .moon {
-  position: absolute;
-  top: 50%; right: -140px;
-  width: 520px; height: 520px;
-  margin-top: -200px;
-  z-index: 0;
-  pointer-events: none;
+  position: absolute; z-index: 1; inset: 11% 18.8%;
+  background: #222 url("assets/luna.webp") center / cover;
+  border-radius: 50%;
+  filter: grayscale(1) brightness(1.14);
+  box-shadow: -8px -8px 36px #ffffff30, 0 0 80px #9ea5b21f;
 }
-.moon svg { width: 100%; height: 100%; stroke: var(--line-strong); stroke-width: 1; }
-.moon__disc {
-  fill: var(--surface);
-  stroke: var(--line-strong);
+.orbit {
+  position: absolute; inset: 31% -3%;
+  color: var(--orbit);
 }
-[data-theme="dark"] .moon__disc { fill: var(--surface-2); }
-.moon__crater {
-  fill: none;
-  stroke: var(--line-strong);
-  stroke-width: 1;
-  opacity: .6;
+.orbit--outer { inset: 26% -10%; color: color-mix(in srgb, var(--orbit) 54%, transparent); }
+.orbit::before, .orbit::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  border: 1px solid; clip-path: inset(50% 0 0);
 }
-.hero__mark {
-  display: flex; align-items: center; gap: 16px;
+.orbit::before { clip-path: inset(0 0 50%); }
+.orbit i {
+  position: absolute; inset: 0; z-index: 2;
+  color: var(--ink);
 }
-.hero__mark img {
-  width: 56px; height: 56px;
-  border-radius: 14px;
-  box-shadow: 0 0 0 1px var(--line), 0 6px 18px color-mix(in srgb, var(--ink) 7%, transparent);
+.orbit--outer i { color: var(--ink-2); }
+@supports (offset-path: ellipse(50% 50%)) {
+  .orbit i::after {
+    content: ""; position: absolute; width: 7px; height: 7px;
+    offset-path: ellipse(50% 50%); offset-distance: 9%;
+    border-radius: 50%; background: currentColor;
+    box-shadow: 0 0 9px 2px, 0 0 20px;
+  }
+  .orbit--outer i::after { offset-distance: 39%; }
 }
-.hero h1 {
-  margin-top: 22px;
-  font-size: clamp(42px, 7.6vw, 82px);
-  line-height: 1.1;
+.orbit::before, .orbit::after, .orbit i { transform: rotate(-23deg); }
+.orbit::after { z-index: 2; filter: drop-shadow(0 0 4px currentColor); }
+.messages p {
+  position: absolute; z-index: 3; left: 1%; top: 19%;
+  border-radius: 19px 19px 19px 5px;
+  padding: 14px 19px 15px 14px;
+  display: flex; align-items: center; gap: 12px;
+  color: var(--ink);
+  font-size: clamp(14px,1.15vw,17px);
+  background: var(--glass); backdrop-filter: blur(18px);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 8px 28px #00000012;
+}
+.messages p:last-child {
+  inset: auto 0 17% auto; border-radius: 19px 19px 5px 19px;
+}
+.messages svg {
+  width: 40px; height: 40px; padding: 9px; border-radius: 50%;
+  background: var(--surface-2); color: var(--ink);
+}
+.messages b { display: block; font-size: 12px; color: var(--ink-2); }
+.modes:not([hidden]) {
+  display: flex; padding: 4px; width: fit-content; margin: 0 auto;
+  border: 1px solid var(--line-strong); border-radius: 32px;
+  background: var(--glass);
+}
+.modes button {
+  width: clamp(82px,7vw,105px); font-size: 14px; color: var(--ink-2);
+  border-radius: 28px; height: 36px; transition: background-color .25s;
+}
+.modes button:hover { color: var(--ink); }
+.modes [aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--ink);
   font-weight: 600;
-  letter-spacing: -.035em;
 }
-.lede {
-  margin-top: 32px;
-  max-width: 540px;
-  font-size: clamp(17px, 1.8vw, 20px);
-  line-height: 1.7;
-  color: var(--ink-2);
-}
-.hero__quote {
-  margin-top: 56px;
-  padding-top: 22px;
-  max-width: 540px;
-  border-top: 1px solid var(--line);
-}
-.hero__quote blockquote p {
-  font-size: 14px;
-  line-height: 1.8;
-  color: var(--ink-2);
-  transition: opacity 420ms var(--ease);
-}
-.hero__quote figcaption {
-  margin-top: 12px;
-  font: 11px/1.4 var(--mono);
-  letter-spacing: .08em;
-  color: var(--ink-3);
-  transition: opacity 420ms var(--ease);
-}
-.hero__quote.is-swapping blockquote p,
-.hero__quote.is-swapping figcaption { opacity: 0; }
 
-.hero__hint {
-  display: inline-flex; align-items: center; gap: 8px;
-  margin-top: 64px;
-  font: 11px/1.4 var(--mono);
-  letter-spacing: .12em;
-  color: var(--ink-3);
-  width: fit-content;
-  transition: color var(--d1) var(--ease);
-}
-.hero__hint:hover { color: var(--ink-2); }
-.hero__hint svg { width: 15px; height: 15px; transition: transform var(--d2) var(--ease); }
-.hero__hint:hover svg { transform: translateY(2px); }
-
-/* ---------- essay ---------- */
 .essay {
-  position: relative;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 140px 28px;
-  /* 分节线画在顶上，配合滚动自己从左边拉出来。 */
-  background-image: linear-gradient(var(--line), var(--line));
-  background-repeat: no-repeat;
-  background-position: 0 0;
-  background-size: 100% 1px;
+  width: min(86%, 1080px);
+  margin: auto;
+  padding: clamp(64px, 7vw, 108px) 0;
+  background: linear-gradient(var(--line), var(--line)) top left / 100% 1px no-repeat;
 }
 .essay h2 {
-  margin-top: 18px;
-  font-size: clamp(30px, 4.6vw, 48px);
-  line-height: 1.24;
+  font-size: clamp(23px, 4.6vw, 48px);
   font-weight: 600;
-  letter-spacing: -.022em;
+  line-height: 1.35;
+  margin-top: 14px;
 }
-.prose { margin-top: 40px; max-width: 600px; }
-.prose p {
-  font-size: 17px;
-  line-height: 1.92;
-  color: var(--ink-2);
+.essay .kicker { font-size: 14px; }
+.detail { font-size: clamp(16px, 1.5vw, 19px); color: var(--ink-2); margin-top: 18px; }
+.note { color: var(--ink-3); margin-top: 10px; font-size: 14px; }
+.shot {
+  display: block;
+  overflow: hidden;
+  margin-top: clamp(28px, 4vw, 48px);
+  border-radius: 12px;
+  box-shadow: 0 10px 48px #00000010;
+  cursor: zoom-in;
 }
-.prose p + p { margin-top: 26px; }
-.prose p:first-child { color: var(--ink); }
-
-.essay--end { padding-bottom: 180px; }
-.endmark {
-  margin-top: 64px;
-  font: 12px/1.6 var(--mono);
-  letter-spacing: .08em;
-  color: var(--ink-3);
-}
-
-/* ---------- quote band ---------- */
-.band {
-  background: var(--ink);
-  color: var(--bg);
-  padding: 180px 28px;
-}
-[data-theme="dark"] .band { background: var(--surface-2); color: var(--ink); }
-.band figure { max-width: 860px; margin: 0 auto; }
-.band blockquote p {
-  font-size: clamp(26px, 3.6vw, 44px);
-  line-height: 1.42;
-  font-weight: 500;
-  letter-spacing: -.015em;
-}
-.band figcaption {
-  margin-top: 32px;
-  font: 11px/1.4 var(--mono);
-  letter-spacing: .1em;
-  color: color-mix(in srgb, currentColor 58%, transparent);
-}
+.shot img { display: block; width: 100%; height: auto; }
 
 /* ---------- download gate ---------- */
 .gate {
@@ -359,9 +290,9 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
 }
 
 /* ---------- footer ---------- */
-.foot { border-top: 1px solid var(--line); margin-top: 120px; }
+.foot { border-top: 1px solid var(--line); }
 .foot__inner {
-  max-width: 760px;
+  max-width: 1136px;
   margin: 0 auto;
   padding: 44px 28px 56px;
   display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
@@ -374,10 +305,7 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
 }
 
 /* ---------- motion ---------- */
-/* 进场和退场都挂在滚动位置上（view timeline）：滑到哪就演到哪，往回滑会原路退回，
-   所以每次滑回来都能再来一次，也不会留下「停在屏幕中间却是透明」的死区。
-   标题按行从遮罩里推上来，小标签从左揭开，段落淡入上浮，分节线跟着一起画出来。
-   不支持这些特性的浏览器不加动画，正文照常可见。 */
+/* 正文跟随滚动渐入，不支持滚动时间线时直接显示。 */
 @keyframes rv {
   0%   { opacity: 0; transform: translateY(22px); filter: blur(5px); }
   14%  { opacity: 1; transform: none; filter: none; }
@@ -387,10 +315,6 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
 @keyframes wipe {
   0%   { clip-path: inset(0 100% 0 0); opacity: .3; }
   100% { clip-path: inset(0); opacity: 1; }
-}
-@keyframes line-up {
-  0%   { transform: translateY(118%); }
-  100% { transform: none; }
 }
 @keyframes rule {
   0%   { background-size: 0% 1px; }
@@ -405,33 +329,36 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
   100% { opacity: 1; transform: none; }
 }
 
-/* 行遮罩：overflow: clip 不建滚动容器，行里的 view() 时间线仍然对着页面算。 */
-.ln { display: block; overflow: clip; overflow-clip-margin: .12em; }
-.ln__i { display: block; }
-
-/* 首屏标题入场：一行一行推上来，其余元素随后淡入，进来就是开场。 */
+@keyframes transmit {
+  0% { offset-distance: 0%; opacity: 0; }
+  8%, 92% { opacity: 1; }
+  100% { offset-distance: 50%; opacity: 0; }
+}
+@keyframes materialize {
+  from { opacity: 0; transform: translateY(.45em); filter: blur(9px); }
+}
+@keyframes drift {
+  from { translate: 0 -5px; }
+  to { translate: 0 5px; }
+}
 @media (prefers-reduced-motion: no-preference) {
-  .hero .ln__i {
-    animation: line-up 820ms var(--ease-out) both;
-    animation-delay: calc(40ms + var(--i, 0) * 90ms);
+  .orbit i::after { animation: transmit 14s linear -1s infinite; }
+  .orbit--outer i::after { animation: transmit 18s linear -3s infinite reverse; }
+  h1 span span { animation: materialize .65s var(--ease-out) calc(80ms + var(--i)*55ms) backwards; }
+  .signal, .lede, .actions, .modes {
+    animation: fade-up .75s var(--ease-out) backwards;
   }
-  .hero__mark,
-  .lede,
-  .hero__quote,
-  .hero__hint {
-    animation: fade-up 760ms var(--ease-out) both;
+  .lede { animation-delay: .52s; }
+  .actions, .modes { animation-delay: .7s; }
+  .messages p {
+    animation: fade-up .65s var(--ease-out) .5s backwards, drift 3.5s ease-in-out infinite alternate;
   }
-  .hero__mark { animation-delay: 40ms; }
-  .lede { animation-delay: 330ms; }
-  .hero__quote { animation-delay: 450ms; }
-  .hero__hint { animation-delay: 560ms; }
+  .messages p:last-child { animation-delay: .95s,-3s; }
 }
 
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    /* 段落和落款：淡入上浮。已经拆成行的标题、引言交给行遮罩。 */
-    .reveal :is(p, blockquote, figcaption):not(.kicker):not(:has(.ln)),
-    .reveal h2:not(:has(.ln)) {
+    .reveal .detail, .reveal .note, .reveal h2 {
       animation: rv linear both;
       animation-timeline: view();
       animation-range: cover 0% cover 100%;
@@ -442,13 +369,6 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
       animation-timeline: view();
       animation-range: cover 6% cover 34%;
     }
-    /* 标题行：一行一行从自己的遮罩里推上来。 */
-    .reveal .ln__i {
-      animation: line-up linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 24%;
-    }
-    /* 分节线：滚到这一节，从左往右拉开。 */
     .essay {
       animation: rule linear both;
       animation-timeline: view();
@@ -474,19 +394,33 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
 }
 
 /* ---------- responsive ---------- */
-@media (max-width: 760px) {
-  .hero { padding: 72px 22px 56px; min-height: auto; }
-  .hero__mark img { width: 44px; height: 44px; border-radius: 11px; }
-  .moon { width: 340px; height: 340px; right: -220px; margin-top: -110px; }
-  .hero__hint { margin-top: 48px; }
-  .essay { padding: 88px 22px; }
-  .essay h2 br { display: none; }
-  .band { padding: 110px 22px; }
-  .band blockquote p br { display: none; }
-  .foot { margin-top: 88px; }
-  .foot__inner { padding: 36px 22px 44px; }
+@media (max-width: 960px) {
+  .hero, .nav__inner { width: 92%; }
+  .actions { gap: 16px; }
+  .primary { padding: 13px 16px; }
+  .messages p { padding: 10px 13px; gap: 9px; }
 }
-
-@media (max-width: 420px) {
-  .nav__inner { padding: 0 18px; }
+@media (max-width: 760px) {
+  .nav__inner { height: 62px; }
+  .about { display: none; }
+  .brand__name { font-size: 17px; }
+  .brand__mark { width: 28px; height: 28px; }
+  .hero { grid-template-columns: 100%; text-align: center; padding: 46px 0 34px; gap: 18px; }
+  .actions { justify-content: center; }
+  .signal { font-size: 13px; }
+  h1 { font-size: clamp(40px,12vw,60px); margin: 16px 0; }
+  .lede { font-size: clamp(13px,3.7vw,16px); }
+  .actions { margin-top: 22px; }
+  .primary { font-size: 14px; }
+  .demo { width: min(100%,460px); margin: auto; text-align: left; }
+  .messages p { font-size: 13px; top: 12%; }
+  .messages p:last-child { bottom: 11%; }
+  .messages svg { width: 32px; height: 32px; padding: 7px; }
+  .essay { width: 90%; }
+  .shot { border-radius: 8px; }
+  /* 窄屏先展示会话与创建表单，点按可浏览原图。 */
+  .shot img { width: 176%; transform: translateX(-24.35%); }
+  #manners .shot { aspect-ratio: 1.75; }
+  #manners img { width: 241%; transform: translate(-29.8%, -31.5%); }
+  .foot__inner { padding: 36px 22px 44px; }
 }

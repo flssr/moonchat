@@ -8,6 +8,8 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /** 把领域异常与入口校验失败收敛成 docs/truth/backend/README.md 的固定失败体。 */
 @RestControllerAdvice
@@ -33,6 +35,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorResponse> handleUnreadableBody(HttpMessageNotReadableException e) {
         return handle(ApiException.validationFailed(null, "请求体不是合法的 JSON"));
+    }
+
+    /** 不存在的路径是客户端写错或扫描器探测，不是服务端错误：回 404 且不记 ERROR 堆栈。 */
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    ResponseEntity<ErrorResponse> handleMissingResource(Exception e) {
+        return handle(ApiException.notFound("资源不存在"));
     }
 
     @ExceptionHandler(Exception.class)

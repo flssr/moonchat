@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../account_id.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../greeting.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -88,10 +89,11 @@ class _ContactsViewState extends State<ContactsView> {
     }
   }
 
-  /// 选中好友时清掉上一次“没搜到”的空态。
+  /// 选中好友时清掉上一次“没搜到”的空态；再点同一好友收起资料，回到问候。
   void _selectFriend(int accountId) {
+    final bool same = _selectedId == accountId;
     setState(() => _lookupMissing = false);
-    widget.state.setSelectedContact(accountId);
+    widget.state.setSelectedContact(same ? null : accountId);
   }
 
   /// 添加好友：按短号/账号 ID 查人；已是好友直接给「发消息」，否则发好友申请。
@@ -828,11 +830,8 @@ class _ContactsViewState extends State<ContactsView> {
       child: _lookupMissing
           ? MoonEmpty(title: context.tr('未搜索到此好友'))
           : _selectedId == null
-              ? MoonEmpty(
-                  title: context.tr('选一个人'),
-                  hint: context.tr('群成员、好友、按短号查找的结果都在这里打开资料页。'),
-                )
-              : SingleChildScrollView(
+          ? MoonGreeting(name: widget.state.account?.displayName ?? '')
+          : SingleChildScrollView(
                   child: Align(
                     alignment: Alignment.topLeft,
                     child: ConstrainedBox(

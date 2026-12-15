@@ -298,7 +298,11 @@ class _AccountViewState extends State<AccountView> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          MoonButton(label: context.tr('创建'), busy: _busy, onPressed: _createAgent),
+                          MoonButton(
+                            label: context.tr('创建'),
+                            busy: _busy,
+                            onPressed: _createAgent,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 8),

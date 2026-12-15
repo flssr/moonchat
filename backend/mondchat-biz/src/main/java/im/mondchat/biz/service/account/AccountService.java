@@ -8,7 +8,14 @@ import java.util.Optional;
 /** 账号与归属的行为（docs/truth/backend/identity.md）。 */
 public interface AccountService {
 
-    /** #1 注册真人账号：同一事务写身份与资料。 */
+    /** 获取阿里云验证码 2.0 客户端初始化所需的公开配置；未配置时回 `503 captcha_unavailable`。 */
+    AccountResponses.CaptchaConfigResponse captchaConfig();
+
+    /** 发送注册邮箱验证码：先校验限频与人机验证，再写入 Redis 并经 MailSender 发送。 */
+    AccountResponses.EmailCodeResponse sendRegisterEmailCode(AccountRequests.SendEmailCodeRequest request,
+            String clientIp);
+
+    /** #1 注册真人账号：校验并消费邮箱验证码，同一事务写身份与资料。 */
     AccountResponses.RegisterResponse register(AccountRequests.RegisterRequest request);
 
     /** #2 换登录 JWT。 */

@@ -76,6 +76,17 @@ class AgentAccountApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 真人名下agent没有数量上限() throws Exception {
+        Caller me = newCaller();
+        for (int i = 0; i < 5; i++) {
+            newAgent(me, "助手" + i);
+        }
+
+        assertThat(jdbc.queryForObject("select count(*) from account where owner_account_id = ?", Long.class,
+                me.accountId())).isEqualTo(5);
+    }
+
+    @Test
     void 建agent会等待账号行锁释放() throws Exception {
         Caller me = newCaller();
         ExecutorService pool = Executors.newSingleThreadExecutor();

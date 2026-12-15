@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -123,6 +124,61 @@ class StickerApiTest extends ApiTestSupport {
         mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void 包主能重命名表情包且推进版本() throws Exception {
+        Caller me = newCaller();
+        long packId = createPack(me, "日常");
+        String before = mockMvc.perform(get("/api/sticker-packs")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        String after = mockMvc.perform(patch("/api/sticker-packs/" + packId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"新名字"}
+                                """))
+                .andExpect(status().isNoContent())
+                .andExpect(header().exists(HttpHeaders.ETAG))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        assertThat(after).isNotEqualTo(before);
+        mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].name").value("新名字"));
+
+        Caller other = newCaller();
+        mockMvc.perform(patch("/api/sticker-packs/" + packId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(other.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"抢改"}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
+    }
+
+    @Test
+    void 确认时重算摘要并拒绝与key不符的表情对象() throws Exception {
+        Caller me = newCaller();
+        long packId = createPack(me, "校验");
+        byte[] declared = new byte[] {1, 2, 3, 4};
+        byte[] tampered = new byte[] {4, 3, 2, 1};
+        String sha = sha256(declared);
+        String ticket = postTicket(me.token(), packId, "image/webp", tampered.length, sha)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String stickerId = JsonPath.read(ticket, "$.sticker_id");
+        String key = JsonPath.read(ticket, "$.object_key");
+        storage.put(key, "image/webp", tampered);
+
+        addSticker(me.token(), packId, stickerId, key, sha, "image/webp", tampered.length)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("content_mismatch"))
+                .andExpect(jsonPath("$.field").value("content_sha256"));
+        assertThat(storage.objects).doesNotContainKey(key);
     }
 
     @Test

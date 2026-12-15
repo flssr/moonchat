@@ -18,6 +18,30 @@
 
 新条目在上，旧条目保留。
 
+## 未知路径回 404，不再按未分类 500 记堆栈
+
+2026-12-11 15:47 CET   [2026-12-11 14:47 UTC]
+
+决策：`ApiExceptionHandler` 单独处理 `NoResourceFoundException` 与 `NoHandlerFoundException`，返回既有错误信封的 `404 not_found`，不记 ERROR 堆栈。扫描器常见的 `/.env`、`/.git/*` 等未知路径同样走这里；OpenResty 的额外拦截不在本次改动内。
+
+原因：路径写错和扫描器探测本来就不是服务端错误，原实现把它们归入「未分类的服务端错误」记满堆栈并回 500，既污染错误率也淹没真正的 500；静态资源缺失与不存在路由都应在入口收敛成 404。
+
+## 补上生产 CAPTCHA 环境变量 CD 写入
+
+2026-12-11 02:50 CST   [2026-12-10 18:50 UTC]
+
+决策：在 `.github/workflows/cd.yml` 中新增「补齐服务器 CAPTCHA 配置」步骤，照 `MONDCHAT_MAIL_*` 同一模式将仓库 secrets `MONDCHAT_CAPTCHA_PREFIX`、`MONDCHAT_CAPTCHA_EKEY`、`MONDCHAT_CAPTCHA_SCENE_ID`、`MONDCHAT_CAPTCHA_AK_ID`、`MONDCHAT_CAPTCHA_AK_SECRET` 幂等追加进服务器 `/opt/mondchat/.env`（只追加缺失键、不覆盖已有值、改前备份、补齐尾换行、`chmod 600`、`trap` 清理临时文件、单个或全部缺失跳过不失败）。`MONDCHAT_CAPTCHA_REGION` 与 `MONDCHAT_CAPTCHA_ENDPOINT` 由 `infra/prod/compose.yaml` 默认值（`cn` / `captcha.cn-shanghai.aliyuncs.com`）兜底，仅当设置了同名 secret 时才写入 `.env`；`MONDCHAT_LIMIT_EMAIL_CODE_*` 与 `MONDCHAT_MAIL_CODE_*` 均有安全默认值，不经 CD 写入。
+
+原因：PR #136 合并并部署后，`GET /api/auth/captcha-config` 返回 `503 captcha_unavailable`。`compose.yaml` 已声明传递 `MONDCHAT_CAPTCHA_*`，但此前 CD 只补齐了 OSS 与 MAIL，服务器 `/opt/mondchat/.env` 缺少这组键导致容器内全空。补上 CAPTCHA 的 CD 写入步骤即可让下次部署自动生效，同时保持 `.env` 不覆盖已有人工值。
+
+## 补上生产 DirectMail 发信配置管道
+
+2026-12-11 02:30 CST   [2026-12-10 18:30 UTC]
+
+决策：照 PR #133 的 OSS 管道，为注册邮箱验证码补生产发信配置。`infra/prod/compose.yaml` 把六个 `MONDCHAT_MAIL_*` 传给 Biz，并做与 OSS 相同的嵌套回退（`${MONDCHAT_MAIL_X:-${MAIL_X:-default}}`），`mode` 默认 `log`，`host` / `port` 默认 `smtpdm.aliyun.com` / `465`；`cd.yml` 在 `docker compose pull/up` 前通过 SSH 把 GitHub secrets `MONDCHAT_MAIL_MODE`、`MONDCHAT_MAIL_HOST`、`MONDCHAT_MAIL_PORT`、`MONDCHAT_MAIL_USERNAME`、`MONDCHAT_MAIL_PASSWORD`、`MONDCHAT_MAIL_FROM` 中已设置的键补进服务器 `/opt/mondchat/.env`：只追加缺失键，不覆盖已有值与其它行，改前备份、改后 `chmod 600`；某个 secret 缺失时跳过该键并打印提示，六个都缺失时整步跳过，都不让部署失败。`.env.example` 与部署文档写清默认 `log`、生产必须 `directmail`、SMTP 固定 `smtpdm.aliyun.com:465(SSL)`，以及 `From` 必须是登录的发信地址本身。
+
+原因：注册验证码业务代码（PR #136）只读 `MONDCHAT_MAIL_*`，而生产此前没有把任何 MAIL 变量送进容器，也没有 CD 补齐步骤；直接合入会让 `mode` 停在 `log`，用户注册收不到验证码。嵌套回退沿用 #133 的结论：`${VAR:-}` 会把空串注入，Spring 认为「存在但为空」，服务器 `.env` 里的旧名 `MAIL_*` 不会生效。阿里云侧发信域名与发信地址已就绪，实测带显示名的 `MoonChat <noreply@mondchat.com>` 会被 535 拒绝，因此 `From` 只能是裸地址。该 PR 必须与 #136 同批或更早上线；#136 的 `compose.yaml` / `.env.example` 里已有同名变量，合并时以本 PR 的嵌套回退版本为准，避免 YAML 重复键。
+
 ## 修复生产 OSS 配置：嵌套回退与 CD 补齐
 
 2026-12-10 02:15 CST   [2026-12-09 18:15 UTC]

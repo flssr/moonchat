@@ -14,13 +14,32 @@ import java.util.Locale;
  */
 public final class AccountRequests {
 
+    private static final String EMAIL_REGEX = "^[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+$";
+
     private AccountRequests() {
+    }
+
+    /** 发送注册邮箱验证码：先过阿里云人机验证，再发 6 位数字验证码。 */
+    public record SendEmailCodeRequest(
+            @NotBlank(message = "邮箱不能为空")
+            @Size(max = 254, message = "邮箱最长 254 字符")
+            @Pattern(regexp = EMAIL_REGEX, message = "邮箱格式不合法")
+            String email,
+
+            @NotBlank(message = "请先完成人机验证")
+            @Size(max = 8192, message = "人机验证参数过长")
+            String captchaVerifyParam) {
+
+        public SendEmailCodeRequest {
+            email = normalizeEmail(email);
+            captchaVerifyParam = captchaVerifyParam == null ? null : captchaVerifyParam.trim();
+        }
     }
 
     public record RegisterRequest(
             @NotBlank(message = "邮箱不能为空")
             @Size(max = 254, message = "邮箱最长 254 字符")
-            @Pattern(regexp = "^[^@]+@.+$", message = "邮箱格式不合法")
+            @Pattern(regexp = EMAIL_REGEX, message = "邮箱格式不合法")
             String email,
 
             @NotBlank(message = "密码不能为空")
@@ -30,12 +49,17 @@ public final class AccountRequests {
 
             @NotBlank(message = "名字不能为空")
             @Size(max = 20, message = "名字最长 20 字符")
-            String displayName) {
+            String displayName,
 
-        /** 邮箱存 trim + 小写后的值（`account_info` 的 check 就要求这样），名字去掉首尾空白。 */
+            @NotBlank(message = "邮箱验证码不能为空")
+            @Pattern(regexp = "^\\d{6}$", message = "邮箱验证码必须是 6 位数字")
+            String emailCode) {
+
+        /** 邮箱存 trim + 小写后的值（`account_info` 的 check 就要求这样），名字与验证码去掉首尾空白。 */
         public RegisterRequest {
             email = normalizeEmail(email);
             displayName = displayName == null ? null : displayName.trim();
+            emailCode = emailCode == null ? null : emailCode.trim();
         }
     }
 

@@ -136,7 +136,7 @@ public class RoomServiceImpl implements RoomService {
         RoomInfo room = requireRoom(roomId);
         requireMember(roomId, me.accountId());
         return new RoomResponses.InfoResponse(room.getId(), room.getName(), room.getDescription(),
-                room.getOwnerAccountId(), memberCount(roomId), room.getCreatedAt().toInstant());
+                room.getOwnerAccountId(), memberCount(roomId), MAX_ROOM_MEMBERS, room.getCreatedAt().toInstant());
     }
 
     @Override

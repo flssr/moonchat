@@ -60,6 +60,7 @@ const { port } = wss.address()
 let seenJwt = null
 let heartbeats = 0
 let serverSocketClosed = false
+const typings = []
 wss.on('connection', (socket) => {
     socket.on('close', () => { serverSocketClosed = true })
     socket.on('message', (raw) => {
@@ -83,6 +84,8 @@ wss.on('connection', (socket) => {
         } else if (frame.heartbeat) {
             heartbeats += 1
             socket.send(encodeServerFrame({ heartbeatAck: {} }))
+        } else if (frame.typing) {
+            typings.push(frame.typing.peerAccountId)
         }
     })
 })
@@ -108,7 +111,13 @@ assert.equal(received[0].unreadDelta, 1)
 assert.equal(typeof received[0].senderId, 'string')
 await new Promise((resolve) => setTimeout(resolve, 1150))
 assert.ok(heartbeats >= 1, 'READY 后按间隔发心跳')
+assert.equal(connection.sendTyping('43'), true)
+for (let i = 0; i < 50 && typings.length === 0; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+}
+assert.deepEqual(typings, ['43'], '输入状态带对端账号 id')
 connection.stop()
+assert.equal(connection.sendTyping('43'), false, '停止后不再发输入状态')
 for (let i = 0; i < 50 && !serverSocketClosed; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 20))
 }

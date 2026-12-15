@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
+import 'package:mondchat/captcha/captcha_challenge.dart';
 import 'package:mondchat/dispatch/client.dart';
 import 'package:mondchat/app.dart';
 import 'package:mondchat/settings/settings.dart';
@@ -45,6 +46,21 @@ LoginQuote? _visibleQuote() {
 
 AppState _stateOn(_Recorder recorder) =>
     AppState(api: ApiClient(baseUrl: 'http://mock.local', client: recorder.client));
+
+class _InstantCaptcha implements CaptchaChallenge {
+  _InstantCaptcha(this.token);
+
+  final String token;
+
+  @override
+  Future<String> verify({
+    required CaptchaConfig config,
+    required String languageCode,
+  }) async => token;
+
+  @override
+  void cancel() {}
+}
 
 class _RecordingSettingsStore implements SettingsStore {
   MoonSettings? saved;
@@ -135,6 +151,7 @@ void main() {
 
     expect(find.text('名字 1–20 字'), findsOneWidget);
     expect(find.text('需要一个带 @ 的邮箱'), findsOneWidget);
+    expect(find.text('请输入 6 位数字验证码'), findsOneWidget);
     expect(find.text('密码 8–72 位'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -182,12 +199,76 @@ void main() {
     expect(find.text('注册并登录'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).at(1), 'a@b.c');
-    await tester.enterText(find.byType(TextField).at(2), 'password1');
+    await tester.enterText(find.byType(TextField).at(2), '123456');
+    await tester.enterText(find.byType(TextField).at(3), 'password1');
     await tester.tap(find.text('注册并登录'));
     await tester.pump();
 
     expect(find.text('名字 1–20 字'), findsOneWidget);
     expect(recorder.calls, 0);
+  });
+
+  testWidgets('注册模式缺少合法 6 位验证码会被拦住', (WidgetTester tester) async {
+    final _Recorder recorder = _Recorder();
+    final AppState state = _stateOn(recorder);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_page(state));
+
+    await tester.tap(find.text('注册'));
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField).at(0), '小明');
+    await tester.enterText(find.byType(TextField).at(1), 'a@b.c');
+    await tester.enterText(find.byType(TextField).at(2), '123');
+    await tester.enterText(find.byType(TextField).at(3), 'password1');
+    await tester.tap(find.text('注册并登录'));
+    await tester.pump();
+
+    expect(find.text('请输入 6 位数字验证码'), findsOneWidget);
+    expect(recorder.calls, 0);
+  });
+
+  testWidgets('注册模式点击获取验证码后完成人机验证并进入倒计时', (WidgetTester tester) async {
+    int emailCodeCalls = 0;
+    final MockClient client = MockClient((http.Request req) async {
+      if (req.url.path == '/api/auth/captcha-config') {
+        return http.Response(
+          jsonEncode(<String, Object?>{'prefix': 'p', 'scene_id': 's', 'region': 'cn'}),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        );
+      }
+      if (req.url.path == '/api/auth/email-code') {
+        emailCodeCalls++;
+        final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
+        expect(body['email'], 'user@example.com');
+        expect(body['captcha_verify_param'], 'stub-token');
+        return http.Response(
+          jsonEncode(<String, Object?>{'ttl_seconds': 300, 'cooldown_seconds': 60}),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 500);
+    });
+    final AppState state = AppState(
+      api: ApiClient(baseUrl: 'http://mock.local', client: client),
+      captcha: _InstantCaptcha('stub-token'),
+    );
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_page(state));
+
+    await tester.tap(find.text('注册'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).at(1), 'user@example.com');
+    await tester.tap(find.text('获取验证码'));
+    await tester.pumpAndSettle();
+
+    expect(emailCodeCalls, 1);
+    expect(find.text('验证码已发送，5 分钟内有效'), findsOneWidget);
+    expect(find.text('60s 后重试'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('登录成功后先播完登舱过渡再切主界面', (WidgetTester tester) async {

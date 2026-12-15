@@ -28,6 +28,41 @@ DateTime? _dateOnly(Object? v) {
       : DateTime(parsed.year, parsed.month, parsed.day);
 }
 
+/// 阿里云验证码 2.0 客户端公开配置（绝不包含 ekey 或 AK/SK）。
+class CaptchaConfig {
+  const CaptchaConfig({
+    required this.prefix,
+    required this.sceneId,
+    required this.region,
+  });
+
+  factory CaptchaConfig.fromJson(Map<String, dynamic> j) => CaptchaConfig(
+    prefix: _str(j['prefix']),
+    sceneId: _str(j['scene_id']),
+    region: _str(j['region']).isEmpty ? 'cn' : _str(j['region']),
+  );
+
+  final String prefix;
+  final String sceneId;
+  final String region;
+}
+
+/// 发送注册邮箱验证码响应：有效期与重发冷却秒数。
+class EmailCodeResult {
+  const EmailCodeResult({
+    required this.ttlSeconds,
+    required this.cooldownSeconds,
+  });
+
+  factory EmailCodeResult.fromJson(Map<String, dynamic> j) => EmailCodeResult(
+    ttlSeconds: _int(j['ttl_seconds']),
+    cooldownSeconds: _int(j['cooldown_seconds']),
+  );
+
+  final int ttlSeconds;
+  final int cooldownSeconds;
+}
+
 /// #1 注册的响应：没有 token。
 class RegisteredAccount {
   const RegisteredAccount({
@@ -404,6 +439,7 @@ class RoomDetail {
     required this.name,
     required this.ownerAccountId,
     required this.memberCount,
+    required this.memberLimit,
     required this.createdAt,
     this.description,
   });
@@ -412,6 +448,7 @@ class RoomDetail {
         name: _str(j['name']),
         ownerAccountId: _int(j['owner_account_id']),
         memberCount: _intOrNull(j['member_count']) ?? 0,
+        memberLimit: _intOrNull(j['member_limit']) ?? 0,
         createdAt: _date(j['created_at']),
         description: _strOrNull(j['description']),
       );
@@ -419,6 +456,9 @@ class RoomDetail {
   final String name;
   final int ownerAccountId;
   final int memberCount;
+
+  /// 后端下发的群有效成员上限（含群主）；前端不写死数字，0 表示旧响应没带。
+  final int memberLimit;
   final DateTime? createdAt;
 
   /// 群简介：建群时可填，空就是没写（issue #38）。

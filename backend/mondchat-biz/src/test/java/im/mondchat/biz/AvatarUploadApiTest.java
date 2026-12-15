@@ -103,6 +103,22 @@ class AvatarUploadApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 确认时重算内容摘要并拒绝与key不符的对象() throws Exception {
+        Caller me = newCaller();
+        byte[] declared = new byte[] {1, 2, 3, 4};
+        byte[] tampered = new byte[] {4, 3, 2, 1};
+        String sha = sha256(declared);
+        String key = "avatars/" + me.accountId() + "/" + sha + ".webp";
+        storage.put(key, "image/webp", tampered);
+
+        putUploadedAvatar(me.token(), key, sha, "image/webp", tampered.length)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("content_mismatch"))
+                .andExpect(jsonPath("$.field").value("content_sha256"));
+        assertThat(storage.objects).doesNotContainKey(key);
+    }
+
+    @Test
     void 头像类型大小与sha256在上传凭证入口就被拒绝() throws Exception {
         Caller me = newCaller();
         String sha = "a".repeat(64);

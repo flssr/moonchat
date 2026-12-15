@@ -81,3 +81,26 @@ mondchat:
     account-deletion-per-minute: ${MONDCHAT_LIMIT_ACCOUNT_DELETION_PER_MINUTE:5}
     # 头像与表情上传签发及确认按账号限频（所有来源生效），防刷预签名与 OSS 元数据校验。
     media-upload-per-minute: ${MONDCHAT_LIMIT_MEDIA_UPLOAD_PER_MINUTE:60}
+    # 注册邮箱验证码限频：同邮箱 60 秒 1 次、同邮箱 1 小时 5 次、同 IP 1 小时 20 次。
+    email-code-cooldown-seconds: ${MONDCHAT_LIMIT_EMAIL_CODE_COOLDOWN_SECONDS:60}
+    email-code-per-hour-per-email: ${MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_EMAIL:5}
+    email-code-per-hour-per-ip: ${MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_IP:20}
+  captcha:
+    # 阿里云验证码 2.0：AK/SK 或身份标/场景 ID 缺省时应用照常启动，发码与配置接口回 503 captcha_unavailable。
+    prefix: ${MONDCHAT_CAPTCHA_PREFIX:}
+    ekey: ${MONDCHAT_CAPTCHA_EKEY:}
+    scene-id: ${MONDCHAT_CAPTCHA_SCENE_ID:}
+    ak-id: ${MONDCHAT_CAPTCHA_AK_ID:}
+    ak-secret: ${MONDCHAT_CAPTCHA_AK_SECRET:}
+    region: ${MONDCHAT_CAPTCHA_REGION:cn}
+    endpoint: ${MONDCHAT_CAPTCHA_ENDPOINT:captcha.cn-shanghai.aliyuncs.com}
+  mail:
+    # 注册邮箱验证码发信模式：log（仅写日志，适合本地与测试）或 directmail（阿里云 DirectMail SMTP）。
+    mode: ${MONDCHAT_MAIL_MODE:log}
+    host: ${MONDCHAT_MAIL_HOST:}
+    port: ${MONDCHAT_MAIL_PORT:465}
+    username: ${MONDCHAT_MAIL_USERNAME:}
+    password: ${MONDCHAT_MAIL_PASSWORD:}
+    from: ${MONDCHAT_MAIL_FROM:}
+    code-ttl: ${MONDCHAT_MAIL_CODE_TTL:5m}
+    code-max-attempts: ${MONDCHAT_MAIL_CODE_MAX_ATTEMPTS:5}

@@ -109,9 +109,42 @@ public class ApiException extends RuntimeException {
         return new ApiException("limit_exceeded", HttpStatus.CONFLICT, message, null);
     }
 
+    /** 上传对象的内容与声明的 SHA-256 不一致：确认入口重算摘要，防伪造去重复用。 */
+    public static ApiException contentMismatch(String message) {
+        return new ApiException("content_mismatch", HttpStatus.BAD_REQUEST, message, "content_sha256");
+    }
+
     /** 外部依赖（对象存储）不可用或未配置；已提交的业务结果不受影响。 */
     public static ApiException upstreamUnavailable(String message) {
         return new ApiException("upstream_unavailable", HttpStatus.SERVICE_UNAVAILABLE, message, null);
+    }
+
+    /** 人机验证服务未配置 AK/SK 或调用阿里云接口失败；不阻塞应用启动。 */
+    public static ApiException captchaUnavailable() {
+        return new ApiException("captcha_unavailable", HttpStatus.SERVICE_UNAVAILABLE,
+                "人机验证服务暂不可用，请稍后再试", null);
+    }
+
+    /** 人机验证未通过或凭证已过期。 */
+    public static ApiException captchaFailed() {
+        return new ApiException("captcha_failed", HttpStatus.BAD_REQUEST, "人机验证未通过，请重试", null);
+    }
+
+    /** 邮件发送失败：原始 SMTP 错误只在服务端记日志，不透传给客户端。 */
+    public static ApiException mailSendFailed() {
+        return new ApiException("mail_send_failed", HttpStatus.SERVICE_UNAVAILABLE,
+                "验证码邮件发送失败，请稍后重试", null);
+    }
+
+    /** 注册邮箱验证码不存在、已过期、已使用或不匹配。 */
+    public static ApiException invalidEmailCode() {
+        return new ApiException("invalid_email_code", HttpStatus.BAD_REQUEST, "邮箱验证码无效或已过期", null);
+    }
+
+    /** 验证码连续输入错误达到上限并已作废，需重新获取。 */
+    public static ApiException emailCodeTooManyAttempts() {
+        return new ApiException("email_code_too_many_attempts", HttpStatus.BAD_REQUEST,
+                "验证码错误次数过多，已失效，请重新获取", null);
     }
 
     public static ApiException conflict(String message) {

@@ -46,6 +46,9 @@ class _ProfileEditorState extends State<_ProfileEditor> {
   Uint8List? _pendingBytes;
   String? _pendingType;
 
+  /// 压缩/申请凭证/直传/落库的当前阶段，给按钮旁的进度提示用。
+  String? _stage;
+
   bool _loading = true;
   String? _loadError;
   String? _nameError;
@@ -102,40 +105,80 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     }
   }
 
-  /// 选一张本地图片：先裁切压缩为 512×512 WebP，再走「凭证 → 直传（去重则跳过）→ 落库」。
+  /// 选一张本地图片：先裁切压缩为 512×512 WebP，停在圆形预览等用户确认；
+  /// 确认后才走「凭证 → 直传（去重则跳过）→ 落库」。压缩在独立 isolate 里跑。
   Future<void> _pickUpload() async {
     if (_busy) {
       return;
     }
+    // 进选图器前置忙：原生对话框出现前的双击/回车不能并发起第二条流水线。
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     const XTypeGroup images = XTypeGroup(
       label: 'images',
       extensions: <String>['jpg', 'jpeg', 'png', 'webp'],
     );
-    final XFile? file = await openFile(
-      acceptedTypeGroups: const <XTypeGroup>[images],
-    );
-    if (file == null) {
-      return;
-    }
-    final Uint8List rawBytes = await file.readAsBytes();
-    final String? rawType = imageContentTypeForName(file.name);
-    if (rawType == null || rawType == 'image/gif') {
-      setState(() => _error = '只支持 JPG、PNG、WebP');
-      return;
-    }
-    final PreparedImage prepared;
     try {
-      prepared = prepareAvatar(rawBytes, contentType: rawType);
+      final XFile? file = await openFile(
+        acceptedTypeGroups: const <XTypeGroup>[images],
+      );
+      if (file == null) {
+        return;
+      }
+      final String? rawType = imageContentTypeForName(file.name);
+      if (rawType == null || rawType == 'image/gif') {
+        if (mounted) {
+          setState(() => _error = '只支持 JPG、PNG、WebP');
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() => _stage = '正在压缩图片');
+      }
+      final Uint8List rawBytes = await file.readAsBytes();
+      final PreparedImage prepared = await prepareAvatarAsync(
+        rawBytes,
+        contentType: rawType,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _pendingBytes = prepared.bytes;
+        _pendingType = prepared.contentType;
+        _error = null;
+      });
     } on ApiException catch (e) {
-      setState(() => _error = e.displayText);
+      if (mounted) {
+        setState(() => _error = e.displayText);
+      }
+    } catch (_) {
+      // 选图器、文件读取或 isolate 的原始错误：给通用兜底，不让阶段提示卡死。
+      if (mounted) {
+        setState(() => _error = '操作失败，请重试');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _stage = null;
+        });
+      }
+    }
+  }
+
+  /// 取消待应用的上传：只丢本地预览，服务端仍是上一枚头像。
+  void _cancelPending() {
+    if (_busy) {
       return;
     }
     setState(() {
-      _pendingBytes = prepared.bytes;
-      _pendingType = prepared.contentType;
+      _pendingBytes = null;
+      _pendingType = null;
       _error = null;
     });
-    await _uploadPending();
   }
 
   Future<void> _uploadPending() async {
@@ -147,12 +190,18 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     setState(() {
       _busy = true;
       _error = null;
+      _stage = '申请上传凭证';
     });
     try {
       final String saved = await widget.state.uploadAvatar(
         bytes: bytes,
         contentType: type,
         alreadyPrepared: true,
+        onStage: (String stage) {
+          if (mounted) {
+            setState(() => _stage = stage);
+          }
+        },
       );
       if (mounted) {
         setState(() {
@@ -165,9 +214,16 @@ class _ProfileEditorState extends State<_ProfileEditor> {
       if (mounted) {
         setState(() => _error = e.displayText);
       }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = '操作失败，请重试');
+      }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _stage = null;
+        });
       }
     }
   }
@@ -396,9 +452,9 @@ class _ProfileEditorState extends State<_ProfileEditor> {
               seed: _account.accountId,
               avatar: _avatar,
               previewBytes: _pendingBytes,
-              size: 56,
+              size: 72,
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -415,17 +471,32 @@ class _ProfileEditorState extends State<_ProfileEditor> {
                     '#${shortAccountId(_account.accountId)}',
                     selectable: true,
                   ),
+                  if (_pendingBytes != null) ...<Widget>[
+                    const SizedBox(height: 4),
+                    Text(
+                      context.tr('上传预览，尚未保存'),
+                      style: TextStyle(fontSize: 10.5, color: p.ink3),
+                    ),
+                  ],
                 ],
               ),
             ),
+            if (_account.type != 'agent' && _pendingBytes == null)
+              MoonButton(
+                label: context.tr('更换头像'),
+                icon: Icons.upload_outlined,
+                kind: MoonButtonKind.secondary,
+                small: true,
+                onPressed: _busy ? null : _pickUpload,
+              ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
         Text(context.tr('选择默认头像'), style: _labelStyle(p)),
         const SizedBox(height: 8),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: 10,
+          runSpacing: 10,
           children: <Widget>[
             _AvatarOption(
               label: context.tr('默认'),
@@ -445,25 +516,61 @@ class _ProfileEditorState extends State<_ProfileEditor> {
               ),
           ],
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: <Widget>[
-            MoonButton(
-              label: context.tr(_pendingBytes == null ? '上传图片' : '重试上传'),
-              kind: MoonButtonKind.secondary,
-              small: true,
-              busy: _busy,
-              onPressed: _busy
-                  ? null
-                  : (_pendingBytes == null ? _pickUpload : _uploadPending),
-            ),
-            const SizedBox(width: 10),
+        const SizedBox(height: 20),
+        if (_account.type == 'agent')
+          Text(
+            context.tr('agent 账号只使用内置头像。'),
+            style: TextStyle(fontSize: 11, height: 1.6, color: p.ink3),
+          )
+        else ...<Widget>[
+          Text(context.tr('上传图片'), style: _labelStyle(p)),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              MoonButton(
+                label: context.tr(_pendingBytes == null ? '选择图片' : '重新选择'),
+                kind: MoonButtonKind.secondary,
+                small: true,
+                onPressed: _busy ? null : _pickUpload,
+              ),
+              if (_pendingBytes != null) ...<Widget>[
+                const SizedBox(width: 8),
+                MoonButton(
+                  label: context.tr(_error == null ? '应用头像' : '重试上传'),
+                  small: true,
+                  busy: _busy,
+                  onPressed: _busy ? null : _uploadPending,
+                ),
+                const SizedBox(width: 8),
+                MoonButton(
+                  label: context.tr('取消'),
+                  kind: MoonButtonKind.text,
+                  small: true,
+                  onPressed: _busy ? null : _cancelPending,
+                ),
+              ],
+            ],
+          ),
+          if (_stage != null) ...<Widget>[
+            const SizedBox(height: 6),
             Text(
-              context.tr('JPG、PNG、WebP，最大 2MB'),
+              context.tr(_stage!),
               style: TextStyle(fontSize: 10.5, color: p.ink3),
             ),
           ],
-        ),
+          if (_pendingBytes != null) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              context.tr('已裁切为方形，应用后生效。'),
+              style: TextStyle(fontSize: 10.5, color: p.ink3),
+            ),
+          ],
+          const SizedBox(height: 4),
+          Text(
+            context.tr('JPG、PNG、WebP，最大 2MB'),
+            style: TextStyle(fontSize: 10.5, color: p.ink3),
+          ),
+        ],
         const SizedBox(height: 24),
         MoonField(
           label: context.tr('昵称'),
@@ -607,7 +714,8 @@ class _ProfileEditorState extends State<_ProfileEditor> {
   }
 }
 
-/// 头像候选：外圈只表示选中，别把「默认」那张排除在外——它就是生成的首字头像。
+/// 头像候选：52px 格子、选中描边 + 对勾；InkWell 自带 hover / focus 与键盘激活，
+/// 读屏从 `Semantics` 读出「头像 N」与选中状态。
 class _AvatarOption extends StatelessWidget {
   const _AvatarOption({
     required this.label,
@@ -628,29 +736,62 @@ class _AvatarOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final MoonPalette p = context.moon;
+    final bool enabled = onTap != null;
     return Semantics(
       button: true,
+      enabled: enabled,
       selected: selected,
       label: label,
       onTap: onTap,
       excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              width: 1.5,
-              color: selected ? p.ink : Colors.transparent,
+      child: Tooltip(
+        message: label,
+        child: InkWell(
+          onTap: onTap,
+          focusColor: p.ink.withValues(alpha: 0.08),
+          hoverColor: p.ink.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            width: 52,
+            height: 52,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                width: selected ? 2 : 1,
+                color: selected
+                    ? p.ink
+                    : (enabled ? p.line : p.line.withValues(alpha: 0.5)),
+              ),
             ),
-          ),
-          child: MoonAvatar(
-            name: name,
-            seed: seed,
-            avatar: avatar,
-            size: 36,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                Center(
+                  child: MoonAvatar(
+                    name: name,
+                    seed: seed,
+                    avatar: avatar,
+                    size: 42,
+                  ),
+                ),
+                if (selected)
+                  Positioned(
+                    right: -5,
+                    bottom: -5,
+                    child: Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: p.ink,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: p.surface, width: 1.5),
+                      ),
+                      child: Icon(Icons.check, size: 10, color: p.surface),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

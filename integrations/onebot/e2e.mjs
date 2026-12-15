@@ -9,6 +9,7 @@ import { createBridge } from './bridge.mjs'
 import { decodeClientFrame, encodeServerFrame } from './dispatch.mjs'
 
 const received = []
+const typingPeers = []
 const api = http.createServer((req, res) => {
     let body = ''
     req.on('data', (chunk) => { body += chunk })
@@ -45,6 +46,7 @@ const dispatch = new WebSocketServer({ host: '127.0.0.1', port: 18082 })
 dispatch.on('connection', (socket) => {
     socket.on('message', (raw) => {
         const frame = decodeClientFrame(raw)
+        if (frame.typing) typingPeers.push(frame.typing.peerAccountId)
         if (!frame.authenticate) return
         socket.send(encodeServerFrame({ ready: { connectionId: 'c1', heartbeatIntervalMs: 5000 } }))
         setTimeout(() => {
@@ -95,6 +97,19 @@ assert.equal(response.status, 'ok')
 assert.equal(received.length, 1)
 assert.equal(received[0].body.text, '在的')
 assert.ok(received[0].body.client_message_id)
+
+client.send(JSON.stringify({ action: 'send_typing', params: { detail_type: 'private', user_id: '100000004' }, echo: 't1' }))
+const typingResponse = await waitFor((e) => e.echo === 't1')
+assert.equal(typingResponse.status, 'ok')
+for (let i = 0; i < 50 && typingPeers.length === 0; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+}
+assert.deepEqual(typingPeers, ['100000004'])
+
+client.send(JSON.stringify({ action: 'send_typing', params: { detail_type: 'group', group_id: '7' }, echo: 't2' }))
+const groupTyping = await waitFor((e) => e.echo === 't2')
+assert.equal(groupTyping.status, 'failed')
+assert.equal(groupTyping.retcode, 1400, '群聊没有输入状态')
 console.log('bridge e2e ok')
 client.close()
 api.close()

@@ -349,6 +349,7 @@ class DiskImageCache implements LocalImageCache {
   DiskImageCache({
     Directory? rootDir,
     this.resolveRootDir,
+    this.fallbackRootDir,
     this.legacyCleanupDirs = const <Directory>[],
     this.maxBytes = kDefaultImageCacheMaxBytes,
     this.maxEntryBytes = kDefaultImageCacheMaxEntryBytes,
@@ -360,6 +361,10 @@ class DiskImageCache implements LocalImageCache {
 
   final Directory? _explicitRootDir;
   final Future<Directory?> Function()? resolveRootDir;
+
+  /// 标准缓存目录都不可写时的兜底（受限令牌、便携启动等），最后才试；
+  /// 传应用自己的数据目录即可，避免缓存静默失效后退化成每次重新下载。
+  final Future<Directory?> Function()? fallbackRootDir;
   final List<Directory> legacyCleanupDirs;
   final int maxBytes;
   final int maxEntryBytes;
@@ -437,6 +442,17 @@ class DiskImageCache implements LocalImageCache {
     for (final Directory fallback in _envFallbackRoots()) {
       if (await _probeDir(fallback)) {
         return fallback;
+      }
+    }
+
+    if (fallbackRootDir != null) {
+      try {
+        final Directory? fallback = await fallbackRootDir!();
+        if (fallback != null && await _probeDir(fallback)) {
+          return fallback;
+        }
+      } catch (_) {
+        // 兜底路径本身不可用时维持无缓存，不阻断启动。
       }
     }
     return null;

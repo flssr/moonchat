@@ -10,15 +10,35 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
+import 'package:mondchat/captcha/captcha_challenge.dart';
 import 'package:mondchat/dispatch/client.dart';
 import 'package:mondchat/app.dart';
+import 'package:mondchat/greeting.dart';
 import 'package:mondchat/message_cache.dart';
 import 'package:mondchat/session/session_store.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/home_shell.dart';
-import 'package:mondchat/ui/messages_view.dart';
 import 'package:mondchat/ui/profile_panel.dart';
+
+class _StubCaptcha implements CaptchaChallenge {
+  _StubCaptcha(this.token);
+
+  final String token;
+  int calls = 0;
+
+  @override
+  Future<String> verify({
+    required CaptchaConfig config,
+    required String languageCode,
+  }) async {
+    calls++;
+    return token;
+  }
+
+  @override
+  void cancel() {}
+}
 
 /// 实时通道在测试里不连 WebSocket：只喂事件、看状态归并。
 class _FakeDispatch implements DispatchChannel {
@@ -180,6 +200,8 @@ class _FakeBiz {
 
     final bool needsAuth = path != '/api/auth/login' &&
         path != '/api/auth/register' &&
+        path != '/api/auth/captcha-config' &&
+        path != '/api/auth/email-code' &&
         !(path == '/api/sessions' && body.containsKey('account_key'));
     if (needsAuth) {
       final String? auth = req.headers['authorization'] ?? req.headers['Authorization'];
@@ -277,10 +299,24 @@ class _FakeBiz {
       }
     }
 
+    if (method == 'GET' && path == '/api/auth/captcha-config') {
+      return _json(<String, Object?>{
+        'prefix': 'pfx',
+        'scene_id': 'scene',
+        'region': 'cn',
+      }, 200);
+    }
+    if (method == 'POST' && path == '/api/auth/email-code') {
+      return _json(<String, Object?>{
+        'ttl_seconds': 300,
+        'cooldown_seconds': 60,
+      }, 200);
+    }
     if (method == 'POST' && path == '/api/auth/register') {
       registered.add(<String, Object?>{
         'email': body['email'],
         'display_name': body['display_name'],
+        'email_code': body['email_code'],
       });
       return _json(<String, Object?>{
         'account_id': 5,
@@ -880,14 +916,32 @@ void main() {
     expect(dispatch.connected, isFalse);
   });
 
-  test('注册不签发 JWT，注册后自己再登录', () async {
+  test('注册不签发 JWT，先过人机验证取邮箱验证码再注册与登录', () async {
     final _FakeBiz biz = _FakeBiz();
-    final AppState state = _stateOn(biz);
+    final _StubCaptcha captcha = _StubCaptcha('captcha-token-1');
+    final AppState state = AppState(
+      api: ApiClient(baseUrl: 'http://mock.local', client: biz.client),
+      dispatch: _FakeDispatch(),
+      captcha: captcha,
+    );
     addTearDown(state.dispose);
 
-    await state.register(email: 'new@b.c', password: 'password1', displayName: '新人');
+    final EmailCodeResult codeRes = await state.requestRegisterEmailCode(
+      email: 'new@b.c',
+    );
+    expect(codeRes.ttlSeconds, 300);
+    expect(codeRes.cooldownSeconds, 60);
+    expect(captcha.calls, 1);
+
+    await state.register(
+      email: 'new@b.c',
+      password: 'password1',
+      displayName: '新人',
+      emailCode: '123456',
+    );
     expect(state.isReady, isFalse);
     expect(biz.registered.single['email'], 'new@b.c');
+    expect(biz.registered.single['email_code'], '123456');
 
     await state.login(email: 'new@b.c', password: 'password1');
     expect(state.isReady, isTrue);
@@ -1906,6 +1960,39 @@ void main() {
     state.dispose();
   });
 
+  testWidgets('联系人未选人时显示与消息页相同的问候', (WidgetTester tester) async {
+    final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
+    final AppState state = await _loggedIn();
+    await tester.pumpWidget(_shell(state));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('联系人'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(greeting), findsOneWidget);
+    state.dispose();
+  });
+
+  testWidgets('联系人再点同一个好友：收起右侧资料，回到问候', (WidgetTester tester) async {
+    final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
+    final AppState state = await _loggedIn();
+    await tester.pumpWidget(_shell(state));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('联系人'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('小助手').first);
+    await tester.pumpAndSettle();
+    expect(state.selectedContactId, 2);
+    expect(find.text(greeting), findsNothing);
+
+    await tester.tap(find.text('小助手').first);
+    await tester.pumpAndSettle();
+    expect(state.selectedContactId, isNull);
+    expect(find.text(greeting), findsOneWidget);
+    state.dispose();
+  });
+
   testWidgets('再点一次当前会话行：收起会话，回到问候页', (WidgetTester tester) async {
     final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
     final AppState state = await _loggedIn();
@@ -1929,7 +2016,7 @@ void main() {
     state.dispose();
   });
 
-  testWidgets('右键气泡「全选」选中整场会话，不只当前消息', (WidgetTester tester) async {
+  testWidgets('右键气泡「全选」只选这条消息，复制后选中还在', (WidgetTester tester) async {
     final _FakeBiz biz = _FakeBiz()
       ..seedMessage('dm', '2', sender: 2, text: '第一条')
       ..seedMessage('dm', '2', sender: 2, text: '第二条')
@@ -1959,54 +2046,82 @@ void main() {
       ),
     );
 
-    final SelectableRegionState region = tester
-        .state<SelectableRegionState>(find.byType(SelectableRegion).first);
+    final Offset second = tester.getCenter(find.text('第二条'));
+    final Offset first = tester.getCenter(find.text('第一条'));
+
+    // 没选中正文：气泡菜单还是四项。
     await tester.tapAt(
-      tester.getCenter(find.text('第二条')),
+      second,
       buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
     );
     await _pumpFrames(tester, 10);
     expect(find.text('全选'), findsOneWidget, reason: '右键气泡应弹出菜单');
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('转发'), findsOneWidget);
+    expect(find.text('回复'), findsOneWidget);
     await tester.tap(find.text('全选'));
     await _pumpFrames(tester, 10);
-    // ignore: deprecated_member_use
-    region.copySelection(SelectionChangedCause.toolbar);
-    await _pumpFrames(tester, 2);
-    expect(copied ?? '', contains('第一条'));
-    expect(copied ?? '', contains('第二条'));
-    expect(copied ?? '', contains('第三条'));
 
-    // 空白处右键：没选中内容时什么都不弹（不再有孤零零的「全选」）。
+    // 选中后右键同一条气泡：只剩一个「复制」，系统工具条不再叠一层。
+    await tester.tapAt(
+      second,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await _pumpFrames(tester, 10);
+    expect(find.text('复制'), findsOneWidget, reason: '系统工具条不能和自己菜单重复');
+    expect(find.text('全选'), findsNothing);
+    expect(find.text('转发'), findsNothing);
+    expect(find.text('回复'), findsNothing);
+
+    // 「全选」只选这条气泡，不是整场会话。
+    await tester.tap(find.text('复制'));
+    await _pumpFrames(tester, 6);
+    expect(copied, '第二条');
+    expect(copied, isNot(contains('第一条')));
+    expect(copied, isNot(contains('第三条')));
+    expect(copied, isNot(contains('小助手')), reason: '发送者名字不是气泡正文');
+
+    // 复制完选中还在：再右键同一条气泡仍只有「复制」。
+    await tester.tapAt(
+      second,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await _pumpFrames(tester, 10);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('全选'), findsNothing);
+    await tester.tapAt(const Offset(400, 300)); // 点菜单遮罩收起
+    await _pumpFrames(tester, 6);
+
+    // 选中属于这一条：右键另一条气泡给的是那条消息的普通菜单。
+    await tester.tapAt(
+      first,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await _pumpFrames(tester, 10);
+    expect(find.text('全选'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('转发'), findsOneWidget);
+    expect(find.text('回复'), findsOneWidget);
+    await tester.tapAt(const Offset(400, 300));
+    await _pumpFrames(tester, 6);
+
+    // 点一下气泡清掉选中：空白处右键什么都不弹。
+    await tester.tapAt(second);
+    await _pumpFrames(tester, 6);
     final Rect listRect = tester.getRect(find.byType(ListView).last);
     final Offset blank = Offset(listRect.left + 4, listRect.center.dy);
-    await tester.tapAt(blank, buttons: kSecondaryMouseButton);
+    await tester.tapAt(
+      blank,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
     await _pumpFrames(tester, 10);
     expect(find.text('全选'), findsNothing);
     expect(find.text('复制'), findsNothing);
-
-    // 气泡上「全选」之后，空白处右键只给「复制」，拿到的仍是整场会话。
-    await tester.tapAt(
-      tester.getCenter(find.text('第三条').last),
-      buttons: kSecondaryMouseButton,
-    );
-    await _pumpFrames(tester, 10);
-    await tester.tap(find.text('全选'));
-    await _pumpFrames(tester, 6);
-    await tester.tapAt(blank, buttons: kSecondaryMouseButton);
-    await _pumpFrames(tester, 10);
-    expect(find.text('全选'), findsNothing, reason: '空白处不再出「全选」');
-    expect(
-      tester
-          .widget<SelectableRegion>(find.byType(SelectableRegion).first)
-          .selectionControls,
-      same(emptyTextSelectionControls),
-      reason: '不能用 material 的选中控件：右键会再叠一层系统「复制 / 全选」工具条',
-    );
-    await tester.tap(find.text('复制'));
-    await _pumpFrames(tester, 4);
-    expect(copied ?? '', contains('第一条'));
-    expect(copied ?? '', contains('第二条'));
-    expect(copied ?? '', contains('第三条'));
     state.dispose();
   });
 

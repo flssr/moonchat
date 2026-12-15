@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../avatars.dart';
+import '../captcha/captcha_challenge.dart';
 import '../image_cache.dart';
 import '../image_processor.dart';
 import '../session/session_store.dart';
@@ -113,21 +114,28 @@ class AppState extends ChangeNotifier {
     MessageCacheStore? cache,
     StickerCacheStore? stickerCache,
     LocalImageCache? imageCache,
+    CaptchaChallenge? captcha,
     DateTime Function()? now,
-  })  : api = api ?? ApiClient(),
-        dispatch = dispatch ?? createDispatchChannel(),
-        _store = store ?? createSettingsStore(),
-        _session = session ?? createSessionStore(),
-        _notifier = notifier ?? const NoopNotifier(),
-        _cache = cache ?? const NoopMessageCacheStore(),
-        _stickerCache = stickerCache ?? const NoopStickerCacheStore(),
-        _imageCache = imageCache ?? const NoopImageCache(),
-        _now = now ?? DateTime.now {
+  }) : api = api ?? ApiClient(),
+       dispatch = dispatch ?? createDispatchChannel(),
+       _store = store ?? createSettingsStore(),
+       _session = session ?? createSessionStore(),
+       _notifier = notifier ?? const NoopNotifier(),
+       _cache = cache ?? const NoopMessageCacheStore(),
+       _stickerCache = stickerCache ?? const NoopStickerCacheStore(),
+       _imageCache = imageCache ?? const NoopImageCache(),
+       _captcha = captcha ?? BrowserCaptchaChallenge(),
+       _now = now ?? DateTime.now {
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
     this.api.onUnauthenticated = logout;
     avatars = _store.loadAvatars();
     // 头像/表情图片走同一个 Biz 基地址；token 用闭包读当前值，切号与续期不用再同步。
-    MediaSource.bind(this.api.baseUrl, () => loginToken);
+    // 登录页的「记住我」卡片还没换到账号会话：本地图片缓存未命中时用记住的登录 JWT 现拉
+    // 头像（媒体接口只校验已认证），否则只能退回首字头像。
+    MediaSource.bind(
+      this.api.baseUrl,
+      () => loginToken ?? _session.load()?.token,
+    );
     MediaImageStore.bind(_imageCache, client: this.api.httpClient);
   }
 
@@ -137,6 +145,7 @@ class AppState extends ChangeNotifier {
   final MessageCacheStore _cache;
   final StickerCacheStore _stickerCache;
   final LocalImageCache _imageCache;
+  final CaptchaChallenge _captcha;
   final DateTime Function() _now;
   Timer? _cacheTimer;
 
@@ -256,8 +265,12 @@ class AppState extends ChangeNotifier {
   String? _stickerPacksEtag;
   bool _hasStickerCache = false;
 
+  /// 最近发送过的表情 id（本机偏好，最近在前，最多 [kRecentStickerLimit] 条）。
+  List<String> _recentStickerIds = const <String>[];
+
   bool get hasLocalStickerPacks => _hasStickerCache;
   String? get stickerPacksEtag => _stickerPacksEtag;
+  List<String> get recentStickerIds => _recentStickerIds;
 
   final Map<int, Paged<RoomMember>> _members = <int, Paged<RoomMember>>{};
   final Map<int, int> _roomMemberCounts = <int, int>{};
@@ -367,9 +380,9 @@ class AppState extends ChangeNotifier {
       .fold<int>(0, (int sum, Conversation c) => sum + unreadFor(c.key));
 
   int get totalUnread => conversations.fold<int>(
-        0,
-        (int sum, Conversation c) => sum + unreadFor(c.key),
-      );
+    0,
+    (int sum, Conversation c) => sum + unreadFor(c.key),
+  );
 
   /// 列表预览优先用已加载的最后一条；没加载过就用快照里的 `latest_message`。
   ChatMessage? lastMessage(String key) {
@@ -692,16 +705,33 @@ class AppState extends ChangeNotifier {
 
   // —— 认证 ——
 
+  /// 发送注册邮箱验证码：先向后端取阿里云公开配置，再唤起本地回环页完成人机验证，最后调发码接口。
+  Future<EmailCodeResult> requestRegisterEmailCode({
+    required String email,
+  }) async {
+    final CaptchaConfig config = await api.captchaConfig();
+    final String verifyParam = await _captcha.verify(
+      config: config,
+      languageCode: languageCode,
+    );
+    return api.sendEmailCode(email: email, captchaVerifyParam: verifyParam);
+  }
+
+  /// 取消进行中的注册人机验证。
+  void cancelCaptcha() => _captcha.cancel();
+
   /// 注册成功后不自动登录（#1 不签发 JWT），调用方自己再调 [login]。
   Future<void> register({
     required String email,
     required String password,
     required String displayName,
+    required String emailCode,
   }) async {
     await api.register(
       email: email,
       password: password,
       displayName: displayName,
+      emailCode: emailCode,
     );
   }
 
@@ -999,7 +1029,7 @@ class AppState extends ChangeNotifier {
     }
     final Duration lead =
         current!.expiresAt!.difference(DateTime.now().toUtc()) -
-            const Duration(minutes: 30);
+        const Duration(minutes: 30);
     final Duration wait = lead.isNegative ? const Duration(minutes: 5) : lead;
     _credentialTimer = Timer(wait, () async {
       if (await _renewDispatchSession()) {
@@ -1441,8 +1471,8 @@ class AppState extends ChangeNotifier {
     final int delta = mine
         ? 0
         : (fromHistory
-            ? 1
-            : (message.unreadDelta < 0 ? 0 : message.unreadDelta));
+              ? 1
+              : (message.unreadDelta < 0 ? 0 : message.unreadDelta));
     _states[key] = ConversationState(
       conversationId: message.conversationId.isEmpty
           ? current.conversationId
@@ -1476,7 +1506,8 @@ class AppState extends ChangeNotifier {
       unreadCount: next.unreadCount,
       conversationType: next.conversationType,
       conversationRef: next.conversationRef,
-      latestMessage: next.latestMessage ??
+      latestMessage:
+          next.latestMessage ??
           (current != null && current.latestSeq == next.latestSeq
               ? current.latestMessage
               : null),
@@ -1891,6 +1922,7 @@ class AppState extends ChangeNotifier {
     rooms = const <Room>[];
     stickerPacks = const <StickerPack>[];
     _stickerPacksEtag = null;
+    _recentStickerIds = const <String>[];
     _hasStickerCache = false;
     _stickerCache.clearAll();
     // 退登/401 保留本地图片磁盘缓存（仅含哈希文件名与图片字节、不含 token，供重登复用）；
@@ -2118,6 +2150,7 @@ class AppState extends ChangeNotifier {
       _historyFailed.clear();
       stickerPacks = const <StickerPack>[];
       _stickerPacksEtag = null;
+      _recentStickerIds = const <String>[];
       _hasStickerCache = false;
       _resetNavigation();
       await _openSession(accountId);
@@ -2243,29 +2276,37 @@ class AppState extends ChangeNotifier {
   }
 
   /// 头像上传三步：本地裁切压缩（512×512 WebP）+ SHA-256 → 申请凭证（命中去重则跳过 PUT）→ 确认落库。
-  /// 失败时由调用方保留本地预览重试。
+  /// 失败时由调用方保留本地预览重试；网络/5xx 自动退避重试 3 次，复用已压缩的字节。
   Future<String> uploadAvatar({
     required Uint8List bytes,
     required String contentType,
     bool alreadyPrepared = false,
+    void Function(String stage)? onStage,
   }) async {
     final Account? current = account;
     final String? token = loginToken;
     if (current == null || token == null) {
       throw ApiException(code: 'unauthenticated', message: 'signed out');
     }
-    final PreparedImage prepared = alreadyPrepared
-        ? PreparedImage(
-            bytes: bytes,
-            contentType: contentType,
-            sha256: sha256Hex(bytes),
-          )
-        : prepareAvatar(bytes, contentType: contentType);
-    final UploadTicket ticket = await api.createAvatarUploadTicket(
-      token: token,
-      contentType: prepared.contentType,
-      sizeBytes: prepared.bytes.length,
-      contentSha256: prepared.sha256,
+    final PreparedImage prepared;
+    if (alreadyPrepared) {
+      prepared = PreparedImage(
+        bytes: bytes,
+        contentType: contentType,
+        sha256: sha256Hex(bytes),
+      );
+    } else {
+      onStage?.call('正在压缩图片');
+      prepared = await prepareAvatarAsync(bytes, contentType: contentType);
+    }
+    onStage?.call('申请上传凭证');
+    final UploadTicket ticket = await _withUploadRetry(
+      () => api.createAvatarUploadTicket(
+        token: token,
+        contentType: prepared.contentType,
+        sizeBytes: prepared.bytes.length,
+        contentSha256: prepared.sha256,
+      ),
     );
     if (!ticket.alreadyExists) {
       final String? uploadUrl = ticket.uploadUrl;
@@ -2275,18 +2316,24 @@ class AppState extends ChangeNotifier {
           message: 'missing upload_url',
         );
       }
-      await api.uploadToUrl(
-        url: uploadUrl,
-        contentType: prepared.contentType,
-        bytes: prepared.bytes,
+      onStage?.call('上传图片');
+      await _withUploadRetry(
+        () => api.uploadToUrl(
+          url: uploadUrl,
+          contentType: prepared.contentType,
+          bytes: prepared.bytes,
+        ),
       );
     }
-    final String? saved = await api.updateAvatar(
-      token: token,
-      avatar: ticket.objectKey,
-      contentSha256: prepared.sha256,
-      contentType: prepared.contentType,
-      sizeBytes: prepared.bytes.length,
+    onStage?.call('保存头像');
+    final String? saved = await _withUploadRetry(
+      () => api.updateAvatar(
+        token: token,
+        avatar: ticket.objectKey,
+        contentSha256: prepared.sha256,
+        contentType: prepared.contentType,
+        sizeBytes: prepared.bytes.length,
+      ),
     );
     if (saved == null) {
       throw ApiException(code: 'upload_failed', message: 'avatar not saved');
@@ -2298,18 +2345,55 @@ class AppState extends ChangeNotifier {
     return saved;
   }
 
+  static const List<Duration> _uploadRetryDelays = <Duration>[
+    Duration(milliseconds: 500),
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+  ];
+
+  /// 测试接缝：退避节奏可整体替换（生产默认 0.5/1/2 秒），单测置零避免真实等待。
+  @visibleForTesting
+  static List<Duration> uploadRetryDelays = _uploadRetryDelays;
+
+  @visibleForTesting
+  static void debugResetUploadRetryDelays() =>
+      uploadRetryDelays = _uploadRetryDelays;
+
+  /// 只重试网络、超时与 5xx；4xx（校验/权限/额度）重试也不会变好，直接抛给界面。
+  Future<T> _withUploadRetry<T>(Future<T> Function() action) async {
+    for (int attempt = 0; ; attempt++) {
+      try {
+        return await action();
+      } on ApiException catch (e) {
+        if (attempt >= uploadRetryDelays.length || !_retryableUpload(e)) {
+          rethrow;
+        }
+        await Future<void>.delayed(uploadRetryDelays[attempt]);
+      }
+    }
+  }
+
+  static bool _retryableUpload(ApiException e) =>
+      e.code == 'network' ||
+      e.code == 'upstream_unavailable' ||
+      (e.statusCode ?? 0) >= 500;
+
   // —— 表情包（本地副本 + ETag 懒拉取 + 增删增量更新）——
+
+  static const int kRecentStickerLimit = 24;
 
   void _restoreStickerCache(int accountId) {
     final StickerCacheSnapshot? cached = _stickerCache.load(accountId);
     if (cached == null) {
       stickerPacks = const <StickerPack>[];
       _stickerPacksEtag = null;
+      _recentStickerIds = const <String>[];
       _hasStickerCache = false;
       return;
     }
     stickerPacks = cached.packs;
     _stickerPacksEtag = cached.etag;
+    _recentStickerIds = cached.recentIds;
     _hasStickerCache = true;
   }
 
@@ -2328,6 +2412,7 @@ class AppState extends ChangeNotifier {
     }
     stickerPacks = cached.packs;
     _stickerPacksEtag = cached.etag;
+    _recentStickerIds = cached.recentIds;
     _hasStickerCache = true;
     return true;
   }
@@ -2335,8 +2420,26 @@ class AppState extends ChangeNotifier {
   void _saveStickerCache(int accountId) {
     _stickerCache.save(
       accountId,
-      StickerCacheSnapshot(packs: stickerPacks, etag: _stickerPacksEtag),
+      StickerCacheSnapshot(
+        packs: stickerPacks,
+        etag: _stickerPacksEtag,
+        recentIds: _recentStickerIds,
+      ),
     );
+  }
+
+  /// 记一次表情发送：同一条只保留最近一次，超出上限截断；只写本机偏好。
+  void noteStickerUsed(String stickerId) {
+    final int? meId = account?.accountId;
+    if (meId == null) {
+      return;
+    }
+    _recentStickerIds = <String>[
+      stickerId,
+      ..._recentStickerIds.where((String id) => id != stickerId),
+    ].take(kRecentStickerLimit).toList(growable: false);
+    _saveStickerCache(meId);
+    notifyListeners();
   }
 
   /// 拉取表情包列表：`force=false` 带 `If-None-Match` 静默校验版本，
@@ -2395,6 +2498,38 @@ class AppState extends ChangeNotifier {
     return created.value;
   }
 
+  Future<void> renameStickerPack(int packId, String name) async {
+    final String? token = loginToken;
+    final int? meId = account?.accountId;
+    if (token == null || meId == null) {
+      throw ApiException(code: 'unauthenticated', message: 'signed out');
+    }
+    final String? etag = await api.renameStickerPack(
+      token: token,
+      packId: packId,
+      name: name,
+    );
+    if (loginToken != token || account?.accountId != meId) {
+      return;
+    }
+    stickerPacks = stickerPacks
+        .map(
+          (StickerPack p) => p.packId == packId
+              ? StickerPack(
+                  packId: p.packId,
+                  name: name,
+                  createdAt: p.createdAt,
+                  stickers: p.stickers,
+                )
+              : p,
+        )
+        .toList(growable: false);
+    _stickerPacksEtag = etag;
+    _hasStickerCache = true;
+    _saveStickerCache(meId);
+    notifyListeners();
+  }
+
   Future<void> deleteStickerPack(int packId) async {
     final String? token = loginToken;
     final int? meId = account?.accountId;
@@ -2419,33 +2554,53 @@ class AppState extends ChangeNotifier {
 
   /// 表情上传三步：本地压缩（静态缩至 ≤512 WebP，动图原样校验）+ SHA-256 → 凭证（去重跳过 PUT）→ 确认落库；
   /// 成功后本地即时插入该表情并写入图片磁盘缓存，不再整表重拉。
+  ///
+  /// `stickerId` 由本次签发的 ticket 决定，是全新 UUID：重试时通过 `reuseStickerId`
+  /// 沿用上一次的，配合服务端「同 id 已存在回 409」，确认响应丢失后重试不会插第二行。
+  /// 确认步收到 `conflict` 即按「已落库」处理：整表强制刷新对齐服务端，返回已入库的表情。
   Future<Sticker> uploadSticker({
     required int packId,
     required Uint8List bytes,
     required String contentType,
     bool alreadyPrepared = false,
+    String? reuseStickerId,
+    void Function(String stage)? onStage,
+    void Function(String stickerId)? onTicketIssued,
   }) async {
     final String? token = loginToken;
     final int? meId = account?.accountId;
     if (token == null || meId == null) {
       throw ApiException(code: 'unauthenticated', message: 'signed out');
     }
-    final PreparedImage prepared = alreadyPrepared
-        ? PreparedImage(
-            bytes: bytes,
-            contentType: contentType,
-            sha256: sha256Hex(bytes),
-          )
-        : prepareSticker(bytes, contentType: contentType);
-    final UploadTicket ticket = await api.createStickerUploadTicket(
-      token: token,
-      packId: packId,
-      contentType: prepared.contentType,
-      sizeBytes: prepared.bytes.length,
-      contentSha256: prepared.sha256,
+    final PreparedImage prepared;
+    if (alreadyPrepared) {
+      prepared = PreparedImage(
+        bytes: bytes,
+        contentType: contentType,
+        sha256: sha256Hex(bytes),
+      );
+    } else {
+      onStage?.call('正在压缩表情');
+      prepared = await prepareStickerAsync(bytes, contentType: contentType);
+    }
+    onStage?.call('申请上传凭证');
+    final UploadTicket ticket = await _withUploadRetry(
+      () => api.createStickerUploadTicket(
+        token: token,
+        packId: packId,
+        contentType: prepared.contentType,
+        sizeBytes: prepared.bytes.length,
+        contentSha256: prepared.sha256,
+      ),
     );
-    final String? stickerId = ticket.stickerId;
-    if (stickerId == null || stickerId.isEmpty) {
+    final String? issuedId = ticket.stickerId;
+    if (issuedId != null &&
+        issuedId.isNotEmpty &&
+        reuseStickerId == null) {
+      onTicketIssued?.call(issuedId);
+    }
+    final String stickerId = reuseStickerId ?? issuedId ?? '';
+    if (stickerId.isEmpty) {
       throw ApiException(code: 'upload_failed', message: 'missing sticker_id');
     }
     if (!ticket.alreadyExists) {
@@ -2456,21 +2611,46 @@ class AppState extends ChangeNotifier {
           message: 'missing upload_url',
         );
       }
-      await api.uploadToUrl(
-        url: uploadUrl,
-        contentType: prepared.contentType,
-        bytes: prepared.bytes,
+      onStage?.call('上传表情');
+      await _withUploadRetry(
+        () => api.uploadToUrl(
+          url: uploadUrl,
+          contentType: prepared.contentType,
+          bytes: prepared.bytes,
+        ),
       );
     }
-    final VersionedResult<Sticker> added = await api.addSticker(
-      token: token,
-      packId: packId,
-      stickerId: stickerId,
-      objectKey: ticket.objectKey,
-      contentSha256: prepared.sha256,
-      contentType: prepared.contentType,
-      sizeBytes: prepared.bytes.length,
-    );
+    onStage?.call('保存表情');
+    final VersionedResult<Sticker> added;
+    try {
+      added = await _withUploadRetry(
+        () => api.addSticker(
+          token: token,
+          packId: packId,
+          stickerId: stickerId,
+          objectKey: ticket.objectKey,
+          contentSha256: prepared.sha256,
+          contentType: prepared.contentType,
+          sizeBytes: prepared.bytes.length,
+        ),
+      );
+    } on ApiException catch (e) {
+      // `stickerId` 是本次 ticket 新签的 UUID，回 conflict 只可能是先前的请求
+      // 已提交、响应在回途丢失：按已落库处理，强制整表刷新对齐服务端。
+      if (e.code != 'conflict') {
+        rethrow;
+      }
+      await loadStickerPacks(force: true);
+      final Sticker? committed = _stickerById(stickerId);
+      if (committed == null) {
+        rethrow;
+      }
+      if (loginToken != token || account?.accountId != meId) {
+        return committed;
+      }
+      await MediaImageStore.putSticker(stickerId, prepared.bytes);
+      return committed;
+    }
     if (loginToken != token || account?.accountId != meId) {
       return added.value;
     }
@@ -2492,6 +2672,17 @@ class AppState extends ChangeNotifier {
     _saveStickerCache(meId);
     notifyListeners();
     return added.value;
+  }
+
+  Sticker? _stickerById(String stickerId) {
+    for (final StickerPack pack in stickerPacks) {
+      for (final Sticker sticker in pack.stickers) {
+        if (sticker.stickerId == stickerId) {
+          return sticker;
+        }
+      }
+    }
+    return null;
   }
 
   Future<void> deleteSticker({
@@ -2590,10 +2781,12 @@ class AppState extends ChangeNotifier {
       activeConversationKey = null;
     }
     accounts = accounts.where((Account a) => a.accountId != accountId).toList();
-    friends =
-        friends.where((Friendship f) => f.peerAccountId != accountId).toList();
-    pending =
-        pending.where((Friendship f) => f.peerAccountId != accountId).toList();
+    friends = friends
+        .where((Friendship f) => f.peerAccountId != accountId)
+        .toList();
+    pending = pending
+        .where((Friendship f) => f.peerAccountId != accountId)
+        .toList();
     _blocked.remove(accountId);
     _dmTitles.remove('dm:$accountId');
     _syncAvatars(<(int, String?)>[(accountId, null)]);
@@ -2662,6 +2855,20 @@ class AppState extends ChangeNotifier {
     if (activeConversationKey == 'dm:$peerAccountId') {
       activeConversationKey = null;
     }
+    await refreshAll();
+  }
+
+  /// 对端账号可能已经注销：资料页 404 时没有「有效好友关系」也要能收尾。
+  /// 好友关系删得掉就删；删不掉就把本地私聊隐藏，别让它一直占着会话列表。
+  Future<void> removeUnavailableFriend(int peerAccountId) async {
+    try {
+      await api.deleteFriend(token: loginToken!, peerAccountId: peerAccountId);
+    } on ApiException catch (e) {
+      if (!e.isNotFound) rethrow;
+    }
+    _profiles.remove(peerAccountId);
+    _drafts.remove('dm:$peerAccountId');
+    hideConversation('dm:$peerAccountId');
     await refreshAll();
   }
 
@@ -2944,6 +3151,7 @@ class AppState extends ChangeNotifier {
     _stopSync();
     _clearTypingState();
     _stopPolling();
+    _captcha.cancel();
     flushCache();
     // 先摘掉回调再关连接：晚到的 401 或推送不能对已 dispose 的 notifier 调 notifyListeners。
     api.onUnauthenticated = null;

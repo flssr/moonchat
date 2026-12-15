@@ -6,6 +6,8 @@ import im.mondchat.biz.FakeObjectStorage;
 import im.mondchat.biz.config.OssProperties;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.DefaultApplicationArguments;
 
@@ -56,6 +58,46 @@ class BuiltinAvatarInitializerTest {
                 "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false);
         new BuiltinAvatarInitializer(disabled, storage).run(new DefaultApplicationArguments());
         assertThat(storage.objects).isEmpty();
+    }
+
+    @Test
+    void 启动同步不阻塞readiness_OSS挂住时run立即返回() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        ObjectStorage blocking = new ObjectStorage() {
+            @Override
+            public PresignedUpload presignPut(String key, String contentType) {
+                return null;
+            }
+
+            @Override
+            public void put(String key, String contentType, byte[] bytes) {
+            }
+
+            @Override
+            public StoredObject head(String key) {
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return null;
+            }
+
+            @Override
+            public StoredFile read(String key, long maxBytes) {
+                return null;
+            }
+
+            @Override
+            public void delete(String key) {
+            }
+        };
+        BuiltinAvatarInitializer initializer = new BuiltinAvatarInitializer(enabledProperties(), blocking);
+        long started = System.nanoTime();
+        initializer.run(new DefaultApplicationArguments());
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        release.countDown();
+        assertThat(elapsedMs).isLessThan(1000);
     }
 
     @Test

@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -52,6 +53,13 @@ public class StickerController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .eTag(created.etag())
                 .body(created.value());
+    }
+
+    @PatchMapping("/api/sticker-packs/{packId}")
+    public ResponseEntity<Void> renamePack(CurrentAccount me, @PathVariable("packId") long packId,
+            @Valid @RequestBody StickerRequests.RenamePackRequest request) {
+        String etag = stickerService.renamePack(me, packId, request);
+        return ResponseEntity.noContent().eTag(etag).build();
     }
 
     @DeleteMapping("/api/sticker-packs/{packId}")

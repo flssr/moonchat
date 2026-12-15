@@ -102,6 +102,17 @@ public class StickerServiceImpl implements StickerService {
         return new Versioned<>(item, computeEtag(me.accountId()));
     }
 
+    /** 只改包名；软删的包不在这里复活，归属校验与列表一致。 */
+    @Override
+    @Transactional
+    public String renamePack(CurrentAccount me, long packId, StickerRequests.RenamePackRequest request) {
+        ownedPack(me, packId);
+        packMapper.update(null, new LambdaUpdateWrapper<StickerPack>()
+                .eq(StickerPack::getId, packId)
+                .set(StickerPack::getName, request.name()));
+        return computeEtag(me.accountId());
+    }
+
     /** 软删：列表里消失，但历史消息仍可按 sticker_id 读取原图；按引用计数决定对象是否清理。 */
     @Override
     @Transactional
@@ -194,6 +205,15 @@ public class StickerServiceImpl implements StickerService {
                 || !meta.contentType().equalsIgnoreCase(expected)) {
             deleteObjectIfUnreferenced(key.key());
             throw ApiException.unsupportedImageType("表情类型与扩展名不一致");
+        }
+        // 去重不能只信客户端声明的 SHA-256：从 OSS 读回内容重算一次，防止顶替同包对象。
+        ObjectStorage.StoredFile file = objectStorage.read(key.key(), ImageRules.STICKER_MAX_BYTES);
+        if (file == null) {
+            throw ApiException.uploadNotReady("表情还没上传完成，请重试");
+        }
+        if (!ImageRules.sha256Hex(file.bytes()).equals(key.sha256())) {
+            deleteObjectIfUnreferenced(key.key());
+            throw ApiException.contentMismatch("表情内容与声明的 SHA-256 不一致");
         }
         OffsetDateTime now = OffsetDateTime.now();
         Sticker sticker = Sticker.builder()

@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../account_id.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../greeting.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
 import '../stickers.dart';
@@ -14,24 +16,6 @@ import 'friend_picker.dart';
 import 'profile_panel.dart';
 import 'sticker_panel.dart';
 import 'widgets.dart';
-
-/// 空会话区的问候语：按本地时间分五档，和右侧昵称拼成一句。
-String greetingKeyFor(DateTime now) {
-  final int hour = now.hour;
-  if (hour >= 18 || hour < 6) {
-    return '晚上好';
-  }
-  if (hour < 9) {
-    return '早上好';
-  }
-  if (hour < 12) {
-    return '上午好';
-  }
-  if (hour < 14) {
-    return '中午好';
-  }
-  return '下午好';
-}
 
 /// S3 消息：会话列表 + 消息区 + 信息栏（`docs/truth/frontend/README.md`）。
 /// 当前会话、筛选、跳转都在 `AppState` 里，这里只读状态、只调动作。
@@ -805,23 +789,7 @@ class _MessagesViewState extends State<MessagesView> {
         // 消息区。
         Expanded(
           child: active == null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      trArgs(context, '{g}，{name}', <String, String>{
-                        'g': context.tr(greetingKeyFor(DateTime.now())),
-                        'name': widget.state.account?.displayName ?? '',
-                      }),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
-                        color: p.ink2,
-                      ),
-                    ),
-                  ),
-                )
+              ? MoonGreeting(name: widget.state.account?.displayName ?? '')
               : Column(
                   children: <Widget>[
                     Container(
@@ -1138,6 +1106,14 @@ class _MessagesViewState extends State<MessagesView> {
   }
 }
 
+/// 消息列表的选中控件：保留框选能力，但右键时不再弹系统工具条，
+/// 菜单统一由 [_MessageListState._menu] 出。
+class _NoToolbarSelectionControls extends EmptyTextSelectionControls
+    with TextSelectionHandleControls {}
+
+final TextSelectionControls _noToolbarSelectionControls =
+    _NoToolbarSelectionControls();
+
 class _MessageList extends StatefulWidget {
   const _MessageList({
     super.key,
@@ -1158,12 +1134,14 @@ class _MessageList extends StatefulWidget {
 
 class _MessageListState extends State<_MessageList> {
   final ScrollController _scroll = ScrollController();
-  // 「全选」只作用于消息列表：右键菜单自己调，不再用系统默认菜单。
-  final GlobalKey<SelectableRegionState> _selectionKey =
-      GlobalKey<SelectableRegionState>();
+  // 每条气泡一个选择区：「全选」只作用在右键的那条消息上，不会把整场会话都选上。
+  final Map<String, GlobalKey<SelectableRegionState>> _bubbleKeys =
+      <String, GlobalKey<SelectableRegionState>>{};
+  final Map<String, FocusNode> _bubbleFocus = <String, FocusNode>{};
 
-  /// 当前选中的正文：右键「复制」优先复制它，没选中才复制点中的那条消息。
-  String? _selected;
+  /// 当前选中的正文所属消息与内容：右键「复制」优先复制它，没选中才复制点中的那条消息。
+  String? _selectedId;
+  String? _selectedText;
 
   @override
   void initState() {
@@ -1176,6 +1154,9 @@ class _MessageListState extends State<_MessageList> {
     _scroll
       ..removeListener(_maybeLoadOlder)
       ..dispose();
+    for (final FocusNode node in _bubbleFocus.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -1190,20 +1171,27 @@ class _MessageListState extends State<_MessageList> {
     }
   }
 
-  /// 右键菜单：气泡上有全选 / 复制 / 转发 / 回复；空白处只在有选中正文时给「复制」，
-  /// 没选中就什么都不弹。「复制」优先复制选中的正文。
+  /// 右键菜单：没选中正文时，气泡上给全选 / 复制 / 转发 / 回复，空白处什么都不弹；
+  /// 某条气泡里有选中正文时，在它上面右键只给「复制」，在别处右键不拿这份选中。
+  /// 系统那层工具条由 `_noToolbarSelectionControls` + 空的 `contextMenuBuilder` 关掉。
   Future<void> _menu(BuildContext context, ChatMessage? m, Offset at) async {
     final OverlayState? overlay = Overlay.maybeOf(context);
     if (overlay == null) {
       return;
     }
-    final String picked = _selected ?? '';
+    // 选中只属于某一条气泡：右键别的气泡时不拿它。
+    final bool ownSelection =
+        m != null && _selectedText != null && _selectedId == m.localId;
+    final bool hasSelection = m != null ? ownSelection : _selectedText != null;
     // 空白处没有选中内容：不出菜单。
-    if (m == null && picked.isEmpty) {
+    if (m == null && !hasSelection) {
       return;
     }
     final RenderBox box = overlay.context.findRenderObject() as RenderBox;
-    final String copyText = picked.isNotEmpty ? picked : (m?.text ?? '');
+    // 空白处右键：复制当前选中的正文；气泡上右键：没选中就复制这条消息。
+    final String copyText = ownSelection
+        ? _selectedText!
+        : (m?.text ?? _selectedText ?? '');
     final String? choice = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(
@@ -1213,12 +1201,15 @@ class _MessageListState extends State<_MessageList> {
       // 底色跟面板一致，只靠阴影和描边分层，不用强调色抢视线。
       color: context.moon.surface,
       elevation: 6,
+      // 菜单不抢焦点：选择区一失焦就会清掉选中，复制完高亮也就没了。
+      requestFocus: false,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
         side: BorderSide(color: context.moon.line),
       ),
       items: <PopupMenuEntry<String>>[
-        if (m != null)
+        // 选中正文是文字级操作：只留「复制」，不要再混进整条消息的转发 / 回复。
+        if (!hasSelection && m != null)
           PopupMenuItem<String>(
             value: 'selectAll',
             child: Text(
@@ -1234,7 +1225,7 @@ class _MessageListState extends State<_MessageList> {
               style: const TextStyle(fontSize: 12.5),
             ),
           ),
-        if (m != null) ...<PopupMenuEntry<String>>[
+        if (!hasSelection && m != null) ...<PopupMenuEntry<String>>[
           PopupMenuItem<String>(
             value: 'forward',
             child: Text(
@@ -1257,9 +1248,18 @@ class _MessageListState extends State<_MessageList> {
     }
     switch (choice) {
       case 'selectAll':
-        _selectionKey.currentState?.selectAll();
+        if (m != null) {
+          // 只选这条气泡：先拿焦点再全选，菜单关掉后选中高亮还在。
+          _bubbleFocus[m.localId]?.requestFocus();
+          _bubbleKeys[m.localId]?.currentState?.selectAll();
+        }
       case 'copy':
         await Clipboard.setData(ClipboardData(text: copyText));
+        // 复制完保留选中：把焦点还给选中内容所在的气泡，别让高亮跟着菜单一起消失。
+        final String? keepId = ownSelection ? m.localId : _selectedId;
+        if (keepId != null) {
+          _bubbleFocus[keepId]?.requestFocus();
+        }
       case 'forward':
         if (m != null) {
           await _forward(context, m);
@@ -1324,52 +1324,100 @@ class _MessageListState extends State<_MessageList> {
       widget.conversation.key,
     );
     final List<Object> rows = _rows(messages);
-    // 消息正文用 Flutter 自带的 SelectionArea 框选；选中内容只喂给右键「复制」，不画选中态。
-    return SelectableRegion(
-      key: _selectionKey,
-      // 空控件：`SelectableRegion` 只有 selectionControls 是
-      // `TextSelectionHandleControls` 时才走 `contextMenuBuilder`，用 material 那套会
-      // 在右键时额外弹一层系统「复制 / 全选」工具条，和自己的菜单叠在一起。
-      selectionControls: emptyTextSelectionControls,
-      // 选中内容只给右键「复制」用，不需要重建。
-      onSelectionChanged: (content) => _selected = content?.plainText,
-      child: GestureDetector(
-        // 空白处右键也给「全选」「复制」：气泡之外仍然是消息区。
-        onSecondaryTapDown: (TapDownDetails detail) =>
-            _menu(context, null, detail.globalPosition),
-        child: ListView.builder(
-          controller: _scroll,
-          reverse: true,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          itemCount: rows.length + (loadingOlder ? 1 : 0),
-          itemBuilder: (BuildContext context, int i) {
-            if (loadingOlder && i == rows.length) {
-              return const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Center(
-                  child: SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 1.5),
-                  ),
+    // 每条气泡自己框选：选中与「全选」只落在这一条消息里。
+    // 右键用原始指针事件接：Listener 不进手势竞技场，气泡上只会有这一份菜单。
+    return Listener(
+      onPointerDown: (PointerDownEvent event) {
+        if (event.kind != PointerDeviceKind.mouse ||
+            event.buttons != kSecondaryButton) {
+          return;
+        }
+        _menu(context, _messageAt(event.position), event.position);
+      },
+      child: ListView.builder(
+        controller: _scroll,
+        reverse: true,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        itemCount: rows.length + (loadingOlder ? 1 : 0),
+        itemBuilder: (BuildContext context, int i) {
+          if (loadingOlder && i == rows.length) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 1.5),
                 ),
-              );
-            }
-            final Object row = rows[rows.length - 1 - i];
-            if (row is DateTime) {
-              return _DayDivider(day: row);
-            }
-            return _MessageGroup(
-              group: row as List<ChatMessage>,
-              state: widget.state,
-              conversation: widget.conversation,
-              onRetry: widget.onRetry,
-              onReply: widget.onReply,
-              onMenu: (ChatMessage m, Offset at) => _menu(context, m, at),
+              ),
             );
-          },
-        ),
+          }
+          final Object row = rows[rows.length - 1 - i];
+          if (row is DateTime) {
+            return _DayDivider(day: row);
+          }
+          return _MessageGroup(
+            group: row as List<ChatMessage>,
+            state: widget.state,
+            conversation: widget.conversation,
+            onRetry: widget.onRetry,
+            onReply: widget.onReply,
+            selectable: _selectableBubble,
+          );
+        },
       ),
+    );
+  }
+
+  /// 右键位置落在哪条气泡上；落在空白处返回 null。
+  ChatMessage? _messageAt(Offset at) {
+    for (final ChatMessage m in widget.state.messagesOf(
+      widget.conversation.key,
+    )) {
+      final BuildContext? ctx = _bubbleKeys[m.localId]?.currentContext;
+      final RenderBox? box = ctx?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) {
+        continue;
+      }
+      if ((box.localToGlobal(Offset.zero) & box.size).contains(at)) {
+        return m;
+      }
+    }
+    return null;
+  }
+
+  /// 只包一条气泡的选择区：系统工具条关掉，选中内容按消息 id 记下来。
+  Widget _selectableBubble(ChatMessage m, Widget child) {
+    final String id = m.localId;
+    final GlobalKey<SelectableRegionState> key = _bubbleKeys.putIfAbsent(
+      id,
+      () => GlobalKey<SelectableRegionState>(),
+    );
+    final FocusNode focus = _bubbleFocus.putIfAbsent(id, () => FocusNode());
+    return SelectableRegion(
+      key: key,
+      focusNode: focus,
+      // 右键菜单全由 `_menu` 出。只有 controls 混了 `TextSelectionHandleControls`
+      // 才会走 `contextMenuBuilder`；否则右键选中文字会再叠一层系统「复制」工具条。
+      selectionControls: _noToolbarSelectionControls,
+      contextMenuBuilder: (
+        BuildContext context,
+        SelectableRegionState state,
+      ) => const SizedBox.shrink(),
+      // 选中的正文只给右键「复制」与「全选」用，不需要重建。
+      onSelectionChanged: (content) {
+        final String text = content?.plainText ?? '';
+        if (text.isEmpty) {
+          if (_selectedId == id) {
+            _selectedId = null;
+            _selectedText = null;
+          }
+        } else {
+          _selectedId = id;
+          _selectedText = text;
+        }
+      },
+      child: child,
     );
   }
 
@@ -1445,7 +1493,7 @@ class _MessageGroup extends StatelessWidget {
     required this.conversation,
     required this.onRetry,
     required this.onReply,
-    required this.onMenu,
+    required this.selectable,
   });
 
   final List<ChatMessage> group;
@@ -1453,7 +1501,9 @@ class _MessageGroup extends StatelessWidget {
   final Conversation conversation;
   final ValueChanged<ChatMessage> onRetry;
   final ValueChanged<ChatMessage> onReply;
-  final void Function(ChatMessage message, Offset at) onMenu;
+
+  /// 给一条气泡套上自己的选择区：选中与「全选」都只落在这一条消息里。
+  final Widget Function(ChatMessage message, Widget child) selectable;
 
   String _name() => state.senderNameFor(conversation, group.first);
 
@@ -1509,10 +1559,9 @@ class _MessageGroup extends StatelessWidget {
                 for (int i = 0; i < group.length; i++)
                   Padding(
                     padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
-                    child: GestureDetector(
-                      onSecondaryTapDown: (TapDownDetails detail) =>
-                          onMenu(group[i], detail.globalPosition),
-                      child: _bubble(context, group[i], i == group.length - 1),
+                    child: selectable(
+                      group[i],
+                      _bubble(context, group[i], i == group.length - 1),
                     ),
                   ),
                 const SizedBox(height: 4),
@@ -1615,6 +1664,18 @@ class _RoomInfoState extends State<_RoomInfo> {
   }
 
   Future<void> _openInvite() async {
+    final RoomDetail? detail = widget.state.roomOf(widget.roomId);
+    final int count = widget.state.membersOf(widget.roomId)?.total ??
+        detail?.memberCount ??
+        0;
+    if (detail != null && detail.memberLimit > 0 && count >= detail.memberLimit) {
+      setState(
+        () => _memberError = trArgs(context, '群已满 {limit} 人', <String, String>{
+          'limit': '${detail.memberLimit}',
+        }),
+      );
+      return;
+    }
     final Set<int> memberIds =
         (widget.state.membersOf(widget.roomId)?.items ?? const <RoomMember>[])
             .map((RoomMember m) => m.accountId)
@@ -1669,6 +1730,10 @@ class _RoomInfoState extends State<_RoomInfo> {
     final RoomDetail? detail = widget.state.roomOf(widget.roomId);
     final Paged<RoomMember>? members = widget.state.membersOf(widget.roomId);
     final bool isOwner = detail?.ownerAccountId == me;
+    final int limit = detail?.memberLimit ?? 0;
+    // 邀请/移除后 `loadMembers` 已刷新总数，群详情里的旧值会滞后。
+    final int count = members?.total ?? detail?.memberCount ?? 0;
+    final bool full = limit > 0 && count >= limit;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
@@ -1684,11 +1749,24 @@ class _RoomInfoState extends State<_RoomInfo> {
         ),
         const SizedBox(height: 4),
         MonoText(
-          trArgs(context, '群号 {id} · {m} 人', <String, String>{
-            'id': groupNumberLabel(widget.roomId),
-            // 邀请/移除后 `loadMembers` 已刷新总数，群详情里的旧值会滞后。
-            'm': '${members?.total ?? detail?.memberCount ?? 0}',
-          }),
+          limit > 0
+              ? trArgs(
+                  context,
+                  '群号 {id} · {m}/{limit} 人',
+                  <String, String>{
+                    'id': groupNumberLabel(widget.roomId),
+                    'm': '$count',
+                    'limit': '$limit',
+                  },
+                )
+              : trArgs(
+                  context,
+                  '群号 {id} · {m} 人',
+                  <String, String>{
+                    'id': groupNumberLabel(widget.roomId),
+                    'm': '$count',
+                  },
+                ),
         ),
         if (detail?.description != null &&
             detail!.description!.trim().isNotEmpty) ...<Widget>[
@@ -1783,32 +1861,45 @@ class _RoomInfoState extends State<_RoomInfo> {
               }),
             ),
           ),
-        InkWell(
-          onTap: _busy ? null : _openInvite,
-          borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: <Widget>[
-                Container(
-                  width: 24,
-                  height: 24,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: p.line),
+        Opacity(
+          opacity: full || _busy ? 0.4 : 1,
+          child: InkWell(
+            onTap: full || _busy ? null : _openInvite,
+            borderRadius: BorderRadius.circular(18),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 24,
+                    height: 24,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: p.line),
+                    ),
+                    child: Icon(Icons.add, size: 14, color: p.ink3),
                   ),
-                  child: Icon(Icons.add, size: 14, color: p.ink3),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  context.tr('邀请'),
-                  style: TextStyle(fontSize: 12.5, color: p.ink3),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Text(
+                    context.tr('邀请'),
+                    style: TextStyle(fontSize: 12.5, color: p.ink3),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
+        if (full)
+          Padding(
+            padding: const EdgeInsets.only(left: 2, top: 2),
+            child: Text(
+              trArgs(context, '群已满 {limit} 人', <String, String>{
+                'limit': '$limit',
+              }),
+              style: TextStyle(fontSize: 11, color: p.ink3),
+            ),
+          ),
         const SizedBox(height: 16),
         if (_memberError != null) ...<Widget>[
           Text(
@@ -2041,15 +2132,21 @@ class _HoverBubbleState extends State<_HoverBubble> {
   @override
   Widget build(BuildContext context) {
     final String? stickerId = stickerIdOf(widget.text);
+    // 表情本身就是一张图，不套气泡底色/边框/内边距；只有文字消息需要气泡。
+    final bool bare = stickerId != null;
     return Container(
       constraints: BoxConstraints(maxWidth: widget.maxWidth),
-      decoration: BoxDecoration(
-        color: _hover ? widget.hoverColor : widget.color,
-        borderRadius: widget.radius,
-        border: Border.all(color: widget.borderColor),
-      ),
+      decoration: bare
+          ? null
+          : BoxDecoration(
+              color: _hover ? widget.hoverColor : widget.color,
+              borderRadius: widget.radius,
+              border: Border.all(color: widget.borderColor),
+            ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+        padding: bare
+            ? EdgeInsets.zero
+            : const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
         child: MouseRegion(
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),

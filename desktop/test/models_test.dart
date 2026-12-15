@@ -83,15 +83,17 @@ void main() {
     expect(plain.replyTo, isNull);
   });
 
-  test('群详情带回简介，旧群没有就是 null（issue #38）', () {
+  test('群详情带回简介与成员上限，旧群没有简介就是 null（issue #38）', () {
     final RoomDetail withIntro = RoomDetail.fromJson(<String, dynamic>{
       'name': '月球基地',
       'description': '值班群，夜里两点也有人在线。',
       'owner_account_id': 1,
       'member_count': 2,
+      'member_limit': 200,
       'created_at': '2026-11-09T10:00:00Z',
     });
     expect(withIntro.description, '值班群，夜里两点也有人在线。');
+    expect(withIntro.memberLimit, 200);
 
     final RoomDetail oldRoom = RoomDetail.fromJson(<String, dynamic>{
       'name': '补给站',
@@ -101,5 +103,7 @@ void main() {
       'created_at': '2026-11-09T11:00:00Z',
     });
     expect(oldRoom.description, isNull);
+    // 旧响应没有 member_limit：按 0 处理，界面退回只显示人数、不写死上限。
+    expect(oldRoom.memberLimit, 0);
   });
 }

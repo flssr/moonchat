@@ -8,12 +8,14 @@ import com.jayway.jsonpath.JsonPath;
 import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import im.mondchat.biz.service.account.EmailVerificationCodeService;
 import im.mondchat.biz.service.authz.AuthzKeys;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -46,6 +48,9 @@ abstract class ApiTestSupport {
     @Autowired
     private StringRedisTemplate authzRedis;
 
+    @Autowired
+    EmailVerificationCodeService emailVerificationCodes;
+
     /** 模拟未来管理员冻结动作：改库并同步清理该账号的授权缓存键。 */
     void freezeAccount(long accountId) {
         jdbc.update("update account_info set status = 'frozen' where account_id = ?", accountId);
@@ -66,11 +71,16 @@ abstract class ApiTestSupport {
     }
 
     String register(String email, String password, String displayName) throws Exception {
+        String code = emailVerificationCodes.issueRegisterCode(email.trim().toLowerCase(Locale.ROOT));
+        return register(email, password, displayName, code);
+    }
+
+    String register(String email, String password, String displayName, String emailCode) throws Exception {
         return mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"%s","password":"%s","display_name":"%s"}
-                                """.formatted(email, password, displayName)))
+                                {"email":"%s","password":"%s","display_name":"%s","email_code":"%s"}
+                                """.formatted(email, password, displayName, emailCode)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
     }

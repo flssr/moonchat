@@ -28,6 +28,11 @@ public class BuiltinAvatarInitializer implements ApplicationRunner {
         if (!ossProperties.shouldInitBuiltinAvatars() || !objectStorage.isConfigured()) {
             return;
         }
+        // readiness 不能依赖外部对象存储：启动线程立即返回，同步放虚拟线程里跑，失败只记告警。
+        Thread.ofVirtual().name("builtin-avatar-sync").start(this::syncQuietly);
+    }
+
+    private void syncQuietly() {
         try {
             SyncResult result = sync();
             log.info("内置头像同步完成：uploaded={} skipped={}", result.uploaded(), result.skipped());

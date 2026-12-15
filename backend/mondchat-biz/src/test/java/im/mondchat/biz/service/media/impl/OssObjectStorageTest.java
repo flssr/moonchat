@@ -8,6 +8,7 @@ import im.mondchat.biz.config.OssProperties;
 import im.mondchat.biz.service.media.ObjectStorage;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /** 预签名是纯本地计算：这里验证参数、过期时间与内容类型确实参与签名，不访问网络。 */
@@ -48,6 +49,21 @@ class OssObjectStorageTest {
         } finally {
             storage.shutdown();
         }
+    }
+
+    @Test
+    void 不可达endpoint在三秒内返回upstream_unavailable() {
+        OssObjectStorage storage = new OssObjectStorage(new OssProperties("ak", "sk", "bucket",
+                "http://127.0.0.1:1", Duration.ofMinutes(10), false));
+        long started = System.nanoTime();
+        try {
+            assertThatThrownBy(() -> storage.head("avatars/1/a.webp"))
+                    .isInstanceOf(ApiException.class)
+                    .extracting("code").isEqualTo("upstream_unavailable");
+        } finally {
+            storage.shutdown();
+        }
+        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)).isLessThan(3000);
     }
 
     @Test

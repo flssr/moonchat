@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../account_id.dart';
 import '../api/api_client.dart';
+import '../api/models.dart';
 import '../i18n/context_tr.dart';
 import '../i18n/moon_strings.dart';
 import '../session/session_store.dart';
@@ -41,6 +44,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   final TextEditingController _email = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final TextEditingController _name = TextEditingController();
+  final TextEditingController _code = TextEditingController();
+
+  static final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$');
+  static final RegExp _codePattern = RegExp(r'^\d{6}$');
 
   /// 800ms 的登舱过渡，只分三个节拍：关门（0–22%）、点火（22–34%）、离地（22–100%）。
   /// 不做旋转、不出画、不闪白；登录是高频动作，整段控制在 1 秒内。
@@ -60,6 +67,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
   bool _registerMode = false;
   bool _submitting = false;
+  bool _sendingCode = false;
+  int _resendCooldown = 0;
+  Timer? _cooldownTimer;
   bool _remember = true;
   bool _showForm = false;
   bool _leftDark = false;
@@ -86,27 +96,104 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   String? _emailError;
   String? _passwordError;
   String? _nameError;
+  String? _codeError;
+  String? _codeHint;
   String? _formError;
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
+    widget.state.cancelCaptcha();
     _email.dispose();
     _password.dispose();
     _name.dispose();
+    _code.dispose();
     _arrival.dispose();
     super.dispose();
+  }
+
+  void _startCooldown(int seconds) {
+    _cooldownTimer?.cancel();
+    if (seconds <= 0) {
+      setState(() => _resendCooldown = 0);
+      return;
+    }
+    setState(() => _resendCooldown = seconds);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (Timer timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendCooldown <= 1) {
+        timer.cancel();
+        setState(() => _resendCooldown = 0);
+      } else {
+        setState(() => _resendCooldown--);
+      }
+    });
+  }
+
+  Future<void> _sendEmailCode() async {
+    if (_sendingCode || _resendCooldown > 0) {
+      return;
+    }
+    final String email = _email.text.trim();
+    if (!_emailPattern.hasMatch(email)) {
+      setState(() {
+        _emailError = '需要一个带 @ 的邮箱';
+        _formError = null;
+      });
+      return;
+    }
+    setState(() {
+      _sendingCode = true;
+      _emailError = null;
+      _codeError = null;
+      _formError = null;
+      _codeHint = '请在浏览器中完成人机验证…';
+    });
+    try {
+      final EmailCodeResult result = await widget.state.requestRegisterEmailCode(
+        email: email,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() => _codeHint = '验证码已发送，5 分钟内有效');
+      _startCooldown(result.cooldownSeconds);
+    } on ApiException catch (e) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _codeHint = null;
+        if (e.code == 'conflict') {
+          _formError = '这个邮箱已经注册过了';
+        } else {
+          _formError = e.displayText;
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _codeHint = null;
+          _formError = '操作失败，请重试';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _sendingCode = false);
+      }
+    }
   }
 
   bool _validate() {
     final String email = _email.text.trim();
     final String password = _password.text;
     final String name = _name.text.trim();
-    // 与后端 `^[^@]+@.+$` 对齐：@ 前有内容，@ 后也要有内容。
-    final int at = email.indexOf('@');
+    final String code = _code.text.trim();
     setState(() {
-      _emailError = (email.isEmpty || at <= 0 || at == email.length - 1)
-          ? '需要一个带 @ 的邮箱'
-          : null;
+      _emailError = _emailPattern.hasMatch(email) ? null : '需要一个带 @ 的邮箱';
       _passwordError = (password.length < 8 || password.length > 72)
           ? '密码 8–72 位'
           : int.tryParse(password) != null
@@ -117,9 +204,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           : (name.isEmpty || name.length > 20)
               ? '名字 1–20 字'
               : null;
+      _codeError = !_registerMode
+          ? null
+          : _codePattern.hasMatch(code)
+              ? null
+              : '请输入 6 位数字验证码';
       _formError = null;
     });
-    return _emailError == null && _passwordError == null && _nameError == null;
+    return _emailError == null &&
+        _passwordError == null &&
+        _nameError == null &&
+        _codeError == null;
   }
 
   Future<void> _submit() async {
@@ -137,6 +232,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           email: _email.text.trim(),
           password: _password.text,
           displayName: _name.text.trim(),
+          emailCode: _code.text.trim(),
         );
         registered = true;
       }
@@ -296,7 +392,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                               children: <Widget>[form, SizedBox(height: 300, child: stage)],
                             )
                           : SizedBox(
-                              height: 540,
+                              height: _registerMode ? 620 : 540,
                               child: Row(
                                 children: <Widget>[
                                   Expanded(flex: 44, child: form),
@@ -437,11 +533,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
   Widget _buildForm(BuildContext context) {
     final MoonPalette p = _leftDark ? MoonPalette.dark : MoonPalette.light;
+    final double fieldGap = _registerMode ? 12 : 18;
     return Theme(
       data: buildMoonTheme(_leftDark ? Brightness.dark : Brightness.light),
       child: Container(
       color: p.surface,
-      padding: const EdgeInsets.fromLTRB(44, 40, 44, 32),
+      padding: EdgeInsets.fromLTRB(
+        44,
+        _registerMode ? 24 : 40,
+        44,
+        _registerMode ? 20 : 32,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -515,10 +617,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           const SizedBox(height: 12),
           // 固定最小高度：引言长短不一，不能让下面的字段每次进入都跟着跳。
           _quoteBlock(p),
-          const SizedBox(height: 24),
+          SizedBox(height: _registerMode ? 14 : 24),
           if (_registerMode) ...<Widget>[
             MoonField(label: context.tr('名字'), controller: _name, errorText: _nameError == null ? null : context.tr(_nameError!), hint: context.tr('1–20 字')),
-            const SizedBox(height: 18),
+            SizedBox(height: fieldGap),
           ],
           MoonField(
             label: context.tr('邮箱'),
@@ -527,7 +629,47 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             hint: 'you@example.com',
             keyboardType: TextInputType.emailAddress,
           ),
-          const SizedBox(height: 18),
+          if (_registerMode) ...<Widget>[
+            SizedBox(height: fieldGap),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                Expanded(
+                  child: MoonField(
+                    label: context.tr('邮箱验证码'),
+                    controller: _code,
+                    errorText: _codeError == null ? null : context.tr(_codeError!),
+                    hint: context.tr('6 位数字'),
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Padding(
+                  padding: EdgeInsets.only(bottom: _codeError == null ? 0 : 19),
+                  child: MoonButton(
+                    label: _resendCooldown > 0
+                        ? trArgs(context, '{n}s 后重试', <String, String>{
+                            'n': '$_resendCooldown',
+                          })
+                        : context.tr('获取验证码'),
+                    kind: MoonButtonKind.secondary,
+                    busy: _sendingCode,
+                    onPressed: _submitting || _sendingCode || _resendCooldown > 0
+                        ? null
+                        : _sendEmailCode,
+                  ),
+                ),
+              ],
+            ),
+            if (_codeHint != null) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                context.tr(_codeHint!),
+                style: TextStyle(fontSize: 12, color: p.ink3),
+              ),
+            ],
+          ],
+          SizedBox(height: fieldGap),
           MoonField(
             label: context.tr('密码'),
             controller: _password,
@@ -540,7 +682,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             const SizedBox(height: 12),
             Text(context.tr(_formError!), style: TextStyle(fontSize: 12, color: p.accent)),
           ],
-          const SizedBox(height: 24),
+          SizedBox(height: _registerMode ? 16 : 24),
           Row(
             children: <Widget>[
               Expanded(
@@ -556,11 +698,16 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 kind: MoonButtonKind.text,
                 onPressed: _submitting
                     ? null
-                    : () => setState(() {
+                    : () {
+                        widget.state.cancelCaptcha();
+                        setState(() {
                           _registerMode = !_registerMode;
                           _formError = null;
                           _nameError = null;
-                        }),
+                          _codeError = null;
+                          _codeHint = null;
+                        });
+                      },
               ),
             ],
           ),

@@ -29,11 +29,15 @@ import im.mondchat.biz.service.account.AccountKeyService;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.account.AccountService;
 import im.mondchat.biz.service.account.CredentialHasher;
+import im.mondchat.biz.service.account.EmailVerificationCodeService;
 import im.mondchat.biz.service.auth.LoginTokenService;
 import im.mondchat.biz.service.authz.AuthzCache;
+import im.mondchat.biz.service.captcha.CaptchaVerifier;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountDeletionRateLimiter;
+import im.mondchat.biz.service.limiter.EmailCodeRateLimiter;
 import im.mondchat.biz.service.limiter.MediaUploadRateLimiter;
+import im.mondchat.biz.service.mail.MailSender;
 import im.mondchat.biz.service.media.ImageRules;
 import im.mondchat.biz.service.media.MediaEtags;
 import im.mondchat.biz.service.media.ObjectStorage;
@@ -84,11 +88,47 @@ public class AccountServiceImpl implements AccountService {
     private final AccountConversationStateMapper conversationStateMapper;
     private final AuthzCache authzCache;
     private final ObjectStorage objectStorage;
+    private final CaptchaVerifier captchaVerifier;
+    private final MailSender mailSender;
+    private final EmailCodeRateLimiter emailCodeRateLimiter;
+    private final EmailVerificationCodeService emailVerificationCodes;
 
-    /** 同一事务写 `account` 与 `account_info`（docs/truth/backend/identity.md）。 */
+    @Override
+    public AccountResponses.CaptchaConfigResponse captchaConfig() {
+        CaptchaVerifier.ClientConfig config = captchaVerifier.clientConfig();
+        return new AccountResponses.CaptchaConfigResponse(config.prefix(), config.sceneId(), config.region());
+    }
+
+    /** 发送注册邮箱验证码：IP 限频 -> 邮箱预检 -> 阿里云人机验证 -> 邮箱占用检查 -> 占槽并写 Redis -> 发信。 */
+    @Override
+    public AccountResponses.EmailCodeResponse sendRegisterEmailCode(AccountRequests.SendEmailCodeRequest request,
+            String clientIp) {
+        emailCodeRateLimiter.checkIp(clientIp);
+        emailCodeRateLimiter.ensureEmailNotLimited(request.email());
+        captchaVerifier.verify(request.captchaVerifyParam());
+        if (accountInfoMapper.selectCount(new LambdaQueryWrapper<AccountInfo>()
+                .eq(AccountInfo::getEmail, request.email())) > 0) {
+            throw ApiException.conflict("这个邮箱已经注册过");
+        }
+        emailCodeRateLimiter.acquireEmailSlot(request.email());
+        String code = emailVerificationCodes.issueRegisterCode(request.email());
+        int ttlSeconds = emailVerificationCodes.ttlSeconds();
+        int ttlMinutes = Math.max(1, (ttlSeconds + 59) / 60);
+        try {
+            mailSender.sendVerificationCode(request.email(), code, ttlMinutes);
+        } catch (RuntimeException e) {
+            emailVerificationCodes.revokeRegisterCode(request.email());
+            emailCodeRateLimiter.releaseCooldown(request.email());
+            throw e;
+        }
+        return new AccountResponses.EmailCodeResponse(ttlSeconds, emailCodeRateLimiter.cooldownSeconds());
+    }
+
+    /** 先原子校验并消费注册邮箱验证码，再在同一事务写 `account` 与 `account_info`（docs/truth/backend/identity.md）。 */
     @Override
     @Transactional
     public AccountResponses.RegisterResponse register(AccountRequests.RegisterRequest request) {
+        emailVerificationCodes.verifyAndConsumeRegisterCode(request.email(), request.emailCode());
         if (accountInfoMapper.selectCount(new LambdaQueryWrapper<AccountInfo>()
                 .eq(AccountInfo::getEmail, request.email())) > 0) {
             throw ApiException.conflict("这个邮箱已经注册过");
@@ -111,7 +151,6 @@ public class AccountServiceImpl implements AccountService {
         if (me.source() == CurrentAccount.Source.AGENT || !HUMAN.equals(owner.getType())) {
             throw ApiException.forbidden("agent 不能再建 agent");
         }
-
         String accountKey = UUID.randomUUID().toString();
         Account account = createAccount(AGENT, owner.getId(), null, request.displayName(),
                 hasher.hashAccountKey(accountKey));
@@ -402,6 +441,15 @@ public class AccountServiceImpl implements AccountService {
                 || !meta.contentType().equalsIgnoreCase(expected)) {
             deleteAvatarIfUnreferenced(key.key());
             throw ApiException.unsupportedImageType("头像类型与扩展名不一致");
+        }
+        // 去重不能只信客户端声明的 SHA-256：从 OSS 读回内容重算一次，防止拿别人的 key 顶替。
+        ObjectStorage.StoredFile file = objectStorage.read(key.key(), ImageRules.AVATAR_MAX_BYTES);
+        if (file == null) {
+            throw ApiException.uploadNotReady("头像还没上传完成，请重试");
+        }
+        if (!ImageRules.sha256Hex(file.bytes()).equals(key.sha256())) {
+            deleteAvatarIfUnreferenced(key.key());
+            throw ApiException.contentMismatch("头像内容与声明的 SHA-256 不一致");
         }
     }
 

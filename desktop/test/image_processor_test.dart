@@ -7,7 +7,11 @@ import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/image_processor.dart';
 
 Uint8List _makePng(int width, int height, {bool noisy = false}) {
-  final img.Image image = img.Image(width: width, height: height, numChannels: 4);
+  final img.Image image = img.Image(
+    width: width,
+    height: height,
+    numChannels: 4,
+  );
   final Random rng = Random(42);
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < width; x++) {
@@ -93,7 +97,10 @@ void main() {
 
   test('静态表情长边缩到 ≤512 WebP 并保持宽高比，小图不放大', () {
     final Uint8List wide = _makePng(1024, 512);
-    final PreparedImage resized = prepareSticker(wide, contentType: 'image/png');
+    final PreparedImage resized = prepareSticker(
+      wide,
+      contentType: 'image/png',
+    );
     expect(resized.contentType, 'image/webp');
     final img.Image? decodedWide = img.decodeWebP(resized.bytes);
     expect(decodedWide, isNotNull);
@@ -182,6 +189,49 @@ void main() {
     );
     expect(
       () => prepareSticker(noisy, contentType: 'image/png', maxBytes: 100),
+      throwsA(
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'file_too_large',
+        ),
+      ),
+    );
+  });
+
+  test('异步压缩在独立 isolate 里得到与同步一致的结果', () async {
+    final Uint8List raw = _makePng(320, 200);
+    final PreparedImage sync = prepareSticker(raw, contentType: 'image/png');
+    final PreparedImage async = await prepareStickerAsync(
+      raw,
+      contentType: 'image/png',
+    );
+    expect(async.contentType, sync.contentType);
+    expect(async.bytes, orderedEquals(sync.bytes));
+    expect(async.sha256, sync.sha256);
+  });
+
+  test('isolate 里的失败仍保持 ApiException 的错误码', () async {
+    // 调用方按 code 分流文案：错误穿过 isolate 边界后不能退化成通用异常。
+    await expectLater(
+      prepareAvatarAsync(
+        Uint8List.fromList(<int>[1, 2, 3, 4]),
+        contentType: 'image/png',
+      ),
+      throwsA(
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'unsupported_image_type',
+        ),
+      ),
+    );
+    await expectLater(
+      prepareStickerAsync(
+        _makeAnimatedGif(),
+        contentType: 'image/gif',
+        maxBytes: 10,
+      ),
       throwsA(
         isA<ApiException>().having(
           (ApiException e) => e.code,

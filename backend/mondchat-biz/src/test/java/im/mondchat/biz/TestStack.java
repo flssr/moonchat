@@ -54,5 +54,9 @@ final class TestStack {
                 () -> Integer.toString(MEDIA_UPLOAD_RATE_PER_MINUTE));
         // 测试期禁止启动时访问外部 OSS（即使宿主机存在旧环境变量），内置头像初始化由专用测试覆盖。
         registry.add("mondchat.oss.init-builtin-avatars", () -> "false");
+        // 测试期强制使用日志模式发信、清空外部人机验证 AK/SK，保证不触碰外网。
+        registry.add("mondchat.mail.mode", () -> "log");
+        registry.add("mondchat.captcha.ak-id", () -> "");
+        registry.add("mondchat.captcha.ak-secret", () -> "");
     }
 }

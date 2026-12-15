@@ -11,6 +11,9 @@ public interface StickerService {
 
     Versioned<StickerResponses.PackItem> createPack(CurrentAccount me, StickerRequests.CreatePackRequest request);
 
+    /** 改包名，返回最新版本指纹；只有包主能改。 */
+    String renamePack(CurrentAccount me, long packId, StickerRequests.RenamePackRequest request);
+
     String deletePack(CurrentAccount me, long packId);
 
     StickerResponses.UploadTicket uploadTicket(CurrentAccount me, long packId,
