@@ -13,6 +13,7 @@ import type {
 } from '@jadekaninchen/core';
 import { McpTurnBridge } from './mcp-bridge.js';
 import { attachStderrDrainer, killProcessTree, sanitizeChildEnv, type StderrBuffer } from './process-tree.js';
+import { resolveSpawnSpec } from './spawn-command.js';
 
 export const DEFAULT_ACP_HANDSHAKE_TIMEOUT_MS = 30_000;
 export const DEFAULT_ACP_IDLE_TIMEOUT_MS = 45_000;
@@ -263,12 +264,18 @@ export class AcpSessionClient {
 
     const spawnCwd = this.preset.cwd?.trim() || this.workspaceDir;
 
-    const child = spawn(this.preset.command, this.preset.args, {
+    const childEnv = sanitizeChildEnv(process.env, this.preset.env, this.preset.passEnv);
+    const spawnSpec = resolveSpawnSpec(this.preset.command, this.preset.args, {
       cwd: spawnCwd,
-      env: sanitizeChildEnv(process.env, this.preset.env, this.preset.passEnv),
+      env: childEnv,
+    });
+    const child = spawn(spawnSpec.command, spawnSpec.args, {
+      cwd: spawnCwd,
+      env: childEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       detached: process.platform !== 'win32',
+      windowsVerbatimArguments: spawnSpec.windowsVerbatimArguments,
     });
     this.child = child;
     this.stderrBuf = attachStderrDrainer(child, 100);
