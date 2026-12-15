@@ -16,6 +16,7 @@ target/
 
 # 本地生成的密钥
 *.key
+secrets.json
 
 # Flutter（desktop/）
 .dart_tool/
@@ -27,3 +28,8 @@ build/
 # 系统垃圾
 Thumbs.db
 .DS_Store
+
+# Electron / Desktop 打包产物
+release/
+dist_electron/
+*.exe

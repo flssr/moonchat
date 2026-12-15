@@ -1,0 +1,13 @@
+{
+  "id": "gemini-acp",
+  "name": "Gemini CLI (ACP)",
+  "type": "acp",
+  "description": "Official first-party ACP implementation (configure GEMINI_API_KEY with Flash models; avoid consumer OAuth)",
+  "command": "gemini",
+  "args": ["--experimental-acp"],
+  "env": {},
+  "passEnv": ["GEMINI_API_KEY"],
+  "idleTimeoutMs": 45000,
+  "totalTimeoutMs": 180000,
+  "allowInBandFallback": false
+}

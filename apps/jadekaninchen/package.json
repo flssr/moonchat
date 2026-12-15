@@ -1,0 +1,26 @@
+{
+  "name": "jadekaninchen-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build:web": "pnpm --filter @jadekaninchen/web run build",
+    "build:headless": "tsc -b packages/core packages/companion packages/runtime-acp packages/runtime-direct-llm apps/daemon && node packages/companion/scripts/copy-personas.mjs && pnpm --filter @jadekaninchen/web run build",
+    "build": "tsc -b packages/core packages/companion packages/runtime-acp packages/runtime-direct-llm apps/daemon apps/desktop && node packages/companion/scripts/copy-personas.mjs && pnpm --filter @jadekaninchen/web run build",
+    "typecheck": "tsc -b --noEmit packages/core packages/companion packages/runtime-acp packages/runtime-direct-llm apps/daemon apps/desktop && pnpm --filter @jadekaninchen/web run typecheck",
+    "test:headless": "npm run build:headless && node --test packages/core/dist/test/*.test.js packages/companion/dist/test/*.test.js packages/runtime-acp/dist/test/*.test.js packages/runtime-direct-llm/dist/test/*.test.js apps/daemon/dist/test/*.test.js && pnpm --filter @jadekaninchen/web run test",
+    "test": "npm run build && node --test packages/core/dist/test/*.test.js packages/companion/dist/test/*.test.js packages/runtime-acp/dist/test/*.test.js packages/runtime-direct-llm/dist/test/*.test.js apps/daemon/dist/test/*.test.js apps/desktop/dist/test/*.test.js && pnpm --filter @jadekaninchen/web run test",
+    "selftest": "npm run build:headless && node apps/daemon/dist/selftest.js",
+    "jk": "node apps/daemon/dist/cli.js",
+    "package:win": "pnpm run build && pnpm --filter @jadekaninchen/desktop run package:win",
+    "package:dir": "pnpm run build && pnpm --filter @jadekaninchen/desktop run package:dir"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  }
+}

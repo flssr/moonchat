@@ -1,0 +1,537 @@
+import { NoopCompanionService } from '../companion/noop-companion.js';
+import { readJsonSafe } from '../storage/atomic-fs.js';
+import { ConfigStore } from '../storage/config-store.js';
+import { getAccountPaths } from '../storage/paths.js';
+import { MondChatTransport } from '../transport/mondchat-transport.js';
+import type {
+  AccountConfig,
+  AccountPublicView,
+  AgentPresetConfig,
+  CompanionPort,
+  ConversationKey,
+  ConversationRuntime,
+  ConversationType,
+  LogEntry,
+  SyncCursorMap,
+  SyncState,
+  TransportPort,
+} from '../types.js';
+import { ConversationCoordinator } from './conversation-coordinator.js';
+import { OutboundRateLimiter } from './rate-limiter.js';
+
+export type RuntimeFactory = (params: {
+  account: AccountConfig;
+  preset: AgentPresetConfig;
+  llmApiKey?: string;
+  onLog: (entry: Omit<LogEntry, 'ts'>) => void;
+}) => ConversationRuntime;
+
+export type TransportFactory = (params: {
+  account: AccountConfig;
+  accountKey: string;
+  cursorsFile: string;
+  backlogThresholdMs: number;
+}) => TransportPort;
+
+export interface AccountConversationSummary {
+  conversationKey: ConversationKey;
+  conversationType: ConversationType;
+  conversationRef: string;
+  unreadCount: number;
+  pendingCount: number;
+  latestSeq: string;
+  lastReadSeq: string;
+  lastActivityAt: string | null;
+  isBacklog: boolean;
+  inFlight: boolean;
+  acpSessionId: string | null;
+}
+
+export interface PersonaSwitchAnnouncementParams {
+  previousPersonaId: string;
+  previousPersonaName: string;
+  newPersonaId: string;
+  newPersonaName: string;
+  /** Include room conversations; default false to avoid spamming groups. */
+  includeRooms?: boolean;
+}
+
+export interface PersonaSwitchAnnouncementResult {
+  attempted: number;
+  sent: number;
+  skippedBusy: number;
+  failed: number;
+}
+
+function describePersona(id: string, name: string): string {
+  const cleanName = name.trim();
+  if (!cleanName || cleanName === id) return id;
+  return `${cleanName} (id: ${id})`;
+}
+
+function buildPersonaSwitchPromptHint(params: PersonaSwitchAnnouncementParams): string {
+  const oldLabel = describePersona(params.previousPersonaId, params.previousPersonaName);
+  const newLabel = describePersona(params.newPersonaId, params.newPersonaName);
+  const newName = params.newPersonaName.trim() || params.newPersonaId;
+  return (
+    `[Persona switch] The account persona just switched from ${oldLabel} to ${newLabel}. ` +
+    `You are now ${newName}. Stop acting as the old persona and fully embody ${newName} from now on. ` +
+    `Proactively send one short, natural message in character as ${newName} to greet or check in with this conversation (use mondchat_send). ` +
+    `Do not mention system prompts, persona files, or internal mechanics.`
+  );
+}
+
+export interface AccountRuntimeStatus {
+  id: string;
+  label: string;
+  presetId: string;
+  running: boolean;
+  syncState: SyncState;
+  platformAccountId: string | null;
+  displayName: string | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  startedAt: string | null;
+  stats: ReturnType<ConversationCoordinator['getStats']> | null;
+}
+
+interface ManagedAccount {
+  account: AccountConfig;
+  transport: TransportPort;
+  runtime: ConversationRuntime;
+  coordinator: ConversationCoordinator;
+  syncState: SyncState;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  startedAt: string;
+}
+
+export class AccountManager {
+  private readonly store: ConfigStore;
+  private readonly runtimeFactory: RuntimeFactory;
+  private readonly transportFactory: TransportFactory;
+  private readonly companion: CompanionPort;
+  private readonly rateLimiter: OutboundRateLimiter;
+  private readonly managed = new Map<string, ManagedAccount>();
+  private readonly ownPlatformAccountIds = new Set<string>();
+  private readonly logs: LogEntry[] = [];
+  private readonly maxLogEntries: number;
+  private readonly onLogSink?: (entry: LogEntry) => void;
+
+  constructor(options: {
+    store: ConfigStore;
+    runtimeFactory: RuntimeFactory;
+    transportFactory?: TransportFactory;
+    companion?: CompanionPort;
+    rateLimiter?: OutboundRateLimiter;
+    maxLogEntries?: number;
+    onLogSink?: (entry: LogEntry) => void;
+  }) {
+    this.store = options.store;
+    this.runtimeFactory = options.runtimeFactory;
+    this.transportFactory =
+      options.transportFactory ??
+      (({ account, accountKey, cursorsFile, backlogThresholdMs }) =>
+        new MondChatTransport({
+          apiBase: account.apiBase,
+          accountKey,
+          cursorsFile,
+          backlogThresholdMs,
+        }));
+    this.companion = options.companion ?? new NoopCompanionService(options.store.homeDir);
+    this.rateLimiter = options.rateLimiter ?? new OutboundRateLimiter();
+    this.maxLogEntries = options.maxLogEntries ?? 500;
+    this.onLogSink = options.onLogSink;
+  }
+
+  log(entry: Omit<LogEntry, 'ts'>): void {
+    const full: LogEntry = { ts: new Date().toISOString(), ...entry };
+    this.logs.push(full);
+    if (this.logs.length > this.maxLogEntries) {
+      this.logs.splice(0, this.logs.length - this.maxLogEntries);
+    }
+    this.onLogSink?.(full);
+  }
+
+  getLogs(options: { limit?: number; accountId?: string } = {}): LogEntry[] {
+    const limit = Math.max(1, Math.min(500, options.limit ?? 100));
+    const filtered = options.accountId
+      ? this.logs.filter((l) => l.accountId === options.accountId)
+      : this.logs;
+    return filtered.slice(-limit);
+  }
+
+  async startAllEnabled(): Promise<void> {
+    const accounts = this.store.listAccounts().filter((a) => a.enabled);
+    for (const acc of accounts) {
+      try {
+        await this.startAccount(acc.id);
+      } catch (err) {
+        this.log({
+          level: 'error',
+          accountId: acc.id,
+          scope: 'account-manager',
+          message: `Failed to start account ${acc.label}: ${(err as Error).message}`,
+        });
+      }
+    }
+  }
+
+  async startAccount(accountId: string): Promise<AccountRuntimeStatus> {
+    if (this.managed.has(accountId)) {
+      return this.getAccountStatus(accountId)!;
+    }
+
+    const account = this.store.getAccount(accountId);
+    if (!account) {
+      throw new Error(`Account not found: ${accountId}`);
+    }
+    const secrets = this.store.readSecrets(accountId);
+    if (!secrets?.accountKey?.trim()) {
+      throw new Error(`Account ${account.label} is missing account_key; configure credentials first`);
+    }
+    const preset = this.store.getPreset(account.presetId);
+    if (!preset) {
+      throw new Error(`Agent preset not found: ${account.presetId}`);
+    }
+
+    const globalCfg = this.store.getGlobalConfig();
+    const accPaths = getAccountPaths(this.store.homeDir, accountId);
+
+    const transport = this.transportFactory({
+      account,
+      accountKey: secrets.accountKey,
+      cursorsFile: accPaths.syncCursorsFile,
+      backlogThresholdMs: globalCfg.backlogThresholdMs,
+    });
+
+    const runtime = this.runtimeFactory({
+      account,
+      preset,
+      llmApiKey: secrets.llmApiKey,
+      onLog: (entry) => this.log({ ...entry, accountId }),
+    });
+
+    const coordinator = new ConversationCoordinator({
+      accountId,
+      homeDir: this.store.homeDir,
+      workspaceRoot: globalCfg.workspaceRoot,
+      transport,
+      runtime,
+      companion: this.companion,
+      rateLimiter: this.rateLimiter,
+      groupPolicy: account.groupPolicy,
+      ownAccountIds: this.ownPlatformAccountIds,
+      debounceMs: account.debounceMs ?? globalCfg.debounceMs,
+      chunkPauseMs: account.chunkPauseMs ?? globalCfg.chunkPauseMs,
+      onLog: (entry) => this.log(entry),
+      onTurnError: (_convKey, err) => {
+        const entry = this.managed.get(accountId);
+        if (entry) {
+          entry.lastError = err.message;
+          entry.lastErrorAt = new Date().toISOString();
+        }
+      },
+    });
+
+    const record: ManagedAccount = {
+      account,
+      transport,
+      runtime,
+      coordinator,
+      syncState: 'CONNECTING',
+      lastError: null,
+      lastErrorAt: null,
+      startedAt: new Date().toISOString(),
+    };
+    this.managed.set(accountId, record);
+
+    this.log({
+      level: 'info',
+      accountId,
+      scope: 'account-manager',
+      message: `Starting account ${account.label} (preset=${preset.id})`,
+    });
+
+    try {
+      await transport.start({
+        onStateChange: (state, detail) => {
+          record.syncState = state;
+          if (transport.accountId) {
+            this.ownPlatformAccountIds.add(transport.accountId);
+            coordinator.syncIdentity(transport.accountId, transport.displayName ?? account.label);
+          }
+          this.log({
+            level: 'info',
+            accountId,
+            scope: 'transport',
+            message: `State transition -> ${state}${detail ? ` (${detail})` : ''}`,
+          });
+        },
+        onMessage: (msg) => {
+          void coordinator.handleInboundMessage(msg);
+        },
+        onRateLimited: (retryAfterMs) => {
+          this.rateLimiter.freezeLowPriority(accountId, Math.max(retryAfterMs, 5 * 60 * 1000));
+          record.lastError = `HTTP 429 rate limited; backing off ${retryAfterMs}ms`;
+          record.lastErrorAt = new Date().toISOString();
+          this.log({
+            level: 'warn',
+            accountId,
+            scope: 'transport',
+            message: record.lastError,
+          });
+        },
+        onError: (err) => {
+          record.lastError = err.message;
+          record.lastErrorAt = new Date().toISOString();
+          this.log({
+            level: 'error',
+            accountId,
+            scope: 'transport',
+            message: err.message,
+          });
+        },
+      });
+
+      if (transport.accountId) {
+        this.ownPlatformAccountIds.add(transport.accountId);
+        coordinator.syncIdentity(transport.accountId, transport.displayName ?? account.label);
+      }
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      record.syncState = 'DISCONNECTED';
+      record.lastError = error.message;
+      record.lastErrorAt = new Date().toISOString();
+      this.managed.delete(accountId);
+      coordinator.stop();
+      await runtime.shutdown().catch(() => {});
+      await transport.stop().catch(() => {});
+      throw error;
+    }
+
+    return this.getAccountStatus(accountId)!;
+  }
+
+  async stopAccount(accountId: string): Promise<void> {
+    const entry = this.managed.get(accountId);
+    if (!entry) return;
+    this.managed.delete(accountId);
+    entry.coordinator.stop();
+    await entry.runtime.shutdown().catch(() => {});
+    await entry.transport.stop().catch(() => {});
+    this.log({
+      level: 'info',
+      accountId,
+      scope: 'account-manager',
+      message: `Account ${entry.account.label} stopped`,
+    });
+  }
+
+  isAccountLive(accountId: string): boolean {
+    return this.managed.get(accountId)?.syncState === 'LIVE';
+  }
+
+  async triggerProactiveTurn(
+    accountId: string,
+    params: { convKey: `${'dm' | 'room'}:${string}`; priority: 'P0' | 'P1' | 'P2'; promptHint: string },
+  ): Promise<{ sentCount: number; skippedBusy: boolean }> {
+    const entry = this.managed.get(accountId);
+    if (!entry || entry.syncState !== 'LIVE') {
+      return { sentCount: 0, skippedBusy: true };
+    }
+    return entry.coordinator.triggerProactiveTurn(params);
+  }
+
+  /**
+   * Tears down cached runtime sessions for tracked conversations so the next turn reloads
+   * context (e.g. AGENTS.md) after a persona switch or active persona content edit.
+   */
+  async resetConversations(accountId: string, conversationKeys?: ConversationKey[]): Promise<number> {
+    const entry = this.managed.get(accountId);
+    if (!entry) return 0;
+    const targets =
+      conversationKeys ?? this.getConversations(accountId).map((conv) => conv.conversationKey);
+    let resetCount = 0;
+    for (const convKey of targets) {
+      try {
+        await entry.runtime.resetConversation(accountId, convKey);
+        resetCount += 1;
+      } catch (err) {
+        this.log({
+          level: 'warn',
+          accountId,
+          scope: 'account-manager',
+          message: `Failed to reset runtime session for ${convKey}: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+    }
+    if (resetCount > 0) {
+      this.log({
+        level: 'info',
+        accountId,
+        scope: 'account-manager',
+        message: `Reset ${resetCount} runtime session(s) after persona change`,
+      });
+    }
+    return resetCount;
+  }
+
+  /**
+   * Proactively greets known conversations after an active persona switch so the new persona
+   * announces itself immediately. Runs outside the periodic ProactiveEngine gates (quiet hours /
+   * idle thresholds) while still using the coordinator proactive turn + outbound rate limiter.
+   */
+  async announcePersonaSwitch(
+    accountId: string,
+    params: PersonaSwitchAnnouncementParams,
+  ): Promise<PersonaSwitchAnnouncementResult> {
+    const summary: PersonaSwitchAnnouncementResult = {
+      attempted: 0,
+      sent: 0,
+      skippedBusy: 0,
+      failed: 0,
+    };
+    const entry = this.managed.get(accountId);
+    if (!entry || entry.syncState !== 'LIVE') {
+      return summary;
+    }
+
+    const includeRooms = Boolean(params.includeRooms);
+    const seen = new Set<ConversationKey>();
+    const targets: ConversationKey[] = [];
+    for (const conv of this.getConversations(accountId)) {
+      if (seen.has(conv.conversationKey)) continue;
+      if (conv.conversationType === 'room' && !includeRooms) continue;
+      seen.add(conv.conversationKey);
+      targets.push(conv.conversationKey);
+    }
+    summary.attempted = targets.length;
+    if (targets.length === 0) {
+      return summary;
+    }
+
+    const promptHint = buildPersonaSwitchPromptHint(params);
+    this.log({
+      level: 'info',
+      accountId,
+      scope: 'persona',
+      message: `Persona switched (${params.previousPersonaId} -> ${params.newPersonaId}); greeting ${targets.length} conversation(s)`,
+    });
+
+    for (const convKey of targets) {
+      try {
+        const res = await entry.coordinator.triggerProactiveTurn({
+          convKey,
+          priority: 'P1',
+          promptHint,
+        });
+        if (res.skippedBusy) {
+          summary.skippedBusy += 1;
+        } else if (res.sentCount > 0) {
+          summary.sent += 1;
+        }
+      } catch (err) {
+        summary.failed += 1;
+        this.log({
+          level: 'warn',
+          accountId,
+          scope: 'persona',
+          message: `Persona switch proactive turn failed (${convKey}): ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+    }
+    if (summary.failed > 0) {
+      this.log({
+        level: 'warn',
+        accountId,
+        scope: 'persona',
+        message: `Persona switch greeting finished with ${summary.failed} failure(s)`,
+      });
+    }
+    return summary;
+  }
+
+  async stopAll(): Promise<void> {
+    const ids = [...this.managed.keys()];
+    await Promise.all(ids.map((id) => this.stopAccount(id)));
+  }
+
+  getAccountStatus(accountId: string): AccountRuntimeStatus | null {
+    const acc = this.store.getAccount(accountId);
+    if (!acc) return null;
+    const running = this.managed.get(accountId);
+    return {
+      id: acc.id,
+      label: acc.label,
+      presetId: acc.presetId,
+      running: Boolean(running),
+      syncState: running ? running.syncState : 'DISCONNECTED',
+      platformAccountId: running?.transport.accountId ?? null,
+      displayName: running?.transport.displayName ?? null,
+      lastError: running?.lastError ?? null,
+      lastErrorAt: running?.lastErrorAt ?? null,
+      startedAt: running?.startedAt ?? null,
+      stats: running ? running.coordinator.getStats() : null,
+    };
+  }
+
+  getConversations(accountId: string): AccountConversationSummary[] {
+    const running = this.managed.get(accountId);
+    const cursors: SyncCursorMap = running
+      ? running.transport.getCursors()
+      : readJsonSafe<SyncCursorMap>(getAccountPaths(this.store.homeDir, accountId).syncCursorsFile, {});
+
+    const byKey = new Map<string, AccountConversationSummary>();
+
+    for (const [key, cursor] of Object.entries(cursors)) {
+      const convKey = key as ConversationKey;
+      byKey.set(convKey, {
+        conversationKey: convKey,
+        conversationType: cursor.conversationType,
+        conversationRef: cursor.conversationRef,
+        unreadCount: cursor.unreadCount ?? 0,
+        pendingCount: 0,
+        latestSeq: cursor.latestSeq ?? '0',
+        lastReadSeq: cursor.lastReadSeq ?? '0',
+        lastActivityAt: cursor.lastSnapshotAt ?? null,
+        isBacklog: Boolean(cursor.historyExhaustedTargetSeq),
+        inFlight: false,
+        acpSessionId: running?.runtime.getSessionId?.(accountId, convKey) ?? null,
+      });
+    }
+
+    if (running) {
+      for (const info of running.coordinator.getConversationStates()) {
+        const existing = byKey.get(info.conversationKey);
+        const [type, ...rest] = info.conversationKey.split(':');
+        const convType: ConversationType = type === 'room' ? 'room' : 'dm';
+        const convRef = rest.join(':');
+        byKey.set(info.conversationKey, {
+          conversationKey: info.conversationKey,
+          conversationType: existing?.conversationType ?? convType,
+          conversationRef: existing?.conversationRef ?? convRef,
+          unreadCount: existing?.unreadCount ?? info.pendingCount,
+          pendingCount: info.pendingCount,
+          latestSeq: existing?.latestSeq ?? '0',
+          lastReadSeq: existing?.lastReadSeq ?? '0',
+          lastActivityAt: info.lastActivityAt ?? existing?.lastActivityAt ?? null,
+          isBacklog: info.hasBacklog || Boolean(existing?.isBacklog),
+          inFlight: info.inFlight,
+          acpSessionId: info.acpSessionId ?? existing?.acpSessionId ?? null,
+        });
+      }
+    }
+
+    return [...byKey.values()].sort((a, b) =>
+      (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? ''),
+    );
+  }
+
+  listStatuses(): Array<AccountPublicView & { runtime: AccountRuntimeStatus }> {
+    return this.store.listAccountPublicViews().map((view) => ({
+      ...view,
+      runtime: this.getAccountStatus(view.id)!,
+    }));
+  }
+}

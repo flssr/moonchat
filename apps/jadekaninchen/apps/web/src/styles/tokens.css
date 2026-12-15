@@ -1,0 +1,301 @@
+/* ── Bundled JetBrains Mono (offline woff2 variable font, latin + latin-ext) ── */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-ext-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Optical CJK fallback scaled to harmonize with JetBrains Mono's tall x-height. */
+@font-face {
+  font-family: 'JK CJK';
+  font-style: normal;
+  font-weight: 100 540;
+  src:
+    local('PingFang SC'),
+    local('Hiragino Sans GB'),
+    local('Hiragino Kaku Gothic ProN'),
+    local('HarmonyOS Sans SC'),
+    local('MiSans'),
+    local('Noto Sans CJK SC'),
+    local('Noto Sans CJK JP'),
+    local('Source Han Sans SC'),
+    local('Yu Gothic UI'),
+    local('Meiryo'),
+    local('Microsoft YaHei UI'),
+    local('Microsoft YaHei');
+  size-adjust: 95%;
+}
+
+@font-face {
+  font-family: 'JK CJK';
+  font-style: normal;
+  font-weight: 550 800;
+  src:
+    local('PingFang SC Semibold'),
+    local('PingFang SC Medium'),
+    local('Hiragino Kaku Gothic ProN W6'),
+    local('HarmonyOS Sans SC Medium'),
+    local('MiSans Semibold'),
+    local('Noto Sans CJK SC Medium'),
+    local('Noto Sans CJK JP Medium'),
+    local('Yu Gothic UI Bold'),
+    local('Meiryo Bold'),
+    local('Microsoft YaHei UI Bold'),
+    local('Microsoft YaHei Bold');
+  size-adjust: 95%;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* ── 1. Color tokens (light: warm stone neutrals + ink primary + restrained jade accent) ── */
+  --bg-base: #f7f7f5;         /* App canvas / recessed form wells */
+  --bg-rail: #f1f1ee;         /* Sidebar rail, one subtle step darker than main */
+  --bg-surface: #ffffff;      /* Main panels / cards / topbar / drawers */
+  --bg-subtle: #eeeeea;       /* Subtle tags / segmented tracks / table headers */
+  --bg-hover: #e6e6e1;        /* List row hover / secondary control hover */
+  --bg-active: #deded8;       /* Pressed / active state */
+  --bg-control: #ffffff;      /* Secondary button and select surface */
+  --bg-elevated: #ffffff;     /* Popover / CommandPalette / Toast */
+  --bg-code: #141618;         /* Expanded raw log blocks and code snippets */
+  --bg-code-hover: rgba(255, 255, 255, 0.1);
+  --bg-backdrop: rgba(15, 16, 18, 0.16);
+
+  --border-l1: rgba(20, 21, 23, 0.08);   /* 1px hairline panel dividers and card edges */
+  --border-l2: rgba(20, 21, 23, 0.145);  /* Control borders and secondary button outlines */
+  --border-strong: rgba(20, 21, 23, 0.25);
+  --border-code: rgba(255, 255, 255, 0.16);
+
+  --text-primary: #161719;
+  --text-secondary: #53565b;
+  --text-tertiary: #70747a;
+  --text-inverse: #fafaf9;
+  --text-code: #e4e6e9;
+
+  /* Primary action: architectural ink black */
+  --primary-bg: #18191b;
+  --primary-hover: #2c2e32;
+  --primary-text: #fafaf9;
+  --switch-knob: #ffffff;
+  --switch-knob-on: #ffffff;
+
+  /* Brand mark */
+  --logo-bg: #18191b;
+  --logo-fg: #e9f2ee;
+  --logo-border: rgba(20, 21, 23, 0.18);
+
+  /* Single restrained accent: mineral jade (focus rings, active indicators, progress) */
+  --accent: #1f6b58;
+  --accent-hover: #175747;
+  --accent-soft: rgba(31, 107, 88, 0.085);
+  --accent-border: rgba(31, 107, 88, 0.28);
+
+  /* Semantic state palette (low-saturation mineral tones) */
+  --state-live: #1d6f50;
+  --state-live-bg: rgba(29, 111, 80, 0.085);
+  --state-live-border: rgba(29, 111, 80, 0.24);
+
+  --state-syncing: #9a5b14;
+  --state-syncing-bg: rgba(154, 91, 20, 0.09);
+  --state-syncing-border: rgba(154, 91, 20, 0.25);
+
+  --state-ready: #2d5a82;
+  --state-ready-bg: rgba(45, 90, 130, 0.085);
+  --state-ready-border: rgba(45, 90, 130, 0.24);
+
+  --state-connecting: #5c5396;
+  --state-connecting-bg: rgba(92, 83, 150, 0.085);
+  --state-connecting-border: rgba(92, 83, 150, 0.24);
+
+  --state-err: #b83737;
+  --state-err-bg: rgba(184, 55, 55, 0.08);
+  --state-err-border: rgba(184, 55, 55, 0.25);
+
+  --scrollbar-thumb: rgba(20, 21, 23, 0.16);
+  --scrollbar-thumb-hover: rgba(20, 21, 23, 0.28);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2353565b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  /* ── 2. Spacing scale (4px base) ── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* ── 3. Typography (JetBrains Mono + optical CJK fallback) ── */
+  --font-sans: 'JetBrains Mono', 'JK CJK', 'PingFang SC', 'Hiragino Sans GB',
+    'Hiragino Kaku Gothic ProN', 'HarmonyOS Sans SC', 'Noto Sans CJK SC', 'Noto Sans CJK JP',
+    'Yu Gothic UI', 'Meiryo', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    ui-monospace, monospace;
+  --font-mono: 'JetBrains Mono', 'JK CJK', 'PingFang SC', 'Yu Gothic UI', 'Microsoft YaHei UI',
+    'Microsoft YaHei', ui-monospace, monospace;
+
+  --text-xs: 11px;            /* Metadata, shortcut hints, timestamps */
+  --text-sm: 12px;            /* Secondary copy, field labels, log lines */
+  --text-base: 12.5px;        /* Body text, input values, primary list rows */
+  --text-md: 14px;            /* Section headings, conversation header key */
+  --text-lg: 18px;            /* View titles, wizard step headings */
+  --text-xl: 24px;            /* Empty-state titles, overview stat figures */
+
+  --lh-tight: 1.32;
+  --lh-base: 1.56;
+  --lh-relaxed: 1.68;
+  --lh-editor: 1.72;
+
+  /* ── 4. Layout shell and control dimensions ── */
+  --topbar-h: 48px;
+  --banner-h: 32px;
+  --rail-w: 232px;
+  --rail-w-compact: 56px;
+  --main-max-w: 860px;
+  --form-max-w: 640px;
+  --drawer-w-sm: 320px;
+  --drawer-w-md: 420px;
+  --cmd-w: 560px;
+  --popover-w: 280px;
+  --toast-w: 360px;
+  --control-h: 30px;
+  --tab-bar-h: 36px;
+  --sticky-bar-h: 56px;
+  --row-h-log: 28px;
+  --row-h-sm: 32px;
+  --row-h-md: 40px;
+  --row-h-conv: 52px;
+  --row-h-preset: 56px;
+
+  /* ── 5. Border radii (crisp geometric edges) ── */
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 9px;
+  --radius-pill: 999px;
+
+  /* ── 6. Shadows (flat cards; subtle elevation for overlays and light controls) ── */
+  --shadow-none: none;
+  --shadow-control: 0 1px 1px rgba(15, 16, 18, 0.04);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-popover: 0 8px 24px rgba(15, 16, 18, 0.1), 0 1px 3px rgba(15, 16, 18, 0.06);
+  --shadow-drawer: -12px 0 32px rgba(15, 16, 18, 0.09);
+  --shadow-drawer-bottom: 0 -10px 28px rgba(15, 16, 18, 0.09);
+  --shadow-command: 0 20px 56px rgba(15, 16, 18, 0.18), 0 2px 8px rgba(15, 16, 18, 0.06);
+  --shadow-toast: 0 10px 28px rgba(15, 16, 18, 0.12);
+
+  /* ── 7. Layer z-index scale ── */
+  --z-topbar: 10;
+  --z-sticky: 20;
+  --z-batch: 25;
+  --z-drawer-backdrop: 40;
+  --z-drawer: 50;
+  --z-popover: 60;
+  --z-command: 70;
+  --z-toast: 80;
+
+  /* ── 8. Motion durations ── */
+  --dur-fast: 110ms;
+  --dur-drawer: 140ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* ── 9. Focus ring ── */
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* ── Dark: neutral obsidian / graphite grays without blue tint ── */
+    --bg-base: #0c0d0e;
+    --bg-rail: #101113;
+    --bg-surface: #141618;
+    --bg-subtle: #1b1d20;
+    --bg-hover: #222529;
+    --bg-active: #2a2e33;
+    --bg-control: #17191c;
+    --bg-elevated: #181a1d;
+    --bg-code: #08090a;
+    --bg-code-hover: rgba(255, 255, 255, 0.09);
+    --bg-backdrop: rgba(0, 0, 0, 0.44);
+
+    --border-l1: rgba(255, 255, 255, 0.075);
+    --border-l2: rgba(255, 255, 255, 0.135);
+    --border-strong: rgba(255, 255, 255, 0.24);
+    --border-code: rgba(255, 255, 255, 0.14);
+
+    --text-primary: #eceeed;
+    --text-secondary: #989ea6;
+    --text-tertiary: #798089;
+    --text-inverse: #0e0f11;
+    --text-code: #e4e6e9;
+
+    --primary-bg: #eceeed;
+    --primary-hover: #ffffff;
+    --primary-text: #0e0f11;
+    --switch-knob: #d0d4d9;
+    --switch-knob-on: #0c0d0e;
+
+    --logo-bg: #1e2124;
+    --logo-fg: #75c6ac;
+    --logo-border: rgba(255, 255, 255, 0.12);
+
+    --accent: #63b89e;
+    --accent-hover: #77c7ae;
+    --accent-soft: rgba(99, 184, 158, 0.12);
+    --accent-border: rgba(99, 184, 158, 0.3);
+
+    --state-live: #62c29b;
+    --state-live-bg: rgba(98, 194, 155, 0.11);
+    --state-live-border: rgba(98, 194, 155, 0.26);
+
+    --state-syncing: #d9ac59;
+    --state-syncing-bg: rgba(217, 172, 89, 0.12);
+    --state-syncing-border: rgba(217, 172, 89, 0.28);
+
+    --state-ready: #73a7d1;
+    --state-ready-bg: rgba(115, 167, 209, 0.11);
+    --state-ready-border: rgba(115, 167, 209, 0.26);
+
+    --state-connecting: #9b93d4;
+    --state-connecting-bg: rgba(155, 147, 212, 0.11);
+    --state-connecting-border: rgba(155, 147, 212, 0.26);
+
+    --state-err: #e07272;
+    --state-err-bg: rgba(224, 114, 114, 0.12);
+    --state-err-border: rgba(224, 114, 114, 0.28);
+
+    --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23989ea6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+    --shadow-control: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+    --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    --shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.54);
+    --shadow-drawer-bottom: 0 -10px 32px rgba(0, 0, 0, 0.54);
+    --shadow-command: 0 24px 64px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.52);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-drawer: 0ms;
+  }
+}
