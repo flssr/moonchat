@@ -38,6 +38,8 @@ Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用，内置完整�
 
 > 安全提示：为防止宿主环境变量中的第三方密钥泄漏，ACP 子进程采用环境变量白名单，对应 CLI 所需的变量名需在预设的 `passEnv` 或 `env` 中显式声明。
 
+ACP 预设可在预设编辑器填写可选的「ACP 模型」：留空时使用 Agent 自身默认模型；填写模型 ID 后，Jadekaninchen 会在 `session/new` 之后通过 ACP `session/set_config_option`（`configId: "model"`）选择该模型，若 Agent 返回可选模型列表但不包含该模型、拒绝选择或不支持该方法，会给出明确错误。
+
 ## 3. 数据目录与崩溃诊断（`$JADEKANINCHEN_HOME`）
 
 默认根目录：

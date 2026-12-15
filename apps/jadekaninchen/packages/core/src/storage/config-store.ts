@@ -124,15 +124,25 @@ export class ConfigStore {
   upsertPreset(preset: AgentPresetConfig): AgentPresetConfig {
     if (!preset.id?.trim()) throw new Error('Preset id is required');
     if (!preset.name?.trim()) throw new Error('Preset name is required');
+    let normalized = preset;
+    if (preset.type === 'acp' && preset.model !== undefined) {
+      if (typeof preset.model !== 'string') {
+        throw new Error('ACP preset model must be a string');
+      }
+      const model = preset.model.trim();
+      if (!model) throw new Error('ACP preset model must not be empty');
+      if (/\s/.test(model)) throw new Error('ACP preset model must not contain whitespace');
+      normalized = { ...preset, model };
+    }
     const presets = this.listPresets();
-    const idx = presets.findIndex((p) => p.id === preset.id);
+    const idx = presets.findIndex((p) => p.id === normalized.id);
     if (idx >= 0) {
-      presets[idx] = preset;
+      presets[idx] = normalized;
     } else {
-      presets.push(preset);
+      presets.push(normalized);
     }
     writeJsonAtomic(this.paths.presetsFile, presets);
-    return preset;
+    return normalized;
   }
 
   deletePreset(id: string): boolean {

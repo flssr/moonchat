@@ -263,6 +263,9 @@ export const JA_DICT: LocaleDict = {
   presetCommandPlaceholder: 'opencode または gemini',
   presetArgs: 'コマンド引数（スペース区切り）',
   presetArgsPlaceholder: 'acp または --experimental-acp',
+  presetAcpModel: 'ACP モデル（任意）',
+  presetAcpModelHint:
+    '空欄ならエージェントの既定モデルを使用します。指定すると session/new 後に session/set_config_option で選択します。',
   presetCwd: '作業ディレクトリ（任意）',
   presetCwdHint: '空欄にすると会話ごとの隔離ワークスペース（workspaces/<conv>）を使用します。',
   presetPassEnv: '透過するホスト環境変数（passEnv・カンマまたは改行区切り）',

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PRESETS, type AcpPresetConfig, type TurnContext } from '@jadekaninchen/core';
 import {
   AcpAgentAdapter,
+  extractAcpModelConfigOption,
   isAllowedMcpToolPermission,
   McpTurnBridge,
   sanitizeChildEnv,
@@ -43,6 +44,24 @@ function makeContext(text = '你好呀'): TurnContext {
     recentRawLines: [],
     isProactive: false,
   };
+}
+
+async function silentTurn(adapter: AcpAgentAdapter, workspaceDir: string) {
+  return adapter.runTurn({
+    accountId: 'acc1',
+    conversationKey: 'dm:200',
+    workspaceDir,
+    context: makeContext('model selection test'),
+    tools: {
+      getUnread: async () => ({
+        conversationKey: 'dm:200',
+        conversationType: 'dm',
+        conversationRef: '200',
+        messages: [],
+      }),
+      sendMessage: async () => ({ sentCount: 0, messageIds: [] }),
+    },
+  });
 }
 
 function isProcessAlive(pid: number): boolean {
@@ -365,6 +384,215 @@ describe('L4 ACP Runtime Security Guardrails', () => {
     assert.equal(bareEnv.PRESET_CUSTOM_FLAG, '1');
     assert.equal(bareEnv.GEMINI_API_KEY, undefined);
     assert.equal(bareEnv.OPENAI_API_KEY, undefined);
+  });
+
+  it('selects the optional ACP preset model via session/set_config_option after session/new', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-acp-model-'));
+    const auditFile = path.join(tmpDir, 'audit.json');
+    const adapter = new AcpAgentAdapter({
+      preset: {
+        id: 'mock-acp-model',
+        name: 'Mock ACP Model',
+        type: 'acp',
+        command: process.execPath,
+        args: [MOCK_AGENT_PATH],
+        model: '  mock/allowed  ',
+        env: { MOCK_ACP_MODE: 'silent', MOCK_ACP_AUDIT_FILE: auditFile },
+        idleTimeoutMs: 10_000,
+        totalTimeoutMs: 20_000,
+      },
+    });
+
+    try {
+      const result = await silentTurn(adapter, path.join(tmpDir, 'ws'));
+      assert.equal(result.silent, true);
+      const audit = JSON.parse(fs.readFileSync(auditFile, 'utf8')) as Record<string, unknown>;
+      assert.deepEqual(audit.configOptionCalls, [
+        { sessionId: 'mock-session-1', configId: 'model', value: 'mock/allowed' },
+      ]);
+      assert.equal(audit.selectedModel, 'mock/allowed');
+      const order = (audit.methodOrder as string[]).filter((method) => method.startsWith('session/'));
+      assert.deepEqual(order, ['session/new', 'session/set_config_option', 'session/prompt']);
+    } finally {
+      await adapter.shutdown();
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 });
+    }
+  });
+
+  it('rejects an ACP model not offered by the agent, with available options, before prompting', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-acp-model-missing-'));
+    const auditFile = path.join(tmpDir, 'audit.json');
+    const adapter = new AcpAgentAdapter({
+      preset: {
+        id: 'mock-acp-model-missing',
+        name: 'Mock ACP Missing Model',
+        type: 'acp',
+        command: process.execPath,
+        args: [MOCK_AGENT_PATH],
+        model: 'mock/forbidden',
+        env: { MOCK_ACP_MODE: 'silent', MOCK_ACP_AUDIT_FILE: auditFile },
+        idleTimeoutMs: 10_000,
+        totalTimeoutMs: 20_000,
+      },
+    });
+
+    try {
+      await assert.rejects(
+        () => silentTurn(adapter, path.join(tmpDir, 'ws')),
+        /ACP agent does not offer model "mock\/forbidden".*mock\/default, mock\/allowed/,
+      );
+      const audit = JSON.parse(fs.readFileSync(auditFile, 'utf8')) as Record<string, unknown>;
+      assert.deepEqual(audit.configOptionCalls, []);
+      assert.equal((audit.methodOrder as string[]).includes('session/prompt'), false);
+    } finally {
+      await adapter.shutdown();
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 });
+    }
+  });
+
+  it('surfaces the agent JSON-RPC rejection when session/set_config_option refuses a model', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-acp-model-reject-'));
+    const auditFile = path.join(tmpDir, 'audit.json');
+    const adapter = new AcpAgentAdapter({
+      preset: {
+        id: 'mock-acp-model-reject',
+        name: 'Mock ACP Reject Model',
+        type: 'acp',
+        command: process.execPath,
+        args: [MOCK_AGENT_PATH],
+        model: 'mock/unknown',
+        env: {
+          MOCK_ACP_MODE: 'silent',
+          MOCK_ACP_MODEL_MODE: 'reject',
+          MOCK_ACP_AUDIT_FILE: auditFile,
+        },
+        idleTimeoutMs: 10_000,
+        totalTimeoutMs: 20_000,
+      },
+    });
+
+    try {
+      await assert.rejects(
+        () => silentTurn(adapter, path.join(tmpDir, 'ws')),
+        /ACP agent rejected model "mock\/unknown".*-32602.*model not found: mock\/unknown/,
+      );
+      const audit = JSON.parse(fs.readFileSync(auditFile, 'utf8')) as Record<string, unknown>;
+      assert.deepEqual(audit.configOptionCalls, [
+        { sessionId: 'mock-session-1', configId: 'model', value: 'mock/unknown' },
+      ]);
+      assert.equal((audit.methodOrder as string[]).includes('session/prompt'), false);
+    } finally {
+      await adapter.shutdown();
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 });
+    }
+  });
+
+  it('reports unsupported model selection clearly when the agent lacks session/set_config_option', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-acp-model-unsupported-'));
+    const auditFile = path.join(tmpDir, 'audit.json');
+    const adapter = new AcpAgentAdapter({
+      preset: {
+        id: 'mock-acp-model-unsupported',
+        name: 'Mock ACP Unsupported Model',
+        type: 'acp',
+        command: process.execPath,
+        args: [MOCK_AGENT_PATH],
+        model: 'mock/allowed',
+        env: {
+          MOCK_ACP_MODE: 'silent',
+          MOCK_ACP_MODEL_MODE: 'unsupported',
+          MOCK_ACP_AUDIT_FILE: auditFile,
+        },
+        idleTimeoutMs: 10_000,
+        totalTimeoutMs: 20_000,
+      },
+    });
+
+    try {
+      await assert.rejects(
+        () => silentTurn(adapter, path.join(tmpDir, 'ws')),
+        /ACP agent does not support selecting model "mock\/allowed" via session\/set_config_option/,
+      );
+      const audit = JSON.parse(fs.readFileSync(auditFile, 'utf8')) as Record<string, unknown>;
+      assert.deepEqual(audit.configOptionCalls, [
+        { sessionId: 'mock-session-1', configId: 'model', value: 'mock/allowed' },
+      ]);
+    } finally {
+      await adapter.shutdown();
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 });
+    }
+  });
+
+  it('handles empty selectable model options and skips selection when model is blank', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jk-acp-model-empty-'));
+    const emptyAuditFile = path.join(tmpDir, 'audit-empty.json');
+    const emptyAdapter = new AcpAgentAdapter({
+      preset: {
+        id: 'mock-acp-model-empty',
+        name: 'Mock ACP Empty Model Options',
+        type: 'acp',
+        command: process.execPath,
+        args: [MOCK_AGENT_PATH],
+        model: 'mock/allowed',
+        env: {
+          MOCK_ACP_MODE: 'silent',
+          MOCK_ACP_MODEL_MODE: 'empty',
+          MOCK_ACP_AUDIT_FILE: emptyAuditFile,
+        },
+        idleTimeoutMs: 10_000,
+        totalTimeoutMs: 20_000,
+      },
+    });
+    const blankAuditFile = path.join(tmpDir, 'audit-blank.json');
+    const blankAdapter = new AcpAgentAdapter({
+      preset: {
+        id: 'mock-acp-model-blank',
+        name: 'Mock ACP Blank Model',
+        type: 'acp',
+        command: process.execPath,
+        args: [MOCK_AGENT_PATH],
+        model: '   ',
+        env: { MOCK_ACP_MODE: 'silent', MOCK_ACP_AUDIT_FILE: blankAuditFile },
+        idleTimeoutMs: 10_000,
+        totalTimeoutMs: 20_000,
+      },
+    });
+
+    try {
+      const emptyResult = await silentTurn(emptyAdapter, path.join(tmpDir, 'ws-empty'));
+      assert.equal(emptyResult.silent, true);
+      const emptyAudit = JSON.parse(fs.readFileSync(emptyAuditFile, 'utf8')) as Record<string, unknown>;
+      assert.deepEqual(emptyAudit.configOptionCalls, [
+        { sessionId: 'mock-session-1', configId: 'model', value: 'mock/allowed' },
+      ]);
+      assert.equal(emptyAudit.selectedModel, 'mock/allowed');
+
+      const blankResult = await silentTurn(blankAdapter, path.join(tmpDir, 'ws-blank'));
+      assert.equal(blankResult.silent, true);
+      const blankAudit = JSON.parse(fs.readFileSync(blankAuditFile, 'utf8')) as Record<string, unknown>;
+      assert.deepEqual(blankAudit.configOptionCalls, []);
+      assert.equal(blankAudit.selectedModel, null);
+    } finally {
+      await emptyAdapter.shutdown();
+      await blankAdapter.shutdown();
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 });
+    }
+  });
+
+  it('extracts the model config option from ACP configOptions safely', () => {
+    assert.equal(extractAcpModelConfigOption(undefined), null);
+    assert.equal(extractAcpModelConfigOption([]), null);
+    assert.equal(extractAcpModelConfigOption([{ id: 'mode', options: [] }]), null);
+    assert.deepEqual(
+      extractAcpModelConfigOption([
+        { id: 'model', category: 'model', currentValue: 'a/b', options: [{ value: 'a/b' }, { value: 'c/d' }] },
+      ]),
+      { id: 'model', options: ['a/b', 'c/d'], currentValue: 'a/b' },
+    );
+    assert.deepEqual(
+      extractAcpModelConfigOption([{ id: 'custom-model', category: 'model', options: [] }]),
+      { id: 'custom-model', options: [], currentValue: undefined },
+    );
   });
 
   it('B times out cleanly on unresponsive initialize handshake and kills child process without hanging', async () => {

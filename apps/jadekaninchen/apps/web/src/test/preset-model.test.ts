@@ -25,6 +25,7 @@ const ACP: PresetItem = {
   description: 'ACP preset',
   command: 'opencode',
   args: ['acp'],
+  model: 'mock/allowed',
   cwd: '/tmp/work',
   env: { OLLAMA_HOST: 'http://127.0.0.1:11434' },
   passEnv: ['OPENAI_API_KEY', 'GEMINI_API_KEY'],
@@ -110,13 +111,20 @@ test('draft round-trips an ACP preset without a readable secret', () => {
   assert.equal(draft.type, 'acp');
   assert.equal(draft.command, 'opencode');
   assert.equal(draft.args, 'acp');
+  assert.equal(draft.acpModel, 'mock/allowed');
   assert.equal(draft.passEnv, 'OPENAI_API_KEY, GEMINI_API_KEY');
   assert.equal(draft.extraEnv, 'OLLAMA_HOST=http://127.0.0.1:11434');
   assert.deepEqual(draft.apiKey, { replacing: false, value: '' });
   assert.equal(presetDraftDirty(draft, presetToDraft(ACP)), false);
 
+  const blankModel = presetToDraft({ ...ACP, model: undefined } as PresetItem);
+  assert.equal(blankModel.acpModel, '');
+  assert.equal('model' in buildPresetPayload(blankModel), false);
+
   const llmDraft = presetToDraft(LLM);
   assert.equal(llmDraft.type, 'direct-llm');
+  assert.equal(llmDraft.model, 'deepseek-chat');
+  assert.equal(llmDraft.acpModel, '');
   assert.deepEqual(llmDraft.apiKey, { replacing: false, value: '' });
   assert.equal(presetDraftDirty(llmDraft, presetToDraft(LLM)), false);
 });
@@ -162,12 +170,15 @@ test('payload keeps the API key write-only and never mixes ACP / Direct-LLM fiel
   assert.equal(acpPayload.type, 'acp');
   assert.equal('baseUrl' in acpPayload, false);
   assert.deepEqual(acpPayload.args, ['acp']);
+  assert.equal(acpPayload.model, 'mock/allowed');
   assert.deepEqual(acpPayload.passEnv, ['OPENAI_API_KEY', 'GEMINI_API_KEY']);
 
   const llmDraft = presetToDraft(LLM);
   const untouched = buildPresetPayload(llmDraft);
   assert.equal('apiKey' in untouched, false);
   assert.equal('command' in untouched, false);
+  assert.equal('acpModel' in untouched, false);
+  assert.equal(untouched.model, 'deepseek-chat');
 
   llmDraft.apiKey = updateSecretValue(beginSecretReplace(), '  sk-new  ');
   const replaced = buildPresetPayload(llmDraft);
@@ -184,6 +195,11 @@ test('dirty comparison ignores formatting but catches real edits and secret repl
 
   draft.name = 'Renamed';
   assert.equal(presetDraftDirty(draft, baseline), true);
+
+  const modelChanged = presetToDraft(ACP);
+  modelChanged.acpModel = 'other/model';
+  assert.equal(presetDraftDirty(modelChanged, baseline), true);
+  assert.equal(buildPresetPayload(modelChanged).model, 'other/model');
 
   const llm = presetToDraft(LLM);
   llm.apiKey = beginSecretReplace();

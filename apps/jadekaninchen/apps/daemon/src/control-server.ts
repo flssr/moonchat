@@ -524,6 +524,13 @@ export class ControlHttpServer {
         const id = String(body.id ?? '').trim();
         const type = body.type === 'direct-llm' ? 'direct-llm' : 'acp';
         const existing = id ? this.store.getPreset(id) : undefined;
+        let acpModel: string | undefined;
+        if (type === 'acp' && body.model !== undefined && body.model !== null) {
+          if (typeof body.model !== 'string') {
+            throw new Error('ACP preset model must be a string');
+          }
+          acpModel = body.model.trim() || undefined;
+        }
         const preset: AgentPresetConfig =
           type === 'acp'
             ? {
@@ -533,6 +540,7 @@ export class ControlHttpServer {
                 description: typeof body.description === 'string' ? body.description : undefined,
                 command: String(body.command ?? ''),
                 args: Array.isArray(body.args) ? body.args.map(String) : [],
+                model: acpModel,
                 cwd: typeof body.cwd === 'string' && body.cwd.trim() ? body.cwd.trim() : undefined,
                 env:
                   body.env && typeof body.env === 'object'

@@ -12,7 +12,29 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 
 const MODE = process.env.MOCK_ACP_MODE ?? 'normal';
+const MODEL_MODE = process.env.MOCK_ACP_MODEL_MODE ?? 'normal';
 const AUDIT_FILE = process.env.MOCK_ACP_AUDIT_FILE ?? '';
+
+function buildModelConfigOption(): Record<string, unknown> | null {
+  if (MODEL_MODE === 'none' || MODEL_MODE === 'unsupported' || MODEL_MODE === 'reject') {
+    return null;
+  }
+  const options =
+    MODEL_MODE === 'empty'
+      ? []
+      : [
+          { value: 'mock/default', name: 'Mock Default' },
+          { value: 'mock/allowed', name: 'Mock Allowed' },
+        ];
+  return {
+    id: 'model',
+    name: 'Model',
+    category: 'model',
+    type: 'select',
+    currentValue: 'mock/default',
+    options,
+  };
+}
 
 let nextClientReqId = 1000;
 const pendingClientReqs = new Map<number, (msg: Record<string, unknown>) => void>();
@@ -37,6 +59,9 @@ const auditLog: Record<string, unknown> = {
   mcpUnreadResult: null,
   mcpSendResult: null,
   grandchildPid: null,
+  configOptionCalls: [] as Array<{ sessionId: string; configId: string; value: string }>,
+  selectedModel: null as string | null,
+  methodOrder: [] as string[],
 };
 
 function flushAudit(): void {
@@ -142,6 +167,7 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
   const id = msg.id;
   const method = String(msg.method ?? '');
   const params = (msg.params ?? {}) as Record<string, unknown>;
+  (auditLog.methodOrder as string[]).push(method);
 
   if (method === 'initialize') {
     if (MODE === 'handshake-hang') {
@@ -173,10 +199,72 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
       env: Array<{ name: string; value: string }>;
     }>) ?? [];
     mcpServerSpec = servers.find((s) => s.name === 'mondchat') ?? servers[0] ?? null;
+    const modelOption = buildModelConfigOption();
     send({
       jsonrpc: '2.0',
       id,
-      result: { sessionId: 'mock-session-1' },
+      result: {
+        sessionId: 'mock-session-1',
+        ...(modelOption ? { configOptions: [modelOption] } : {}),
+      },
+    });
+    flushAudit();
+    return;
+  }
+
+  if (method === 'session/set_config_option') {
+    const sessionId = String(params.sessionId ?? '');
+    const configId = String(params.configId ?? '');
+    const value = String(params.value ?? '');
+    (auditLog.configOptionCalls as Array<{ sessionId: string; configId: string; value: string }>).push({
+      sessionId,
+      configId,
+      value,
+    });
+    flushAudit();
+
+    if (MODEL_MODE === 'unsupported') {
+      send({
+        jsonrpc: '2.0',
+        id,
+        error: {
+          code: -32601,
+          message: '"Method not found": session/set_config_option',
+          data: { method: 'session/set_config_option' },
+        },
+      });
+      return;
+    }
+    if (configId !== 'model') {
+      send({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32602, message: `Invalid params: unknown config option: ${configId}` },
+      });
+      return;
+    }
+    if (MODEL_MODE === 'reject' || (MODEL_MODE === 'normal' && !['mock/default', 'mock/allowed'].includes(value))) {
+      send({
+        jsonrpc: '2.0',
+        id,
+        error: {
+          code: -32602,
+          message: `Invalid params: model not found: ${value}`,
+          data: { model: value },
+        },
+      });
+      return;
+    }
+
+    auditLog.selectedModel = value;
+    flushAudit();
+    const modelOption = buildModelConfigOption();
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        configOptions: modelOption ? [{ ...modelOption, currentValue: value }] : [],
+      },
     });
     return;
   }

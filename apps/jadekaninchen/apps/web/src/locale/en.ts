@@ -264,6 +264,9 @@ export const EN_DICT = {
   presetCommandPlaceholder: 'opencode or gemini',
   presetArgs: 'Arguments (space separated)',
   presetArgsPlaceholder: 'acp or --experimental-acp',
+  presetAcpModel: 'ACP model (optional)',
+  presetAcpModelHint:
+    'Leave blank to use the agent default; when set, it is selected via session/set_config_option after session/new.',
   presetCwd: 'Working directory (optional)',
   presetCwdHint: 'Leave blank to use isolated per-conversation workspace (workspaces/<conv>).',
   presetPassEnv: 'Allowed host env vars (passEnv, comma or newline separated)',

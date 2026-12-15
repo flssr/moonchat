@@ -300,12 +300,14 @@ async function main(): Promise<void> {
         process.exitCode = 1;
         return;
       }
+      const model = typeof flags.model === 'string' ? flags.model.trim() : '';
       store.upsertPreset({
         id,
         name,
         type: 'acp',
         command,
         args: argsStr ? argsStr.split(/\s+/).filter(Boolean) : [],
+        model: model || undefined,
         idleTimeoutMs: 45_000,
         totalTimeoutMs: 180_000,
       });
@@ -328,7 +330,9 @@ async function main(): Promise<void> {
     const store = new ConfigStore(homeDir);
     for (const p of store.listPresets()) {
       const detail =
-        p.type === 'acp' ? `${p.command} ${p.args.join(' ')}` : `${p.baseUrl} (${p.model})`;
+        p.type === 'acp'
+          ? `${p.command} ${p.args.join(' ')}${p.model ? ` [model=${p.model}]` : ''}`
+          : `${p.baseUrl} (${p.model})`;
       console.log(`- ${p.id} [${p.type}] ${p.name}: ${detail}`);
     }
     return;

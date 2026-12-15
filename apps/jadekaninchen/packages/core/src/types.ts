@@ -291,6 +291,8 @@ export interface AcpPresetConfig {
   description?: string;
   command: string;
   args: string[];
+  /** Optional ACP model id selected via session/set_config_option after session/new; blank uses the agent default. */
+  model?: string;
   /** Optional working directory override for ACP subprocess; defaults to isolated per-conversation workspace. */
   cwd?: string;
   env?: Record<string, string>;

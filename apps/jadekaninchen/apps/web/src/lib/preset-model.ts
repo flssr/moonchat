@@ -23,6 +23,7 @@ export interface PresetDraft {
   // ACP fields
   command: string;
   args: string;
+  acpModel: string;
   cwd: string;
   passEnv: string;
   extraEnv: string;
@@ -45,6 +46,7 @@ export const EMPTY_PRESET_DRAFT: PresetDraft = {
   description: '',
   command: '',
   args: '',
+  acpModel: '',
   cwd: '',
   passEnv: '',
   extraEnv: '',
@@ -71,6 +73,7 @@ export function presetToDraft(preset: PresetItem): PresetDraft {
       description: preset.description ?? '',
       command: preset.command,
       args: (preset.args ?? []).join(' '),
+      acpModel: preset.model ?? '',
       cwd: preset.cwd ?? '',
       passEnv: (preset.passEnv ?? []).join(', '),
       extraEnv: Object.entries(preset.env ?? {})
@@ -238,6 +241,7 @@ export function buildPresetPayload(draft: PresetDraft): Record<string, unknown> 
       ...base,
       command: draft.command.trim(),
       args: parseArgs(draft.args),
+      ...(draft.acpModel.trim() ? { model: draft.acpModel.trim() } : {}),
       cwd: draft.cwd.trim() || undefined,
       passEnv: parsePassEnv(draft.passEnv),
       env: parseEnvLines(draft.extraEnv),
@@ -283,6 +287,7 @@ export function presetDraftDirty(draft: PresetDraft, baseline: PresetDraft): boo
     (draft.type === 'acp' &&
       (text(draft.command) !== text(baseline.command) ||
         !sameStringSet(parseArgs(draft.args), parseArgs(baseline.args)) ||
+        text(draft.acpModel) !== text(baseline.acpModel) ||
         text(draft.cwd) !== text(baseline.cwd) ||
         !sameStringSet(parsePassEnv(draft.passEnv), parsePassEnv(baseline.passEnv)) ||
         !sameEnv(draft.extraEnv, baseline.extraEnv) ||

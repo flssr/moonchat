@@ -198,6 +198,35 @@ interface PendingRpc {
   reject: (error: Error) => void;
 }
 
+interface AcpModelConfigOption {
+  id: string;
+  options: string[];
+  currentValue?: string;
+}
+
+export function extractAcpModelConfigOption(configOptions: unknown): AcpModelConfigOption | null {
+  if (!Array.isArray(configOptions)) return null;
+  const items = configOptions.filter(
+    (item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object',
+  );
+  const option = items.find((item) => item.id === 'model' || item.category === 'model');
+  if (!option) return null;
+  const id = typeof option.id === 'string' && option.id.trim() ? option.id.trim() : 'model';
+  const rawOptions = Array.isArray(option.options) ? option.options : [];
+  const options = rawOptions
+    .map((entry) => {
+      if (!entry || typeof entry !== 'object') return '';
+      const value = (entry as Record<string, unknown>).value;
+      return typeof value === 'string' ? value.trim() : '';
+    })
+    .filter(Boolean);
+  return {
+    id,
+    options,
+    currentValue: typeof option.currentValue === 'string' ? option.currentValue : undefined,
+  };
+}
+
 export interface AcpGuardrailAudit {
   initializeCapabilitiesSent: Record<string, unknown> | null;
   deniedCapabilityCalls: Array<{ method: string; id: unknown }>;
@@ -357,9 +386,58 @@ export class AcpSessionClient {
         throw new Error('ACP session/new response missing sessionId');
       }
       this.sessionId = sid;
+
+      const requestedModel = this.preset.model?.trim();
+      if (requestedModel) {
+        await this.selectModel(sid, newSessionRes, requestedModel, handshakeTimeoutMs);
+      }
     } catch (err) {
       await this.terminate();
       throw err;
+    }
+  }
+
+  private async selectModel(
+    sessionId: string,
+    newSessionRes: Record<string, unknown>,
+    requestedModel: string,
+    timeoutMs: number,
+  ): Promise<void> {
+    const modelOption = extractAcpModelConfigOption(newSessionRes?.configOptions);
+    if (modelOption && modelOption.options.length > 0 && !modelOption.options.includes(requestedModel)) {
+      const preview = modelOption.options.slice(0, 12).join(', ');
+      const suffix =
+        modelOption.options.length > 12 ? `, ... (${modelOption.options.length} total)` : '';
+      throw new Error(
+        `ACP agent does not offer model "${requestedModel}" for preset "${this.preset.name}" (available: ${preview}${suffix})`,
+      );
+    }
+
+    const configId = modelOption?.id || 'model';
+    let response: Record<string, unknown> | undefined;
+    try {
+      response = (await this.request(
+        'session/set_config_option',
+        { sessionId, configId, value: requestedModel },
+        timeoutMs,
+      )) as Record<string, unknown> | undefined;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes('(-32601)') || /method not found/i.test(message)) {
+        throw new Error(
+          `ACP agent does not support selecting model "${requestedModel}" via session/set_config_option: ${message}`,
+        );
+      }
+      throw new Error(
+        `ACP agent rejected model "${requestedModel}" for preset "${this.preset.name}": ${message}`,
+      );
+    }
+
+    const selectedOption = extractAcpModelConfigOption(response?.configOptions);
+    if (selectedOption?.currentValue && selectedOption.currentValue !== requestedModel) {
+      throw new Error(
+        `ACP agent did not apply model "${requestedModel}" for preset "${this.preset.name}" (current model is "${selectedOption.currentValue}")`,
+      );
     }
   }
 

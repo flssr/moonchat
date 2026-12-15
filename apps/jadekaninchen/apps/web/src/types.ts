@@ -77,6 +77,7 @@ export interface AcpPresetItem {
   description?: string;
   command: string;
   args: string[];
+  model?: string;
   cwd?: string;
   env?: Record<string, string>;
   passEnv?: string[];

@@ -261,6 +261,9 @@ export const ZH_DICT: LocaleDict = {
   presetCommandPlaceholder: 'opencode 或 gemini',
   presetArgs: '命令行参数（空格分隔）',
   presetArgsPlaceholder: 'acp 或 --experimental-acp',
+  presetAcpModel: 'ACP 模型（可选）',
+  presetAcpModelHint:
+    '留空使用 Agent 默认模型；填写后会在 session/new 后通过 session/set_config_option 选择该模型。',
   presetCwd: '工作目录（可选）',
   presetCwdHint: '留空默认使用按会话隔离的沙箱目录（workspaces/<conv>）。',
   presetPassEnv: '透传环境变量（passEnv，逗号或换行分隔）',

@@ -64,6 +64,7 @@ export function PresetDrawer({
   const idRef = useRef<HTMLInputElement | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
   const commandRef = useRef<HTMLInputElement | null>(null);
+  const acpModelRef = useRef<HTMLInputElement | null>(null);
   const baseUrlRef = useRef<HTMLInputElement | null>(null);
   const modelRef = useRef<HTMLInputElement | null>(null);
 
@@ -265,6 +266,17 @@ export function PresetDrawer({
                 value={draft.args}
                 placeholder={t('presetArgsPlaceholder')}
                 onChange={(event) => update({ args: event.target.value })}
+              />
+            </Field>
+
+            <Field label={t('presetAcpModel')} wide hint={t('presetAcpModelHint')}>
+              <input
+                ref={acpModelRef}
+                className="jk-input"
+                type="text"
+                value={draft.acpModel}
+                placeholder="provider/model-id"
+                onChange={(event) => update({ acpModel: event.target.value })}
               />
             </Field>
           </>

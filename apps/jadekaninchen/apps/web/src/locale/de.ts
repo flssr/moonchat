@@ -263,6 +263,9 @@ export const DE_DICT: LocaleDict = {
   presetCommandPlaceholder: 'opencode oder gemini',
   presetArgs: 'Argumente (leerzeichengetrennt)',
   presetArgsPlaceholder: 'acp oder --experimental-acp',
+  presetAcpModel: 'ACP-Modell (optional)',
+  presetAcpModelHint:
+    'Leer lassen für das Agent-Standardmodell; gesetzt wird es nach session/new über session/set_config_option ausgewählt.',
   presetCwd: 'Arbeitsverzeichnis (optional)',
   presetCwdHint: 'Leer lassen für das isolierte Gesprächsverzeichnis (workspaces/<conv>).',
   presetPassEnv: 'Freigegebene Host-Umgebungsvariablen (passEnv, Komma oder Zeilenumbruch)',
