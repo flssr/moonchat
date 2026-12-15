@@ -13,6 +13,7 @@ import {
   type CompanionPort,
   type ConversationRuntime,
   type LogEntry,
+  type RuntimeFactory,
   type TransportFactory,
 } from '@jadekaninchen/core';
 import { AcpAgentAdapter } from '@jadekaninchen/runtime-acp';
@@ -34,6 +35,7 @@ export interface DaemonOptions {
   /** Proactive engine tick interval in ms (default 60s; 0 disables background timer). */
   proactiveTickMs?: number;
   transportFactory?: TransportFactory;
+  runtimeFactory?: RuntimeFactory;
   onLog?: (entry: LogEntry) => void;
 }
 
@@ -130,8 +132,9 @@ export class JadekaninchenDaemon {
       store: this.store,
       companion: companionPort,
       transportFactory: options.transportFactory,
-      runtimeFactory: ({ preset, llmApiKey, onLog }) =>
-        createRuntimeFromPreset({ preset, llmApiKey, onLog }),
+      runtimeFactory:
+        options.runtimeFactory ??
+        (({ preset, llmApiKey, onLog }) => createRuntimeFromPreset({ preset, llmApiKey, onLog })),
       onLogSink: (entry) => {
         try {
           fs.appendFileSync(

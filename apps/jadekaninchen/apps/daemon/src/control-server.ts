@@ -51,6 +51,12 @@ function safeTokenEquals(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
+function effectivePersonaId(raw: unknown): string {
+  if (typeof raw !== 'string') return 'default';
+  const trimmed = raw.trim();
+  return trimmed || 'default';
+}
+
 export class ControlHttpServer {
   readonly controlToken: string;
   readonly version: string;
@@ -120,6 +126,60 @@ export class ControlHttpServer {
     await new Promise<void>((resolve) => {
       srv.close(() => resolve());
     });
+  }
+
+  private resolvePersonaDisplayName(accountId: string, personaId: string): string {
+    if (!this.companion) return personaId;
+    try {
+      return this.companion.persona.getPersona(accountId, personaId).name;
+    } catch {
+      return personaId;
+    }
+  }
+
+  private async resetSessionsAfterPersonaChange(accountId: string): Promise<void> {
+    try {
+      await this.accountManager.resetConversations(accountId);
+    } catch (err) {
+      this.accountManager.log({
+        level: 'warn',
+        accountId,
+        scope: 'persona',
+        message: `Failed to reset runtime sessions after persona change: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }
+
+  private schedulePersonaSwitchAnnouncement(
+    accountId: string,
+    previousPersonaId: string,
+    previousPersonaName: string,
+    newPersonaId: string,
+    newPersonaName: string,
+  ): void {
+    setImmediate(() => {
+      void (async () => {
+        try {
+          const includeRooms = this.companion
+            ? this.companion.proactive.getAccountConfig(accountId).allowGroupProactive
+            : false;
+          await this.accountManager.announcePersonaSwitch(accountId, {
+            previousPersonaId,
+            previousPersonaName,
+            newPersonaId,
+            newPersonaName,
+            includeRooms,
+          });
+        } catch (err) {
+          this.accountManager.log({
+            level: 'warn',
+            accountId,
+            scope: 'persona',
+            message: `Persona switch announcement failed: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      })();
+    }).unref?.();
   }
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -283,8 +343,23 @@ export class ControlHttpServer {
         const id = decodeURIComponent(accMatch[1]);
         if (method === 'PUT') {
           const body = await readJsonBody(req);
+          const previousActiveId = effectivePersonaId(this.store.getAccount(id)?.persona);
           const updated = this.store.updateAccount(id, body);
+          const nextActiveId = effectivePersonaId(updated.persona);
+          const switched = nextActiveId !== previousActiveId;
+          if (switched) {
+            await this.resetSessionsAfterPersonaChange(id);
+          }
           json(200, { account: updated });
+          if (switched) {
+            this.schedulePersonaSwitchAnnouncement(
+              id,
+              previousActiveId,
+              this.resolvePersonaDisplayName(id, previousActiveId),
+              nextActiveId,
+              this.resolvePersonaDisplayName(id, nextActiveId),
+            );
+          }
           return;
         }
         if (method === 'DELETE') {
@@ -411,14 +486,30 @@ export class ControlHttpServer {
           if (!content.trim()) {
             throw new Error('Persona content cannot be empty');
           }
+          const previousActiveId = effectivePersonaId(this.store.getAccount(id)?.persona);
           const saved = this.companion.persona.savePersona(id, personaId, content);
-          if (body.activate) {
+          const activate = Boolean(body.activate);
+          if (activate) {
             this.store.updateAccount(id, { persona: saved.id });
+          }
+          const activeId = activate ? saved.id : previousActiveId;
+          const switched = activate && saved.id !== previousActiveId;
+          if (personaId === activeId) {
+            await this.resetSessionsAfterPersonaChange(id);
           }
           json(200, {
             persona: saved,
             personas: this.companion.persona.listPersonas(id),
           });
+          if (switched) {
+            this.schedulePersonaSwitchAnnouncement(
+              id,
+              previousActiveId,
+              this.resolvePersonaDisplayName(id, previousActiveId),
+              saved.id,
+              saved.name || saved.id,
+            );
+          }
           return;
         }
         if (method === 'DELETE') {

@@ -18,7 +18,7 @@
 
 ## 2. 心情与人格解耦（`MoodService` & `PersonaService`）
 
-- **人格卡**：慢变量，存放在 `accounts/<id>/personas/<personaId>.md`，仅由用户手工编辑，绝不被心情改写。
+- **人格卡**：慢变量，存放在 `accounts/<id>/personas/<personaId>.md`，仅由用户手工编辑，绝不被心情改写。切换当前生效人格或编辑当前人格内容后，控制面会立即重置该账号已跟踪会话的运行时会话，使下一回合重新加载新人格；生效人格 id 真正变化时还会异步通过协调器主动回合（`P1`、走同一出站限流与 `mondchat_send` / inBand 语义）向已知私聊发送新人格问候，默认跳过群聊，且不受主动引擎免打扰/空闲阈值限制。
 - **心情**：快变量（`0–100`，基线 `60`），5 档离散等级（`bright / good / normal / low / sad`）+ 可选瞬时 `toneTag`（`playful | touched | annoyed | hurt`）与 `reason`。
 - **原子落盘 + 公式回落**：每次更新原子写入 `mood.json`；重启任意时长后按 `60 + (value - 60) * 0.5^((now - at) / halfLifeHours)` 现算，不依赖内存定时器。
 - **行为影响**：`normal` 档不注入提示词；偏离 `normal` 注入精简 `<mood>` 风格指令（要求不播报心情分），并温和调节主动沉默阈值（`bright/good` ×0.8，`low/sad` ×1.5，`sad` 暂停群聊主动）。

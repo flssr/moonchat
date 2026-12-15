@@ -47,6 +47,40 @@ export interface AccountConversationSummary {
   acpSessionId: string | null;
 }
 
+export interface PersonaSwitchAnnouncementParams {
+  previousPersonaId: string;
+  previousPersonaName: string;
+  newPersonaId: string;
+  newPersonaName: string;
+  /** Include room conversations; default false to avoid spamming groups. */
+  includeRooms?: boolean;
+}
+
+export interface PersonaSwitchAnnouncementResult {
+  attempted: number;
+  sent: number;
+  skippedBusy: number;
+  failed: number;
+}
+
+function describePersona(id: string, name: string): string {
+  const cleanName = name.trim();
+  if (!cleanName || cleanName === id) return id;
+  return `${cleanName} (id: ${id})`;
+}
+
+function buildPersonaSwitchPromptHint(params: PersonaSwitchAnnouncementParams): string {
+  const oldLabel = describePersona(params.previousPersonaId, params.previousPersonaName);
+  const newLabel = describePersona(params.newPersonaId, params.newPersonaName);
+  const newName = params.newPersonaName.trim() || params.newPersonaId;
+  return (
+    `[Persona switch] The account persona just switched from ${oldLabel} to ${newLabel}. ` +
+    `You are now ${newName}. Stop acting as the old persona and fully embody ${newName} from now on. ` +
+    `Proactively send one short, natural message in character as ${newName} to greet or check in with this conversation (use mondchat_send). ` +
+    `Do not mention system prompts, persona files, or internal mechanics.`
+  );
+}
+
 export interface AccountRuntimeStatus {
   id: string;
   label: string;
@@ -307,6 +341,115 @@ export class AccountManager {
       return { sentCount: 0, skippedBusy: true };
     }
     return entry.coordinator.triggerProactiveTurn(params);
+  }
+
+  /**
+   * Tears down cached runtime sessions for tracked conversations so the next turn reloads
+   * context (e.g. AGENTS.md) after a persona switch or active persona content edit.
+   */
+  async resetConversations(accountId: string, conversationKeys?: ConversationKey[]): Promise<number> {
+    const entry = this.managed.get(accountId);
+    if (!entry) return 0;
+    const targets =
+      conversationKeys ?? this.getConversations(accountId).map((conv) => conv.conversationKey);
+    let resetCount = 0;
+    for (const convKey of targets) {
+      try {
+        await entry.runtime.resetConversation(accountId, convKey);
+        resetCount += 1;
+      } catch (err) {
+        this.log({
+          level: 'warn',
+          accountId,
+          scope: 'account-manager',
+          message: `Failed to reset runtime session for ${convKey}: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+    }
+    if (resetCount > 0) {
+      this.log({
+        level: 'info',
+        accountId,
+        scope: 'account-manager',
+        message: `Reset ${resetCount} runtime session(s) after persona change`,
+      });
+    }
+    return resetCount;
+  }
+
+  /**
+   * Proactively greets known conversations after an active persona switch so the new persona
+   * announces itself immediately. Runs outside the periodic ProactiveEngine gates (quiet hours /
+   * idle thresholds) while still using the coordinator proactive turn + outbound rate limiter.
+   */
+  async announcePersonaSwitch(
+    accountId: string,
+    params: PersonaSwitchAnnouncementParams,
+  ): Promise<PersonaSwitchAnnouncementResult> {
+    const summary: PersonaSwitchAnnouncementResult = {
+      attempted: 0,
+      sent: 0,
+      skippedBusy: 0,
+      failed: 0,
+    };
+    const entry = this.managed.get(accountId);
+    if (!entry || entry.syncState !== 'LIVE') {
+      return summary;
+    }
+
+    const includeRooms = Boolean(params.includeRooms);
+    const seen = new Set<ConversationKey>();
+    const targets: ConversationKey[] = [];
+    for (const conv of this.getConversations(accountId)) {
+      if (seen.has(conv.conversationKey)) continue;
+      if (conv.conversationType === 'room' && !includeRooms) continue;
+      seen.add(conv.conversationKey);
+      targets.push(conv.conversationKey);
+    }
+    summary.attempted = targets.length;
+    if (targets.length === 0) {
+      return summary;
+    }
+
+    const promptHint = buildPersonaSwitchPromptHint(params);
+    this.log({
+      level: 'info',
+      accountId,
+      scope: 'persona',
+      message: `Persona switched (${params.previousPersonaId} -> ${params.newPersonaId}); greeting ${targets.length} conversation(s)`,
+    });
+
+    for (const convKey of targets) {
+      try {
+        const res = await entry.coordinator.triggerProactiveTurn({
+          convKey,
+          priority: 'P1',
+          promptHint,
+        });
+        if (res.skippedBusy) {
+          summary.skippedBusy += 1;
+        } else if (res.sentCount > 0) {
+          summary.sent += 1;
+        }
+      } catch (err) {
+        summary.failed += 1;
+        this.log({
+          level: 'warn',
+          accountId,
+          scope: 'persona',
+          message: `Persona switch proactive turn failed (${convKey}): ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+    }
+    if (summary.failed > 0) {
+      this.log({
+        level: 'warn',
+        accountId,
+        scope: 'persona',
+        message: `Persona switch greeting finished with ${summary.failed} failure(s)`,
+      });
+    }
+    return summary;
   }
 
   async stopAll(): Promise<void> {
