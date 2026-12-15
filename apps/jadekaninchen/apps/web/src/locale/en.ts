@@ -399,6 +399,12 @@ export const EN_DICT = {
   personaCurrent: 'In use',
   personaNew: '+ New persona',
   personaId: 'Persona ID',
+  personaName: 'Name',
+  personaDescription: 'Description',
+  personaTags: 'Tags',
+  personaTagsPlaceholder: 'tag1, tag2',
+  personaDescriptionHint: 'Optional, up to {max} characters.',
+  personaTagsHint: 'Optional, comma separated, up to {count} tags of {max} characters each.',
   personaBody: 'Persona Markdown',
   personaFormat:
     'Recommended sections: Identity / Speaking style / Traits & preferences / Boundaries.',
@@ -408,6 +414,13 @@ export const EN_DICT = {
   personaSaved: 'Persona saved.',
   personaDeleted: 'Persona deleted.',
   personaConfirmDelete: 'Delete persona "{id}"?',
+  personaRequired: 'ID, name and body are required.',
+  personaErrId: 'Persona ID may only contain letters, digits, - and _, up to {max} characters.',
+  personaErrNameMax: 'Name cannot exceed {max} characters.',
+  personaErrDescriptionMax: 'Description cannot exceed {max} characters.',
+  personaErrTagsCount: 'At most {count} tags are allowed.',
+  personaErrTagMax: 'Each tag cannot exceed {max} characters.',
+  personaErrBodyMax: 'Body cannot exceed {max} characters.',
 
   // Global settings & cost
   desktopAppSection: 'Desktop App',
