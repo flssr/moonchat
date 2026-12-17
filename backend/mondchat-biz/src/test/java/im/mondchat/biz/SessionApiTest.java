@@ -33,7 +33,9 @@ class SessionApiTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"account_id\":" + me.accountId() + "}"))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
 
         assertThat(((Number) JsonPath.read(body, "$.account_id")).longValue()).isEqualTo(me.accountId());
         assertThat(JsonPath.read(body, "$.dispatch.gateway_url").toString()).endsWith("/im");
@@ -51,7 +53,8 @@ class SessionApiTest extends ApiTestSupport {
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try (Connection lock = jdbc.getDataSource().getConnection()) {
             lock.setAutoCommit(false);
-            try (PreparedStatement statement = lock.prepareStatement("select id from account where id = ? for update")) {
+            try (PreparedStatement statement =
+                    lock.prepareStatement("select id from account where id = ? for update")) {
                 statement.setLong(1, me.accountId());
                 statement.executeQuery().close();
             }
@@ -59,10 +62,11 @@ class SessionApiTest extends ApiTestSupport {
                             .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"account_id\":" + me.accountId() + "}"))
-                    .andReturn().getResponse().getStatus());
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
 
-            assertThatThrownBy(() -> issued.get(300, TimeUnit.MILLISECONDS))
-                    .isInstanceOf(TimeoutException.class);
+            assertThatThrownBy(() -> issued.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
             lock.commit();
             assertThat(issued.get(5, TimeUnit.SECONDS)).isEqualTo(200);
         } finally {
@@ -83,14 +87,15 @@ class SessionApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.account_id").value(agent.accountId()))
                 .andExpect(jsonPath("$.login_token").exists())
                 .andExpect(jsonPath("$.login_expires_at").exists())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
 
         // 这份 JWT 是「那个 agent 账号」的登录凭据，sub 必须是它，来源因此是 owner
         String loginToken = JsonPath.read(body, "$.login_token");
         JWTClaimsSet claims = loginClaims(loginToken);
         assertThat(claims.getSubject()).isEqualTo(Long.toString(agent.accountId()));
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .get("/api/accounts/mine")
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/accounts/mine")
                         .header(HttpHeaders.AUTHORIZATION, bearer(loginToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
@@ -182,8 +187,7 @@ class SessionApiTest extends ApiTestSupport {
                         .content("{\"account_id\":" + owner.accountId() + "}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("account_frozen"));
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .get("/api/accounts/me")
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/accounts/me")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("account_frozen"));
@@ -204,7 +208,9 @@ class SessionApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.type").value("agent"))
                 .andExpect(jsonPath("$.display_name").value("小助手"))
                 .andExpect(jsonPath("$.dispatch.credential").exists())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
 
         JWTClaimsSet claims = loginClaims(JsonPath.read(body, "$.dispatch.credential"));
         assertThat(claims.getSubject()).isEqualTo(Long.toString(agent.accountId()));
@@ -219,13 +225,17 @@ class SessionApiTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"account_key\":\"%s\"}".formatted(agent.accountKey())))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String dispatchToken = JsonPath.read(session, "$.dispatch.credential");
 
-        String refreshed = mockMvc.perform(post("/api/auth/refresh")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(dispatchToken)))
+        String refreshed = mockMvc.perform(
+                        post("/api/auth/refresh").header(HttpHeaders.AUTHORIZATION, bearer(dispatchToken)))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String token = JsonPath.read(refreshed, "$.token");
         assertThat(loginClaims(token).getStringClaim("source")).isEqualTo("agent");
         mockMvc.perform(post("/api/agent-accounts")

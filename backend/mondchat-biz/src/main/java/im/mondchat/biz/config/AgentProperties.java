@@ -7,5 +7,4 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 与登录 JWT 密钥是两把独立 secret（docs/truth/backend/persistence.md）。
  */
 @ConfigurationProperties("mondchat.agent")
-public record AgentProperties(String keyPepper) {
-}
+public record AgentProperties(String keyPepper) {}

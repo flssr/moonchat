@@ -132,8 +132,9 @@ class DesktopSettingsStore implements SettingsStore {
       raw.forEach((String id, Object? key) {
         final int? accountId = int.tryParse(id);
         // 本地数据是信任边界：不认识的 key 当没选过；旧内置短名升级为标准对象 key。
-        final String? normalized =
-            key is String ? normalizeAvatarKey(key) : null;
+        final String? normalized = key is String
+            ? normalizeAvatarKey(key)
+            : null;
         if (accountId != null && normalized != null) {
           _avatarValues[accountId] = normalized;
         }

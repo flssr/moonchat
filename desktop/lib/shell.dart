@@ -22,7 +22,8 @@ class DesktopShell extends StatefulWidget {
   State<DesktopShell> createState() => _DesktopShellState();
 }
 
-class _DesktopShellState extends State<DesktopShell> with WindowListener, TrayListener {
+class _DesktopShellState extends State<DesktopShell>
+    with WindowListener, TrayListener {
   bool _quitting = false;
 
   @override
@@ -38,7 +39,9 @@ class _DesktopShellState extends State<DesktopShell> with WindowListener, TrayLi
   Future<void> _initTray() async {
     try {
       await trayManager.setIcon(
-        Platform.isWindows ? 'assets/tray_icon.ico' : 'assets/mondchat-logo.png',
+        Platform.isWindows
+            ? 'assets/tray_icon.ico'
+            : 'assets/mondchat-logo.png',
       );
       await trayManager.setToolTip('MondChat');
       await trayManager.setContextMenu(

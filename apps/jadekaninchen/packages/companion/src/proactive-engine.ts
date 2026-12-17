@@ -5,8 +5,8 @@ import {
   writeJsonAtomic,
   type ConversationKey,
   type OutboundPriority,
-} from '@jadekaninchen/core';
-import type { MoodService } from './mood-service.js';
+} from "@jadekaninchen/core";
+import type { MoodService } from "./mood-service.js";
 
 export interface ProactiveReminder {
   id: string;
@@ -57,7 +57,7 @@ export interface ProactiveConfig {
 
 export const DEFAULT_PROACTIVE_CONFIG: ProactiveConfig = {
   enabled: true,
-  quietHours: '23:00-08:00',
+  quietHours: "23:00-08:00",
   idleMinutes: 120,
   allowGroupSilence: false,
   allowGroupProactive: false,
@@ -72,22 +72,28 @@ export const DEFAULT_PROACTIVE_CONFIG: ProactiveConfig = {
 export interface ProactiveTrigger {
   accountId: string;
   conversationKey: ConversationKey;
-  kind: 'silence' | 'reminder';
+  kind: "silence" | "reminder";
   priority: OutboundPriority;
   promptHint: string;
   reminderId?: string;
 }
 
 function parseHmMinutes(hm: string): number {
-  const [h, m] = hm.split(':').map(Number);
+  const [h, m] = hm.split(":").map(Number);
   return (h || 0) * 60 + (m || 0);
 }
 
 /**
  * Evaluates quiet hours (e.g. "23:00-08:00") handling midnight wrap accurately.
  */
-export function isInQuietHours(quietHours: string, nowMs: number, utcOffsetHours = 8): boolean {
-  const match = String(quietHours ?? '').trim().match(/^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})$/);
+export function isInQuietHours(
+  quietHours: string,
+  nowMs: number,
+  utcOffsetHours = 8,
+): boolean {
+  const match = String(quietHours ?? "")
+    .trim()
+    .match(/^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})$/);
   if (!match) return false;
   const startMin = parseHmMinutes(match[1]);
   const endMin = parseHmMinutes(match[2]);
@@ -138,14 +144,22 @@ export class ProactiveEngine {
   }
 
   private load(accountId: string): PersistedProactiveFile {
-    const loaded = readJsonSafe<PersistedProactiveFile | null>(this.filePath(accountId), null);
-    if (!loaded || typeof loaded !== 'object') {
+    const loaded = readJsonSafe<PersistedProactiveFile | null>(
+      this.filePath(accountId),
+      null,
+    );
+    if (!loaded || typeof loaded !== "object") {
       return { accountHourlyLog: [], conversations: {} };
     }
     return {
-      accountHourlyLog: Array.isArray(loaded.accountHourlyLog) ? loaded.accountHourlyLog : [],
+      accountHourlyLog: Array.isArray(loaded.accountHourlyLog)
+        ? loaded.accountHourlyLog
+        : [],
       conversations: loaded.conversations ?? {},
-      config: loaded.config && typeof loaded.config === 'object' ? loaded.config : undefined,
+      config:
+        loaded.config && typeof loaded.config === "object"
+          ? loaded.config
+          : undefined,
     };
   }
 
@@ -154,7 +168,10 @@ export class ProactiveEngine {
     return { ...this.config, ...(loaded.config ?? {}) };
   }
 
-  updateAccountConfig(accountId: string, patch: Partial<ProactiveConfig>): ProactiveConfig {
+  updateAccountConfig(
+    accountId: string,
+    patch: Partial<ProactiveConfig>,
+  ): ProactiveConfig {
     const state = this.load(accountId);
     const merged: ProactiveConfig = {
       ...this.config,
@@ -171,10 +188,16 @@ export class ProactiveEngine {
   }
 
   private todayStr(nowMs: number): string {
-    return new Date(nowMs + this.config.utcOffsetHours * 3_600_000).toISOString().slice(0, 10);
+    return new Date(nowMs + this.config.utcOffsetHours * 3_600_000)
+      .toISOString()
+      .slice(0, 10);
   }
 
-  private ensureConv(state: PersistedProactiveFile, convKey: ConversationKey, nowMs: number): ConversationProactiveState {
+  private ensureConv(
+    state: PersistedProactiveFile,
+    convKey: ConversationKey,
+    nowMs: number,
+  ): ConversationProactiveState {
     const today = this.todayStr(nowMs);
     let c = state.conversations[convKey];
     if (!c) {
@@ -192,7 +215,7 @@ export class ProactiveEngine {
       };
       state.conversations[convKey] = c;
     }
-    if (typeof c.silentStreak !== 'number') c.silentStreak = 0;
+    if (typeof c.silentStreak !== "number") c.silentStreak = 0;
     if (c.dailyDate !== today) {
       c.dailyDate = today;
       c.dailyCount = 0;
@@ -257,7 +280,9 @@ export class ProactiveEngine {
     c.failureCount = 0;
 
     if (outcome.sent) {
-      state.accountHourlyLog = state.accountHourlyLog.filter((ts) => nowMs - ts < 3_600_000);
+      state.accountHourlyLog = state.accountHourlyLog.filter(
+        (ts) => nowMs - ts < 3_600_000,
+      );
       state.accountHourlyLog.push(nowMs);
       c.hourlyLog.push(nowMs);
       c.dailyCount += 1;
@@ -267,7 +292,9 @@ export class ProactiveEngine {
     } else {
       c.silentStreak += 1;
       const delay =
-        SILENCE_BACKOFFS_MS[Math.min(c.silentStreak - 1, SILENCE_BACKOFFS_MS.length - 1)];
+        SILENCE_BACKOFFS_MS[
+          Math.min(c.silentStreak - 1, SILENCE_BACKOFFS_MS.length - 1)
+        ];
       c.backoffUntil = nowMs + delay;
     }
 
@@ -277,7 +304,11 @@ export class ProactiveEngine {
   /**
    * Call after a proactive message was actually delivered to increment quotas and unansweredStreak.
    */
-  recordProactiveSent(accountId: string, convKey: ConversationKey, reminderId?: string): void {
+  recordProactiveSent(
+    accountId: string,
+    convKey: ConversationKey,
+    reminderId?: string,
+  ): void {
     this.recordProactiveAttempt(accountId, convKey, { sent: true, reminderId });
   }
 
@@ -289,7 +320,9 @@ export class ProactiveEngine {
     const state = this.load(accountId);
     const c = this.ensureConv(state, convKey, nowMs);
     const delay =
-      FAILURE_BACKOFFS_MS[Math.min(c.failureCount, FAILURE_BACKOFFS_MS.length - 1)];
+      FAILURE_BACKOFFS_MS[
+        Math.min(c.failureCount, FAILURE_BACKOFFS_MS.length - 1)
+      ];
     c.failureCount += 1;
     c.backoffUntil = nowMs + delay;
     this.save(accountId, state);
@@ -299,7 +332,10 @@ export class ProactiveEngine {
    * Evaluates all tracked conversations for an account and returns eligible proactive triggers.
    * Respects quiet hours, 3-level quotas, unansweredStreak circuit breaker, and mood modulation.
    */
-  evaluateAccount(accountId: string, isTransportLive: boolean): ProactiveTrigger[] {
+  evaluateAccount(
+    accountId: string,
+    isTransportLive: boolean,
+  ): ProactiveTrigger[] {
     const state = this.load(accountId);
     const cfg: ProactiveConfig = { ...this.config, ...(state.config ?? {}) };
     if (!cfg.enabled || !isTransportLive) return [];
@@ -310,13 +346,19 @@ export class ProactiveEngine {
       return [];
     }
 
-    state.accountHourlyLog = state.accountHourlyLog.filter((ts) => nowMs - ts < 3_600_000);
+    state.accountHourlyLog = state.accountHourlyLog.filter(
+      (ts) => nowMs - ts < 3_600_000,
+    );
     if (state.accountHourlyLog.length >= cfg.accountMaxPerHour) {
       return [];
     }
 
-    const moodFactor = this.moodService ? this.moodService.proactiveIntervalFactor(accountId) : 1.0;
-    const moodLevel = this.moodService ? this.moodService.getSnapshot(accountId).level : 'normal';
+    const moodFactor = this.moodService
+      ? this.moodService.proactiveIntervalFactor(accountId)
+      : 1.0;
+    const moodLevel = this.moodService
+      ? this.moodService.getSnapshot(accountId).level
+      : "normal";
     const triggers: ProactiveTrigger[] = [];
 
     for (const keyStr of Object.keys(state.conversations)) {
@@ -329,7 +371,11 @@ export class ProactiveEngine {
       if (c.dailyCount >= cfg.maxPerDayPerConv) continue;
 
       // N13: Enforce group proactive policy BEFORE due reminders so group reminders never bypass room gating!
-      if (type === 'room' && !cfg.allowGroupProactive && !cfg.allowGroupSilence) {
+      if (
+        type === "room" &&
+        !cfg.allowGroupProactive &&
+        !cfg.allowGroupSilence
+      ) {
         continue;
       }
 
@@ -343,8 +389,8 @@ export class ProactiveEngine {
         triggers.push({
           accountId,
           conversationKey: convKey,
-          kind: 'reminder',
-          priority: 'P1',
+          kind: "reminder",
+          priority: "P1",
           reminderId: dueReminder.id,
           promptHint: `Scheduled follow-up / open-loop reminder due (${dueReminder.dueAt}): ${dueReminder.text}. Check in naturally, or stay silent if no longer relevant.`,
         });
@@ -352,7 +398,7 @@ export class ProactiveEngine {
       }
 
       // 2. Silence trigger (DM only by default; paused when sad in group; paused after unanswered/silent caps)
-      if (type === 'room' && (!cfg.allowGroupSilence || moodLevel === 'sad')) {
+      if (type === "room" && (!cfg.allowGroupSilence || moodLevel === "sad")) {
         continue;
       }
       if (
@@ -364,19 +410,16 @@ export class ProactiveEngine {
 
       // Exponential backoff per unanswered streak: idle * 2^streak * moodFactor
       const effectiveIdleMs =
-        cfg.idleMinutes *
-        60_000 *
-        Math.pow(2, c.unansweredStreak) *
-        moodFactor;
+        cfg.idleMinutes * 60_000 * Math.pow(2, c.unansweredStreak) * moodFactor;
 
       if (nowMs - c.lastActivityAt >= effectiveIdleMs) {
         triggers.push({
           accountId,
           conversationKey: convKey,
-          kind: 'silence',
-          priority: 'P2',
+          kind: "silence",
+          priority: "P2",
           promptHint:
-            'The conversation has been quiet for a while. If you have a natural, light topic or follow-up from memory/summary, send a short message; otherwise remain silent without calling mondchat_send.',
+            "The conversation has been quiet for a while. If you have a natural, light topic or follow-up from memory/summary, send a short message; otherwise remain silent without calling mondchat_send.",
         });
       }
     }

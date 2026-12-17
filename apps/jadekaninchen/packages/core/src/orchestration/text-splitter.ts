@@ -11,8 +11,11 @@ function isLowSurrogate(code: number): boolean {
  * Hard-clamps text into chunks of at most `hardLimit` UTF-16 code units,
  * never splitting a UTF-16 surrogate pair (e.g. emoji = 2 code units).
  */
-export function hardSplitUtf16(text: string, hardLimit = HARD_UTF16_LIMIT): string[] {
-  const source = String(text ?? '');
+export function hardSplitUtf16(
+  text: string,
+  hardLimit = HARD_UTF16_LIMIT,
+): string[] {
+  const source = String(text ?? "");
   if (!source.trim()) return [];
   const limit = Math.max(2, hardLimit);
   const chunks: string[] = [];
@@ -71,10 +74,18 @@ export interface SplitOptions {
  * while strictly guaranteeing every emitted chunk is <= 500 UTF-16 code units
  * and surrogate-pair intact.
  */
-export function splitOutboundText(text: string, options: SplitOptions = {}): string[] {
+export function splitOutboundText(
+  text: string,
+  options: SplitOptions = {},
+): string[] {
   const hardLimit = options.hardLimit ?? HARD_UTF16_LIMIT;
-  const softLimit = Math.min(hardLimit, Math.max(20, options.softLimit ?? DEFAULT_SOFT_LIMIT));
-  const normalized = String(text ?? '').replace(/\r\n/g, '\n').trim();
+  const softLimit = Math.min(
+    hardLimit,
+    Math.max(20, options.softLimit ?? DEFAULT_SOFT_LIMIT),
+  );
+  const normalized = String(text ?? "")
+    .replace(/\r\n/g, "\n")
+    .trim();
   if (!normalized) return [];
 
   if (normalized.length <= softLimit) {
@@ -83,7 +94,10 @@ export function splitOutboundText(text: string, options: SplitOptions = {}): str
 
   const rawSegments: string[] = [];
   // First split by blank lines (explicit paragraphs).
-  const paragraphs = normalized.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const paragraphs = normalized
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
 
   for (const para of paragraphs) {
     let remaining = para;
@@ -91,7 +105,10 @@ export function splitOutboundText(text: string, options: SplitOptions = {}): str
       // Look slightly beyond softLimit (up to min(hardLimit, softLimit * 1.4)) for a clean break,
       // or break within softLimit if one exists.
       let windowEnd = Math.min(remaining.length, softLimit);
-      if (windowEnd < remaining.length && isLowSurrogate(remaining.charCodeAt(windowEnd))) {
+      if (
+        windowEnd < remaining.length &&
+        isLowSurrogate(remaining.charCodeAt(windowEnd))
+      ) {
         windowEnd -= 1;
       }
 
@@ -101,7 +118,11 @@ export function splitOutboundText(text: string, options: SplitOptions = {}): str
 
       if (cut < 0 && remaining.length > softLimit) {
         // Check a short lookahead for sentence end before hard-cutting.
-        const lookaheadEnd = Math.min(remaining.length, hardLimit, Math.floor(softLimit * 1.35));
+        const lookaheadEnd = Math.min(
+          remaining.length,
+          hardLimit,
+          Math.floor(softLimit * 1.35),
+        );
         const lookaheadSlice = remaining.slice(0, lookaheadEnd);
         const sentenceCut = findSemanticBreak(lookaheadSlice, softLimit);
         if (sentenceCut > 0 && sentenceCut <= hardLimit) {

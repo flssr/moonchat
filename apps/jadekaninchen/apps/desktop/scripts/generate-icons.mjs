@@ -1,12 +1,12 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import zlib from 'node:zlib';
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DESKTOP_DIR = path.resolve(__dirname, '..');
-const SOURCE_SVG = path.join(DESKTOP_DIR, 'assets', 'icon.svg');
-const OUT_DIR = path.join(DESKTOP_DIR, 'build');
+const DESKTOP_DIR = path.resolve(__dirname, "..");
+const SOURCE_SVG = path.join(DESKTOP_DIR, "assets", "icon.svg");
+const OUT_DIR = path.join(DESKTOP_DIR, "build");
 
 // CRC32 table for PNG chunks
 const CRC_TABLE = new Uint32Array(256);
@@ -27,7 +27,7 @@ function crc32(buf) {
 }
 
 function pngChunk(type, data) {
-  const typeBuf = Buffer.from(type, 'ascii');
+  const typeBuf = Buffer.from(type, "ascii");
   const lenBuf = Buffer.alloc(4);
   lenBuf.writeUInt32BE(data.length, 0);
   const crcBuf = Buffer.alloc(4);
@@ -55,14 +55,14 @@ function encodePng(width, height, rgba) {
   const idat = zlib.deflateSync(raw, { level: 9 });
   return Buffer.concat([
     sig,
-    pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', idat),
-    pngChunk('IEND', Buffer.alloc(0)),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", idat),
+    pngChunk("IEND", Buffer.alloc(0)),
   ]);
 }
 
 function parseHexColor(hex, fallback) {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || "");
   if (!m) return fallback;
   const n = Number.parseInt(m[1], 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -133,7 +133,8 @@ function renderIconRgba(size, accentRgb) {
           const su = (u - 12) * 1.08 + 12;
           const sv = (v - 12) * 1.08 + 12;
 
-          const dRect = Math.abs(sdRoundedBox(su, sv, 12, 11, 9.5, 6.5, 3.5)) - 0.8;
+          const dRect =
+            Math.abs(sdRoundedBox(su, sv, 12, 11, 9.5, 6.5, 3.5)) - 0.8;
           const dTail = distSegment(su, sv, 7.0, 20.2, 10.4, 17.5) - 0.8;
           const dDot1 = Math.hypot(su - 8.2, sv - 11.0) - 1.35;
           const dDot2 = Math.hypot(su - 12.0, sv - 11.0) - 1.35;
@@ -206,7 +207,7 @@ export function generateDesktopIcons() {
   if (!fs.existsSync(SOURCE_SVG)) {
     throw new Error(`Source SVG icon not found: ${SOURCE_SVG}`);
   }
-  const svgContent = fs.readFileSync(SOURCE_SVG, 'utf8');
+  const svgContent = fs.readFileSync(SOURCE_SVG, "utf8");
   const colorMatch = svgContent.match(/stroke="(#[0-9a-f]{6})"/i);
   const accentRgb = parseHexColor(colorMatch?.[1], [74, 125, 255]);
 
@@ -221,15 +222,20 @@ export function generateDesktopIcons() {
   const png256 = entries.find((e) => e.size === 256).png;
   const icoBuf = encodeIco(entries);
 
-  const pngOut = path.join(OUT_DIR, 'icon.png');
-  const icoOut = path.join(OUT_DIR, 'icon.ico');
+  const pngOut = path.join(OUT_DIR, "icon.png");
+  const icoOut = path.join(OUT_DIR, "icon.ico");
   fs.writeFileSync(pngOut, png256);
   fs.writeFileSync(icoOut, icoBuf);
 
   return { pngOut, icoOut, sourceSvg: SOURCE_SVG };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   const res = generateDesktopIcons();
-  console.log(`Generated icons from ${res.sourceSvg}:\n  - ${res.pngOut}\n  - ${res.icoOut}`);
+  console.log(
+    `Generated icons from ${res.sourceSvg}:\n  - ${res.pngOut}\n  - ${res.icoOut}`,
+  );
 }

@@ -1,7 +1,7 @@
-import { randomBytes } from 'node:crypto';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
-import type { ConversationKey, RuntimeToolHandlers } from '@jadekaninchen/core';
+import { randomBytes } from "node:crypto";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import type { ConversationKey, RuntimeToolHandlers } from "@jadekaninchen/core";
 
 export interface ActiveTurnTools {
   handlers: RuntimeToolHandlers;
@@ -18,12 +18,12 @@ export class McpTurnBridge {
   readonly conversationKey: ConversationKey;
   readonly token: string;
   private server: http.Server | null = null;
-  private baseUrl = '';
+  private baseUrl = "";
   private activeTurn: ActiveTurnTools | null = null;
 
   constructor(conversationKey: ConversationKey) {
     this.conversationKey = conversationKey;
-    this.token = randomBytes(24).toString('hex');
+    this.token = randomBytes(24).toString("hex");
   }
 
   get url(): string {
@@ -52,7 +52,9 @@ export class McpTurnBridge {
     const server = http.createServer((req, res) => {
       this.handleRequest(req, res).catch((err) => {
         if (!res.headersSent) {
-          res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+          res.writeHead(500, {
+            "content-type": "application/json; charset=utf-8",
+          });
           res.end(
             JSON.stringify({
               ok: false,
@@ -65,8 +67,8 @@ export class McpTurnBridge {
       });
     });
     await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => resolve());
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve());
     });
     const addr = server.address() as AddressInfo;
     this.server = server;
@@ -84,25 +86,30 @@ export class McpTurnBridge {
     });
   }
 
-  private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  private async handleRequest(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> {
     const sendJson = (status: number, body: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+      res.writeHead(status, {
+        "content-type": "application/json; charset=utf-8",
+      });
       res.end(JSON.stringify(body));
     };
 
-    if (req.method !== 'POST' || req.url !== '/tool') {
-      sendJson(404, { error: 'not_found' });
+    if (req.method !== "POST" || req.url !== "/tool") {
+      sendJson(404, { error: "not_found" });
       return;
     }
 
-    const tokenHeader = req.headers['x-jk-bridge-token'];
+    const tokenHeader = req.headers["x-jk-bridge-token"];
     if (tokenHeader !== this.token) {
-      sendJson(401, { error: 'unauthorized' });
+      sendJson(401, { error: "unauthorized" });
       return;
     }
 
     if (!this.activeTurn) {
-      sendJson(409, { error: 'no_active_turn' });
+      sendJson(409, { error: "no_active_turn" });
       return;
     }
 
@@ -111,93 +118,124 @@ export class McpTurnBridge {
       const raw = await readBody(req, 256 * 1024);
       parsed = JSON.parse(raw);
     } catch {
-      sendJson(400, { ok: false, error: 'invalid_json' });
+      sendJson(400, { ok: false, error: "invalid_json" });
       return;
     }
 
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      sendJson(400, { ok: false, error: 'invalid_payload: expected JSON object' });
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed)
+    ) {
+      sendJson(400, {
+        ok: false,
+        error: "invalid_payload: expected JSON object",
+      });
       return;
     }
 
     const payload = parsed as { tool?: unknown; args?: unknown };
     if (
       payload.args !== undefined &&
-      (payload.args === null || typeof payload.args !== 'object' || Array.isArray(payload.args))
+      (payload.args === null ||
+        typeof payload.args !== "object" ||
+        Array.isArray(payload.args))
     ) {
-      sendJson(400, { ok: false, error: 'invalid_args: expected JSON object' });
+      sendJson(400, { ok: false, error: "invalid_args: expected JSON object" });
       return;
     }
 
-    const tool = typeof payload.tool === 'string' ? payload.tool : '';
+    const tool = typeof payload.tool === "string" ? payload.tool : "";
     const args = (payload.args ?? {}) as Record<string, unknown>;
 
     try {
-      if (tool === 'mondchat_unread') {
+      if (tool === "mondchat_unread") {
         const result = await this.activeTurn.handlers.getUnread();
         sendJson(200, { ok: true, result });
         return;
       }
 
-      if (tool === 'mondchat_send') {
-        const text = typeof args.text === 'string' ? args.text : '';
+      if (tool === "mondchat_send") {
+        const text = typeof args.text === "string" ? args.text : "";
         if (!text.trim()) {
-          sendJson(400, { ok: false, error: 'text must be a non-empty string' });
+          sendJson(400, {
+            ok: false,
+            error: "text must be a non-empty string",
+          });
           return;
         }
         const replyToMessageId =
-          typeof args.reply_to_message_id === 'string' && args.reply_to_message_id.trim()
+          typeof args.reply_to_message_id === "string" &&
+          args.reply_to_message_id.trim()
             ? args.reply_to_message_id.trim()
             : undefined;
 
-        const result = await this.activeTurn.handlers.sendMessage({ text, replyToMessageId });
+        const result = await this.activeTurn.handlers.sendMessage({
+          text,
+          replyToMessageId,
+        });
         this.activeTurn.sentViaTool = true;
         this.activeTurn.sentCount += result.sentCount;
         sendJson(200, { ok: true, result });
         return;
       }
 
-      if (tool === 'mondchat_recall' && this.activeTurn.handlers.recall) {
-        const query = typeof args.query === 'string' ? args.query : '';
-        const limit = typeof args.limit === 'number' ? args.limit : 6;
+      if (tool === "mondchat_recall" && this.activeTurn.handlers.recall) {
+        const query = typeof args.query === "string" ? args.query : "";
+        const limit = typeof args.limit === "number" ? args.limit : 6;
         const result = await this.activeTurn.handlers.recall(query, limit);
         sendJson(200, { ok: true, result });
         return;
       }
 
-      if (tool === 'mondchat_remember' && this.activeTurn.handlers.remember) {
-        const fact = typeof args.fact === 'string' ? args.fact : '';
+      if (tool === "mondchat_remember" && this.activeTurn.handlers.remember) {
+        const fact = typeof args.fact === "string" ? args.fact : "";
         if (!fact.trim()) {
-          sendJson(400, { ok: false, error: 'fact must be a non-empty string' });
+          sendJson(400, {
+            ok: false,
+            error: "fact must be a non-empty string",
+          });
           return;
         }
-        const topic = typeof args.topic === 'string' && args.topic.trim() ? args.topic.trim() : undefined;
+        const topic =
+          typeof args.topic === "string" && args.topic.trim()
+            ? args.topic.trim()
+            : undefined;
         await this.activeTurn.handlers.remember(fact, topic);
         sendJson(200, { ok: true, result: { saved: true } });
         return;
       }
 
-      sendJson(403, { ok: false, error: `Tool not permitted in narrow MCP: ${tool}` });
+      sendJson(403, {
+        ok: false,
+        error: `Tool not permitted in narrow MCP: ${tool}`,
+      });
     } catch (err) {
-      sendJson(500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      sendJson(500, {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 }
 
-function readBody(req: http.IncomingMessage, maxBytes: number): Promise<string> {
+function readBody(
+  req: http.IncomingMessage,
+  maxBytes: number,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
-    req.on('data', (chunk: Buffer) => {
+    req.on("data", (chunk: Buffer) => {
       total += chunk.length;
       if (total > maxBytes) {
-        reject(new Error('Request body too large'));
+        reject(new Error("Request body too large"));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
   });
 }

@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import type {
   AccountConfig,
   AccountPublicView,
@@ -7,16 +7,21 @@ import type {
   AgentPresetConfig,
   GlobalConfig,
   GroupPolicyConfig,
-} from '../types.js';
-import { readJsonSafe, writeJsonAtomic } from './atomic-fs.js';
-import { ensureDir, getAccountPaths, getGlobalPaths, resolveHomeDir } from './paths.js';
+} from "../types.js";
+import { readJsonSafe, writeJsonAtomic } from "./atomic-fs.js";
+import {
+  ensureDir,
+  getAccountPaths,
+  getGlobalPaths,
+  resolveHomeDir,
+} from "./paths.js";
 
 export const DEFAULT_GLOBAL_CONFIG: GlobalConfig = {
-  controlHost: '127.0.0.1',
+  controlHost: "127.0.0.1",
   controlPort: 17890,
-  timezone: 'Asia/Shanghai',
-  language: '',
-  defaultApiBase: 'https://api.mondchat.com',
+  timezone: "Asia/Shanghai",
+  language: "",
+  defaultApiBase: "https://api.mondchat.com",
   backlogThresholdMs: 30 * 60 * 1000,
   debounceMs: 3000,
   chunkPauseMs: 400,
@@ -24,46 +29,49 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalConfig = {
 
 export const DEFAULT_PRESETS: AgentPresetConfig[] = [
   {
-    id: 'opencode-acp',
-    name: 'OpenCode (ACP)',
-    type: 'acp',
-    description: 'Open-source native ACP agent supporting DeepSeek / OpenAI / Anthropic / Gemini / Ollama',
-    command: 'opencode',
-    args: ['acp'],
+    id: "opencode-acp",
+    name: "OpenCode (ACP)",
+    type: "acp",
+    description:
+      "Open-source native ACP agent supporting DeepSeek / OpenAI / Anthropic / Gemini / Ollama",
+    command: "opencode",
+    args: ["acp"],
     env: {},
     passEnv: [
-      'OPENAI_API_KEY',
-      'ANTHROPIC_API_KEY',
-      'GEMINI_API_KEY',
-      'DEEPSEEK_API_KEY',
-      'OPENROUTER_API_KEY',
-      'OLLAMA_HOST',
+      "OPENAI_API_KEY",
+      "ANTHROPIC_API_KEY",
+      "GEMINI_API_KEY",
+      "DEEPSEEK_API_KEY",
+      "OPENROUTER_API_KEY",
+      "OLLAMA_HOST",
     ],
     idleTimeoutMs: 45_000,
     totalTimeoutMs: 180_000,
     allowInBandFallback: false,
   },
   {
-    id: 'gemini-acp',
-    name: 'Gemini CLI (ACP)',
-    type: 'acp',
-    description: 'Official first-party ACP agent (use GEMINI_API_KEY; do not use consumer OAuth)',
-    command: 'gemini',
-    args: ['--experimental-acp'],
+    id: "gemini-acp",
+    name: "Gemini CLI (ACP)",
+    type: "acp",
+    description:
+      "Official first-party ACP agent (use GEMINI_API_KEY; do not use consumer OAuth)",
+    command: "gemini",
+    args: ["--experimental-acp"],
     env: {},
-    passEnv: ['GEMINI_API_KEY'],
+    passEnv: ["GEMINI_API_KEY"],
     idleTimeoutMs: 45_000,
     totalTimeoutMs: 180_000,
     allowInBandFallback: false,
   },
   {
-    id: 'direct-llm',
-    name: 'Direct LLM (OpenAI-compatible)',
-    type: 'direct-llm',
-    description: 'Lightweight HTTP chat endpoint (DeepSeek / OpenAI / Gemini / Ollama)',
-    baseUrl: 'https://api.deepseek.com/v1',
-    model: 'deepseek-chat',
-    apiKeyEnv: 'JADEKANINCHEN_LLM_API_KEY',
+    id: "direct-llm",
+    name: "Direct LLM (OpenAI-compatible)",
+    type: "direct-llm",
+    description:
+      "Lightweight HTTP chat endpoint (DeepSeek / OpenAI / Gemini / Ollama)",
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    apiKeyEnv: "JADEKANINCHEN_LLM_API_KEY",
     timeoutMs: 45_000,
     temperature: 0.7,
     maxTokens: 800,
@@ -103,7 +111,10 @@ export class ConfigStore {
   }
 
   getGlobalConfig(): GlobalConfig {
-    const loaded = readJsonSafe<Partial<GlobalConfig>>(this.paths.configFile, {});
+    const loaded = readJsonSafe<Partial<GlobalConfig>>(
+      this.paths.configFile,
+      {},
+    );
     return { ...DEFAULT_GLOBAL_CONFIG, ...loaded };
   }
 
@@ -114,7 +125,10 @@ export class ConfigStore {
   }
 
   listPresets(): AgentPresetConfig[] {
-    return readJsonSafe<AgentPresetConfig[]>(this.paths.presetsFile, DEFAULT_PRESETS);
+    return readJsonSafe<AgentPresetConfig[]>(
+      this.paths.presetsFile,
+      DEFAULT_PRESETS,
+    );
   }
 
   getPreset(id: string): AgentPresetConfig | undefined {
@@ -122,16 +136,17 @@ export class ConfigStore {
   }
 
   upsertPreset(preset: AgentPresetConfig): AgentPresetConfig {
-    if (!preset.id?.trim()) throw new Error('Preset id is required');
-    if (!preset.name?.trim()) throw new Error('Preset name is required');
+    if (!preset.id?.trim()) throw new Error("Preset id is required");
+    if (!preset.name?.trim()) throw new Error("Preset name is required");
     let normalized = preset;
-    if (preset.type === 'acp' && preset.model !== undefined) {
-      if (typeof preset.model !== 'string') {
-        throw new Error('ACP preset model must be a string');
+    if (preset.type === "acp" && preset.model !== undefined) {
+      if (typeof preset.model !== "string") {
+        throw new Error("ACP preset model must be a string");
       }
       const model = preset.model.trim();
-      if (!model) throw new Error('ACP preset model must not be empty');
-      if (/\s/.test(model)) throw new Error('ACP preset model must not contain whitespace');
+      if (!model) throw new Error("ACP preset model must not be empty");
+      if (/\s/.test(model))
+        throw new Error("ACP preset model must not contain whitespace");
       normalized = { ...preset, model };
     }
     const presets = this.listPresets();
@@ -187,8 +202,8 @@ export class ConfigStore {
     debounceMs?: number;
     chunkPauseMs?: number;
   }): AccountPublicView {
-    if (!input.label?.trim()) throw new Error('Account label is required');
-    if (!input.accountKey?.trim()) throw new Error('account_key is required');
+    if (!input.label?.trim()) throw new Error("Account label is required");
+    if (!input.accountKey?.trim()) throw new Error("account_key is required");
     const globalCfg = this.getGlobalConfig();
     const now = new Date().toISOString();
     const id = input.id?.trim() || `acc_${randomUUID().slice(0, 8)}`;
@@ -201,7 +216,10 @@ export class ConfigStore {
     const record: AccountConfig = {
       id,
       label: input.label.trim(),
-      apiBase: (input.apiBase?.trim() || globalCfg.defaultApiBase).replace(/\/+$/, ''),
+      apiBase: (input.apiBase?.trim() || globalCfg.defaultApiBase).replace(
+        /\/+$/,
+        "",
+      ),
       presetId: input.presetId.trim(),
       enabled: input.enabled ?? true,
       persona: input.persona,
@@ -248,13 +266,18 @@ export class ConfigStore {
       label: patch.label !== undefined ? patch.label.trim() : prev.label,
       apiBase:
         patch.apiBase !== undefined
-          ? patch.apiBase.trim().replace(/\/+$/, '')
+          ? patch.apiBase.trim().replace(/\/+$/, "")
           : prev.apiBase,
-      presetId: patch.presetId !== undefined ? patch.presetId.trim() : prev.presetId,
+      presetId:
+        patch.presetId !== undefined ? patch.presetId.trim() : prev.presetId,
       enabled: patch.enabled !== undefined ? patch.enabled : prev.enabled,
       persona: patch.persona !== undefined ? patch.persona : prev.persona,
-      debounceMs: patch.debounceMs !== undefined ? patch.debounceMs : prev.debounceMs,
-      chunkPauseMs: patch.chunkPauseMs !== undefined ? patch.chunkPauseMs : prev.chunkPauseMs,
+      debounceMs:
+        patch.debounceMs !== undefined ? patch.debounceMs : prev.debounceMs,
+      chunkPauseMs:
+        patch.chunkPauseMs !== undefined
+          ? patch.chunkPauseMs
+          : prev.chunkPauseMs,
       groupPolicy: patch.groupPolicy
         ? { ...prev.groupPolicy, ...patch.groupPolicy }
         : prev.groupPolicy,
@@ -264,7 +287,7 @@ export class ConfigStore {
     writeJsonAtomic(this.paths.accountsFile, accounts);
 
     if (patch.accountKey !== undefined || patch.llmApiKey !== undefined) {
-      const prevSecrets = this.readSecrets(id) ?? { accountKey: '' };
+      const prevSecrets = this.readSecrets(id) ?? { accountKey: "" };
       this.writeSecrets(id, {
         accountKey:
           patch.accountKey !== undefined && patch.accountKey.trim()

@@ -36,31 +36,45 @@ class _MemoryStore implements SettingsStore {
 }
 
 http.Response _json(int status, Object body) => http.Response(
-      jsonEncode(body),
-      status,
-      headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
-    );
+  jsonEncode(body),
+  status,
+  headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+);
 
 AppState _state(MockClient client) => AppState(
-      api: ApiClient(baseUrl: 'http://mock.local', client: client),
-      store: _MemoryStore(),
-    )..loginToken = 'jwt';
+  api: ApiClient(baseUrl: 'http://mock.local', client: client),
+  store: _MemoryStore(),
+)..loginToken = 'jwt';
 
 /// 账号已注销：资料 404、删好友也没有有效关系。
-MockClient _staleAccountClient(List<String> requests, {int profileStatus = 404}) {
+MockClient _staleAccountClient(
+  List<String> requests, {
+  int profileStatus = 404,
+}) {
   return MockClient((http.Request req) async {
     requests.add('${req.method} ${req.url.path}');
     final String path = req.url.path;
     if (req.method == 'GET' && path == '/api/accounts/7') {
       return profileStatus == 404
-          ? _json(404, <String, Object>{'code': 'not_found', 'message': '账号不存在'})
-          : _json(500, <String, Object>{'code': 'internal_error', 'message': 'boom'});
+          ? _json(404, <String, Object>{
+              'code': 'not_found',
+              'message': '账号不存在',
+            })
+          : _json(500, <String, Object>{
+              'code': 'internal_error',
+              'message': 'boom',
+            });
     }
     if (req.method == 'DELETE' && path == '/api/friendships/7') {
-      return _json(404, <String, Object>{'code': 'not_found', 'message': '没有有效的好友关系'});
+      return _json(404, <String, Object>{
+        'code': 'not_found',
+        'message': '没有有效的好友关系',
+      });
     }
     if (req.method == 'GET' &&
-        (path == '/api/accounts/mine' || path == '/api/friendships' || path == '/api/rooms')) {
+        (path == '/api/accounts/mine' ||
+            path == '/api/friendships' ||
+            path == '/api/rooms')) {
       return _json(200, <String, Object>{'items': <Object>[]});
     }
     return http.Response('{}', 404);
@@ -68,12 +82,12 @@ MockClient _staleAccountClient(List<String> requests, {int profileStatus = 404})
 }
 
 Widget _page(AppState state) => MaterialApp(
-      theme: buildMoonTheme(Brightness.light),
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const <Locale>[Locale('zh', 'CN')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: Scaffold(body: ProfilePanel(state: state, accountId: 7)),
-    );
+  theme: buildMoonTheme(Brightness.light),
+  locale: const Locale('zh', 'CN'),
+  supportedLocales: const <Locale>[Locale('zh', 'CN')],
+  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  home: Scaffold(body: ProfilePanel(state: state, accountId: 7)),
+);
 
 Future<void> _settle(WidgetTester tester) async {
   for (int i = 0; i < 6; i++) {
@@ -114,7 +128,9 @@ void main() {
 
   testWidgets('资料加载失败但不是 404 时不显示删除入口', (WidgetTester tester) async {
     final List<String> requests = <String>[];
-    final AppState state = _state(_staleAccountClient(requests, profileStatus: 500));
+    final AppState state = _state(
+      _staleAccountClient(requests, profileStatus: 500),
+    );
     addTearDown(state.dispose);
 
     await tester.pumpWidget(_page(state));

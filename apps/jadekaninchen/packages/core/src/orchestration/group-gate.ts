@@ -1,15 +1,15 @@
-import type { ChatMessage, GroupPolicyConfig } from '../types.js';
+import type { ChatMessage, GroupPolicyConfig } from "../types.js";
 
 export interface GroupGateDecision {
   allow: boolean;
   reason:
-    | 'allowed_mention'
-    | 'allowed_reply_to_self'
-    | 'allowed_open_policy'
-    | 'blocked_not_in_whitelist'
-    | 'blocked_ignored_sender'
-    | 'blocked_not_mentioned_or_reply'
-    | 'blocked_circuit_breaker_cooldown';
+    | "allowed_mention"
+    | "allowed_reply_to_self"
+    | "allowed_open_policy"
+    | "blocked_not_in_whitelist"
+    | "blocked_ignored_sender"
+    | "blocked_not_mentioned_or_reply"
+    | "blocked_circuit_breaker_cooldown";
 }
 
 interface RoomCircuitState {
@@ -33,7 +33,7 @@ export interface GroupGateOptions {
  *   room with no non-triggered human chat intervening, enters silent cooldown (`cooldownMs`).
  */
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function hasBoundedMention(text: string, target: string): boolean {
@@ -41,7 +41,7 @@ function hasBoundedMention(text: string, target: string): boolean {
   if (!clean) return false;
   const re = new RegExp(
     `(?:^|[\\s,，。！？!?(\\[【])@${escapeRegExp(clean)}(?=$|[\\s,，。！？!?:：;；)\\]】])`,
-    'i',
+    "i",
   );
   return re.test(text);
 }
@@ -57,7 +57,7 @@ export class GroupGate {
   constructor(options: GroupGateOptions) {
     this.policy = options.policy;
     this.selfAccountId = options.selfAccountId;
-    this.selfDisplayName = options.selfDisplayName ?? '';
+    this.selfDisplayName = options.selfDisplayName ?? "";
     this.ownAccountIds = options.ownAccountIds ?? new Set();
     this.now = options.now ?? (() => Date.now());
   }
@@ -84,7 +84,7 @@ export class GroupGate {
   }
 
   private isMentioned(text: string): boolean {
-    const raw = String(text ?? '');
+    const raw = String(text ?? "");
     if (!raw) return false;
     if (this.selfAccountId && hasBoundedMention(raw, this.selfAccountId)) {
       return true;
@@ -97,7 +97,9 @@ export class GroupGate {
   }
 
   private isReplyToSelf(message: ChatMessage): boolean {
-    return Boolean(message.replyTo && message.replyTo.senderId === this.selfAccountId);
+    return Boolean(
+      message.replyTo && message.replyTo.senderId === this.selfAccountId,
+    );
   }
 
   evaluate(message: ChatMessage): GroupGateDecision {
@@ -105,8 +107,12 @@ export class GroupGate {
 
     // 1. Optional room whitelist.
     const allowedRooms = this.policy.allowedRoomIds;
-    if (allowedRooms && allowedRooms.length > 0 && !allowedRooms.includes(roomId)) {
-      return { allow: false, reason: 'blocked_not_in_whitelist' };
+    if (
+      allowedRooms &&
+      allowedRooms.length > 0 &&
+      !allowedRooms.includes(roomId)
+    ) {
+      return { allow: false, reason: "blocked_not_in_whitelist" };
     }
 
     // 2. Ignore own managed accounts and explicitly ignored sender IDs.
@@ -116,7 +122,7 @@ export class GroupGate {
       this.ownAccountIds.has(message.senderId) ||
       ignored.has(message.senderId)
     ) {
-      return { allow: false, reason: 'blocked_ignored_sender' };
+      return { allow: false, reason: "blocked_ignored_sender" };
     }
 
     const circuit = this.getCircuit(roomId);
@@ -138,34 +144,43 @@ export class GroupGate {
         if (circuit.cooldownUntil === 0) {
           circuit.consecutiveAutoReplies = 0;
         }
-        return { allow: false, reason: 'blocked_not_mentioned_or_reply' };
+        return { allow: false, reason: "blocked_not_mentioned_or_reply" };
       }
     }
 
     // 3. Circuit breaker check.
     if (circuit.cooldownUntil > currentMs) {
-      return { allow: false, reason: 'blocked_circuit_breaker_cooldown' };
+      return { allow: false, reason: "blocked_circuit_breaker_cooldown" };
     }
 
-    if (mentioned) return { allow: true, reason: 'allowed_mention' };
-    if (repliedToSelf) return { allow: true, reason: 'allowed_reply_to_self' };
-    return { allow: true, reason: 'allowed_open_policy' };
+    if (mentioned) return { allow: true, reason: "allowed_mention" };
+    if (repliedToSelf) return { allow: true, reason: "allowed_reply_to_self" };
+    return { allow: true, reason: "allowed_open_policy" };
   }
 
   /**
    * Call whenever the bot actually sends a reply in a group room.
    * Trips silent cooldown once `consecutiveAutoReplies >= maxConsecutiveAutoReplies` (default 3).
    */
-  recordBotReply(roomId: string): { tripped: boolean; consecutiveAutoReplies: number } {
+  recordBotReply(roomId: string): {
+    tripped: boolean;
+    consecutiveAutoReplies: number;
+  } {
     const maxReplies = this.policy.maxConsecutiveAutoReplies ?? 3;
     const cooldownMs = this.policy.cooldownMs ?? 5 * 60 * 1000;
     const circuit = this.getCircuit(roomId);
     circuit.consecutiveAutoReplies += 1;
     if (circuit.consecutiveAutoReplies >= maxReplies) {
       circuit.cooldownUntil = this.now() + cooldownMs;
-      return { tripped: true, consecutiveAutoReplies: circuit.consecutiveAutoReplies };
+      return {
+        tripped: true,
+        consecutiveAutoReplies: circuit.consecutiveAutoReplies,
+      };
     }
-    return { tripped: false, consecutiveAutoReplies: circuit.consecutiveAutoReplies };
+    return {
+      tripped: false,
+      consecutiveAutoReplies: circuit.consecutiveAutoReplies,
+    };
   }
 
   /**
@@ -177,7 +192,10 @@ export class GroupGate {
     circuit.cooldownUntil = 0;
   }
 
-  getRoomState(roomId: string): { consecutiveAutoReplies: number; cooldownUntil: number } {
+  getRoomState(roomId: string): {
+    consecutiveAutoReplies: number;
+    cooldownUntil: number;
+  } {
     const s = this.getCircuit(roomId);
     return { ...s };
   }

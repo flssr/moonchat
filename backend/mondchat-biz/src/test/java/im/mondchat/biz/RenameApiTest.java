@@ -33,8 +33,8 @@ class RenameApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.birthday").value("1990-05-20"))
                 .andExpect(jsonPath("$.updated_at").exists());
 
-        assertThat(jdbc.queryForObject("select display_name from account_info where account_id = ?",
-                String.class, me.accountId()))
+        assertThat(jdbc.queryForObject(
+                        "select display_name from account_info where account_id = ?", String.class, me.accountId()))
                 .isEqualTo("新名字");
     }
 
@@ -52,8 +52,12 @@ class RenameApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.display_name").value("路人"))
                 .andExpect(jsonPath("$.gender").value("male"));
 
-        assertThat(jdbc.queryForObject("select birthday from account_info where account_id = ?",
-                java.sql.Date.class, me.accountId()).toString()).isEqualTo("2000-01-01");
+        assertThat(jdbc.queryForObject(
+                                "select birthday from account_info where account_id = ?",
+                                java.sql.Date.class,
+                                me.accountId())
+                        .toString())
+                .isEqualTo("2000-01-01");
     }
 
     @Test
@@ -70,8 +74,8 @@ class RenameApiTest extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.account_id").value(agent.accountId()));
 
-        assertThat(jdbc.queryForObject("select display_name from account_info where account_id = ?",
-                String.class, agent.accountId()))
+        assertThat(jdbc.queryForObject(
+                        "select display_name from account_info where account_id = ?", String.class, agent.accountId()))
                 .isEqualTo("新名字");
     }
 
@@ -102,7 +106,9 @@ class RenameApiTest extends ApiTestSupport {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("validation_failed"))
-                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
 
         // 缺 gender 与 birthday 两个：只报其中一条，先后不保证，别把顺序钉进测试
         assertThat(JsonPath.<String>read(body, "$.field")).isIn("gender", "birthday");

@@ -34,8 +34,7 @@ final class TestStack {
         REDIS.start();
     }
 
-    private TestStack() {
-    }
+    private TestStack() {}
 
     static void register(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
@@ -46,12 +45,10 @@ final class TestStack {
         registry.add("mondchat.auth.jwt-secret", () -> LOGIN_JWT_SECRET);
         registry.add("mondchat.agent.key-pepper", () -> AGENT_KEY_PEPPER);
         registry.add("mondchat.limit.account-per-minute", () -> Integer.toString(ACCOUNT_RATE_PER_MINUTE));
-        registry.add("mondchat.limit.conversation-per-minute",
-                () -> Integer.toString(CONVERSATION_RATE_PER_MINUTE));
-        registry.add("mondchat.limit.account-deletion-per-minute",
-                () -> Integer.toString(ACCOUNT_DELETION_RATE_PER_MINUTE));
-        registry.add("mondchat.limit.media-upload-per-minute",
-                () -> Integer.toString(MEDIA_UPLOAD_RATE_PER_MINUTE));
+        registry.add("mondchat.limit.conversation-per-minute", () -> Integer.toString(CONVERSATION_RATE_PER_MINUTE));
+        registry.add(
+                "mondchat.limit.account-deletion-per-minute", () -> Integer.toString(ACCOUNT_DELETION_RATE_PER_MINUTE));
+        registry.add("mondchat.limit.media-upload-per-minute", () -> Integer.toString(MEDIA_UPLOAD_RATE_PER_MINUTE));
         // 测试期禁止启动时访问外部 OSS（即使宿主机存在旧环境变量），内置头像初始化由专用测试覆盖。
         registry.add("mondchat.oss.init-builtin-avatars", () -> "false");
         // 测试期强制使用日志模式发信、清空外部人机验证 AK/SK，保证不触碰外网。

@@ -25,8 +25,8 @@ public class AgentAccountController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public AccountResponses.AgentAccountResponse create(CurrentAccount me,
-            @Valid @RequestBody AccountRequests.DisplayNameRequest request) {
+    public AccountResponses.AgentAccountResponse create(
+            CurrentAccount me, @Valid @RequestBody AccountRequests.DisplayNameRequest request) {
         return accountService.createAgent(me, request);
     }
 

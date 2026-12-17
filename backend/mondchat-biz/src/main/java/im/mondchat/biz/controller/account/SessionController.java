@@ -23,8 +23,8 @@ public class SessionController {
     private final AccountService accountService;
 
     @PostMapping
-    public AccountResponses.SessionResponse create(Optional<CurrentAccount> me,
-            @RequestBody AccountRequests.SessionRequest request) {
+    public AccountResponses.SessionResponse create(
+            Optional<CurrentAccount> me, @RequestBody AccountRequests.SessionRequest request) {
         return accountService.issueSession(me, request);
     }
 }

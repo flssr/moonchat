@@ -25,8 +25,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.http.MediaType;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -82,7 +82,9 @@ abstract class ApiTestSupport {
                                 {"email":"%s","password":"%s","display_name":"%s","email_code":"%s"}
                                 """.formatted(email, password, displayName, emailCode)))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
     }
 
     /** 注册并登录一个全新账号；大多数测试只关心「有个已认证的调用方」。 */
@@ -92,8 +94,7 @@ abstract class ApiTestSupport {
         return new Caller(accountId, login(email, "secret123"));
     }
 
-    record Caller(long accountId, String token) {
-    }
+    record Caller(long accountId, String token) {}
 
     /** 归属者建一个 agent：`accountKey` 就是 #3 密钥形态的凭据。 */
     Agent newAgent(Caller owner, String displayName) throws Exception {
@@ -104,13 +105,14 @@ abstract class ApiTestSupport {
                                 {"display_name":"%s"}
                                 """.formatted(displayName)))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        return new Agent(((Number) JsonPath.read(body, "$.account_id")).longValue(),
-                JsonPath.read(body, "$.account_key"));
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        return new Agent(
+                ((Number) JsonPath.read(body, "$.account_id")).longValue(), JsonPath.read(body, "$.account_key"));
     }
 
-    record Agent(long accountId, String accountKey) {
-    }
+    record Agent(long accountId, String accountKey) {}
 
     /** 两人互为好友：a 申请、b 同意。 */
     void makeFriends(Caller a, Caller b) throws Exception {
@@ -137,7 +139,9 @@ abstract class ApiTestSupport {
                                 {"email":"%s","password":"%s"}
                                 """.formatted(email, password)))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
     }
 
     String login(String email, String password) throws Exception {
@@ -176,7 +180,9 @@ abstract class ApiTestSupport {
                                     .header(HttpHeaders.AUTHORIZATION, bearer(token))
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content(body))
-                            .andReturn().getResponse().getStatus();
+                            .andReturn()
+                            .getResponse()
+                            .getStatus();
                 }));
             }
             start.countDown();

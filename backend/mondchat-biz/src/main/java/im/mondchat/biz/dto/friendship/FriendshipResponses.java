@@ -11,21 +11,22 @@ import java.util.List;
  */
 public final class FriendshipResponses {
 
-    private FriendshipResponses() {
-    }
+    private FriendshipResponses() {}
 
     @Schema(name = "FriendshipItem")
-    public record Item(long peerAccountId, String displayName, String avatar, String status,
-            boolean incoming, Instant requestedAt, boolean online) {
-    }
+    public record Item(
+            long peerAccountId,
+            String displayName,
+            String avatar,
+            String status,
+            boolean incoming,
+            Instant requestedAt,
+            boolean online) {}
 
     @Schema(name = "FriendshipListResponse")
-    public record ListResponse(List<Item> items) {
-    }
+    public record ListResponse(List<Item> items) {}
 
-    public record RequestResponse(long peerAccountId, String status, boolean incoming) {
-    }
+    public record RequestResponse(long peerAccountId, String status, boolean incoming) {}
 
-    public record AcceptResponse(long peerAccountId, String status) {
-    }
+    public record AcceptResponse(long peerAccountId, String status) {}
 }

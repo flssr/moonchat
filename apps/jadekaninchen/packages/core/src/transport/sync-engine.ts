@@ -1,4 +1,4 @@
-import { readJsonSafe, writeJsonAtomic } from '../storage/atomic-fs.js';
+import { readJsonSafe, writeJsonAtomic } from "../storage/atomic-fs.js";
 import {
   makeConversationKey,
   type ChatMessage,
@@ -9,10 +9,12 @@ import {
   type SyncCursorRecord,
   type SyncState,
   type TypingEvent,
-} from '../types.js';
+} from "../types.js";
 
-export function seqBigInt(seq: string | number | bigint | null | undefined): bigint {
-  if (seq === null || seq === undefined || seq === '') return 0n;
+export function seqBigInt(
+  seq: string | number | bigint | null | undefined,
+): bigint {
+  if (seq === null || seq === undefined || seq === "") return 0n;
   try {
     return BigInt(seq);
   } catch {
@@ -21,12 +23,16 @@ export function seqBigInt(seq: string | number | bigint | null | undefined): big
 }
 
 type BufferedEvent =
-  | { kind: 'message'; message: ChatMessage }
-  | { kind: 'read'; state: ConversationState };
+  | { kind: "message"; message: ChatMessage }
+  | { kind: "read"; state: ConversationState };
 
 export interface SyncDataSource {
   getUnreadSnapshot(): Promise<ConversationState[]>;
-  getHistory(type: ConversationType, ref: string, query?: HistoryQuery): Promise<ChatMessage[]>;
+  getHistory(
+    type: ConversationType,
+    ref: string,
+    query?: HistoryQuery,
+  ): Promise<ChatMessage[]>;
 }
 
 export interface SyncEngineOptions {
@@ -70,15 +76,15 @@ export class SyncEngine {
   private readonly now: () => number;
   private readonly callbacks: Pick<
     SyncEngineOptions,
-    | 'onStateChange'
-    | 'onMessage'
-    | 'onConversationRead'
-    | 'onTyping'
-    | 'onBufferOverflow'
-    | 'onError'
+    | "onStateChange"
+    | "onMessage"
+    | "onConversationRead"
+    | "onTyping"
+    | "onBufferOverflow"
+    | "onError"
   >;
 
-  private _state: SyncState = 'DISCONNECTED';
+  private _state: SyncState = "DISCONNECTED";
   private cursors: SyncCursorMap = {};
   private lastOnlineAtMs: number | null = null;
   private buffer: BufferedEvent[] = [];
@@ -122,7 +128,7 @@ export class SyncEngine {
   }
 
   setConnecting(): void {
-    this.transition('CONNECTING');
+    this.transition("CONNECTING");
   }
 
   /**
@@ -135,8 +141,8 @@ export class SyncEngine {
     this.stopSyncRetryTimer();
     this.syncRetryAttempt = 0;
     this.buffer = [];
-    this.transition('READY');
-    this.transition('SYNCING', 'initial-sync');
+    this.transition("READY");
+    this.transition("SYNCING", "initial-sync");
     return this.triggerSync(this.generation);
   }
 
@@ -150,12 +156,14 @@ export class SyncEngine {
     // B2: Only record the initial drop timestamp when leaving LIVE/SYNCING/READY;
     // NEVER overwrite `disconnectedAt` on repeated CONNECTING -> DISCONNECTED reconnect failures!
     if (
-      (this._state === 'LIVE' || this._state === 'SYNCING' || this._state === 'READY') &&
+      (this._state === "LIVE" ||
+        this._state === "SYNCING" ||
+        this._state === "READY") &&
       this.disconnectedAt === null
     ) {
       this.disconnectedAt = this.now();
     }
-    this.transition('DISCONNECTED', reason);
+    this.transition("DISCONNECTED", reason);
   }
 
   handleMessageCreated(message: ChatMessage): void {
@@ -167,38 +175,44 @@ export class SyncEngine {
       }
     }
 
-    if (this._state === 'SYNCING' || this._state === 'READY') {
-      this.pushToBuffer({ kind: 'message', message });
+    if (this._state === "SYNCING" || this._state === "READY") {
+      this.pushToBuffer({ kind: "message", message });
       return;
     }
 
-    if (this._state !== 'LIVE') {
+    if (this._state !== "LIVE") {
       return;
     }
 
     const result = this.applyRealtimeMessage(message, false);
-    if (result === 'gap') {
+    if (result === "gap") {
       // Gap detected (conv_seq > latest_seq + 1): enter SYNCING, buffer this event, repair.
-      this.transition('SYNCING', `gap:${message.conversationType}:${message.conversationRef}`);
-      this.pushToBuffer({ kind: 'message', message });
+      this.transition(
+        "SYNCING",
+        `gap:${message.conversationType}:${message.conversationRef}`,
+      );
+      this.pushToBuffer({ kind: "message", message });
       this.safeTriggerSync(this.generation);
     }
   }
 
   handleConversationRead(state: ConversationState): void {
-    if (this._state === 'SYNCING' || this._state === 'READY') {
-      this.pushToBuffer({ kind: 'read', state });
+    if (this._state === "SYNCING" || this._state === "READY") {
+      this.pushToBuffer({ kind: "read", state });
       return;
     }
 
-    if (this._state !== 'LIVE') {
+    if (this._state !== "LIVE") {
       return;
     }
 
     const ok = this.applyConversationRead(state);
     if (!ok) {
       // Regressed state: discard and resync.
-      this.transition('SYNCING', `read-regression:${state.conversationType}:${state.conversationRef}`);
+      this.transition(
+        "SYNCING",
+        `read-regression:${state.conversationType}:${state.conversationRef}`,
+      );
       this.safeTriggerSync(this.generation);
     }
   }
@@ -222,7 +236,10 @@ export class SyncEngine {
     conversationRef: string;
     convSeq: string;
   }): void {
-    const key = makeConversationKey(message.conversationType, message.conversationRef);
+    const key = makeConversationKey(
+      message.conversationType,
+      message.conversationRef,
+    );
     const existing = this.cursors[key];
     const seq = seqBigInt(message.convSeq);
     if (!existing) {
@@ -231,7 +248,7 @@ export class SyncEngine {
         conversationType: message.conversationType,
         conversationRef: message.conversationRef,
         lastAppliedSeq: message.convSeq,
-        lastReadSeq: '0',
+        lastReadSeq: "0",
         latestSeq: message.convSeq,
         unreadCount: 0,
         lastSnapshotAt: new Date(this.now()).toISOString(),
@@ -256,7 +273,9 @@ export class SyncEngine {
     if (this.buffer.length >= this.maxBufferSize) {
       this.buffer = [];
       this.callbacks.onError?.(
-        new Error(`SYNC event buffer overflow (limit=${this.maxBufferSize}); forcing reconnect`),
+        new Error(
+          `SYNC event buffer overflow (limit=${this.maxBufferSize}); forcing reconnect`,
+        ),
       );
       this.callbacks.onBufferOverflow?.();
       return;
@@ -270,7 +289,7 @@ export class SyncEngine {
     if (this.syncInFlight) {
       this.pendingResync = true;
       return this.syncInFlight.then(() => {
-        if (this._state === 'SYNCING' && gen === this.generation) {
+        if (this._state === "SYNCING" && gen === this.generation) {
           return this.triggerSync(this.generation);
         }
       });
@@ -280,7 +299,10 @@ export class SyncEngine {
       if (this.syncInFlight === run) {
         this.syncInFlight = null;
       }
-      if (this._state === 'SYNCING' && (this.pendingResync || gen !== this.generation)) {
+      if (
+        this._state === "SYNCING" &&
+        (this.pendingResync || gen !== this.generation)
+      ) {
         this.pendingResync = false;
         this.safeTriggerSync(this.generation);
       }
@@ -291,19 +313,28 @@ export class SyncEngine {
 
   private safeTriggerSync(gen: number): void {
     void this.triggerSync(gen).catch((err) => {
-      this.callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+      this.callbacks.onError?.(
+        err instanceof Error ? err : new Error(String(err)),
+      );
     });
   }
 
   private scheduleSyncRetry(gen: number): void {
-    if (gen !== this.generation || this._state !== 'SYNCING' || this.syncRetryTimer) {
+    if (
+      gen !== this.generation ||
+      this._state !== "SYNCING" ||
+      this.syncRetryTimer
+    ) {
       return;
     }
-    const delay = Math.min(30_000, this.syncRetryDelayMs * Math.pow(2, this.syncRetryAttempt));
+    const delay = Math.min(
+      30_000,
+      this.syncRetryDelayMs * Math.pow(2, this.syncRetryAttempt),
+    );
     this.syncRetryAttempt += 1;
     this.syncRetryTimer = setTimeout(() => {
       this.syncRetryTimer = null;
-      if (gen === this.generation && this._state === 'SYNCING') {
+      if (gen === this.generation && this._state === "SYNCING") {
         this.safeTriggerSync(gen);
       }
     }, delay);
@@ -327,18 +358,24 @@ export class SyncEngine {
 
       // Capture committed baseline (never advanced by buffered events).
       const baseline = this.getCursors();
-      const effectiveDisconnectedAt = this.disconnectedAt ?? this.lastOnlineAtMs;
+      const effectiveDisconnectedAt =
+        this.disconnectedAt ?? this.lastOnlineAtMs;
       const disconnectDuration =
-        effectiveDisconnectedAt !== null ? Math.max(0, this.now() - effectiveDisconnectedAt) : 0;
+        effectiveDisconnectedAt !== null
+          ? Math.max(0, this.now() - effectiveDisconnectedAt)
+          : 0;
       const isLongDisconnect =
-        effectiveDisconnectedAt !== null && disconnectDuration > this.backlogThresholdMs;
+        effectiveDisconnectedAt !== null &&
+        disconnectDuration > this.backlogThresholdMs;
 
       let snapshot: ConversationState[];
       try {
         snapshot = await this.dataSource.getUnreadSnapshot();
       } catch (err) {
         if (gen !== this.generation) return;
-        this.callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+        this.callbacks.onError?.(
+          err instanceof Error ? err : new Error(String(err)),
+        );
         // B1 + A: Never reject handleReady or stay stuck in SYNCING; schedule bounded retry.
         this.scheduleSyncRetry(gen);
         return;
@@ -352,7 +389,10 @@ export class SyncEngine {
 
       try {
         for (const state of snapshot) {
-          const key = makeConversationKey(state.conversationType, state.conversationRef);
+          const key = makeConversationKey(
+            state.conversationType,
+            state.conversationRef,
+          );
           const base = baseline[key];
           if (base) {
             // Monotonic check against committed baseline.
@@ -370,17 +410,24 @@ export class SyncEngine {
           const snapshotReadSeq = seqBigInt(state.readSeq);
           // E: On cold-start without local cursor, use snapshot's readSeq as the baseline
           // so already-read messages are NEVER fetched or replayed.
-          const prevApplied = base ? seqBigInt(base.lastAppliedSeq) : snapshotReadSeq;
+          const prevApplied = base
+            ? seqBigInt(base.lastAppliedSeq)
+            : snapshotReadSeq;
           const targetLatest = seqBigInt(state.latestSeq);
           const pageBudgetMsgs = BigInt(this.maxHistoryPagesPerConv * 50);
 
           // Repair missing messages if snapshot.latest_seq > local lastAppliedSeq.
           let repair: {
             cursor: bigint;
-            status: 'caught_up' | 'page_cap' | 'short_page' | 'no_progress' | 'empty_gap';
+            status:
+              | "caught_up"
+              | "page_cap"
+              | "short_page"
+              | "no_progress"
+              | "empty_gap";
           } = {
             cursor: prevApplied,
-            status: 'caught_up',
+            status: "caught_up",
           };
           if (targetLatest > prevApplied) {
             if (isColdStart) {
@@ -391,7 +438,8 @@ export class SyncEngine {
                   targetLatest > BigInt(this.coldStartTailLimit)
                     ? targetLatest - BigInt(this.coldStartTailLimit)
                     : 0n;
-                const tailStart = tailFloor > snapshotReadSeq ? tailFloor : snapshotReadSeq;
+                const tailStart =
+                  tailFloor > snapshotReadSeq ? tailFloor : snapshotReadSeq;
                 repair = await this.repairGap(
                   gen,
                   state.conversationType,
@@ -402,13 +450,17 @@ export class SyncEngine {
                 );
                 if (gen !== this.generation) return;
               } else {
-                repair = { cursor: targetLatest, status: 'caught_up' };
+                repair = { cursor: targetLatest, status: "caught_up" };
               }
-            } else if (isLongDisconnect && targetLatest - prevApplied > pageBudgetMsgs) {
+            } else if (
+              isLongDisconnect &&
+              targetLatest - prevApplied > pageBudgetMsgs
+            ) {
               // B2 + S1 + R4: Long disconnect with huge backlog (> pageBudgetMsgs) -> pull recent tail as backlog
               // and honor repairGap's returned cursor/status.
               const tailStart =
-                this.coldStartTailLimit > 0 && targetLatest > BigInt(this.coldStartTailLimit)
+                this.coldStartTailLimit > 0 &&
+                targetLatest > BigInt(this.coldStartTailLimit)
                   ? targetLatest - BigInt(this.coldStartTailLimit)
                   : prevApplied;
               repair = await this.repairGap(
@@ -433,16 +485,17 @@ export class SyncEngine {
             }
           }
 
-          const finalApplied = repair.cursor > prevApplied ? repair.cursor : prevApplied;
+          const finalApplied =
+            repair.cursor > prevApplied ? repair.cursor : prevApplied;
           let committedLatest: bigint;
           let historyExhaustedTargetSeq: string | undefined;
 
-          if (repair.status === 'page_cap' || repair.status === 'short_page') {
+          if (repair.status === "page_cap" || repair.status === "short_page") {
             // S1 + R5: Hit per-pass page cap OR short page (<50) while cursor < targetLatest ->
             // NEVER advance latestSeq past finalApplied; keep retrying until caught up!
             committedLatest = finalApplied;
             needsRetry = true;
-          } else if (repair.status === 'no_progress') {
+          } else if (repair.status === "no_progress") {
             // Anomaly: server returned rows without advancing cursor while cursor < targetLatest.
             // NEVER advance latestSeq to targetLatest; alert and schedule backoff retry.
             this.callbacks.onError?.(
@@ -452,7 +505,7 @@ export class SyncEngine {
             );
             committedLatest = finalApplied;
             needsBackoffRetry = true;
-          } else if (repair.status === 'empty_gap') {
+          } else if (repair.status === "empty_gap") {
             if (state.unreadCount > 0) {
               // (a) Transient empty page while snapshot still reports unread messages:
               // NEVER advance latestSeq to targetLatest; keep latestSeq at finalApplied and retry with backoff.
@@ -480,7 +533,9 @@ export class SyncEngine {
           }
 
           const committedRead =
-            snapshotReadSeq > committedLatest ? committedLatest : snapshotReadSeq;
+            snapshotReadSeq > committedLatest
+              ? committedLatest
+              : snapshotReadSeq;
 
           this.cursors[key] = {
             conversationId: state.conversationId,
@@ -496,7 +551,9 @@ export class SyncEngine {
         }
       } catch (err) {
         if (gen !== this.generation) return;
-        this.callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+        this.callbacks.onError?.(
+          err instanceof Error ? err : new Error(String(err)),
+        );
         // A: Catch repairGap/getHistory 503/network errors so daemon never dies on unhandledRejection.
         this.scheduleSyncRetry(gen);
         return;
@@ -520,14 +577,14 @@ export class SyncEngine {
 
       for (const item of queued) {
         if (gen !== this.generation) return;
-        if (item.kind === 'read') {
+        if (item.kind === "read") {
           const ok = this.applyConversationRead(item.state);
           if (!ok) {
             gapDuringDrain = true;
           }
         } else {
           const res = this.applyRealtimeMessage(item.message, false);
-          if (res === 'gap') {
+          if (res === "gap") {
             // Put back into buffer for the next repair cycle.
             this.buffer.push(item);
             gapDuringDrain = true;
@@ -545,13 +602,17 @@ export class SyncEngine {
       this.syncRetryAttempt = 0;
       this.stopSyncRetryTimer();
       this.saveCursors();
-      this.transition('LIVE');
+      this.transition("LIVE");
       this.startPeriodicSnapshot(gen);
       return;
     }
 
-    if (gen === this.generation && this._state !== 'LIVE') {
-      this.callbacks.onError?.(new Error('SYNC failed to converge after max retries; scheduling retry'));
+    if (gen === this.generation && this._state !== "LIVE") {
+      this.callbacks.onError?.(
+        new Error(
+          "SYNC failed to converge after max retries; scheduling retry",
+        ),
+      );
       this.scheduleSyncRetry(gen);
     }
   }
@@ -565,24 +626,35 @@ export class SyncEngine {
     isBacklog: boolean,
   ): Promise<{
     cursor: bigint;
-    status: 'caught_up' | 'page_cap' | 'short_page' | 'no_progress' | 'empty_gap';
+    status:
+      | "caught_up"
+      | "page_cap"
+      | "short_page"
+      | "no_progress"
+      | "empty_gap";
   }> {
     let cursor = afterSeq;
     for (let page = 0; page < this.maxHistoryPagesPerConv; page += 1) {
       if (gen !== this.generation) {
-        return { cursor, status: cursor >= targetLatest ? 'caught_up' : 'page_cap' };
+        return {
+          cursor,
+          status: cursor >= targetLatest ? "caught_up" : "page_cap",
+        };
       }
       const fetched = await this.dataSource.getHistory(type, ref, {
         afterSeq: cursor.toString(),
         limit: 50,
       });
       if (gen !== this.generation) {
-        return { cursor, status: cursor >= targetLatest ? 'caught_up' : 'page_cap' };
+        return {
+          cursor,
+          status: cursor >= targetLatest ? "caught_up" : "page_cap",
+        };
       }
       if (!fetched.length) {
         return {
           cursor,
-          status: cursor >= targetLatest ? 'caught_up' : 'empty_gap',
+          status: cursor >= targetLatest ? "caught_up" : "empty_gap",
         };
       }
 
@@ -602,72 +674,81 @@ export class SyncEngine {
       }
 
       if (cursor >= targetLatest) {
-        return { cursor, status: 'caught_up' };
+        return { cursor, status: "caught_up" };
       }
       if (!progressed) {
         // Anomaly: non-empty response did not advance cursor; do NOT treat as exhausted!
-        return { cursor, status: 'no_progress' };
+        return { cursor, status: "no_progress" };
       }
       if (fetched.length < 50) {
         // Short page while cursor < targetLatest: save progress and retry, NEVER jump latestSeq!
-        return { cursor, status: 'short_page' };
+        return { cursor, status: "short_page" };
       }
     }
     return {
       cursor,
-      status: cursor >= targetLatest ? 'caught_up' : 'page_cap',
+      status: cursor >= targetLatest ? "caught_up" : "page_cap",
     };
   }
 
   private applyRealtimeMessage(
     message: ChatMessage,
     isBacklog: boolean,
-  ): 'applied' | 'duplicate' | 'gap' {
-    const key = makeConversationKey(message.conversationType, message.conversationRef);
+  ): "applied" | "duplicate" | "gap" {
+    const key = makeConversationKey(
+      message.conversationType,
+      message.conversationRef,
+    );
     const existing = this.cursors[key];
     const msgSeq = seqBigInt(message.convSeq);
 
     if (!existing) {
       if (msgSeq > 1n) {
-        return 'gap';
+        return "gap";
       }
       this.cursors[key] = {
         conversationId: message.conversationId,
         conversationType: message.conversationType,
         conversationRef: message.conversationRef,
         lastAppliedSeq: message.convSeq,
-        lastReadSeq: '0',
+        lastReadSeq: "0",
         latestSeq: message.convSeq,
         unreadCount: Math.max(0, message.unreadDelta),
         lastSnapshotAt: new Date(this.now()).toISOString(),
       };
       this.saveCursors();
       this.callbacks.onMessage?.({ ...message, isBacklog });
-      return 'applied';
+      return "applied";
     }
 
     const localLatest = seqBigInt(existing.latestSeq);
     if (msgSeq <= localLatest) {
       // Duplicate or already covered by snapshot.
-      return 'duplicate';
+      return "duplicate";
     }
     if (msgSeq === localLatest + 1n) {
       existing.latestSeq = message.convSeq;
       if (msgSeq > seqBigInt(existing.lastAppliedSeq)) {
         existing.lastAppliedSeq = message.convSeq;
       }
-      existing.unreadCount = Math.max(0, existing.unreadCount + message.unreadDelta);
+      existing.unreadCount = Math.max(
+        0,
+        existing.unreadCount + message.unreadDelta,
+      );
       this.lastOnlineAtMs = this.now();
       this.saveCursors();
       this.callbacks.onMessage?.({ ...message, isBacklog });
-      return 'applied';
+      return "applied";
     }
     // msgSeq > localLatest + 1 -> gap!
-    return 'gap';
+    return "gap";
   }
 
   private applyConversationRead(state: ConversationState): boolean {
-    const key = makeConversationKey(state.conversationType, state.conversationRef);
+    const key = makeConversationKey(
+      state.conversationType,
+      state.conversationRef,
+    );
     const existing = this.cursors[key];
     if (existing) {
       if (
@@ -683,7 +764,10 @@ export class SyncEngine {
       conversationId: state.conversationId,
       conversationType: state.conversationType,
       conversationRef: state.conversationRef,
-      lastAppliedSeq: (readSeqBi > prevApplied ? readSeqBi : prevApplied).toString(),
+      lastAppliedSeq: (readSeqBi > prevApplied
+        ? readSeqBi
+        : prevApplied
+      ).toString(),
       lastReadSeq: state.readSeq,
       latestSeq: state.latestSeq,
       unreadCount: state.unreadCount,
@@ -698,7 +782,7 @@ export class SyncEngine {
     this.stopPeriodicSnapshot();
     if (this.periodicSnapshotMs <= 0) return;
     this.periodicTimer = setInterval(() => {
-      if (gen !== this.generation || this._state !== 'LIVE') return;
+      if (gen !== this.generation || this._state !== "LIVE") return;
       void this.calibrateFromPeriodicSnapshot(gen);
     }, this.periodicSnapshotMs);
     this.periodicTimer.unref?.();
@@ -707,9 +791,12 @@ export class SyncEngine {
   private async calibrateFromPeriodicSnapshot(gen: number): Promise<void> {
     try {
       const snapshot = await this.dataSource.getUnreadSnapshot();
-      if (gen !== this.generation || this._state !== 'LIVE') return;
+      if (gen !== this.generation || this._state !== "LIVE") return;
       for (const state of snapshot) {
-        const key = makeConversationKey(state.conversationType, state.conversationRef);
+        const key = makeConversationKey(
+          state.conversationType,
+          state.conversationRef,
+        );
         const existing = this.cursors[key];
         const localLatest = existing ? seqBigInt(existing.latestSeq) : 0n;
         const localApplied = existing ? seqBigInt(existing.lastAppliedSeq) : 0n;
@@ -717,7 +804,7 @@ export class SyncEngine {
 
         if (remoteLatest > localLatest) {
           // Missed tail event exposed by periodic snapshot -> enter SYNCING to repair!
-          this.transition('SYNCING', `periodic-gap:${key}`);
+          this.transition("SYNCING", `periodic-gap:${key}`);
           this.safeTriggerSync(gen);
           return;
         }
@@ -727,12 +814,15 @@ export class SyncEngine {
           existing.latestSeq = existing.lastAppliedSeq;
           delete existing.historyExhaustedTargetSeq;
           this.saveCursors();
-          this.transition('SYNCING', `periodic-unread-mismatch:${key}`);
+          this.transition("SYNCING", `periodic-unread-mismatch:${key}`);
           this.safeTriggerSync(gen);
           return;
         }
 
-        if (existing?.historyExhaustedTargetSeq && remoteLatest > localApplied) {
+        if (
+          existing?.historyExhaustedTargetSeq &&
+          remoteLatest > localApplied
+        ) {
           // (a) Re-verify historyExhaustedTargetSeq once in LIVE so a transient 0-unread empty page still recovers.
           const checkKey = `${key}@${existing.historyExhaustedTargetSeq}`;
           if (!this.recheckedExhausted.has(checkKey)) {
@@ -742,12 +832,12 @@ export class SyncEngine {
               state.conversationRef,
               { afterSeq: existing.lastAppliedSeq, limit: 1 },
             );
-            if (gen !== this.generation || this._state !== 'LIVE') return;
+            if (gen !== this.generation || this._state !== "LIVE") return;
             if (probe.length > 0) {
               existing.latestSeq = existing.lastAppliedSeq;
               delete existing.historyExhaustedTargetSeq;
               this.saveCursors();
-              this.transition('SYNCING', `periodic-exhausted-recheck:${key}`);
+              this.transition("SYNCING", `periodic-exhausted-recheck:${key}`);
               this.safeTriggerSync(gen);
               return;
             }
@@ -775,7 +865,7 @@ export class SyncEngine {
   private loadCursors(): void {
     if (!this.cursorsFile) return;
     const loaded = readJsonSafe<Record<string, unknown>>(this.cursorsFile, {});
-    if (!loaded || typeof loaded !== 'object') return;
+    if (!loaded || typeof loaded !== "object") return;
     const meta = loaded.__meta as { lastOnlineAt?: string } | undefined;
     if (meta?.lastOnlineAt) {
       const parsed = Date.parse(meta.lastOnlineAt);
@@ -785,7 +875,7 @@ export class SyncEngine {
     }
     const clean: SyncCursorMap = {};
     for (const [k, v] of Object.entries(loaded)) {
-      if (k === '__meta' || !v || typeof v !== 'object') continue;
+      if (k === "__meta" || !v || typeof v !== "object") continue;
       clean[k] = v as SyncCursorRecord;
     }
     this.cursors = clean;
@@ -795,7 +885,9 @@ export class SyncEngine {
     if (!this.cursorsFile) return;
     const payload: Record<string, unknown> = { ...this.cursors };
     if (this.lastOnlineAtMs !== null) {
-      payload.__meta = { lastOnlineAt: new Date(this.lastOnlineAtMs).toISOString() };
+      payload.__meta = {
+        lastOnlineAt: new Date(this.lastOnlineAtMs).toISOString(),
+      };
     }
     try {
       writeJsonAtomic(this.cursorsFile, payload);
@@ -803,7 +895,9 @@ export class SyncEngine {
       // (b) Never let disk/EISDIR/ENOSPC cursor save failures reject triggerSync and crash the daemon.
       const error = err instanceof Error ? err : new Error(String(err));
       this.callbacks.onError?.(
-        new Error(`SYNC failed to persist cursors (${this.cursorsFile}): ${error.message}`),
+        new Error(
+          `SYNC failed to persist cursors (${this.cursorsFile}): ${error.message}`,
+        ),
       );
     }
   }

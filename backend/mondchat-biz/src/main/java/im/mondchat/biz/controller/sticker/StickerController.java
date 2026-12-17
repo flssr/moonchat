@@ -31,8 +31,8 @@ public class StickerController {
 
     /** 我的表情包列表；支持 `If-None-Match` 条件请求，未变化时返回 `304 Not Modified`。 */
     @GetMapping("/api/sticker-packs")
-    public ResponseEntity<StickerResponses.PacksResponse> packs(CurrentAccount me,
-            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+    public ResponseEntity<StickerResponses.PacksResponse> packs(
+            CurrentAccount me, @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
         StickerService.VersionedPacks result = stickerService.packs(me, ifNoneMatch);
         if (result.notModified()) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
@@ -47,16 +47,16 @@ public class StickerController {
     }
 
     @PostMapping("/api/sticker-packs")
-    public ResponseEntity<StickerResponses.PackItem> createPack(CurrentAccount me,
-            @Valid @RequestBody StickerRequests.CreatePackRequest request) {
+    public ResponseEntity<StickerResponses.PackItem> createPack(
+            CurrentAccount me, @Valid @RequestBody StickerRequests.CreatePackRequest request) {
         StickerService.Versioned<StickerResponses.PackItem> created = stickerService.createPack(me, request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .eTag(created.etag())
-                .body(created.value());
+        return ResponseEntity.status(HttpStatus.CREATED).eTag(created.etag()).body(created.value());
     }
 
     @PatchMapping("/api/sticker-packs/{packId}")
-    public ResponseEntity<Void> renamePack(CurrentAccount me, @PathVariable("packId") long packId,
+    public ResponseEntity<Void> renamePack(
+            CurrentAccount me,
+            @PathVariable("packId") long packId,
             @Valid @RequestBody StickerRequests.RenamePackRequest request) {
         String etag = stickerService.renamePack(me, packId, request);
         return ResponseEntity.noContent().eTag(etag).build();
@@ -69,38 +69,37 @@ public class StickerController {
     }
 
     @PostMapping("/api/sticker-packs/{packId}/stickers/upload-ticket")
-    public StickerResponses.UploadTicket uploadTicket(CurrentAccount me,
+    public StickerResponses.UploadTicket uploadTicket(
+            CurrentAccount me,
             @PathVariable("packId") long packId,
             @Valid @RequestBody StickerRequests.UploadRequest request) {
         return stickerService.uploadTicket(me, packId, request);
     }
 
     @PostMapping("/api/sticker-packs/{packId}/stickers")
-    public ResponseEntity<StickerResponses.StickerItem> addSticker(CurrentAccount me,
+    public ResponseEntity<StickerResponses.StickerItem> addSticker(
+            CurrentAccount me,
             @PathVariable("packId") long packId,
             @Valid @RequestBody StickerRequests.AddStickerRequest request) {
-        StickerService.Versioned<StickerResponses.StickerItem> added =
-                stickerService.addSticker(me, packId, request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .eTag(added.etag())
-                .body(added.value());
+        StickerService.Versioned<StickerResponses.StickerItem> added = stickerService.addSticker(me, packId, request);
+        return ResponseEntity.status(HttpStatus.CREATED).eTag(added.etag()).body(added.value());
     }
 
     @DeleteMapping("/api/sticker-packs/{packId}/stickers/{stickerId}")
-    public ResponseEntity<Void> deleteSticker(CurrentAccount me,
-            @PathVariable("packId") long packId,
-            @PathVariable("stickerId") String stickerId) {
+    public ResponseEntity<Void> deleteSticker(
+            CurrentAccount me, @PathVariable("packId") long packId, @PathVariable("stickerId") String stickerId) {
         String etag = stickerService.deleteSticker(me, packId, stickerId);
         return ResponseEntity.noContent().eTag(etag).build();
     }
 
     /** 任何已认证账号都能按 id 读表情：会话里的接收人需要渲染发送者选的表情。 */
     @GetMapping("/api/stickers/{stickerId}")
-    public ResponseEntity<byte[]> image(CurrentAccount me, @PathVariable("stickerId") String stickerId,
-            HttpServletRequest request) {
+    public ResponseEntity<byte[]> image(
+            CurrentAccount me, @PathVariable("stickerId") String stickerId, HttpServletRequest request) {
         StickerService.StickerImage image =
                 stickerService.stickerImage(stickerId, request.getHeader(HttpHeaders.IF_NONE_MATCH));
-        CacheControl cacheControl = CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable();
+        CacheControl cacheControl =
+                CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable();
         if (image.notModified()) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
                     .eTag(image.etag())

@@ -12,41 +12,52 @@ import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/home_shell.dart';
 
 AppState _state(List<String> calls) {
-  final Account account = const Account(accountId: 1, type: 'human', displayName: '阿月');
+  final Account account = const Account(
+    accountId: 1,
+    type: 'human',
+    displayName: '阿月',
+  );
   return AppState(
-    api: ApiClient(
-      baseUrl: 'http://mock.local',
-      client: MockClient((http.Request req) async {
-        calls.add('${req.method} ${req.url.path}');
-        if (req.method == 'GET' && req.url.path == '/api/blocklist') {
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient((http.Request req) async {
+          calls.add('${req.method} ${req.url.path}');
+          if (req.method == 'GET' && req.url.path == '/api/blocklist') {
+            return http.Response(
+              jsonEncode(<String, Object?>{
+                'items': <Object?>[
+                  <String, Object?>{
+                    'account_id': 3,
+                    'display_name': '阿星',
+                    'created_at': '2026-11-10T09:00:00Z',
+                  },
+                ],
+                'page': 1,
+                'size': 50,
+                'total': 1,
+              }),
+              200,
+              headers: <String, String>{
+                'content-type': 'application/json; charset=utf-8',
+              },
+            );
+          }
+          if (req.method == 'DELETE' && req.url.path == '/api/blocklist/3') {
+            return http.Response('', 204);
+          }
           return http.Response(
             jsonEncode(<String, Object?>{
-              'items': <Object?>[
-                <String, Object?>{
-                  'account_id': 3,
-                  'display_name': '阿星',
-                  'created_at': '2026-11-10T09:00:00Z',
-                },
-              ],
-              'page': 1,
-              'size': 50,
-              'total': 1,
+              'code': 'not_found',
+              'message': 'no route',
             }),
-            200,
-            headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+            404,
+            headers: <String, String>{
+              'content-type': 'application/json; charset=utf-8',
+            },
           );
-        }
-        if (req.method == 'DELETE' && req.url.path == '/api/blocklist/3') {
-          return http.Response('', 204);
-        }
-        return http.Response(
-          jsonEncode(<String, Object?>{'code': 'not_found', 'message': 'no route'}),
-          404,
-          headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
-        );
-      }),
-    ),
-  )
+        }),
+      ),
+    )
     ..loginToken = 'login-jwt'
     ..identityToken = 'login-jwt'
     ..phase = AuthPhase.ready
@@ -64,7 +75,12 @@ void main() {
       MaterialApp(
         theme: buildMoonTheme(Brightness.light),
         locale: const Locale('zh', 'CN'),
-        supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en'), Locale('ja'), Locale('de')],
+        supportedLocales: const <Locale>[
+          Locale('zh', 'CN'),
+          Locale('en'),
+          Locale('ja'),
+          Locale('de'),
+        ],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: HomeShell(
           state: state,

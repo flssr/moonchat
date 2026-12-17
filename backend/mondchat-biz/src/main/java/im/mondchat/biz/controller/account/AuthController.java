@@ -35,8 +35,7 @@ public class AuthController {
     @PostMapping("/email-code")
     @SecurityRequirements
     public AccountResponses.EmailCodeResponse sendEmailCode(
-            @Valid @RequestBody AccountRequests.SendEmailCodeRequest request,
-            HttpServletRequest httpRequest) {
+            @Valid @RequestBody AccountRequests.SendEmailCodeRequest request, HttpServletRequest httpRequest) {
         return accountService.sendRegisterEmailCode(request, resolveClientIp(httpRequest));
     }
 
@@ -44,8 +43,7 @@ public class AuthController {
     @PostMapping("/register")
     @SecurityRequirements
     @ResponseStatus(HttpStatus.CREATED)
-    public AccountResponses.RegisterResponse register(
-            @Valid @RequestBody AccountRequests.RegisterRequest request) {
+    public AccountResponses.RegisterResponse register(@Valid @RequestBody AccountRequests.RegisterRequest request) {
         return accountService.register(request);
     }
 

@@ -4,23 +4,27 @@
  * machine, and group number / sender id parsing. No DOM, no React.
  */
 
-import type { DictKey } from '../locale/index.js';
-import type { AccountItem, GroupPolicyConfig, ProactiveConfig } from '../types.js';
+import type { DictKey } from "../locale/index.js";
+import type {
+  AccountItem,
+  GroupPolicyConfig,
+  ProactiveConfig,
+} from "../types.js";
 
-export type DetailAnchor = 'base' | 'persona' | 'policy' | 'credentials';
+export type DetailAnchor = "base" | "persona" | "policy" | "credentials";
 
 export const DETAIL_ANCHORS: readonly DetailAnchor[] = [
-  'base',
-  'persona',
-  'policy',
-  'credentials',
+  "base",
+  "persona",
+  "policy",
+  "credentials",
 ];
 
 export const DETAIL_ANCHOR_IDS: Record<DetailAnchor, string> = {
-  base: 'sec-base',
-  persona: 'sec-persona',
-  policy: 'sec-policy',
-  credentials: 'sec-credentials',
+  base: "sec-base",
+  persona: "sec-persona",
+  policy: "sec-policy",
+  credentials: "sec-credentials",
 };
 
 /* ── Drafts ──────────────────────────────────────────────────────────────── */
@@ -66,7 +70,7 @@ export interface AccountDetailDrafts {
 
 export const DEFAULT_PROACTIVE_DRAFT: ProactiveDraft = {
   enabled: true,
-  quietHours: '23:00-08:00',
+  quietHours: "23:00-08:00",
   idleMinutes: 120,
   maxPerHourPerConv: 1,
   maxPerDayPerConv: 3,
@@ -87,8 +91,8 @@ export function policyDraftFrom(account: AccountItem): PolicyDraft {
   const policy = account.groupPolicy;
   return {
     requireMention: policy?.requireMentionOrReply !== false,
-    whitelistText: (policy?.allowedRoomIds ?? []).join(', '),
-    ignoreSendersText: (policy?.ignoreSenderIds ?? []).join(', '),
+    whitelistText: (policy?.allowedRoomIds ?? []).join(", "),
+    ignoreSendersText: (policy?.ignoreSenderIds ?? []).join(", "),
     maxReplies: policy?.maxConsecutiveAutoReplies ?? 3,
     cooldownMin: Math.round((policy?.cooldownMs ?? 300_000) / 60_000),
   };
@@ -100,7 +104,7 @@ export function proactiveDraftFrom(
   if (!config) return { ...DEFAULT_PROACTIVE_DRAFT };
   return {
     enabled: config.enabled,
-    quietHours: config.quietHours ?? '',
+    quietHours: config.quietHours ?? "",
     idleMinutes: config.idleMinutes,
     maxPerHourPerConv: config.maxPerHourPerConv,
     maxPerDayPerConv: config.maxPerDayPerConv,
@@ -131,18 +135,21 @@ export function draftsFromAccount(
 /* ── Secret replacement state machine ────────────────────────────────────── */
 
 export function emptySecret(): SecretDraft {
-  return { replacing: false, value: '' };
+  return { replacing: false, value: "" };
 }
 
 export function beginSecretReplace(): SecretDraft {
-  return { replacing: true, value: '' };
+  return { replacing: true, value: "" };
 }
 
 export function cancelSecretReplace(): SecretDraft {
-  return { replacing: false, value: '' };
+  return { replacing: false, value: "" };
 }
 
-export function updateSecretValue(secret: SecretDraft, value: string): SecretDraft {
+export function updateSecretValue(
+  secret: SecretDraft,
+  value: string,
+): SecretDraft {
   return { ...secret, value };
 }
 
@@ -162,7 +169,7 @@ export interface ParsedNumbers {
 }
 
 function splitTokens(value: string): string[] {
-  return String(value ?? '')
+  return String(value ?? "")
     .split(/[,，\s]+/)
     .map((token) => token.trim())
     .filter(Boolean);
@@ -173,7 +180,7 @@ export function parseGroupNumbersStrict(value: string): ParsedNumbers {
   const numbers: string[] = [];
   const invalid: string[] = [];
   for (const token of splitTokens(value)) {
-    const clean = token.replace(/^[Gg]/, '');
+    const clean = token.replace(/^[Gg]/, "");
     if (/^\d+$/.test(clean)) {
       if (!numbers.includes(clean)) numbers.push(clean);
     } else {
@@ -200,7 +207,7 @@ export function parseSenderIds(value: string): ParsedNumbers {
 /* ── Dirty comparison ────────────────────────────────────────────────────── */
 
 function text(value: string | undefined | null): string {
-  return (value ?? '').trim();
+  return (value ?? "").trim();
 }
 
 function sameNumber(left: number, right: number): boolean {
@@ -221,7 +228,10 @@ export function isBaseDirty(draft: BaseDraft, account: AccountItem): boolean {
   );
 }
 
-export function isPolicyDirty(draft: PolicyDraft, account: AccountItem): boolean {
+export function isPolicyDirty(
+  draft: PolicyDraft,
+  account: AccountItem,
+): boolean {
   const base = policyDraftFrom(account);
   return (
     draft.requireMention !== base.requireMention ||
@@ -275,19 +285,26 @@ export function accountDetailDirty(
   const policy = isPolicyDirty(drafts.policy, account);
   const proactive = isProactiveDirty(drafts.proactive, proactiveConfig);
   const credentials =
-    isSecretReplaceDirty(drafts.accountKey) || isSecretReplaceDirty(drafts.llmApiKey);
-  return { base, policy, proactive, credentials, any: base || policy || proactive || credentials };
+    isSecretReplaceDirty(drafts.accountKey) ||
+    isSecretReplaceDirty(drafts.llmApiKey);
+  return {
+    base,
+    policy,
+    proactive,
+    credentials,
+    any: base || policy || proactive || credentials,
+  };
 }
 
 /* ── Validation ──────────────────────────────────────────────────────────── */
 
 export type DetailField =
-  | 'label'
-  | 'apiBase'
-  | 'whitelist'
-  | 'ignoreSenders'
-  | 'numbers'
-  | 'quietHours';
+  | "label"
+  | "apiBase"
+  | "whitelist"
+  | "ignoreSenders"
+  | "numbers"
+  | "quietHours";
 
 export interface DetailFieldError {
   field: DetailField;
@@ -314,22 +331,25 @@ export function accountDetailErrors(
 ): DetailFieldError[] {
   const errors: DetailFieldError[] = [];
   if (!text(drafts.base.label)) {
-    errors.push({ field: 'label', messageKey: 'accountErrLabel' });
+    errors.push({ field: "label", messageKey: "accountErrLabel" });
   }
   if (!isHttpUrl(text(drafts.base.apiBase))) {
-    errors.push({ field: 'apiBase', messageKey: 'accountErrApiBase' });
+    errors.push({ field: "apiBase", messageKey: "accountErrApiBase" });
   }
   if (parseGroupNumbersStrict(drafts.policy.whitelistText).invalid.length > 0) {
-    errors.push({ field: 'whitelist', messageKey: 'accountErrWhitelist' });
+    errors.push({ field: "whitelist", messageKey: "accountErrWhitelist" });
   }
   if (parseSenderIds(drafts.policy.ignoreSendersText).invalid.length > 0) {
-    errors.push({ field: 'ignoreSenders', messageKey: 'accountErrIgnoreSenders' });
+    errors.push({
+      field: "ignoreSenders",
+      messageKey: "accountErrIgnoreSenders",
+    });
   }
   if (
     !isPositiveInteger(drafts.policy.maxReplies) ||
     !isPositiveInteger(drafts.policy.cooldownMin)
   ) {
-    errors.push({ field: 'numbers', messageKey: 'accountErrNumber' });
+    errors.push({ field: "numbers", messageKey: "accountErrNumber" });
   }
   if (proactiveConfig) {
     if (
@@ -338,11 +358,11 @@ export function accountDetailErrors(
       !isPositiveInteger(drafts.proactive.maxPerDayPerConv) ||
       !isPositiveInteger(drafts.proactive.accountMaxPerHour)
     ) {
-      errors.push({ field: 'numbers', messageKey: 'accountErrNumber' });
+      errors.push({ field: "numbers", messageKey: "accountErrNumber" });
     }
     const quiet = text(drafts.proactive.quietHours);
     if (quiet && !/^\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}$/.test(quiet)) {
-      errors.push({ field: 'quietHours', messageKey: 'accountErrQuietHours' });
+      errors.push({ field: "quietHours", messageKey: "accountErrQuietHours" });
     }
   }
   return errors;
@@ -364,8 +384,12 @@ export function groupPolicyFromDraft(draft: PolicyDraft): GroupPolicyConfig {
     requireMentionOrReply: draft.requireMention,
     allowedRoomIds: parseGroupNumbersStrict(draft.whitelistText).numbers,
     ignoreSenderIds: parseSenderIds(draft.ignoreSendersText).numbers,
-    maxConsecutiveAutoReplies: Math.max(1, Math.round(Number(draft.maxReplies) || 1)),
-    cooldownMs: Math.max(1, Math.round(Number(draft.cooldownMin) || 1)) * 60_000,
+    maxConsecutiveAutoReplies: Math.max(
+      1,
+      Math.round(Number(draft.maxReplies) || 1),
+    ),
+    cooldownMs:
+      Math.max(1, Math.round(Number(draft.cooldownMin) || 1)) * 60_000,
   };
 }
 

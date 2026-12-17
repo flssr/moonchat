@@ -36,8 +36,8 @@ class DispatchGrpcEndpointTest {
     private final NodeState nodeState = mock(NodeState.class);
     private final LocalPushService localPush = mock(LocalPushService.class);
     private final ConnectionRegistry registry = mock(ConnectionRegistry.class);
-    private final DispatchGrpcEndpoint endpoint = new DispatchGrpcEndpoint(nodeState, localPush, registry, 4, 8,
-            2, 16, 4);
+    private final DispatchGrpcEndpoint endpoint =
+            new DispatchGrpcEndpoint(nodeState, localPush, registry, 4, 8, 2, 16, 4);
 
     @Test
     @SuppressWarnings("unchecked")
@@ -49,7 +49,9 @@ class DispatchGrpcEndpointTest {
 
         ArgumentCaptor<Throwable> error = ArgumentCaptor.forClass(Throwable.class);
         verify(observer).onError(error.capture());
-        assertEquals(Status.Code.UNAVAILABLE, ((StatusRuntimeException) error.getValue()).getStatus().getCode());
+        assertEquals(
+                Status.Code.UNAVAILABLE,
+                ((StatusRuntimeException) error.getValue()).getStatus().getCode());
         verify(localPush, never()).push(any());
     }
 
@@ -63,7 +65,9 @@ class DispatchGrpcEndpointTest {
 
         ArgumentCaptor<Throwable> error = ArgumentCaptor.forClass(Throwable.class);
         verify(observer).onError(error.capture());
-        assertEquals(Status.Code.INVALID_ARGUMENT, ((StatusRuntimeException) error.getValue()).getStatus().getCode());
+        assertEquals(
+                Status.Code.INVALID_ARGUMENT,
+                ((StatusRuntimeException) error.getValue()).getStatus().getCode());
         verify(localPush, never()).push(any());
     }
 
@@ -72,8 +76,9 @@ class DispatchGrpcEndpointTest {
     void mapsLocalPushResultsToTheResponse() {
         PushRequest request = request(1);
         UUID id = UUID.fromString(request.getTargets(0).getConnectionId());
-        when(localPush.push(any())).thenReturn(new LocalPushResult(List.of(
-                new LocalPushResult.TargetResult(id, LocalPushResult.Outcome.ACCEPTED))));
+        when(localPush.push(any()))
+                .thenReturn(new LocalPushResult(
+                        List.of(new LocalPushResult.TargetResult(id, LocalPushResult.Outcome.ACCEPTED))));
         StreamObserver<PushResponse> observer = mock(StreamObserver.class);
 
         endpoint.push(request, observer);
@@ -84,7 +89,8 @@ class DispatchGrpcEndpointTest {
         ArgumentCaptor<PushResponse> response = ArgumentCaptor.forClass(PushResponse.class);
         verify(observer).onNext(response.capture());
         verify(observer).onCompleted();
-        assertEquals(PushResponse.Result.ACCEPTED, response.getValue().getResults(0).getResult());
+        assertEquals(
+                PushResponse.Result.ACCEPTED, response.getValue().getResults(0).getResult());
     }
 
     @Test
@@ -130,13 +136,21 @@ class DispatchGrpcEndpointTest {
         UUID id = UUID.randomUUID();
         when(registry.snapshot(id, "43")).thenReturn(Optional.empty());
         StreamObserver<ConnectionStateResponse> mismatchObserver = mock(StreamObserver.class);
-        endpoint.getConnectionState(ConnectionStateRequest.newBuilder()
-                .setConnectionId(id.toString()).setExpectedAccountId("43").build(), mismatchObserver);
+        endpoint.getConnectionState(
+                ConnectionStateRequest.newBuilder()
+                        .setConnectionId(id.toString())
+                        .setExpectedAccountId("43")
+                        .build(),
+                mismatchObserver);
         assertStatus(Status.Code.NOT_FOUND, mismatchObserver);
 
         StreamObserver<ConnectionStateResponse> malformedObserver = mock(StreamObserver.class);
-        endpoint.getConnectionState(ConnectionStateRequest.newBuilder()
-                .setConnectionId("not-a-uuid").setExpectedAccountId("42").build(), malformedObserver);
+        endpoint.getConnectionState(
+                ConnectionStateRequest.newBuilder()
+                        .setConnectionId("not-a-uuid")
+                        .setExpectedAccountId("42")
+                        .build(),
+                malformedObserver);
         assertStatus(Status.Code.NOT_FOUND, malformedObserver);
     }
 
@@ -144,12 +158,16 @@ class DispatchGrpcEndpointTest {
     @SuppressWarnings("unchecked")
     void stateSnapshotReturnsDiagnosticFields() {
         UUID id = UUID.randomUUID();
-        when(registry.snapshot(id, "42")).thenReturn(Optional.of(new ConnectionSnapshot(id, "42", "node-a",
-                Connection.Lifecycle.READY)));
+        when(registry.snapshot(id, "42"))
+                .thenReturn(Optional.of(new ConnectionSnapshot(id, "42", "node-a", Connection.Lifecycle.READY)));
         StreamObserver<ConnectionStateResponse> observer = mock(StreamObserver.class);
 
-        endpoint.getConnectionState(ConnectionStateRequest.newBuilder()
-                .setConnectionId(id.toString()).setExpectedAccountId("42").build(), observer);
+        endpoint.getConnectionState(
+                ConnectionStateRequest.newBuilder()
+                        .setConnectionId(id.toString())
+                        .setExpectedAccountId("42")
+                        .build(),
+                observer);
 
         ArgumentCaptor<ConnectionStateResponse> response = ArgumentCaptor.forClass(ConnectionStateResponse.class);
         verify(observer).onNext(response.capture());
@@ -163,15 +181,17 @@ class DispatchGrpcEndpointTest {
     private static void assertStatus(Status.Code code, StreamObserver<?> observer) {
         ArgumentCaptor<Throwable> error = ArgumentCaptor.forClass(Throwable.class);
         verify(observer).onError(error.capture());
-        assertEquals(code, ((StatusRuntimeException) error.getValue()).getStatus().getCode());
+        assertEquals(
+                code, ((StatusRuntimeException) error.getValue()).getStatus().getCode());
     }
 
     private static PushRequest request(int targets) {
         PushRequest.Builder builder = PushRequest.newBuilder()
-                .setServerFrame(ByteString.copyFrom(new byte[]{1}))
+                .setServerFrame(ByteString.copyFrom(new byte[] {1}))
                 .setExpectedAccountId("42");
         for (int i = 0; i < targets; i++) {
-            builder.addTargets(Target.newBuilder().setConnectionId(UUID.randomUUID().toString()));
+            builder.addTargets(
+                    Target.newBuilder().setConnectionId(UUID.randomUUID().toString()));
         }
         return builder.build();
     }

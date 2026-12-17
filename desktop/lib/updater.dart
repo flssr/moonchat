@@ -30,12 +30,15 @@ class DesktopUpdate implements AppUpdate {
     }
   }
 
-  int get _build => int.tryParse(_read(File('${_updaterDir.path}\\build.txt')) ?? '') ?? 0;
+  int get _build =>
+      int.tryParse(_read(File('${_updaterDir.path}\\build.txt')) ?? '') ?? 0;
 
   @override
   String? get currentVersion {
     final String? version = _read(File('${_updaterDir.path}\\version.txt'));
-    return version == null || version.isEmpty ? null : '$version (build $_build)';
+    return version == null || version.isEmpty
+        ? null
+        : '$version (build $_build)';
   }
 
   @override
@@ -43,20 +46,25 @@ class DesktopUpdate implements AppUpdate {
     if (!_script.existsSync()) {
       return (UpdateKind.unavailable, null);
     }
-    final HttpClient client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final HttpClient client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
     try {
       // 清单是 Release 资产，会走 302；HttpClient 默认跟随重定向。
-      final HttpClientRequest request =
-          await client.getUrl(Uri.parse('$_feed?t=${DateTime.now().millisecondsSinceEpoch}'));
+      final HttpClientRequest request = await client.getUrl(
+        Uri.parse('$_feed?t=${DateTime.now().millisecondsSinceEpoch}'),
+      );
       final HttpClientResponse response = await request.close();
       final String body = await response.transform(utf8.decoder).join();
       if (response.statusCode != HttpStatus.ok) {
         return (UpdateKind.unavailable, null);
       }
-      final Map<String, dynamic> feed = jsonDecode(body) as Map<String, dynamic>;
+      final Map<String, dynamic> feed =
+          jsonDecode(body) as Map<String, dynamic>;
       final int latest = (feed['build'] as num?)?.toInt() ?? 0;
       final String? version = feed['version']?.toString();
-      return latest > _build ? (UpdateKind.available, version) : (UpdateKind.upToDate, version);
+      return latest > _build
+          ? (UpdateKind.available, version)
+          : (UpdateKind.upToDate, version);
     } catch (_) {
       return (UpdateKind.unavailable, null);
     } finally {
@@ -73,11 +81,13 @@ class DesktopUpdate implements AppUpdate {
     // 普通模式拉起（不是 detached）：这样能接住更新器的输出和退出码。
     // 更新器会先关掉本进程再覆盖文件，所以本进程不需要自己先退出——
     // 它挂了的话我们还活着，错误也能落到 update.log 里。
-    final Process updater = await Process.start(
-      'powershell.exe',
-      <String>['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', _script.path],
-      workingDirectory: _updaterDir.parent.path,
-    );
+    final Process updater = await Process.start('powershell.exe', <String>[
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      _script.path,
+    ], workingDirectory: _updaterDir.parent.path);
     _log('apply：spawned pid=${updater.pid}');
     updater.stdout.transform(utf8.decoder).listen((String chunk) {
       final String text = chunk.trim();

@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 class GrpcDispatchMapperTest {
     @Test
     void mapsRequestLevelAccountAndOpaquePayload() {
-        byte[] payload = new byte[]{0, (byte) 0xff, 3};
+        byte[] payload = new byte[] {0, (byte) 0xff, 3};
         PushRequest request = request(ByteString.copyFrom(payload), 1);
         UUID id = UUID.fromString(request.getTargets(0).getConnectionId());
 
@@ -33,19 +33,22 @@ class GrpcDispatchMapperTest {
 
     @Test
     void rejectsEmptyAccountEmptyOversizedAndInvalidTargetCounts() {
-        assertInvalid(Status.Code.INVALID_ARGUMENT,
-                request(ByteString.copyFrom(new byte[]{1}), 1).toBuilder().setExpectedAccountId("").build());
+        assertInvalid(
+                Status.Code.INVALID_ARGUMENT,
+                request(ByteString.copyFrom(new byte[] {1}), 1).toBuilder()
+                        .setExpectedAccountId("")
+                        .build());
         assertInvalid(Status.Code.INVALID_ARGUMENT, request(ByteString.EMPTY, 1));
         assertInvalid(Status.Code.INVALID_ARGUMENT, request(ByteString.copyFrom(new byte[9]), 1));
-        assertInvalid(Status.Code.INVALID_ARGUMENT, request(ByteString.copyFrom(new byte[]{1}), 0));
-        assertInvalid(Status.Code.INVALID_ARGUMENT, request(ByteString.copyFrom(new byte[]{1}), 5));
+        assertInvalid(Status.Code.INVALID_ARGUMENT, request(ByteString.copyFrom(new byte[] {1}), 0));
+        assertInvalid(Status.Code.INVALID_ARGUMENT, request(ByteString.copyFrom(new byte[] {1}), 5));
     }
 
     @Test
     void rejectsDuplicateNonCanonicalAndInvalidConnectionIds() {
         UUID first = UUID.randomUUID();
         PushRequest duplicate = PushRequest.newBuilder()
-                .setServerFrame(ByteString.copyFrom(new byte[]{1}))
+                .setServerFrame(ByteString.copyFrom(new byte[] {1}))
                 .setExpectedAccountId("42")
                 .addTargets(Target.newBuilder().setConnectionId(first.toString()))
                 .addTargets(Target.newBuilder().setConnectionId(first.toString().toUpperCase()))
@@ -53,14 +56,14 @@ class GrpcDispatchMapperTest {
         assertInvalid(Status.Code.INVALID_ARGUMENT, duplicate);
 
         PushRequest nonCanonical = PushRequest.newBuilder()
-                .setServerFrame(ByteString.copyFrom(new byte[]{1}))
+                .setServerFrame(ByteString.copyFrom(new byte[] {1}))
                 .setExpectedAccountId("42")
                 .addTargets(Target.newBuilder().setConnectionId("1-1-1-1-1"))
                 .build();
         assertInvalid(Status.Code.INVALID_ARGUMENT, nonCanonical);
 
         PushRequest invalid = PushRequest.newBuilder()
-                .setServerFrame(ByteString.copyFrom(new byte[]{1}))
+                .setServerFrame(ByteString.copyFrom(new byte[] {1}))
                 .setExpectedAccountId("42")
                 .addTargets(Target.newBuilder().setConnectionId("not-a-uuid"))
                 .build();
@@ -72,7 +75,7 @@ class GrpcDispatchMapperTest {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         PushRequest request = PushRequest.newBuilder()
-                .setServerFrame(ByteString.copyFrom(new byte[]{1}))
+                .setServerFrame(ByteString.copyFrom(new byte[] {1}))
                 .setExpectedAccountId("42")
                 .addTargets(Target.newBuilder().setConnectionId(first.toString().toUpperCase()))
                 .addTargets(Target.newBuilder().setConnectionId(second.toString()))
@@ -92,8 +95,8 @@ class GrpcDispatchMapperTest {
     @Test
     void mapsBatchRequestsInOrder() {
         PushBatchRequest batch = PushBatchRequest.newBuilder()
-                .addRequests(request(ByteString.copyFrom(new byte[]{1}), 1))
-                .addRequests(request(ByteString.copyFrom(new byte[]{2}), 2))
+                .addRequests(request(ByteString.copyFrom(new byte[] {1}), 1))
+                .addRequests(request(ByteString.copyFrom(new byte[] {2}), 2))
                 .build();
 
         List<LocalPushCommand> commands = GrpcDispatchMapper.toCommands(batch, 2, 10, 4, 4, 8);
@@ -106,8 +109,8 @@ class GrpcDispatchMapperTest {
 
     @Test
     void rejectsEmptyOversizedOrOverTargetBatches() {
-        PushRequest first = request(ByteString.copyFrom(new byte[]{1, 2}), 1);
-        PushRequest second = request(ByteString.copyFrom(new byte[]{3, 4}), 1);
+        PushRequest first = request(ByteString.copyFrom(new byte[] {1, 2}), 1);
+        PushRequest second = request(ByteString.copyFrom(new byte[] {3, 4}), 1);
         PushBatchRequest two = batch(first, second);
 
         assertBatchInvalid(PushBatchRequest.getDefaultInstance(), 2, 10, 4);
@@ -121,19 +124,19 @@ class GrpcDispatchMapperTest {
         return PushBatchRequest.newBuilder().addAllRequests(List.of(requests)).build();
     }
 
-    private static void assertBatchInvalid(PushBatchRequest request, int maxRequests, int maxBytes,
-            int maxTargets) {
-        StatusRuntimeException error = assertThrows(StatusRuntimeException.class,
+    private static void assertBatchInvalid(PushBatchRequest request, int maxRequests, int maxBytes, int maxTargets) {
+        StatusRuntimeException error = assertThrows(
+                StatusRuntimeException.class,
                 () -> GrpcDispatchMapper.toCommands(request, maxRequests, maxBytes, maxTargets, 4, 8));
         assertEquals(Status.Code.INVALID_ARGUMENT, error.getStatus().getCode());
     }
 
     private static PushRequest request(ByteString frame, int targets) {
-        PushRequest.Builder builder = PushRequest.newBuilder()
-                .setServerFrame(frame)
-                .setExpectedAccountId("42");
+        PushRequest.Builder builder =
+                PushRequest.newBuilder().setServerFrame(frame).setExpectedAccountId("42");
         for (int i = 0; i < targets; i++) {
-            builder.addTargets(Target.newBuilder().setConnectionId(UUID.randomUUID().toString()));
+            builder.addTargets(
+                    Target.newBuilder().setConnectionId(UUID.randomUUID().toString()));
         }
         return builder.build();
     }
@@ -143,8 +146,8 @@ class GrpcDispatchMapperTest {
     }
 
     private static void assertInvalid(Status.Code code, PushRequest request, int maxTargets, int maxBytes) {
-        StatusRuntimeException error = assertThrows(StatusRuntimeException.class,
-                () -> GrpcDispatchMapper.toCommand(request, maxTargets, maxBytes));
+        StatusRuntimeException error = assertThrows(
+                StatusRuntimeException.class, () -> GrpcDispatchMapper.toCommand(request, maxTargets, maxBytes));
         assertEquals(code, error.getStatus().getCode());
     }
 }

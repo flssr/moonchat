@@ -35,7 +35,10 @@ void main() {
         expect(page.body, contains('initAliyunCaptcha'));
 
         // 3. 错误 nonce 回调被拒
-        final Uri callbackUri = uri.replace(path: '/callback', queryParameters: const <String, String>{});
+        final Uri callbackUri = uri.replace(
+          path: '/callback',
+          queryParameters: const <String, String>{},
+        );
         final http.Response badCallback = await http.post(
           callbackUri,
           headers: <String, String>{'Content-Type': 'application/json'},
@@ -86,7 +89,11 @@ void main() {
     await expectLater(
       pending,
       throwsA(
-        isA<ApiException>().having((ApiException e) => e.code, 'code', 'captcha_failed'),
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'captcha_failed',
+        ),
       ),
     );
   });

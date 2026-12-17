@@ -27,8 +27,8 @@ public class RoomController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public RoomResponses.CreateResponse create(CurrentAccount me,
-            @Valid @RequestBody RoomRequests.CreateRequest request) {
+    public RoomResponses.CreateResponse create(
+            CurrentAccount me, @Valid @RequestBody RoomRequests.CreateRequest request) {
         return roomService.create(me, request);
     }
 
@@ -39,8 +39,7 @@ public class RoomController {
 
     /** 群号就是 `room_id`：identity 从 1 起，界面用 `G` 前缀与账号短号区分。 */
     @GetMapping("/search")
-    public RoomResponses.SearchResponse search(CurrentAccount me,
-            @RequestParam(name = "group_no") long groupNo) {
+    public RoomResponses.SearchResponse search(CurrentAccount me, @RequestParam(name = "group_no") long groupNo) {
         return roomService.search(me, groupNo);
     }
 
@@ -51,13 +50,14 @@ public class RoomController {
 
     /** 聊天页只需要当前人数，避免为了一个数字拉群详情或成员列表。 */
     @GetMapping("/{roomId}/member-count")
-    public RoomResponses.MemberCountResponse memberCount(CurrentAccount me,
-            @PathVariable("roomId") long roomId) {
+    public RoomResponses.MemberCountResponse memberCount(CurrentAccount me, @PathVariable("roomId") long roomId) {
         return roomService.memberCount(me, roomId);
     }
 
     @GetMapping("/{roomId}/members")
-    public RoomResponses.MembersResponse members(CurrentAccount me, @PathVariable("roomId") long roomId,
+    public RoomResponses.MembersResponse members(
+            CurrentAccount me,
+            @PathVariable("roomId") long roomId,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "50") int size) {
         return roomService.members(me, roomId, page, size);
@@ -65,7 +65,9 @@ public class RoomController {
 
     @PostMapping("/{roomId}/members")
     @ResponseStatus(HttpStatus.CREATED)
-    public RoomResponses.MemberResponse addMember(CurrentAccount me, @PathVariable("roomId") long roomId,
+    public RoomResponses.MemberResponse addMember(
+            CurrentAccount me,
+            @PathVariable("roomId") long roomId,
             @Valid @RequestBody RoomRequests.AddMemberRequest request) {
         return roomService.addMember(me, roomId, request);
     }
@@ -86,8 +88,8 @@ public class RoomController {
 
     @DeleteMapping("/{roomId}/members/{accountId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void removeMember(CurrentAccount me, @PathVariable("roomId") long roomId,
-            @PathVariable("accountId") long accountId) {
+    public void removeMember(
+            CurrentAccount me, @PathVariable("roomId") long roomId, @PathVariable("accountId") long accountId) {
         roomService.removeMember(me, roomId, accountId);
     }
 }

@@ -36,7 +36,8 @@ public final class JwtAuthenticator {
             JWTClaimsSet claims = jwt.getJWTClaimsSet();
             if (!JWSAlgorithm.HS256.equals(jwt.getHeader().getAlgorithm())
                     || !issuer.equals(claims.getIssuer())
-                    || claims.getAudience() == null || !claims.getAudience().contains(audience)
+                    || claims.getAudience() == null
+                    || !claims.getAudience().contains(audience)
                     || claims.getExpirationTime() == null
                     || !claims.getExpirationTime().toInstant().isAfter(clock.instant())
                     || claims.getSubject() == null
@@ -50,9 +51,7 @@ public final class JwtAuthenticator {
         }
     }
 
-    public record Account(String id, Instant expiresAt) {
-    }
+    public record Account(String id, Instant expiresAt) {}
 
-    public static final class AuthenticationException extends RuntimeException {
-    }
+    public static final class AuthenticationException extends RuntimeException {}
 }

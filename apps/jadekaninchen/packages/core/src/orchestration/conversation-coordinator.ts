@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { getAccountPaths } from '../storage/paths.js';
+import { createHash, randomUUID } from "node:crypto";
+import { getAccountPaths } from "../storage/paths.js";
 import {
   makeConversationKey,
   parseConversationKey,
@@ -11,10 +11,10 @@ import {
   type LogEntry,
   type OutboundPriority,
   type TransportPort,
-} from '../types.js';
-import { GroupGate } from './group-gate.js';
-import { OutboundRateLimiter } from './rate-limiter.js';
-import { splitOutboundText } from './text-splitter.js';
+} from "../types.js";
+import { GroupGate } from "./group-gate.js";
+import { OutboundRateLimiter } from "./rate-limiter.js";
+import { splitOutboundText } from "./text-splitter.js";
 
 export interface ConversationCoordinatorOptions {
   accountId: string;
@@ -33,7 +33,7 @@ export interface ConversationCoordinatorOptions {
   /** Unified wall-clock budget for a single sendOutbound call across all chunks (default 120s, strictly < 150s MCP bridge timeout < 180s ACP turn limit). */
   sendTotalBudgetMs?: number;
   sleep?: (ms: number) => Promise<void>;
-  onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
+  onLog?: (entry: Omit<LogEntry, "ts">) => void;
   onTurnError?: (convKey: ConversationKey, error: Error) => void;
 }
 
@@ -86,8 +86,11 @@ export class ConversationCoordinator {
   private readonly rateLimitMaxWaitMs: number;
   private readonly sendTotalBudgetMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
-  private readonly onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
-  private readonly onTurnError?: (convKey: ConversationKey, error: Error) => void;
+  private readonly onLog?: (entry: Omit<LogEntry, "ts">) => void;
+  private readonly onTurnError?: (
+    convKey: ConversationKey,
+    error: Error,
+  ) => void;
 
   private groupGate: GroupGate;
   private readonly queues = new Map<ConversationKey, ConvQueueState>();
@@ -126,7 +129,7 @@ export class ConversationCoordinator {
     this.groupGate = new GroupGate({
       policy: options.groupPolicy,
       selfAccountId: options.transport.accountId ?? options.accountId,
-      selfDisplayName: options.transport.displayName ?? '',
+      selfDisplayName: options.transport.displayName ?? "",
       ownAccountIds: this.ownAccountIds,
     });
   }
@@ -137,7 +140,10 @@ export class ConversationCoordinator {
     this.groupGate.updateIdentity(selfAccountId, selfDisplayName);
   }
 
-  getGroupGateState(roomId: string): { consecutiveAutoReplies: number; cooldownUntil: number } {
+  getGroupGateState(roomId: string): {
+    consecutiveAutoReplies: number;
+    cooldownUntil: number;
+  } {
     return this.groupGate.getRoomState(roomId);
   }
 
@@ -148,7 +154,8 @@ export class ConversationCoordinator {
   getConversationStates(): ConversationRuntimeInfo[] {
     const out: ConversationRuntimeInfo[] = [];
     for (const [convKey, q] of this.queues.entries()) {
-      const liveSid = this.runtime.getSessionId?.(this.accountId, convKey) ?? null;
+      const liveSid =
+        this.runtime.getSessionId?.(this.accountId, convKey) ?? null;
       out.push({
         conversationKey: convKey,
         inFlight: q.inFlight,
@@ -180,10 +187,16 @@ export class ConversationCoordinator {
     this.stats.inboundReceived += 1;
 
     const selfId = this.transport.accountId ?? this.accountId;
-    const convKey = makeConversationKey(message.conversationType, message.conversationRef);
+    const convKey = makeConversationKey(
+      message.conversationType,
+      message.conversationRef,
+    );
 
     // 1. Echo filter: never reply to own messages or other managed accounts.
-    if (message.senderId === selfId || this.ownAccountIds.has(message.senderId)) {
+    if (
+      message.senderId === selfId ||
+      this.ownAccountIds.has(message.senderId)
+    ) {
       this.stats.inboundFilteredEcho += 1;
       return;
     }
@@ -192,7 +205,11 @@ export class ConversationCoordinator {
     try {
       await this.companion.recordInbound(this.accountId, convKey, message);
     } catch (err) {
-      this.log('warn', 'companion', `Failed to record inbound message (${convKey}): ${(err as Error).message}`);
+      this.log(
+        "warn",
+        "companion",
+        `Failed to record inbound message (${convKey}): ${(err as Error).message}`,
+      );
     }
 
     // 2. Long-disconnect backlog messages are recorded only, not auto-replied.
@@ -201,17 +218,25 @@ export class ConversationCoordinator {
     if (message.isBacklog) {
       queue.hasBacklog = true;
       this.stats.inboundFilteredBacklog += 1;
-      this.log('info', 'orchestrator', `Skipped auto-reply for backlog message (${convKey}, seq=${message.convSeq})`);
+      this.log(
+        "info",
+        "orchestrator",
+        `Skipped auto-reply for backlog message (${convKey}, seq=${message.convSeq})`,
+      );
       return;
     }
     queue.hasBacklog = false;
 
     // 3. Group chat gating & circuit breaker.
-    if (message.conversationType === 'room') {
+    if (message.conversationType === "room") {
       const decision = this.groupGate.evaluate(message);
       if (!decision.allow) {
         this.stats.inboundFilteredGroupGate += 1;
-        this.log('debug', 'group-gate', `Group message filtered by gate (${convKey}): ${decision.reason}`);
+        this.log(
+          "debug",
+          "group-gate",
+          `Group message filtered by gate (${convKey}): ${decision.reason}`,
+        );
         return;
       }
     }
@@ -243,7 +268,10 @@ export class ConversationCoordinator {
     return q;
   }
 
-  private scheduleDebounce(convKey: ConversationKey, queue: ConvQueueState): void {
+  private scheduleDebounce(
+    convKey: ConversationKey,
+    queue: ConvQueueState,
+  ): void {
     if (queue.debounceTimer) {
       clearTimeout(queue.debounceTimer);
       queue.debounceTimer = null;
@@ -273,7 +301,11 @@ export class ConversationCoordinator {
       try {
         this.transport.sendTyping(peerRef);
       } catch (err) {
-        this.log('warn', 'transport', `Failed to send TypingSignal (${convKey}): ${(err as Error).message}`);
+        this.log(
+          "warn",
+          "transport",
+          `Failed to send TypingSignal (${convKey}): ${(err as Error).message}`,
+        );
       }
     };
 
@@ -281,7 +313,7 @@ export class ConversationCoordinator {
       const { type, ref } = parseConversationKey(convKey);
 
       // Start DM TypingSignal keepalive inside try/finally so a throwing transport never deadlocks queue.inFlight.
-      if (type === 'dm') {
+      if (type === "dm") {
         safeSendTyping(ref);
         typingTimer = setInterval(() => {
           if (!this.stopped) {
@@ -334,7 +366,7 @@ export class ConversationCoordinator {
           sendMessage: async (input) => {
             const res = await this.sendOutbound(convKey, input.text, {
               replyToMessageId: input.replyToMessageId,
-              priority: 'P0',
+              priority: "P0",
               turnId,
               sentInTurnKeys,
             });
@@ -342,10 +374,12 @@ export class ConversationCoordinator {
             return res;
           },
           recall: this.companion.recall
-            ? (query, limit) => this.companion.recall!(this.accountId, convKey, query, limit)
+            ? (query, limit) =>
+                this.companion.recall!(this.accountId, convKey, query, limit)
             : undefined,
           remember: this.companion.remember
-            ? (fact, topic) => this.companion.remember!(this.accountId, convKey, fact, topic)
+            ? (fact, topic) =>
+                this.companion.remember!(this.accountId, convKey, fact, topic)
             : undefined,
         },
       });
@@ -357,18 +391,20 @@ export class ConversationCoordinator {
       // Handle optional in-band text fallback only when runtime explicitly returned non-silent text
       // without having already invoked mondchat_send.
       if (!result.sentViaTool && !result.silent && result.inBandText?.trim()) {
-        const res = await this.sendOutbound(convKey, result.inBandText, { priority: 'P0' });
+        const res = await this.sendOutbound(convKey, result.inBandText, {
+          priority: "P0",
+        });
         sentInTurn += res.sentCount;
       }
 
       if (sentInTurn === 0) {
         this.stats.turnsSilent += 1;
-      } else if (type === 'room') {
+      } else if (type === "room") {
         const breaker = this.groupGate.recordBotReply(ref);
         if (breaker.tripped) {
           this.log(
-            'warn',
-            'group-gate',
+            "warn",
+            "group-gate",
             `Room ${ref} reached ${breaker.consecutiveAutoReplies} consecutive auto-replies; entering silent cooldown`,
           );
         }
@@ -378,15 +414,28 @@ export class ConversationCoordinator {
       const lastMsg = batch[batch.length - 1];
       if (lastMsg?.convSeq && lastMsg?.messageId) {
         try {
-          await this.transport.markRead(type, ref, lastMsg.convSeq, lastMsg.messageId);
+          await this.transport.markRead(
+            type,
+            ref,
+            lastMsg.convSeq,
+            lastMsg.messageId,
+          );
         } catch (err) {
-          this.log('warn', 'transport', `Failed to report read receipt (${convKey}): ${(err as Error).message}`);
+          this.log(
+            "warn",
+            "transport",
+            `Failed to report read receipt (${convKey}): ${(err as Error).message}`,
+          );
         }
       }
     } catch (err) {
       this.stats.turnsFailed += 1;
       const error = err instanceof Error ? err : new Error(String(err));
-      this.log('error', 'runtime', `Conversation ${convKey} turn failed (no retry per safety policy): ${error.message}`);
+      this.log(
+        "error",
+        "runtime",
+        `Conversation ${convKey} turn failed (no retry per safety policy): ${error.message}`,
+      );
       this.onTurnError?.(convKey, error);
     } finally {
       if (typingTimer) {
@@ -430,8 +479,8 @@ export class ConversationCoordinator {
           {
             messageId: `proactive_${Date.now()}`,
             conversationId: params.convKey,
-            convSeq: '0',
-            senderId: 'system',
+            convSeq: "0",
+            senderId: "system",
             clientMessageId: null,
             text: params.promptHint,
             sentAt: new Date().toISOString(),
@@ -470,10 +519,22 @@ export class ConversationCoordinator {
             return res;
           },
           recall: this.companion.recall
-            ? (query, limit) => this.companion.recall!(this.accountId, params.convKey, query, limit)
+            ? (query, limit) =>
+                this.companion.recall!(
+                  this.accountId,
+                  params.convKey,
+                  query,
+                  limit,
+                )
             : undefined,
           remember: this.companion.remember
-            ? (fact, topic) => this.companion.remember!(this.accountId, params.convKey, fact, topic)
+            ? (fact, topic) =>
+                this.companion.remember!(
+                  this.accountId,
+                  params.convKey,
+                  fact,
+                  topic,
+                )
             : undefined,
         },
       });
@@ -513,7 +574,7 @@ export class ConversationCoordinator {
     }
 
     const { type, ref } = parseConversationKey(convKey);
-    const priority = options.priority ?? 'P0';
+    const priority = options.priority ?? "P0";
     const messageIds: string[] = [];
     // (c) Enforce a single-call wall-clock total budget across all chunks (< 150s MCP bridge timeout < 180s turn limit).
     // When using standard budgets (> 30s), reserve 25s headroom (20s REST timeout + 5s margin) before starting a chunk's REST call.
@@ -524,7 +585,7 @@ export class ConversationCoordinator {
       // S4: Deterministic idempotency key per (turnId, text, chunkIndex) so same-turn retries
       // reuse `client_message_id` and skip already-succeeded identical chunks locally (intentional same-turn dedup).
       const clientMessageId = options.turnId
-        ? `jk_${createHash('sha256').update(`${options.turnId}:${text}:${i}`).digest('hex').slice(0, 24)}`
+        ? `jk_${createHash("sha256").update(`${options.turnId}:${text}:${i}`).digest("hex").slice(0, 24)}`
         : `jk_${randomUUID()}`;
 
       const prevSentId = options.sentInTurnKeys?.get(clientMessageId);
@@ -535,13 +596,16 @@ export class ConversationCoordinator {
 
       const remainingMs = callDeadline - Date.now();
       const budgetWaitCap = Math.max(0, remainingMs - restHeadroomMs);
-      if (remainingMs <= 0 || (restHeadroomMs > 0 && remainingMs <= restHeadroomMs)) {
+      if (
+        remainingMs <= 0 ||
+        (restHeadroomMs > 0 && remainingMs <= restHeadroomMs)
+      ) {
         this.log(
-          'warn',
-          'rate-limiter',
+          "warn",
+          "rate-limiter",
           `Outbound total budget exhausted; aborting early before MCP bridge timeout (${convKey}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`,
         );
-        if (priority === 'P2' && i === 0) {
+        if (priority === "P2" && i === 0) {
           return { sentCount: 0, messageIds: [] };
         }
         throw new Error(
@@ -559,14 +623,14 @@ export class ConversationCoordinator {
       if (!allowed) {
         const hitTotalBudget = maxWaitForChunk < this.rateLimitMaxWaitMs;
         this.log(
-          'warn',
-          'rate-limiter',
+          "warn",
+          "rate-limiter",
           hitTotalBudget
             ? `Failed to acquire rate-limit token within outbound total budget (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`
             : `Outbound rate limiter rejected send (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length})`,
         );
         // S6: Never silently truncate a P0/P1 or mid-message multi-chunk reply!
-        if (priority === 'P2' && i === 0) {
+        if (priority === "P2" && i === 0) {
           return { sentCount: 0, messageIds: [] };
         }
         if (hitTotalBudget) {
@@ -596,7 +660,10 @@ export class ConversationCoordinator {
       }
 
       if (i < chunks.length - 1 && this.chunkPauseMs > 0) {
-        const pauseBudget = Math.max(0, callDeadline - Date.now() - restHeadroomMs);
+        const pauseBudget = Math.max(
+          0,
+          callDeadline - Date.now() - restHeadroomMs,
+        );
         if (pauseBudget > 0) {
           await this.sleep(Math.min(this.chunkPauseMs, pauseBudget));
         }
@@ -606,7 +673,7 @@ export class ConversationCoordinator {
     return { sentCount: messageIds.length, messageIds };
   }
 
-  private log(level: LogEntry['level'], scope: string, message: string): void {
+  private log(level: LogEntry["level"], scope: string, message: string): void {
     this.onLog?.({ level, accountId: this.accountId, scope, message });
   }
 }

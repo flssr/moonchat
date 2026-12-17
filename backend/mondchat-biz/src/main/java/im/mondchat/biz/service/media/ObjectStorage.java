@@ -28,12 +28,9 @@ public interface ObjectStorage {
     /** 尽力删除；失败只记录日志，不改变已经提交的业务结果。 */
     void delete(String key);
 
-    record PresignedUpload(String url, Instant expiresAt) {
-    }
+    record PresignedUpload(String url, Instant expiresAt) {}
 
-    record StoredObject(String contentType, long sizeBytes) {
-    }
+    record StoredObject(String contentType, long sizeBytes) {}
 
-    record StoredFile(byte[] bytes, String contentType) {
-    }
+    record StoredFile(byte[] bytes, String contentType) {}
 }

@@ -146,8 +146,7 @@ class _BarButtonState extends State<_BarButton> {
     final Color background = _hover
         ? (widget.danger ? const Color(0xFFE81123) : p.line)
         : Colors.transparent;
-    final Color foreground =
-        _hover && widget.danger ? Colors.white : p.ink3;
+    final Color foreground = _hover && widget.danger ? Colors.white : p.ink3;
     // 标题栏在 MaterialApp.builder 里、Navigator 之外，没有 Overlay 可给 Tooltip 用；
     // 三个按钮都是系统惯例图标，这里只保留无障碍语义。
     return Semantics(

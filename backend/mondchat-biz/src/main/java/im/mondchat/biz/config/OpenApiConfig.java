@@ -24,10 +24,11 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 @OpenAPIDefinition(
-        info = @Info(
-                title = "MondChat Biz API",
-                version = "v1",
-                description = "Biz 业务接口（/api/*）。错误响应统一为 {code, message}，客户端与 agent 只按 code 分流。"),
+        info =
+                @Info(
+                        title = "MondChat Biz API",
+                        version = "v1",
+                        description = "Biz 业务接口（/api/*）。错误响应统一为 {code, message}，客户端与 agent 只按 code 分流。"),
         servers = @Server(url = "http://localhost:8080", description = "本机 biz"),
         security = @SecurityRequirement(name = "bearerAuth"))
 @SecurityScheme(
@@ -45,8 +46,11 @@ public class OpenApiConfig {
     OperationCustomizer hideCurrentAccountParameter() {
         return (operation, handlerMethod) -> {
             if (operation.getParameters() != null) {
-                operation.getParameters().removeIf(parameter -> parameter.getSchema() != null
-                        && "#/components/schemas/CurrentAccount".equals(parameter.getSchema().get$ref()));
+                operation
+                        .getParameters()
+                        .removeIf(parameter -> parameter.getSchema() != null
+                                && "#/components/schemas/CurrentAccount"
+                                        .equals(parameter.getSchema().get$ref()));
                 if (operation.getParameters().isEmpty()) {
                     operation.setParameters(null);
                 }
@@ -78,7 +82,8 @@ public class OpenApiConfig {
             schema.setProperties(renamed);
         }
         if (schema.getRequired() != null) {
-            schema.setRequired(schema.getRequired().stream().map(names::translate).toList());
+            schema.setRequired(
+                    schema.getRequired().stream().map(names::translate).toList());
         }
     }
 }

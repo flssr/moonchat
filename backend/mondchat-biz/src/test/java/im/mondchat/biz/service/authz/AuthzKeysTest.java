@@ -10,10 +10,8 @@ class AuthzKeysTest {
     void dmKey使用数值升序而非字符串序() {
         assertThat(AuthzKeys.dm(9L, 10L)).isEqualTo("mondchat:authz:v1:dm:9:10");
         assertThat(AuthzKeys.dm(10L, 9L)).isEqualTo("mondchat:authz:v1:dm:9:10");
-        assertThat(AuthzKeys.dm(100000002L, 100000001L))
-                .isEqualTo("mondchat:authz:v1:dm:100000001:100000002");
-        assertThat(AuthzKeys.dm(Long.MAX_VALUE, 1L))
-                .isEqualTo("mondchat:authz:v1:dm:1:" + Long.MAX_VALUE);
+        assertThat(AuthzKeys.dm(100000002L, 100000001L)).isEqualTo("mondchat:authz:v1:dm:100000001:100000002");
+        assertThat(AuthzKeys.dm(Long.MAX_VALUE, 1L)).isEqualTo("mondchat:authz:v1:dm:1:" + Long.MAX_VALUE);
     }
 
     @Test

@@ -1,6 +1,5 @@
 package im.mondchat.biz.service.account;
 
-import im.mondchat.biz.common.ApiException;
 import im.mondchat.biz.config.AgentProperties;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;

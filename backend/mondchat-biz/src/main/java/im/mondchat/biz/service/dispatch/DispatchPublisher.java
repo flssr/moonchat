@@ -43,8 +43,12 @@ public class DispatchPublisher {
         this.properties = properties;
         this.routes = routes;
         this.frames = frames;
-        this.executor = new ThreadPoolExecutor(properties.poolSize(), properties.poolSize(), 0L,
-                TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(properties.queueCapacity()),
+        this.executor = new ThreadPoolExecutor(
+                properties.poolSize(),
+                properties.poolSize(),
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(properties.queueCapacity()),
                 new ThreadFactory());
     }
 
@@ -61,8 +65,12 @@ public class DispatchPublisher {
         }
     }
 
-    public void message(MessageResponses.Message message, String conversationType, long conversationRef,
-            List<Long> recipients, Set<Long> replyVisible) {
+    public void message(
+            MessageResponses.Message message,
+            String conversationType,
+            long conversationRef,
+            List<Long> recipients,
+            Set<Long> replyVisible) {
         List<Long> snapshot = List.copyOf(recipients);
         Set<Long> replyAudience = Set.copyOf(replyVisible);
         long senderId = Long.parseLong(message.senderId());
@@ -87,8 +95,10 @@ public class DispatchPublisher {
                     // 看不到被引用消息的接收人只拿不带 summary 的同一事件，不能借引用越权读取。
                     MessageResponses.Message payloadMessage = includeReply ? message : message.withoutReply();
                     PayloadKey key = new PayloadKey(ref, unreadDelta, includeReply);
-                    byte[] payload = payloads.computeIfAbsent(key, ignored ->
-                            frames.message(payloadMessage.withConversation(conversationType, ref), unreadDelta));
+                    byte[] payload = payloads.computeIfAbsent(
+                            key,
+                            ignored -> frames.message(
+                                    payloadMessage.withConversation(conversationType, ref), unreadDelta));
                     List<DispatchRouteStore.Route> found = foundByAccount.getOrDefault(accountId, List.of());
                     if (found.isEmpty()) {
                         continue;
@@ -96,11 +106,15 @@ public class DispatchPublisher {
                     Map<String, List<Target>> targetsByNode = new LinkedHashMap<>();
                     for (DispatchRouteStore.Route route : found) {
                         deadline.check();
-                        targetsByNode.computeIfAbsent(route.grpcTarget(), ignored -> new ArrayList<>())
-                                .add(Target.newBuilder().setConnectionId(route.connectionId()).build());
+                        targetsByNode
+                                .computeIfAbsent(route.grpcTarget(), ignored -> new ArrayList<>())
+                                .add(Target.newBuilder()
+                                        .setConnectionId(route.connectionId())
+                                        .build());
                     }
                     for (Map.Entry<String, List<Target>> entry : targetsByNode.entrySet()) {
-                        requestsByTarget.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
+                        requestsByTarget
+                                .computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                                 .add(pushRequest(accountId, payload, entry.getValue()));
                     }
                 } catch (RuntimeException e) {
@@ -120,19 +134,24 @@ public class DispatchPublisher {
                 DispatchRouteStore.Deadline deadline = DispatchRouteStore.Deadline.after(properties.timeout());
                 deliver(payload, accountId, routes.routes(accountId, deadline), deadline);
             } catch (RuntimeException e) {
-                log.warn("已读提交后通知失败：accountId={} conversationId={}", accountId,
-                        state.conversationId(), e);
+                log.warn("已读提交后通知失败：accountId={} conversationId={}", accountId, state.conversationId(), e);
             }
         });
     }
 
-    private void deliver(byte[] payload, long accountId, List<DispatchRouteStore.Route> found,
+    private void deliver(
+            byte[] payload,
+            long accountId,
+            List<DispatchRouteStore.Route> found,
             DispatchRouteStore.Deadline deadline) {
         Map<String, List<Target>> targetsByNode = new LinkedHashMap<>();
         for (DispatchRouteStore.Route route : found) {
             deadline.check();
-            targetsByNode.computeIfAbsent(route.grpcTarget(), ignored -> new ArrayList<>())
-                    .add(Target.newBuilder().setConnectionId(route.connectionId()).build());
+            targetsByNode
+                    .computeIfAbsent(route.grpcTarget(), ignored -> new ArrayList<>())
+                    .add(Target.newBuilder()
+                            .setConnectionId(route.connectionId())
+                            .build());
         }
         for (Map.Entry<String, List<Target>> entry : targetsByNode.entrySet()) {
             push(entry.getKey(), accountId, payload, entry.getValue());
@@ -157,9 +176,10 @@ public class DispatchPublisher {
         for (PushRequest request : requests) {
             int requestBytes = request.getSerializedSize();
             int requestTargets = request.getTargetsCount();
-            if (!batch.isEmpty() && (batch.size() >= BATCH_REQUESTS
-                    || bytes + requestBytes > BATCH_BYTES
-                    || targets + requestTargets > BATCH_TARGETS)) {
+            if (!batch.isEmpty()
+                    && (batch.size() >= BATCH_REQUESTS
+                            || bytes + requestBytes > BATCH_BYTES
+                            || targets + requestTargets > BATCH_TARGETS)) {
                 pushBatch(target, List.copyOf(batch));
                 batch.clear();
                 bytes = 0;
@@ -177,7 +197,8 @@ public class DispatchPublisher {
     private void pushBatch(String target, List<PushRequest> requests) {
         ManagedChannel channel = channel(target);
         try {
-            PushBatchRequest request = PushBatchRequest.newBuilder().addAllRequests(requests).build();
+            PushBatchRequest request =
+                    PushBatchRequest.newBuilder().addAllRequests(requests).build();
             DispatchGrpc.DispatchBlockingStub stub = DispatchGrpc.newBlockingStub(channel)
                     .withDeadlineAfter(properties.timeout().toMillis(), TimeUnit.MILLISECONDS);
             stub.pushBatch(request);
@@ -202,7 +223,9 @@ public class DispatchPublisher {
         if (channels.size() >= properties.maxChannels()) {
             throw new IllegalStateException("Dispatch ManagedChannel 数量已达上限");
         }
-        ManagedChannel created = ManagedChannelBuilder.forTarget(normalize(target)).usePlaintext().build();
+        ManagedChannel created = ManagedChannelBuilder.forTarget(normalize(target))
+                .usePlaintext()
+                .build();
         channels.put(target, created);
         return created;
     }
@@ -226,8 +249,7 @@ public class DispatchPublisher {
         channels.clear();
     }
 
-    private record PayloadKey(String ref, int unreadDelta, boolean includeReply) {
-    }
+    private record PayloadKey(String ref, int unreadDelta, boolean includeReply) {}
 
     private static final class ThreadFactory implements java.util.concurrent.ThreadFactory {
         private final AtomicInteger sequence = new AtomicInteger();

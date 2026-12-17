@@ -32,13 +32,20 @@ class LoginStage extends StatelessWidget {
             final double rocketWidth = min(240.0, h * 0.44);
             final double rocketHeight = rocketWidth * 649 / 420;
             // 月亮与火箭的几何在动画外算一次：离场时朝月亮中心收缩。
-            final double moonR = (min(w, h) * 0.175).clamp(46.0, 92.0).toDouble();
+            final double moonR = (min(w, h) * 0.175)
+                .clamp(46.0, 92.0)
+                .toDouble();
             final Offset moonCenter = Offset(w - moonR - 34, 26 + moonR * 0.72);
-            final Offset rocketCenter = Offset(w / 2, h - 96 - rocketHeight / 2);
+            final Offset rocketCenter = Offset(
+              w / 2,
+              h - 96 - rocketHeight / 2,
+            );
             // 飞行方向、法线与倾角：机身朝月球转过去，路径带一点外弧，不做直线平移。
             final Offset delta = moonCenter - rocketCenter;
             final double distance = delta.distance;
-            final Offset direction = distance == 0 ? const Offset(0, -1) : delta / distance;
+            final Offset direction = distance == 0
+                ? const Offset(0, -1)
+                : delta / distance;
             final Offset normal = Offset(-direction.dy, direction.dx);
             // 图标鼻尖朝上：把 (0,-1) 转到 direction 的角度就是机身倾角。
             final double tilt = atan2(direction.dx, -direction.dy);
@@ -50,8 +57,9 @@ class LoginStage extends StatelessWidget {
                 final double ignite = ((t - 0.22) / 0.12).clamp(0.0, 1.0);
                 // 关闭 → 点火之后朝月亮飞走：位移到月心、缩到约 0.08、淡出。
                 // easeIn 让前半段仍看得清，后半段才明显加速，读起来是“越来越远”。
-                final double flight =
-                    Curves.easeIn.transform(((t - 0.22) / 0.78).clamp(0.0, 1.0));
+                final double flight = Curves.easeIn.transform(
+                  ((t - 0.22) / 0.78).clamp(0.0, 1.0),
+                );
                 // sin(πt) 的弧：两端为零、中段外鼓，避免走成死板的直线。
                 final double arc = sin(pi * flight) * distance * 0.06;
                 final Offset flightOffset = delta * flight + normal * arc;
@@ -59,10 +67,20 @@ class LoginStage extends StatelessWidget {
                 final double rotation = tilt * Curves.easeOut.transform(flight);
                 return Stack(
                   children: <Widget>[
-                    Positioned.fill(child: CustomPaint(painter: _SkyPainter(p))),
+                    Positioned.fill(
+                      child: CustomPaint(painter: _SkyPainter(p)),
+                    ),
                     Positioned(left: 24, top: 20, child: _MonoMark('MN-01', p)),
-                    Positioned(right: 24, bottom: 20, child: _MonoMark('T-00:00', p)),
-                    Positioned(left: 24, bottom: 20, child: _MonoMark(label, p)),
+                    Positioned(
+                      right: 24,
+                      bottom: 20,
+                      child: _MonoMark('T-00:00', p),
+                    ),
+                    Positioned(
+                      left: 24,
+                      bottom: 20,
+                      child: _MonoMark(label, p),
+                    ),
                     Positioned.fill(
                       child: Align(
                         alignment: Alignment.bottomCenter,
@@ -85,18 +103,24 @@ class LoginStage extends StatelessWidget {
                                         children: <Widget>[
                                           Opacity(
                                             opacity: 1 - door,
-                                            child: Image.asset('assets/rocket-open.png',
-                                                fit: BoxFit.contain),
+                                            child: Image.asset(
+                                              'assets/rocket-open.png',
+                                              fit: BoxFit.contain,
+                                            ),
                                           ),
                                           Opacity(
                                             opacity: door * (1 - ignite),
-                                            child: Image.asset('assets/rocket-closed.png',
-                                                fit: BoxFit.contain),
+                                            child: Image.asset(
+                                              'assets/rocket-closed.png',
+                                              fit: BoxFit.contain,
+                                            ),
                                           ),
                                           Opacity(
                                             opacity: ignite,
-                                            child: Image.asset('assets/rocket-launch.png',
-                                                fit: BoxFit.contain),
+                                            child: Image.asset(
+                                              'assets/rocket-launch.png',
+                                              fit: BoxFit.contain,
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -186,7 +210,8 @@ class _SkyPainter extends CustomPainter {
   static List<_Dust> _buildDust() {
     final Random rng = Random(1729);
     return List<_Dust>.generate(220, (_) {
-      final double v = (rng.nextDouble() + rng.nextDouble() + rng.nextDouble()) / 1.5 - 1;
+      final double v =
+          (rng.nextDouble() + rng.nextDouble() + rng.nextDouble()) / 1.5 - 1;
       return _Dust(
         rng.nextDouble() * 2 - 1,
         v,
@@ -211,14 +236,30 @@ class _SkyPainter extends CustomPainter {
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h), sky);
 
     // ② 银河：两条倾斜的柔光椭圆 + 沿带的尘埃点。
-    _drawBand(canvas, Offset(w * 0.52, h * 0.42), -0.42, w * 0.82, h * 0.22, 0.36);
-    _drawBand(canvas, Offset(w * 0.44, h * 0.28), -0.30, w * 0.64, h * 0.14, 0.16);
+    _drawBand(
+      canvas,
+      Offset(w * 0.52, h * 0.42),
+      -0.42,
+      w * 0.82,
+      h * 0.22,
+      0.36,
+    );
+    _drawBand(
+      canvas,
+      Offset(w * 0.44, h * 0.28),
+      -0.30,
+      w * 0.64,
+      h * 0.14,
+      0.16,
+    );
     _drawBand(canvas, Offset(w * 0.34, h * 0.5), -0.42, w * 0.4, h * 0.1, 0.14);
     final Paint dust = Paint();
     for (final _Dust d in _dust) {
       final double angle = -0.42;
-      final double dx = cos(angle) * d.u * w * 0.82 - sin(angle) * d.v * h * 0.22;
-      final double dy = sin(angle) * d.u * w * 0.82 + cos(angle) * d.v * h * 0.22;
+      final double dx =
+          cos(angle) * d.u * w * 0.82 - sin(angle) * d.v * h * 0.22;
+      final double dy =
+          sin(angle) * d.u * w * 0.82 + cos(angle) * d.v * h * 0.22;
       dust.color = p.moon.withValues(alpha: d.a);
       canvas.drawCircle(Offset(w * 0.52 + dx, h * 0.42 + dy), d.r, dust);
     }
@@ -238,7 +279,10 @@ class _SkyPainter extends CustomPainter {
     final Offset moon = Offset(w - r - 34, 26 + r * 0.72);
     final Paint halo = Paint()
       ..shader = RadialGradient(
-        colors: <Color>[p.moon.withValues(alpha: 0.18), p.moon.withValues(alpha: 0)],
+        colors: <Color>[
+          p.moon.withValues(alpha: 0.18),
+          p.moon.withValues(alpha: 0),
+        ],
       ).createShader(Rect.fromCircle(center: moon, radius: r * 2.8));
     canvas.drawCircle(moon, r * 2.8, halo);
     canvas.drawCircle(moon, r, Paint()..color = p.moon);
@@ -268,18 +312,36 @@ class _SkyPainter extends CustomPainter {
     // 发射台台面：一条短横线 + 两根支脚。
     final Paint pad = Paint()..color = p.moon.withValues(alpha: 0.5);
     canvas.drawLine(Offset(cx - 118, horizon), Offset(cx + 118, horizon), pad);
-    canvas.drawLine(Offset(cx - 78, horizon), Offset(cx - 78, horizon - 5), pad);
-    canvas.drawLine(Offset(cx + 78, horizon), Offset(cx + 78, horizon - 5), pad);
+    canvas.drawLine(
+      Offset(cx - 78, horizon),
+      Offset(cx - 78, horizon - 5),
+      pad,
+    );
+    canvas.drawLine(
+      Offset(cx + 78, horizon),
+      Offset(cx + 78, horizon - 5),
+      pad,
+    );
   }
 
   /// 银河带：横向长椭圆 + 纵向「透明 → 亮 → 透明」的线性渐变。
   /// 用径向渐变会退化成中心一个小圆，压不出横贯画面的带子。
-  void _drawBand(Canvas canvas, Offset center, double angle, double halfW, double halfH,
-      double alpha) {
+  void _drawBand(
+    Canvas canvas,
+    Offset center,
+    double angle,
+    double halfW,
+    double halfH,
+    double alpha,
+  ) {
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(angle);
-    final Rect rect = Rect.fromCenter(center: Offset.zero, width: halfW * 2, height: halfH * 2);
+    final Rect rect = Rect.fromCenter(
+      center: Offset.zero,
+      width: halfW * 2,
+      height: halfH * 2,
+    );
     final Paint band = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,

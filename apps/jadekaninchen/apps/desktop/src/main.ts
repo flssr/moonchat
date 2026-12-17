@@ -1,6 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   app,
   BrowserWindow,
@@ -12,7 +12,7 @@ import {
   session,
   shell,
   Tray,
-} from 'electron';
+} from "electron";
 import {
   acquireSingleInstance,
   attachNavigationGuards,
@@ -23,23 +23,26 @@ import {
   TRAY_MENU_LABELS,
   type ClosePromptChoice,
   type StartupErrorChoice,
-} from './app-lifecycle.js';
+} from "./app-lifecycle.js";
 import {
   DaemonLaunchError,
   DaemonLauncher,
   DaemonVersionMismatchError,
-} from './daemon-launcher.js';
-import { writeCrashDiagnosticLog, type CrashPhase } from './diagnostics.js';
-import { checkForUpdates } from './updater.js';
+} from "./daemon-launcher.js";
+import { writeCrashDiagnosticLog, type CrashPhase } from "./diagnostics.js";
+import { checkForUpdates } from "./updater.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PRELOAD_CJS = path.resolve(__dirname, './preload.cjs');
+const PRELOAD_CJS = path.resolve(__dirname, "./preload.cjs");
 
 function readShellPackageVersion(): string {
   try {
-    const pkgPath = path.resolve(__dirname, '../package.json');
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
-    if (typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
+    const pkgPath = path.resolve(__dirname, "../package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+      version?: string;
+    };
+    if (typeof pkg.version === "string" && pkg.version.trim())
+      return pkg.version.trim();
   } catch {
     // fall back to Electron app.getVersion()
   }
@@ -50,17 +53,17 @@ function resolveRuntimeAssets() {
   if (app.isPackaged) {
     const res = process.resourcesPath;
     return {
-      daemonCliPath: path.join(res, 'daemon', 'dist', 'cli.js'),
-      wsProtoPath: path.join(res, 'proto', 'ws.proto'),
-      webDistDir: path.join(res, 'web'),
-      iconPath: path.join(res, 'assets', 'icon.png'),
+      daemonCliPath: path.join(res, "daemon", "dist", "cli.js"),
+      wsProtoPath: path.join(res, "proto", "ws.proto"),
+      webDistDir: path.join(res, "web"),
+      iconPath: path.join(res, "assets", "icon.png"),
     };
   }
   return {
-    daemonCliPath: path.resolve(__dirname, '../../daemon/dist/cli.js'),
+    daemonCliPath: path.resolve(__dirname, "../../daemon/dist/cli.js"),
     wsProtoPath: undefined,
-    webDistDir: path.resolve(__dirname, '../../web/dist'),
-    iconPath: path.resolve(__dirname, '../build/icon.png'),
+    webDistDir: path.resolve(__dirname, "../../web/dist"),
+    iconPath: path.resolve(__dirname, "../build/icon.png"),
   };
 }
 
@@ -76,7 +79,7 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let closePromptInFlight = false;
 let shutdownCompleted = false;
-let activeOrigin = '';
+let activeOrigin = "";
 let launcher: DaemonLauncher | null = null;
 let recoveryDialogOpen = false;
 
@@ -95,7 +98,7 @@ function loadAppIcon(iconPath: string) {
     '<circle cx="12" cy="11" r="1.35" fill="#4a7dff"/>' +
     '<circle cx="15.8" cy="11" r="1.35" fill="#4a7dff"/></svg>';
   return nativeImage.createFromDataURL(
-    `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`,
+    `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`,
   );
 }
 
@@ -125,9 +128,9 @@ function showOrCreateMainWindow(iconPath: string): BrowserWindow {
     height: 780,
     minWidth: 880,
     minHeight: 600,
-    title: 'Jadekaninchen',
+    title: "Jadekaninchen",
     icon,
-    backgroundColor: '#0f1318',
+    backgroundColor: "#0f1318",
     autoHideMenuBar: true,
     show: false,
     webPreferences: SECURE_WEB_PREFERENCES,
@@ -141,35 +144,35 @@ function showOrCreateMainWindow(iconPath: string): BrowserWindow {
     },
   );
 
-  win.once('ready-to-show', () => {
+  win.once("ready-to-show", () => {
     win.show();
     win.focus();
   });
 
   void win.loadURL(`${activeOrigin}/`);
 
-  win.on('close', (event) => {
+  win.on("close", (event) => {
     if (isQuitting) return;
     event.preventDefault();
     if (closePromptInFlight) return;
     closePromptInFlight = true;
-    const homeDir = launcher?.dataDir ?? app.getPath('userData');
+    const homeDir = launcher?.dataDir ?? app.getPath("userData");
     void handleWindowCloseToTray({
       isQuitting,
       homeDir,
       confirmBackgroundClose: async (): Promise<ClosePromptChoice> => {
         const res = await dialog.showMessageBox(win, {
-          type: 'info',
-          title: 'Jadekaninchen 仍在后台运行',
-          message: '关闭窗口后应用将在后台继续运行',
+          type: "info",
+          title: "Jadekaninchen 仍在后台运行",
+          message: "关闭窗口后应用将在后台继续运行",
           detail:
-            '最小化到系统托盘后，你的 Agent 会继续保持在线。\n如需彻底退出，请在系统托盘图标右键选择「退出（停止托管守护进程）」。',
-          buttons: ['最小化到托盘（不再提示）', '直接退出'],
+            "最小化到系统托盘后，你的 Agent 会继续保持在线。\n如需彻底退出，请在系统托盘图标右键选择「退出（停止托管守护进程）」。",
+          buttons: ["最小化到托盘（不再提示）", "直接退出"],
           defaultId: 0,
           cancelId: 0,
           noLink: true,
         });
-        return res.response === 1 ? 'quit' : 'minimize';
+        return res.response === 1 ? "quit" : "minimize";
       },
       hideWindow: () => {
         if (!win.isDestroyed()) win.hide();
@@ -180,7 +183,7 @@ function showOrCreateMainWindow(iconPath: string): BrowserWindow {
     });
   });
 
-  win.on('closed', () => {
+  win.on("closed", () => {
     if (mainWindow === win) {
       mainWindow = null;
     }
@@ -193,7 +196,7 @@ function showOrCreateMainWindow(iconPath: string): BrowserWindow {
 function setupTray(iconPath: string): void {
   const trayImg = loadAppIcon(iconPath).resize({ width: 16, height: 16 });
   tray = new Tray(trayImg);
-  tray.setToolTip('Jadekaninchen');
+  tray.setToolTip("Jadekaninchen");
 
   const menu = Menu.buildFromTemplate([
     {
@@ -202,7 +205,7 @@ function setupTray(iconPath: string): void {
         showOrCreateMainWindow(iconPath);
       },
     },
-    { type: 'separator' },
+    { type: "separator" },
     {
       label: TRAY_MENU_LABELS.QUIT_AND_STOP,
       click: () => {
@@ -212,7 +215,7 @@ function setupTray(iconPath: string): void {
   ]);
 
   tray.setContextMenu(menu);
-  tray.on('double-click', () => {
+  tray.on("double-click", () => {
     showOrCreateMainWindow(iconPath);
   });
 }
@@ -236,7 +239,7 @@ async function quitAppAndStopDaemon(): Promise<void> {
 }
 
 function isAutoLaunchSupported(): boolean {
-  return process.platform === 'win32' || process.platform === 'darwin';
+  return process.platform === "win32" || process.platform === "darwin";
 }
 
 function readAutoLaunchEnabled(): boolean {
@@ -295,19 +298,19 @@ async function showRecoveryMessageBox(info: {
     ? `\n诊断日志：${info.crashLogPath}`
     : `\n日志文件：${info.logFilePath}`;
   const result = await dialog.showMessageBox({
-    type: 'error',
+    type: "error",
     title: info.title,
     message: info.message,
     detail: `${info.detail}\n${extraLog}`,
-    buttons: ['重试', '复制诊断信息', '查看日志', '退出'],
+    buttons: ["重试", "复制诊断信息", "查看日志", "退出"],
     defaultId: 0,
     cancelId: 3,
     noLink: true,
   });
-  if (result.response === 0) return 'retry';
-  if (result.response === 1) return 'copy-diag';
-  if (result.response === 2) return 'open-log';
-  return 'quit';
+  if (result.response === 0) return "retry";
+  if (result.response === 1) return "copy-diag";
+  if (result.response === 2) return "open-log";
+  return "quit";
 }
 
 /**
@@ -315,47 +318,50 @@ async function showRecoveryMessageBox(info: {
  * NEVER exposes the daemon port or `X-JK-Token` to the renderer.
  */
 function registerIpc(appVersion: string): void {
-  ipcMain.handle('jk:app-meta', () => ({
+  ipcMain.handle("jk:app-meta", () => ({
     version: appVersion,
     autoLaunch: readAutoLaunchEnabled(),
     autoLaunchSupported: isAutoLaunchSupported(),
     packaged: app.isPackaged,
   }));
 
-  ipcMain.handle('jk:set-auto-launch', (_event, req: { enabled?: boolean }) => {
+  ipcMain.handle("jk:set-auto-launch", (_event, req: { enabled?: boolean }) => {
     const enabled = applyAutoLaunch(Boolean(req?.enabled));
     return { enabled };
   });
 
-  ipcMain.handle('jk:check-updates', async () => {
+  ipcMain.handle("jk:check-updates", async () => {
     return checkForUpdates({
       currentVersion: appVersion,
     });
   });
 
-  ipcMain.handle('jk:pick-directory', async (_event, req?: { defaultPath?: string }) => {
-    const dialogOpts: Electron.OpenDialogOptions = {
-      title: '选择工作区根目录',
-      defaultPath:
-        typeof req?.defaultPath === 'string' && req.defaultPath.trim()
-          ? req.defaultPath.trim()
-          : undefined,
-      properties: ['openDirectory', 'createDirectory'],
-    };
-    const res =
-      mainWindow && !mainWindow.isDestroyed()
-        ? await dialog.showOpenDialog(mainWindow, dialogOpts)
-        : await dialog.showOpenDialog(dialogOpts);
-    if (res.canceled || res.filePaths.length === 0) {
-      return { canceled: true, path: '' };
-    }
-    return { canceled: false, path: res.filePaths[0] };
-  });
+  ipcMain.handle(
+    "jk:pick-directory",
+    async (_event, req?: { defaultPath?: string }) => {
+      const dialogOpts: Electron.OpenDialogOptions = {
+        title: "选择工作区根目录",
+        defaultPath:
+          typeof req?.defaultPath === "string" && req.defaultPath.trim()
+            ? req.defaultPath.trim()
+            : undefined,
+        properties: ["openDirectory", "createDirectory"],
+      };
+      const res =
+        mainWindow && !mainWindow.isDestroyed()
+          ? await dialog.showOpenDialog(mainWindow, dialogOpts)
+          : await dialog.showOpenDialog(dialogOpts);
+      if (res.canceled || res.filePaths.length === 0) {
+        return { canceled: true, path: "" };
+      }
+      return { canceled: false, path: res.filePaths[0] };
+    },
+  );
 
-  ipcMain.handle('jk:open-external', async (_event, req: { url?: string }) => {
-    const raw = String(req?.url ?? '').trim();
+  ipcMain.handle("jk:open-external", async (_event, req: { url?: string }) => {
+    const raw = String(req?.url ?? "").trim();
     const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:') {
+    if (parsed.protocol !== "https:") {
       throw new Error(`Refused non-HTTPS external URL: ${raw}`);
     }
     await shell.openExternal(parsed.toString());
@@ -374,11 +380,14 @@ if (hasSingleInstanceLock) {
     Menu.setApplicationMenu(null);
     const appVersion = readShellPackageVersion();
     const assets = resolveRuntimeAssets();
-    const explicitPort = process.env.JK_CONTROL_PORT ? Number(process.env.JK_CONTROL_PORT) : 0;
+    const explicitPort = process.env.JK_CONTROL_PORT
+      ? Number(process.env.JK_CONTROL_PORT)
+      : 0;
 
     launcher = new DaemonLauncher({
-      host: process.env.JK_CONTROL_HOST || '127.0.0.1',
-      port: Number.isFinite(explicitPort) && explicitPort > 0 ? explicitPort : 0,
+      host: process.env.JK_CONTROL_HOST || "127.0.0.1",
+      port:
+        Number.isFinite(explicitPort) && explicitPort > 0 ? explicitPort : 0,
       homeDir: process.env.JADEKANINCHEN_HOME,
       daemonCliPath: assets.daemonCliPath,
       wsProtoPath: assets.wsProtoPath,
@@ -387,33 +396,47 @@ if (hasSingleInstanceLock) {
       onUnexpectedExit: (exitInfo) => {
         if (isQuitting || recoveryDialogOpen) return;
         recoveryDialogOpen = true;
-        const detail = `后台服务意外退出（code=${exitInfo.code ?? 'null'}, signal=${exitInfo.signal ?? 'null'}）`;
-        const diag = recordCrash(launcher!.dataDir, appVersion, 'daemon-exit', detail, {
-          daemonPid: exitInfo.pid,
-          stderrTail: exitInfo.stderrTail,
-        });
-        console.error('[jadekaninchen-desktop] Managed daemon crashed:', detail, diag.filePath);
+        const detail = `后台服务意外退出（code=${exitInfo.code ?? "null"}, signal=${exitInfo.signal ?? "null"}）`;
+        const diag = recordCrash(
+          launcher!.dataDir,
+          appVersion,
+          "daemon-exit",
+          detail,
+          {
+            daemonPid: exitInfo.pid,
+            stderrTail: exitInfo.stderrTail,
+          },
+        );
+        console.error(
+          "[jadekaninchen-desktop] Managed daemon crashed:",
+          detail,
+          diag.filePath,
+        );
         void (async () => {
           try {
             const recovered = await startDaemonWithRecovery({
               ensureRunning: async () => {
                 while (true) {
                   const choice = await showRecoveryMessageBox({
-                    title: 'Jadekaninchen 后台服务意外退出',
-                    message: '后台服务已中断，可以尝试重新拉起或复制诊断信息。',
+                    title: "Jadekaninchen 后台服务意外退出",
+                    message: "后台服务已中断，可以尝试重新拉起或复制诊断信息。",
                     detail,
                     logFilePath: launcher!.logFilePath,
                     crashLogPath: diag.filePath,
                   });
-                  if (choice === 'copy-diag') {
+                  if (choice === "copy-diag") {
                     clipboard.writeText(diag.reportText);
                     continue;
                   }
-                  if (choice === 'open-log') {
-                    await shell.openPath(fs.existsSync(diag.filePath) ? diag.filePath : launcher!.dataDir);
+                  if (choice === "open-log") {
+                    await shell.openPath(
+                      fs.existsSync(diag.filePath)
+                        ? diag.filePath
+                        : launcher!.dataDir,
+                    );
                     continue;
                   }
-                  if (choice === 'quit') {
+                  if (choice === "quit") {
                     isQuitting = true;
                     app.exit(1);
                     return null;
@@ -426,19 +449,26 @@ if (hasSingleInstanceLock) {
               dataDir: launcher!.dataDir,
               recordCrashDiagnostic: (err) => {
                 const phase: CrashPhase =
-                  err instanceof DaemonVersionMismatchError ? 'version-lockstep' : 'daemon-start';
+                  err instanceof DaemonVersionMismatchError
+                    ? "version-lockstep"
+                    : "daemon-start";
                 return recordCrash(
                   launcher!.dataDir,
                   appVersion,
                   phase,
                   err instanceof Error ? err.message : String(err),
-                  { stderrTail: err instanceof DaemonLaunchError ? err.stderrTail : undefined },
+                  {
+                    stderrTail:
+                      err instanceof DaemonLaunchError
+                        ? err.stderrTail
+                        : undefined,
+                  },
                 );
               },
               showFailureDialog: (info) =>
                 showRecoveryMessageBox({
-                  title: 'Jadekaninchen 启动失败',
-                  message: '后台服务未能恢复运行',
+                  title: "Jadekaninchen 启动失败",
+                  message: "后台服务未能恢复运行",
                   detail: info.detail,
                   logFilePath: info.logFilePath,
                   crashLogPath: info.crashLogPath,
@@ -452,9 +482,16 @@ if (hasSingleInstanceLock) {
                 app.exit(code);
               },
             });
-            if (recovered && 'controlUrl' in recovered && recovered.controlUrl) {
+            if (
+              recovered &&
+              "controlUrl" in recovered &&
+              recovered.controlUrl
+            ) {
               // Unregister old port listener and rebind header injection to the new ephemeral port
-              const nextEntryUrl = applyDaemonSession(recovered.controlUrl, recovered.controlToken);
+              const nextEntryUrl = applyDaemonSession(
+                recovered.controlUrl,
+                recovered.controlToken,
+              );
               if (mainWindow && !mainWindow.isDestroyed()) {
                 void mainWindow.loadURL(nextEntryUrl);
               }
@@ -474,19 +511,24 @@ if (hasSingleInstanceLock) {
         dataDir: launcher.dataDir,
         recordCrashDiagnostic: (err) => {
           const phase: CrashPhase =
-            err instanceof DaemonVersionMismatchError ? 'version-lockstep' : 'daemon-start';
+            err instanceof DaemonVersionMismatchError
+              ? "version-lockstep"
+              : "daemon-start";
           return recordCrash(
             launcher!.dataDir,
             appVersion,
             phase,
             err instanceof Error ? err.message : String(err),
-            { stderrTail: err instanceof DaemonLaunchError ? err.stderrTail : undefined },
+            {
+              stderrTail:
+                err instanceof DaemonLaunchError ? err.stderrTail : undefined,
+            },
           );
         },
         showFailureDialog: (info) =>
           showRecoveryMessageBox({
-            title: 'Jadekaninchen 启动失败',
-            message: '后台服务未能正常启动',
+            title: "Jadekaninchen 启动失败",
+            message: "后台服务未能正常启动",
             detail: info.detail,
             logFilePath: info.logFilePath,
             crashLogPath: info.crashLogPath,
@@ -511,15 +553,24 @@ if (hasSingleInstanceLock) {
       setupTray(assets.iconPath);
       showOrCreateMainWindow(assets.iconPath);
 
-      app.on('activate', () => {
+      app.on("activate", () => {
         showOrCreateMainWindow(assets.iconPath);
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      const diag = recordCrash(launcher.dataDir, appVersion, 'main-fatal', detail);
-      console.error('[jadekaninchen-desktop] Fatal startup error:', detail, diag.filePath);
+      const diag = recordCrash(
+        launcher.dataDir,
+        appVersion,
+        "main-fatal",
+        detail,
+      );
+      console.error(
+        "[jadekaninchen-desktop] Fatal startup error:",
+        detail,
+        diag.filePath,
+      );
       dialog.showErrorBox(
-        'Jadekaninchen 启动失败',
+        "Jadekaninchen 启动失败",
         `应用启动时发生未预期错误：\n\n${detail}\n\n诊断日志：${diag.filePath}`,
       );
       await launcher.stopIfOwned().catch(() => {});
@@ -527,7 +578,7 @@ if (hasSingleInstanceLock) {
     }
   });
 
-  app.on('before-quit', (event) => {
+  app.on("before-quit", (event) => {
     isQuitting = true;
     if (!shutdownCompleted && launcher?.ownedPid) {
       event.preventDefault();
@@ -535,7 +586,7 @@ if (hasSingleInstanceLock) {
     }
   });
 
-  process.on('exit', () => {
+  process.on("exit", () => {
     launcher?.stopIfOwnedSync();
   });
 }

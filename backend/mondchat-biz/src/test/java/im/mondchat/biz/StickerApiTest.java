@@ -53,7 +53,9 @@ class StickerApiTest extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.object_key").value(expectedKey))
                 .andExpect(jsonPath("$.already_exists").value(false))
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String stickerId = JsonPath.read(ticket, "$.sticker_id");
         String key = JsonPath.read(ticket, "$.object_key");
         storage.put(key, "image/gif", bytes);
@@ -71,14 +73,16 @@ class StickerApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.items[0].stickers[0].sticker_id").value(stickerId));
 
         // 接收人也需要能读图：只要求登录，不要求是包主；不可变表情带长期缓存与 ETag/304。
-        String imgEtag = mockMvc.perform(get("/api/stickers/" + stickerId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
+        String imgEtag = mockMvc.perform(
+                        get("/api/stickers/" + stickerId).header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/gif"))
                 .andExpect(header().exists(HttpHeaders.ETAG))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=31536000, private, immutable"))
                 .andExpect(content().bytes(bytes))
-                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.ETAG);
 
         int readsAfterFirst = storage.readCalls.get();
         mockMvc.perform(get("/api/stickers/" + stickerId)
@@ -112,13 +116,11 @@ class StickerApiTest extends ApiTestSupport {
         mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].stickers").isEmpty());
-        mockMvc.perform(get("/api/stickers/" + stickerId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
+        mockMvc.perform(get("/api/stickers/" + stickerId).header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
                 .andExpect(status().isOk())
                 .andExpect(content().bytes(bytes));
 
-        mockMvc.perform(delete("/api/sticker-packs/" + packId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(delete("/api/sticker-packs/" + packId).header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isNoContent())
                 .andExpect(header().exists(HttpHeaders.ETAG));
         mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
@@ -130,9 +132,10 @@ class StickerApiTest extends ApiTestSupport {
     void 包主能重命名表情包且推进版本() throws Exception {
         Caller me = newCaller();
         long packId = createPack(me, "日常");
-        String before = mockMvc.perform(get("/api/sticker-packs")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
-                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+        String before = mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.ETAG);
 
         String after = mockMvc.perform(patch("/api/sticker-packs/" + packId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
@@ -142,7 +145,9 @@ class StickerApiTest extends ApiTestSupport {
                                 """))
                 .andExpect(status().isNoContent())
                 .andExpect(header().exists(HttpHeaders.ETAG))
-                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.ETAG);
 
         assertThat(after).isNotEqualTo(before);
         mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
@@ -169,7 +174,9 @@ class StickerApiTest extends ApiTestSupport {
         String sha = sha256(declared);
         String ticket = postTicket(me.token(), packId, "image/webp", tampered.length, sha)
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String stickerId = JsonPath.read(ticket, "$.sticker_id");
         String key = JsonPath.read(ticket, "$.object_key");
         storage.put(key, "image/webp", tampered);
@@ -193,7 +200,9 @@ class StickerApiTest extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.already_exists").value(false))
                 .andExpect(jsonPath("$.upload_url", notNullValue()))
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String firstId = JsonPath.read(firstTicket, "$.sticker_id");
         String key = JsonPath.read(firstTicket, "$.object_key");
         storage.put(key, "image/webp", bytes);
@@ -208,7 +217,9 @@ class StickerApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.already_exists").value(true))
                 .andExpect(jsonPath("$.upload_url").value(nullValue()))
                 .andExpect(jsonPath("$.expires_at").value(nullValue()))
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String secondId = JsonPath.read(secondTicket, "$.sticker_id");
         assertThat(secondId).isNotEqualTo(firstId);
         assertThat(storage.presignCalls.get()).isEqualTo(presignsBefore + 1);
@@ -244,8 +255,8 @@ class StickerApiTest extends ApiTestSupport {
     void 表情列表支持ETag与IfNoneMatch且增删推进版本() throws Exception {
         Caller me = newCaller();
 
-        MvcResult emptyRes = mockMvc.perform(get("/api/sticker-packs")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        MvcResult emptyRes = mockMvc.perform(
+                        get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(header().exists(HttpHeaders.ETAG))
                 .andReturn();
@@ -268,8 +279,9 @@ class StickerApiTest extends ApiTestSupport {
                 .andExpect(header().exists(HttpHeaders.ETAG))
                 .andReturn();
         String etag1 = createRes.getResponse().getHeader(HttpHeaders.ETAG);
-        long packId = ((Number) JsonPath.read(
-                createRes.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.pack_id")).longValue();
+        long packId = ((Number)
+                        JsonPath.read(createRes.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.pack_id"))
+                .longValue();
         assertThat(etag1).isNotEqualTo(etag0);
 
         // 带旧 ETag 拉取回 200；带新 ETag 拉取回 304
@@ -289,13 +301,17 @@ class StickerApiTest extends ApiTestSupport {
         String sha = sha256(bytes);
         String ticket = postTicket(me.token(), packId, "image/png", bytes.length, sha)
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String stickerId = JsonPath.read(ticket, "$.sticker_id");
         String key = JsonPath.read(ticket, "$.object_key");
         storage.put(key, "image/png", bytes);
         String etag2 = addSticker(me.token(), packId, stickerId, key, sha, "image/png", bytes.length)
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.ETAG);
         assertThat(etag2).isNotEqualTo(etag1);
 
         mockMvc.perform(get("/api/sticker-packs")
@@ -307,14 +323,18 @@ class StickerApiTest extends ApiTestSupport {
         String etag3 = mockMvc.perform(delete("/api/sticker-packs/" + packId + "/stickers/" + stickerId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isNoContent())
-                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.ETAG);
         assertThat(etag3).isNotEqualTo(etag2);
 
         // 删包推进 ETag
-        String etag4 = mockMvc.perform(delete("/api/sticker-packs/" + packId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        String etag4 = mockMvc.perform(
+                        delete("/api/sticker-packs/" + packId).header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isNoContent())
-                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.ETAG);
         assertThat(etag4).isNotEqualTo(etag3);
     }
 
@@ -333,27 +353,51 @@ class StickerApiTest extends ApiTestSupport {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("file_too_large"));
 
-        addSticker(me.token(), packId, "11111111-2222-3333-4444-555555555555",
-                "stickers/" + packId + "/" + sha + ".gif", sha, "image/gif", 10)
+        addSticker(
+                        me.token(),
+                        packId,
+                        "11111111-2222-3333-4444-555555555555",
+                        "stickers/" + packId + "/" + sha + ".gif",
+                        sha,
+                        "image/gif",
+                        10)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("upload_not_ready"));
 
-        addSticker(me.token(), packId, "11111111-2222-3333-4444-555555555555",
-                "stickers/" + (packId + 1) + "/" + sha + ".gif", sha, "image/gif", 10)
+        addSticker(
+                        me.token(),
+                        packId,
+                        "11111111-2222-3333-4444-555555555555",
+                        "stickers/" + (packId + 1) + "/" + sha + ".gif",
+                        sha,
+                        "image/gif",
+                        10)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.field").value("object_key"));
 
         // key 中的 sha 与声明 content_sha256 不一致
-        addSticker(me.token(), packId, "11111111-2222-3333-4444-555555555555",
-                "stickers/" + packId + "/" + sha + ".gif", otherSha, "image/gif", 10)
+        addSticker(
+                        me.token(),
+                        packId,
+                        "11111111-2222-3333-4444-555555555555",
+                        "stickers/" + packId + "/" + sha + ".gif",
+                        otherSha,
+                        "image/gif",
+                        10)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.field").value("object_key"));
 
         // 声明类型与 key 扩展名不一致
-        addSticker(me.token(), packId, "11111111-2222-3333-4444-555555555555",
-                "stickers/" + packId + "/" + sha + ".gif", sha, "image/png", 10)
+        addSticker(
+                        me.token(),
+                        packId,
+                        "11111111-2222-3333-4444-555555555555",
+                        "stickers/" + packId + "/" + sha + ".gif",
+                        sha,
+                        "image/png",
+                        10)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("unsupported_image_type"));
 
@@ -362,15 +406,13 @@ class StickerApiTest extends ApiTestSupport {
         long thirdPack = createPack(third, "尺寸");
         String badSizeKey = "stickers/" + thirdPack + "/" + sha + ".webp";
         storage.put(badSizeKey, "image/webp", new byte[] {1, 2, 3, 4});
-        addSticker(third.token(), thirdPack, "11111111-2222-3333-4444-555555555556",
-                badSizeKey, sha, "image/webp", 99)
+        addSticker(third.token(), thirdPack, "11111111-2222-3333-4444-555555555556", badSizeKey, sha, "image/webp", 99)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.field").value("size_bytes"));
         assertThat(storage.objects).doesNotContainKey(badSizeKey);
 
-        mockMvc.perform(delete("/api/sticker-packs/" + packId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(other.token())))
+        mockMvc.perform(delete("/api/sticker-packs/" + packId).header(HttpHeaders.AUTHORIZATION, bearer(other.token())))
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/stickers/11111111-2222-3333-4444-555555555555")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
@@ -387,14 +429,17 @@ class StickerApiTest extends ApiTestSupport {
             String sha = sha256(bytes);
             String ticket = postTicket(me.token(), packId, "image/webp", bytes.length, sha)
                     .andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString(StandardCharsets.UTF_8);
             String stickerId = JsonPath.read(ticket, "$.sticker_id");
             String key = JsonPath.read(ticket, "$.object_key");
             storage.put(key, "image/webp", bytes);
             addSticker(me.token(), packId, stickerId, key, sha, "image/webp", bytes.length)
                     .andExpect(status().isCreated());
         }
-        assertThat(redis.getExpire("mondchat:ratelimit:media-upload:" + me.accountId())).isPositive();
+        assertThat(redis.getExpire("mondchat:ratelimit:media-upload:" + me.accountId()))
+                .isPositive();
 
         String overflowSha = sha256("overflow".getBytes(StandardCharsets.UTF_8));
         postTicket(me.token(), packId, "image/webp", 8, overflowSha)
@@ -416,7 +461,9 @@ class StickerApiTest extends ApiTestSupport {
         byte[] bytes = new byte[] {1, 2, 3};
         String sha = sha256(bytes);
         String ticket = postTicket(me.token(), packId, "image/png", bytes.length, sha)
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String stickerId = JsonPath.read(ticket, "$.sticker_id");
         String key = JsonPath.read(ticket, "$.object_key");
         storage.put(key, "image/png", bytes);
@@ -435,7 +482,9 @@ class StickerApiTest extends ApiTestSupport {
                                 {"name":"%s"}
                                 """.formatted(name)))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         return ((Number) JsonPath.read(body, "$.pack_id")).longValue();
     }
 
@@ -449,8 +498,15 @@ class StickerApiTest extends ApiTestSupport {
                         """.formatted(contentType, size, sha256)));
     }
 
-    private ResultActions addSticker(String token, long packId, String stickerId, String objectKey,
-            String sha256, String contentType, long sizeBytes) throws Exception {
+    private ResultActions addSticker(
+            String token,
+            long packId,
+            String stickerId,
+            String objectKey,
+            String sha256,
+            String contentType,
+            long sizeBytes)
+            throws Exception {
         return mockMvc.perform(post("/api/sticker-packs/" + packId + "/stickers")
                 .header(HttpHeaders.AUTHORIZATION, bearer(token))
                 .contentType(MediaType.APPLICATION_JSON)

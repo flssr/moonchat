@@ -10,15 +10,12 @@ import java.util.List;
  */
 public final class BlocklistResponses {
 
-    private BlocklistResponses() {
-    }
+    private BlocklistResponses() {}
 
     @Schema(name = "BlocklistItem")
-    public record Item(long accountId, String displayName, Instant createdAt) {
-    }
+    public record Item(long accountId, String displayName, Instant createdAt) {}
 
     /** 分页与群成员列表同构：`page` / `size` / `total`（docs/truth/backend/README.md）。 */
     @Schema(name = "BlocklistListResponse")
-    public record ListResponse(List<Item> items, int page, int size, long total) {
-    }
+    public record ListResponse(List<Item> items, int page, int size, long total) {}
 }

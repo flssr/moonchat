@@ -4,11 +4,11 @@
  * unit-tested in `test/memory-model.test.ts`.
  */
 
-import type { ConversationItem } from '../types.js';
+import type { ConversationItem } from "../types.js";
 
 export interface WorkbenchConversation {
   key: string;
-  type: 'dm' | 'room';
+  type: "dm" | "room";
   unreadCount: number;
   pendingCount: number;
   isBacklog: boolean;
@@ -22,8 +22,8 @@ export interface WorkbenchConversation {
   memoryOnly: boolean;
 }
 
-export function conversationTypeOf(key: string): 'dm' | 'room' {
-  return key.startsWith('room:') ? 'room' : 'dm';
+export function conversationTypeOf(key: string): "dm" | "room" {
+  return key.startsWith("room:") ? "room" : "dm";
 }
 
 function activityScore(item: WorkbenchConversation): number {
@@ -54,15 +54,15 @@ export function mergeConversations(
     seen.add(key);
     rows.push({
       key,
-      type: item.conversationType === 'room' ? 'room' : 'dm',
+      type: item.conversationType === "room" ? "room" : "dm",
       unreadCount: item.unreadCount ?? 0,
       pendingCount: item.pendingCount ?? 0,
       isBacklog: Boolean(item.isBacklog),
       inFlight: Boolean(item.inFlight),
       rawCount: item.rawCount ?? 0,
       lastActivityAt: item.lastActivityAt ?? null,
-      latestSeq: item.latestSeq ?? '0',
-      lastReadSeq: item.lastReadSeq ?? '0',
+      latestSeq: item.latestSeq ?? "0",
+      lastReadSeq: item.lastReadSeq ?? "0",
       acpSessionId: item.acpSessionId ?? null,
       memoryOnly: false,
     });
@@ -70,7 +70,10 @@ export function mergeConversations(
 
   const active = rows
     .slice()
-    .sort((a, b) => activityScore(b) - activityScore(a) || a.key.localeCompare(b.key));
+    .sort(
+      (a, b) =>
+        activityScore(b) - activityScore(a) || a.key.localeCompare(b.key),
+    );
 
   const diskOnly = [
     ...new Set(
@@ -90,8 +93,8 @@ export function mergeConversations(
       inFlight: false,
       rawCount: 0,
       lastActivityAt: null,
-      latestSeq: '0',
-      lastReadSeq: '0',
+      latestSeq: "0",
+      lastReadSeq: "0",
       acpSessionId: null,
       memoryOnly: true,
     });
@@ -114,26 +117,30 @@ export function ellipsizeKey(key: string, max = 12): string {
 }
 
 export type RelativeTime =
-  | { unit: 'justNow' }
-  | { unit: 'minute' | 'hour' | 'day'; value: number }
-  | { unit: 'date'; at: number };
+  | { unit: "justNow" }
+  | { unit: "minute" | "hour" | "day"; value: number }
+  | { unit: "date"; at: number };
 
 /** Coarse relative buckets: seconds, minutes, hours, days, then a date. */
-export function relativeTime(ts?: string | number | null, now = Date.now()): RelativeTime {
-  if (ts === null || ts === undefined || ts === '') return { unit: 'date', at: 0 };
-  const time = typeof ts === 'number' ? ts : Date.parse(ts);
-  if (Number.isNaN(time)) return { unit: 'date', at: 0 };
+export function relativeTime(
+  ts?: string | number | null,
+  now = Date.now(),
+): RelativeTime {
+  if (ts === null || ts === undefined || ts === "")
+    return { unit: "date", at: 0 };
+  const time = typeof ts === "number" ? ts : Date.parse(ts);
+  if (Number.isNaN(time)) return { unit: "date", at: 0 };
 
   const diff = Math.max(0, now - time);
   const minute = 60_000;
   const hour = 60 * minute;
   const day = 24 * hour;
 
-  if (diff < minute) return { unit: 'justNow' };
-  if (diff < hour) return { unit: 'minute', value: Math.floor(diff / minute) };
-  if (diff < day) return { unit: 'hour', value: Math.floor(diff / hour) };
-  if (diff < 7 * day) return { unit: 'day', value: Math.floor(diff / day) };
-  return { unit: 'date', at: time };
+  if (diff < minute) return { unit: "justNow" };
+  if (diff < hour) return { unit: "minute", value: Math.floor(diff / minute) };
+  if (diff < day) return { unit: "hour", value: Math.floor(diff / hour) };
+  if (diff < 7 * day) return { unit: "day", value: Math.floor(diff / day) };
+  return { unit: "date", at: time };
 }
 
 export interface MemoryDraft {
@@ -142,6 +149,12 @@ export interface MemoryDraft {
 }
 
 /** Exact text comparison: any edit, including whitespace, is a draft. */
-export function isMemoryDirty(draft: MemoryDraft, baseline: MemoryDraft): boolean {
-  return draft.memoryMd !== baseline.memoryMd || draft.summaryMd !== baseline.summaryMd;
+export function isMemoryDirty(
+  draft: MemoryDraft,
+  baseline: MemoryDraft,
+): boolean {
+  return (
+    draft.memoryMd !== baseline.memoryMd ||
+    draft.summaryMd !== baseline.summaryMd
+  );
 }

@@ -23,8 +23,7 @@ class AccountProfileApiTest extends ApiTestSupport {
     void 新注册账号的默认性别是private而生日未设置() throws Exception {
         Caller me = newCaller();
 
-        mockMvc.perform(get("/api/accounts/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.account_id").value(me.accountId()))
                 .andExpect(jsonPath("$.display_name").value("路人"))
@@ -39,8 +38,7 @@ class AccountProfileApiTest extends ApiTestSupport {
         Caller owner = newCaller();
         Agent agent = newAgent(owner, "小助手");
 
-        mockMvc.perform(get("/api/accounts/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+        mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.account_id").value(agent.accountId()))
                 .andExpect(jsonPath("$.display_name").value("小助手"))
@@ -61,20 +59,17 @@ class AccountProfileApiTest extends ApiTestSupport {
         Caller other = newCaller();
 
         // /me 是本人资料
-        mockMvc.perform(get("/api/accounts/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.account_id").value(me.accountId()));
 
         // /mine 仍是列表（自己 + 名下 agent）
-        mockMvc.perform(get("/api/accounts/mine")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].account_id").value(me.accountId()));
 
         // /{accountId} 仍是资料页，且不含性别生日
-        mockMvc.perform(get("/api/accounts/" + other.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/" + other.accountId()).header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.account_id").value(other.accountId()))
                 .andExpect(jsonPath("$.gender").doesNotExist())
@@ -92,8 +87,7 @@ class AccountProfileApiTest extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.birthday").isEmpty());
 
-        mockMvc.perform(get("/api/accounts/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(jsonPath("$.birthday").isEmpty())
                 .andExpect(jsonPath("$.gender").value("female"));
     }
@@ -128,16 +122,17 @@ class AccountProfileApiTest extends ApiTestSupport {
     @Test
     void 鉴权与列表响应都不带资料字段() throws Exception {
         Caller me = newCaller();
-        String email = jdbc.queryForObject("select email from account_info where account_id = ?",
-                String.class, me.accountId());
+        String email = jdbc.queryForObject(
+                "select email from account_info where account_id = ?", String.class, me.accountId());
 
         // 登录只回鉴权字段，资料走 GET /api/accounts/me
         assertThat(loginBody(email, "secret123")).doesNotContain("gender").doesNotContain("birthday");
 
-        String mine = mockMvc.perform(get("/api/accounts/mine")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        String mine = mockMvc.perform(get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(mine).doesNotContain("gender").doesNotContain("birthday");
 
         String session = mockMvc.perform(post("/api/sessions")
@@ -147,12 +142,14 @@ class AccountProfileApiTest extends ApiTestSupport {
                                 {"account_id":%d}
                                 """.formatted(me.accountId())))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(session).doesNotContain("gender").doesNotContain("birthday");
     }
 
-    private org.springframework.test.web.servlet.ResultActions saveProfile(Caller me, String name, String gender,
-            String birthday) throws Exception {
+    private org.springframework.test.web.servlet.ResultActions saveProfile(
+            Caller me, String name, String gender, String birthday) throws Exception {
         String birthdayJson = birthday == null ? "null" : "\"" + birthday + "\"";
         return mockMvc.perform(put("/api/accounts/me")
                 .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))

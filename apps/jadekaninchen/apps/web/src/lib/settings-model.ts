@@ -4,19 +4,19 @@
  * No DOM, no React, so every rule is testable without a renderer.
  */
 
-import { formatDurationByLocale, normalizeLocale } from '../locale/format.ts';
-import type { DictKey, LocaleCode } from '../locale/types.ts';
-import type { GlobalConfig } from '../types.ts';
+import { formatDurationByLocale, normalizeLocale } from "../locale/format.ts";
+import type { DictKey, LocaleCode } from "../locale/types.ts";
+import type { GlobalConfig } from "../types.ts";
 
-export type SettingsTab = 'general' | 'desktop' | 'runtime' | 'cost';
+export type SettingsTab = "general" | "desktop" | "runtime" | "cost";
 export type SettingsField =
-  | 'timezone'
-  | 'language'
-  | 'defaultApiBase'
-  | 'workspaceRoot'
-  | 'debounceMs'
-  | 'chunkPauseMs'
-  | 'backlogThresholdMs';
+  | "timezone"
+  | "language"
+  | "defaultApiBase"
+  | "workspaceRoot"
+  | "debounceMs"
+  | "chunkPauseMs"
+  | "backlogThresholdMs";
 
 export interface SettingsDraft {
   timezone: string;
@@ -45,30 +45,30 @@ export interface SettingsFieldError {
 
 /** The four tabs in display order; also the roving-tabindex order. */
 export const SETTINGS_TABS: readonly SettingsTab[] = [
-  'general',
-  'desktop',
-  'runtime',
-  'cost',
+  "general",
+  "desktop",
+  "runtime",
+  "cost",
 ];
 
 export const TIMEZONE_PRESETS = [
-  'Asia/Shanghai',
-  'UTC',
-  'America/New_York',
-  'Europe/London',
-  'Asia/Tokyo',
+  "Asia/Shanghai",
+  "UTC",
+  "America/New_York",
+  "Europe/London",
+  "Asia/Tokyo",
 ] as const;
 
 /** Select value that reveals the free-form timezone input. */
-export const CUSTOM_TIMEZONE = '__custom__';
+export const CUSTOM_TIMEZONE = "__custom__";
 
 export const BACKLOG_MIN_MS = 60_000;
 
 const DEFAULTS: SettingsDraft = {
-  timezone: 'Asia/Shanghai',
-  language: 'en',
-  defaultApiBase: 'https://api.mondchat.com',
-  workspaceRoot: '',
+  timezone: "Asia/Shanghai",
+  language: "en",
+  defaultApiBase: "https://api.mondchat.com",
+  workspaceRoot: "",
   debounceMs: 3000,
   chunkPauseMs: 400,
   backlogThresholdMs: 30 * 60 * 1000,
@@ -76,22 +76,24 @@ const DEFAULTS: SettingsDraft = {
 
 export function draftFromConfig(
   config: GlobalConfig | null | undefined,
-  fallbackLocale: LocaleCode = 'en',
+  fallbackLocale: LocaleCode = "en",
 ): SettingsDraft {
-  const normalizedLanguage = normalizeLocale(config?.language) ?? fallbackLocale;
+  const normalizedLanguage =
+    normalizeLocale(config?.language) ?? fallbackLocale;
   return {
     timezone: config?.timezone || DEFAULTS.timezone,
     language: normalizedLanguage,
     defaultApiBase: config?.defaultApiBase || DEFAULTS.defaultApiBase,
-    workspaceRoot: config?.workspaceRoot ?? '',
+    workspaceRoot: config?.workspaceRoot ?? "",
     debounceMs: config?.debounceMs ?? DEFAULTS.debounceMs,
     chunkPauseMs: config?.chunkPauseMs ?? DEFAULTS.chunkPauseMs,
-    backlogThresholdMs: config?.backlogThresholdMs ?? DEFAULTS.backlogThresholdMs,
+    backlogThresholdMs:
+      config?.backlogThresholdMs ?? DEFAULTS.backlogThresholdMs,
   };
 }
 
 function text(value: string | undefined | null): string {
-  return (value ?? '').trim();
+  return (value ?? "").trim();
 }
 
 function sameNumber(left: number, right: number): boolean {
@@ -122,7 +124,7 @@ function runtimeDirty(draft: SettingsDraft, base: SettingsDraft): boolean {
 export function isSettingsDirty(
   draft: SettingsDraft,
   config: GlobalConfig | null | undefined,
-  fallbackLocale: LocaleCode = 'en',
+  fallbackLocale: LocaleCode = "en",
 ): boolean {
   if (!config) return false;
   const base = draftFromConfig(config, fallbackLocale);
@@ -134,19 +136,19 @@ export function isSettingsTabDirty(
   draft: SettingsDraft,
   config: GlobalConfig | null | undefined,
   tab: SettingsTab,
-  fallbackLocale: LocaleCode = 'en',
+  fallbackLocale: LocaleCode = "en",
 ): boolean {
   if (!config) return false;
   const base = draftFromConfig(config, fallbackLocale);
-  if (tab === 'general') return generalDirty(draft, base);
-  if (tab === 'runtime') return runtimeDirty(draft, base);
+  if (tab === "general") return generalDirty(draft, base);
+  if (tab === "runtime") return runtimeDirty(draft, base);
   return false;
 }
 
 export function buildConfigPayload(draft: SettingsDraft): SettingsPayload {
   return {
     timezone: text(draft.timezone),
-    language: normalizeLocale(draft.language) ?? 'en',
+    language: normalizeLocale(draft.language) ?? "en",
     defaultApiBase: text(draft.defaultApiBase),
     workspaceRoot: text(draft.workspaceRoot),
     debounceMs: Number(draft.debounceMs),
@@ -159,7 +161,7 @@ export function isValidTimezone(value: string): boolean {
   const zone = text(value);
   if (!zone) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
     return true;
   } catch {
     return false;
@@ -189,22 +191,25 @@ function isHttpUrl(value: string): boolean {
 export function settingsErrors(draft: SettingsDraft): SettingsFieldError[] {
   const errors: SettingsFieldError[] = [];
   if (!isValidTimezone(draft.timezone)) {
-    errors.push({ field: 'timezone', messageKey: 'settingsErrTimezone' });
+    errors.push({ field: "timezone", messageKey: "settingsErrTimezone" });
   }
   if (!isHttpUrl(text(draft.defaultApiBase))) {
-    errors.push({ field: 'defaultApiBase', messageKey: 'settingsErrApiBase' });
+    errors.push({ field: "defaultApiBase", messageKey: "settingsErrApiBase" });
   }
   if (!Number.isFinite(draft.debounceMs) || draft.debounceMs < 0) {
-    errors.push({ field: 'debounceMs', messageKey: 'settingsErrDuration' });
+    errors.push({ field: "debounceMs", messageKey: "settingsErrDuration" });
   }
   if (!Number.isFinite(draft.chunkPauseMs) || draft.chunkPauseMs < 0) {
-    errors.push({ field: 'chunkPauseMs', messageKey: 'settingsErrDuration' });
+    errors.push({ field: "chunkPauseMs", messageKey: "settingsErrDuration" });
   }
   if (
     !Number.isFinite(draft.backlogThresholdMs) ||
     draft.backlogThresholdMs < BACKLOG_MIN_MS
   ) {
-    errors.push({ field: 'backlogThresholdMs', messageKey: 'settingsErrBacklog' });
+    errors.push({
+      field: "backlogThresholdMs",
+      messageKey: "settingsErrBacklog",
+    });
   }
   return errors;
 }
@@ -213,7 +218,10 @@ export function settingsErrors(draft: SettingsDraft): SettingsFieldError[] {
  * Formats millisecond durations into concise locale-aware units across zh/en/ja/de.
  * Example (en): 3000 -> "3 s", 400 -> "0.4 s", 1800000 -> "30 min".
  */
-export function formatDurationHuman(ms: number, locale: LocaleCode = 'en'): string {
+export function formatDurationHuman(
+  ms: number,
+  locale: LocaleCode = "en",
+): string {
   return formatDurationByLocale(ms, locale);
 }
 

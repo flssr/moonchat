@@ -25,8 +25,7 @@ class BlocklistApiTest extends ApiTestSupport {
         Caller me = newCaller();
         Caller target = newCaller();
 
-        mockMvc.perform(get("/api/blocklist")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/blocklist").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(0))
                 .andExpect(jsonPath("$.page").value(1))
@@ -39,8 +38,7 @@ class BlocklistApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.display_name").value("路人"))
                 .andExpect(jsonPath("$.created_at").exists());
 
-        mockMvc.perform(get("/api/blocklist")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/blocklist").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].account_id").value(target.accountId()))
@@ -60,8 +58,7 @@ class BlocklistApiTest extends ApiTestSupport {
         List<Long> secondPage = ids(getPage(me, 2, 2), 1);
         assertThat(firstPage).doesNotContainAnyElementsOf(secondPage);
 
-        mockMvc.perform(get("/api/blocklist?page=2&size=2")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/blocklist?page=2&size=2").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(jsonPath("$.page").value(2))
                 .andExpect(jsonPath("$.size").value(2))
                 .andExpect(jsonPath("$.total").value(3));
@@ -71,17 +68,14 @@ class BlocklistApiTest extends ApiTestSupport {
     void page与size非法都是校验失败() throws Exception {
         Caller me = newCaller();
 
-        mockMvc.perform(get("/api/blocklist?page=0")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/blocklist?page=0").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.field").value("page"));
-        mockMvc.perform(get("/api/blocklist?size=0")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/blocklist?size=0").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.field").value("size"));
-        mockMvc.perform(get("/api/blocklist?size=101")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/blocklist?size=101").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.field").value("size"));
     }
@@ -92,8 +86,10 @@ class BlocklistApiTest extends ApiTestSupport {
         Caller target = newCaller();
         // 直接铺满 99 行，只剩一个名额：不为一千次 REST 调用付时间
         for (int i = 0; i < 99; i++) {
-            jdbc.update("insert into blocklist (owner_account_id, blocked_account_id) values (?, ?)",
-                    me.accountId(), 900000L + i);
+            jdbc.update(
+                    "insert into blocklist (owner_account_id, blocked_account_id) values (?, ?)",
+                    me.accountId(),
+                    900000L + i);
         }
         block(me, target.accountId()).andExpect(status().isCreated());
 
@@ -101,8 +97,9 @@ class BlocklistApiTest extends ApiTestSupport {
         block(me, another.accountId())
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("blocklist_full"));
-        assertThat(jdbc.queryForObject("select count(*) from blocklist where owner_account_id = ?",
-                Long.class, me.accountId())).isEqualTo(100);
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from blocklist where owner_account_id = ?", Long.class, me.accountId()))
+                .isEqualTo(100);
     }
 
     @Test
@@ -160,11 +157,15 @@ class BlocklistApiTest extends ApiTestSupport {
         block(member, owner.accountId()).andExpect(status().isCreated());
 
         // 好友行原样保留：拉黑不动 friendship，取消拉黑后关系照旧
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.queryForObject(
+                        """
                 select count(*) from friendship where account_id = ? and peer_account_id = ?
                     and status = 'accepted' and deleted_at is null
-                """, Long.class, Math.min(owner.accountId(), member.accountId()),
-                Math.max(owner.accountId(), member.accountId()))).isEqualTo(1);
+                """,
+                        Long.class,
+                        Math.min(owner.accountId(), member.accountId()),
+                        Math.max(owner.accountId(), member.accountId())))
+                .isEqualTo(1);
 
         // 群聊是另一条授权，两个方向都不因一对一的拉黑被弄断
         mockMvc.perform(post("/api/conversations/room/" + roomId + "/messages")
@@ -211,8 +212,7 @@ class BlocklistApiTest extends ApiTestSupport {
         block(b, a.accountId()).andExpect(status().isCreated());
 
         // A 取消拉黑只删自己的那一行，B 仍拉黑 A，双方仍不能私聊或申请好友
-        mockMvc.perform(delete("/api/blocklist/" + b.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
+        mockMvc.perform(delete("/api/blocklist/" + b.accountId()).header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(post("/api/conversations/dm/" + b.accountId() + "/messages")
@@ -233,8 +233,7 @@ class BlocklistApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("blocked"));
 
         // B 也取消拉黑后双方私聊恢复
-        mockMvc.perform(delete("/api/blocklist/" + a.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
+        mockMvc.perform(delete("/api/blocklist/" + a.accountId()).header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(post("/api/conversations/dm/" + b.accountId() + "/messages")
@@ -270,8 +269,9 @@ class BlocklistApiTest extends ApiTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("not_found"));
-        assertThat(jdbc.queryForObject("select count(*) from blocklist where owner_account_id = ?",
-                Long.class, me.accountId())).isZero();
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from blocklist where owner_account_id = ?", Long.class, me.accountId()))
+                .isZero();
     }
 
     @Test
@@ -298,8 +298,7 @@ class BlocklistApiTest extends ApiTestSupport {
         Agent agent = newAgent(owner, "小助手");
         Caller target = newCaller();
 
-        mockMvc.perform(get("/api/blocklist")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+        mockMvc.perform(get("/api/blocklist").header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(0));
 
@@ -329,10 +328,12 @@ class BlocklistApiTest extends ApiTestSupport {
                 select count(*) from blocklist
                 where (owner_account_id = ? and blocked_account_id = ?)
                    or (owner_account_id = ? and blocked_account_id = ?)
-                """, Long.class, a.accountId(), b.accountId(), b.accountId(), a.accountId())).isEqualTo(2);
+                """, Long.class, a.accountId(), b.accountId(), b.accountId(), a.accountId()))
+                .isEqualTo(2);
         assertThat(jdbc.queryForObject("""
                 select count(*) from blocklist where owner_account_id = ? and blocked_account_id = ?
-                """, Long.class, a.accountId(), b.accountId())).isEqualTo(1);
+                """, Long.class, a.accountId(), b.accountId()))
+                .isEqualTo(1);
     }
 
     @Test
@@ -345,15 +346,18 @@ class BlocklistApiTest extends ApiTestSupport {
                 """.formatted(target.accountId()));
 
         assertThat(codes).allMatch(code -> code == 201 || code == 409).contains(201);
-        assertThat(jdbc.queryForObject("select count(*) from blocklist where owner_account_id = ?",
-                Long.class, me.accountId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from blocklist where owner_account_id = ?", Long.class, me.accountId()))
+                .isEqualTo(1);
     }
 
     private String getPage(Caller me, int page, int size) throws Exception {
         return mockMvc.perform(get("/api/blocklist?page=" + page + "&size=" + size)
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
     }
 
     private List<Long> ids(String body, int expected) {
@@ -396,7 +400,9 @@ class BlocklistApiTest extends ApiTestSupport {
                                 {"name":"读书会"}
                                 """))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         return ((Number) JsonPath.read(body, "$.room_id")).longValue();
     }
 

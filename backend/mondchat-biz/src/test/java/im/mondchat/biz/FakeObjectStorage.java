@@ -33,8 +33,8 @@ public class FakeObjectStorage implements ObjectStorage {
     @Override
     public PresignedUpload presignPut(String key, String contentType) {
         presignCalls.incrementAndGet();
-        return new PresignedUpload("https://oss.example/" + key + "?X-Test=1",
-                Instant.now().plusSeconds(600));
+        return new PresignedUpload(
+                "https://oss.example/" + key + "?X-Test=1", Instant.now().plusSeconds(600));
     }
 
     @Override

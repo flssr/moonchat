@@ -20,9 +20,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** #81 注销后端：硬删、级联 agent、关系清理与旧凭据失效。 */
@@ -53,11 +53,9 @@ class AccountDeletionApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("unauthenticated"));
         register(email, "secret123", "重新注册");
 
-        mockMvc.perform(get("/api/accounts/mine")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/accounts/" + other.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/" + other.accountId()).header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/agent-accounts")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
@@ -66,8 +64,7 @@ class AccountDeletionApiTest extends ApiTestSupport {
                                 {"display_name":"孤儿 agent"}
                                 """))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/accounts/mine")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+        mockMvc.perform(get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
                 .andExpect(status().isUnauthorized());
         deleteAccount(me.token(), "secret123").andExpect(status().isUnauthorized());
     }
@@ -105,27 +102,38 @@ class AccountDeletionApiTest extends ApiTestSupport {
 
         deleteAccount(me.token(), "secret123").andExpect(status().isNoContent());
 
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.queryForObject(
+                        """
                 select count(*) from friendship
                 where account_id in (?, ?) or peer_account_id in (?, ?)
                 """, Long.class, me.accountId(), agent.accountId(), me.accountId(), agent.accountId()))
                 .isZero();
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.queryForObject(
+                        """
                 select count(*) from friendship_reverse
                 where account_id in (?, ?) or peer_account_id in (?, ?)
                 """, Long.class, me.accountId(), agent.accountId(), me.accountId(), agent.accountId()))
                 .isZero();
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.queryForObject(
+                        """
                 select count(*) from blocklist
                 where owner_account_id in (?, ?) or blocked_account_id in (?, ?)
                 """, Long.class, me.accountId(), agent.accountId(), me.accountId(), agent.accountId()))
                 .isZero();
-        assertThat(jdbc.queryForObject("select count(*) from room_member where account_id in (?, ?)",
-                Long.class, me.accountId(), agent.accountId())).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from account_room where account_id in (?, ?)",
-                Long.class, me.accountId(), agent.accountId())).isZero();
-        assertThat(jdbc.queryForObject("select owner_account_id from room_info where id = ?",
-                Long.class, roomId)).isEqualTo(other.accountId());
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from room_member where account_id in (?, ?)",
+                        Long.class,
+                        me.accountId(),
+                        agent.accountId()))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from account_room where account_id in (?, ?)",
+                        Long.class,
+                        me.accountId(),
+                        agent.accountId()))
+                .isZero();
+        assertThat(jdbc.queryForObject("select owner_account_id from room_info where id = ?", Long.class, roomId))
+                .isEqualTo(other.accountId());
     }
 
     @Test
@@ -148,15 +156,17 @@ class AccountDeletionApiTest extends ApiTestSupport {
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try (Connection lock = jdbc.getDataSource().getConnection()) {
             lock.setAutoCommit(false);
-            try (PreparedStatement statement = lock.prepareStatement("select id from account where id = ? for update")) {
+            try (PreparedStatement statement =
+                    lock.prepareStatement("select id from account where id = ? for update")) {
                 statement.setLong(1, agent.accountId());
                 statement.executeQuery().close();
             }
             Future<Integer> deleted = pool.submit(() -> deleteAccount(owner.token(), "secret123")
-                    .andReturn().getResponse().getStatus());
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
 
-            assertThatThrownBy(() -> deleted.get(300, TimeUnit.MILLISECONDS))
-                    .isInstanceOf(TimeoutException.class);
+            assertThatThrownBy(() -> deleted.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
             lock.commit();
             assertThat(deleted.get(5, TimeUnit.SECONDS)).isEqualTo(204);
             assertAccountRowsAbsent(owner.accountId());
@@ -180,8 +190,12 @@ class AccountDeletionApiTest extends ApiTestSupport {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("owner_cannot_delete_account"));
 
-        assertThat(jdbc.queryForObject("select count(*) from account where id in (?, ?)",
-                Long.class, owner.accountId(), agent.accountId())).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from account where id in (?, ?)",
+                        Long.class,
+                        owner.accountId(),
+                        agent.accountId()))
+                .isEqualTo(2);
     }
 
     @Test
@@ -195,7 +209,9 @@ class AccountDeletionApiTest extends ApiTestSupport {
                                 {"account_id":%d}
                                 """.formatted(agent.accountId())))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String agentLoginToken = JsonPath.read(session, "$.login_token");
 
         deleteAccount(agent.accountKey(), "secret123")
@@ -236,8 +252,7 @@ class AccountDeletionApiTest extends ApiTestSupport {
         deleteAccount(me.token(), "wrong-password")
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("invalid_password"));
-        mockMvc.perform(get("/api/accounts/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk());
     }
 
@@ -246,7 +261,8 @@ class AccountDeletionApiTest extends ApiTestSupport {
         Caller me = newCaller();
 
         deleteAccount(me.token(), "wrong-password").andExpect(status().isUnauthorized());
-        assertThat(redis.getExpire("mondchat:ratelimit:account-deletion:" + me.accountId())).isPositive();
+        assertThat(redis.getExpire("mondchat:ratelimit:account-deletion:" + me.accountId()))
+                .isPositive();
         deleteAccount(me.token(), "wrong-password").andExpect(status().isUnauthorized());
         deleteAccount(me.token(), "wrong-password")
                 .andExpect(status().isTooManyRequests())
@@ -291,7 +307,9 @@ class AccountDeletionApiTest extends ApiTestSupport {
                                 {"name":"注销测试群"}
                                 """))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         return ((Number) JsonPath.read(body, "$.room_id")).longValue();
     }
 
@@ -308,8 +326,7 @@ class AccountDeletionApiTest extends ApiTestSupport {
     private void assertAccountRowsAbsent(long accountId) {
         assertThat(jdbc.queryForObject("select count(*) from account where id = ?", Long.class, accountId))
                 .isZero();
-        assertThat(jdbc.queryForObject("select count(*) from account_info where account_id = ?",
-                Long.class, accountId)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from account_info where account_id = ?", Long.class, accountId))
+                .isZero();
     }
-
 }

@@ -47,7 +47,8 @@ public class EmailVerificationCodeServiceImpl implements EmailVerificationCodeSe
                     + "  return 3; "
                     + "else "
                     + "  redis.call('DEL', KEYS[1]); return 0; "
-                    + "end", Long.class);
+                    + "end",
+            Long.class);
 
     private final StringRedisTemplate redis;
     private final MailProperties mailProperties;

@@ -5,12 +5,12 @@ import type {
   LogEntry,
   RuntimeTurnInput,
   RuntimeTurnResult,
-} from '@jadekaninchen/core';
-import { AcpSessionClient } from './acp-client.js';
+} from "@jadekaninchen/core";
+import { AcpSessionClient } from "./acp-client.js";
 
 export interface AcpAgentAdapterOptions {
   preset: AcpPresetConfig;
-  onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
+  onLog?: (entry: Omit<LogEntry, "ts">) => void;
 }
 
 /**
@@ -18,9 +18,9 @@ export interface AcpAgentAdapterOptions {
  * Maintains an isolated ACP subprocess + workspace per `(accountId, conversationKey)`.
  */
 export class AcpAgentAdapter implements ConversationRuntime {
-  readonly type = 'acp' as const;
+  readonly type = "acp" as const;
   private readonly preset: AcpPresetConfig;
-  private readonly onLog?: (entry: Omit<LogEntry, 'ts'>) => void;
+  private readonly onLog?: (entry: Omit<LogEntry, "ts">) => void;
   private readonly sessions = new Map<string, AcpSessionClient>();
 
   constructor(options: AcpAgentAdapterOptions) {
@@ -32,12 +32,18 @@ export class AcpAgentAdapter implements ConversationRuntime {
     return `${accountId}::${convKey}`;
   }
 
-  getClientForTesting(accountId: string, convKey: ConversationKey): AcpSessionClient | undefined {
+  getClientForTesting(
+    accountId: string,
+    convKey: ConversationKey,
+  ): AcpSessionClient | undefined {
     return this.sessions.get(this.sessionKey(accountId, convKey));
   }
 
   getSessionId(accountId: string, convKey: ConversationKey): string | null {
-    return this.sessions.get(this.sessionKey(accountId, convKey))?.currentSessionId ?? null;
+    return (
+      this.sessions.get(this.sessionKey(accountId, convKey))
+        ?.currentSessionId ?? null
+    );
   }
 
   async runTurn(input: RuntimeTurnInput): Promise<RuntimeTurnResult> {
@@ -63,7 +69,10 @@ export class AcpAgentAdapter implements ConversationRuntime {
     }
   }
 
-  async resetConversation(accountId: string, conversationKey: ConversationKey): Promise<void> {
+  async resetConversation(
+    accountId: string,
+    conversationKey: ConversationKey,
+  ): Promise<void> {
     const key = this.sessionKey(accountId, conversationKey);
     const client = this.sessions.get(key);
     if (client) {

@@ -31,7 +31,8 @@ public class EmailCodeRateLimiter {
     private static final DefaultRedisScript<Long> INCR_WITH_EXPIRE = new DefaultRedisScript<>(
             "local hits = redis.call('incr', KEYS[1]); "
                     + "if hits == 1 then redis.call('expire', KEYS[1], ARGV[1]); end; "
-                    + "return hits", Long.class);
+                    + "return hits",
+            Long.class);
 
     /** 原子校验冷却 + 小时上限并占位：-1 冷却中，-2 超小时上限，1 成功。 */
     private static final DefaultRedisScript<Long> ACQUIRE_EMAIL_SLOT = new DefaultRedisScript<>(
@@ -41,7 +42,8 @@ public class EmailCodeRateLimiter {
                     + "redis.call('set', KEYS[1], '1', 'EX', tonumber(ARGV[1])); "
                     + "local next = redis.call('incr', KEYS[2]); "
                     + "if next == 1 then redis.call('expire', KEYS[2], tonumber(ARGV[3])); end; "
-                    + "return 1", Long.class);
+                    + "return 1",
+            Long.class);
 
     private final StringRedisTemplate redis;
     private final LimitProperties properties;
@@ -63,8 +65,7 @@ public class EmailCodeRateLimiter {
         }
         String raw = redis.opsForValue().get(EMAIL_HOURLY_KEY_PREFIX + normalizedEmail);
         if (raw != null && Long.parseLong(raw) >= properties.emailCodePerHourPerEmail()) {
-            log.warn("注册验证码邮箱小时限流命中：email={} {} 次/小时",
-                    normalizedEmail, properties.emailCodePerHourPerEmail());
+            log.warn("注册验证码邮箱小时限流命中：email={} {} 次/小时", normalizedEmail, properties.emailCodePerHourPerEmail());
             throw ApiException.rateLimited();
         }
     }

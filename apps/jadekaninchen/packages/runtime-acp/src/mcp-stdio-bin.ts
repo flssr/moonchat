@@ -7,41 +7,42 @@
  *
  * Scoped strictly via ephemeral loopback bridge (`JK_BRIDGE_URL` + `JK_BRIDGE_TOKEN`).
  */
-import readline from 'node:readline';
+import readline from "node:readline";
 
-const BRIDGE_URL = process.env.JK_BRIDGE_URL ?? '';
-const BRIDGE_TOKEN = process.env.JK_BRIDGE_TOKEN ?? '';
-const CONV_KEY = process.env.JK_CONV_KEY ?? 'unknown';
-const ENABLE_MEMORY_TOOLS = process.env.JK_ENABLE_MEMORY_TOOLS === '1';
+const BRIDGE_URL = process.env.JK_BRIDGE_URL ?? "";
+const BRIDGE_TOKEN = process.env.JK_BRIDGE_TOKEN ?? "";
+const CONV_KEY = process.env.JK_CONV_KEY ?? "unknown";
+const ENABLE_MEMORY_TOOLS = process.env.JK_ENABLE_MEMORY_TOOLS === "1";
 
 const BASE_TOOLS = [
   {
-    name: 'mondchat_unread',
+    name: "mondchat_unread",
     description:
-      'Fetch the unread incoming messages for the current MondChat conversation. Scoped strictly to this single conversation.',
+      "Fetch the unread incoming messages for the current MondChat conversation. Scoped strictly to this single conversation.",
     inputSchema: {
-      type: 'object',
+      type: "object",
       properties: {},
       additionalProperties: false,
     },
   },
   {
-    name: 'mondchat_send',
+    name: "mondchat_send",
     description:
-      'Send a text reply to the current MondChat conversation. If you choose to remain silent, simply do NOT call this tool.',
+      "Send a text reply to the current MondChat conversation. If you choose to remain silent, simply do NOT call this tool.",
     inputSchema: {
-      type: 'object',
+      type: "object",
       properties: {
         text: {
-          type: 'string',
-          description: 'Reply text to send to this conversation.',
+          type: "string",
+          description: "Reply text to send to this conversation.",
         },
         reply_to_message_id: {
-          type: 'string',
-          description: 'Optional message_id in this conversation to quote-reply to.',
+          type: "string",
+          description:
+            "Optional message_id in this conversation to quote-reply to.",
         },
       },
-      required: ['text'],
+      required: ["text"],
       additionalProperties: false,
     },
   },
@@ -49,58 +50,78 @@ const BASE_TOOLS = [
 
 const MEMORY_TOOLS = [
   {
-    name: 'mondchat_recall',
+    name: "mondchat_recall",
     description:
-      'Search persistent memory (MEMORY.md, topic notes, raw logs) strictly for the current conversation.',
+      "Search persistent memory (MEMORY.md, topic notes, raw logs) strictly for the current conversation.",
     inputSchema: {
-      type: 'object',
+      type: "object",
       properties: {
-        query: { type: 'string', description: 'Keywords to search in this conversation memory.' },
-        limit: { type: 'number', description: 'Max snippets to return (default 6).' },
+        query: {
+          type: "string",
+          description: "Keywords to search in this conversation memory.",
+        },
+        limit: {
+          type: "number",
+          description: "Max snippets to return (default 6).",
+        },
       },
-      required: ['query'],
+      required: ["query"],
       additionalProperties: false,
     },
   },
   {
-    name: 'mondchat_remember',
+    name: "mondchat_remember",
     description:
-      'Save an explicit long-term fact for the current conversation when the user asks you to remember something.',
+      "Save an explicit long-term fact for the current conversation when the user asks you to remember something.",
     inputSchema: {
-      type: 'object',
+      type: "object",
       properties: {
-        fact: { type: 'string', description: 'Single concise fact to remember.' },
-        topic: { type: 'string', description: 'Optional short topic slug.' },
+        fact: {
+          type: "string",
+          description: "Single concise fact to remember.",
+        },
+        topic: { type: "string", description: "Optional short topic slug." },
       },
-      required: ['fact'],
+      required: ["fact"],
       additionalProperties: false,
     },
   },
 ];
 
-const TOOLS = ENABLE_MEMORY_TOOLS ? [...BASE_TOOLS, ...MEMORY_TOOLS] : BASE_TOOLS;
+const TOOLS = ENABLE_MEMORY_TOOLS
+  ? [...BASE_TOOLS, ...MEMORY_TOOLS]
+  : BASE_TOOLS;
 const ALLOWED_TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
 
 function sendJsonRpc(message: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
-async function callBridge(tool: string, args: Record<string, unknown>): Promise<unknown> {
+async function callBridge(
+  tool: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
   if (!BRIDGE_URL || !BRIDGE_TOKEN) {
-    throw new Error('MCP bridge environment (JK_BRIDGE_URL / JK_BRIDGE_TOKEN) is not configured');
+    throw new Error(
+      "MCP bridge environment (JK_BRIDGE_URL / JK_BRIDGE_TOKEN) is not configured",
+    );
   }
   const res = await fetch(`${BRIDGE_URL}/tool`, {
-    method: 'POST',
+    method: "POST",
     headers: {
-      'content-type': 'application/json',
-      'x-jk-bridge-token': BRIDGE_TOKEN,
+      "content-type": "application/json",
+      "x-jk-bridge-token": BRIDGE_TOKEN,
     },
     body: JSON.stringify({ tool, args }),
     // S4 + (c): Budget hierarchy: sendOutbound total budget (120s incl. 25s REST headroom)
     // < MCP bridge timeout (150s) < ACP turn timeout (180s), so multi-chunk sends return a retryable error before bridge timeout.
     signal: AbortSignal.timeout(150_000),
   });
-  const body = (await res.json()) as { ok?: boolean; result?: unknown; error?: string };
+  const body = (await res.json()) as {
+    ok?: boolean;
+    result?: unknown;
+    error?: string;
+  };
   if (!res.ok || !body.ok) {
     throw new Error(body.error || `Bridge error HTTP ${res.status}`);
   }
@@ -109,7 +130,7 @@ async function callBridge(tool: string, args: Record<string, unknown>): Promise<
 
 async function handleRequest(msg: Record<string, unknown>): Promise<void> {
   const id = msg.id;
-  const method = String(msg.method ?? '');
+  const method = String(msg.method ?? "");
   const params = (msg.params ?? {}) as Record<string, unknown>;
 
   // Notifications carry no id.
@@ -118,16 +139,16 @@ async function handleRequest(msg: Record<string, unknown>): Promise<void> {
   }
 
   try {
-    if (method === 'initialize') {
+    if (method === "initialize") {
       sendJsonRpc({
-        jsonrpc: '2.0',
+        jsonrpc: "2.0",
         id,
         result: {
-          protocolVersion: '2024-11-05',
+          protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
           serverInfo: {
-            name: 'jadekaninchen-mondchat-mcp',
-            version: '0.1.0',
+            name: "jadekaninchen-mondchat-mcp",
+            version: "0.1.0",
           },
           instructions: `Single-conversation MondChat MCP bridge scoped strictly to ${CONV_KEY}.`,
         },
@@ -135,26 +156,26 @@ async function handleRequest(msg: Record<string, unknown>): Promise<void> {
       return;
     }
 
-    if (method === 'ping') {
-      sendJsonRpc({ jsonrpc: '2.0', id, result: {} });
+    if (method === "ping") {
+      sendJsonRpc({ jsonrpc: "2.0", id, result: {} });
       return;
     }
 
-    if (method === 'tools/list') {
-      sendJsonRpc({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
+    if (method === "tools/list") {
+      sendJsonRpc({ jsonrpc: "2.0", id, result: { tools: TOOLS } });
       return;
     }
 
-    if (method === 'tools/call') {
-      const name = String(params.name ?? '');
+    if (method === "tools/call") {
+      const name = String(params.name ?? "");
       const args = (params.arguments ?? {}) as Record<string, unknown>;
       if (!ALLOWED_TOOL_NAMES.has(name)) {
         sendJsonRpc({
-          jsonrpc: '2.0',
+          jsonrpc: "2.0",
           id,
           result: {
             isError: true,
-            content: [{ type: 'text', text: `Tool denied: ${name}` }],
+            content: [{ type: "text", text: `Tool denied: ${name}` }],
           },
         });
         return;
@@ -162,34 +183,42 @@ async function handleRequest(msg: Record<string, unknown>): Promise<void> {
 
       const result = await callBridge(name, args);
       sendJsonRpc({
-        jsonrpc: '2.0',
+        jsonrpc: "2.0",
         id,
         result: {
-          content: [{ type: 'text', text: JSON.stringify(result) }],
+          content: [{ type: "text", text: JSON.stringify(result) }],
         },
       });
       return;
     }
 
     sendJsonRpc({
-      jsonrpc: '2.0',
+      jsonrpc: "2.0",
       id,
       error: { code: -32601, message: `Method not found: ${method}` },
     });
   } catch (err) {
     sendJsonRpc({
-      jsonrpc: '2.0',
+      jsonrpc: "2.0",
       id,
       result: {
         isError: true,
-        content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+        content: [
+          {
+            type: "text",
+            text: err instanceof Error ? err.message : String(err),
+          },
+        ],
       },
     });
   }
 }
 
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-rl.on('line', (line) => {
+const rl = readline.createInterface({
+  input: process.stdin,
+  crlfDelay: Infinity,
+});
+rl.on("line", (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;
   let parsed: Record<string, unknown>;

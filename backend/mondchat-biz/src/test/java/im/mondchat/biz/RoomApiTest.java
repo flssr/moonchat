@@ -54,11 +54,11 @@ class RoomApiTest extends ApiTestSupport {
                     on a.account_id = m.account_id and a.room_id = m.room_id
                 where m.room_id = ? and m.account_id = ? and m.deleted_at is null
                     and a.joined_at = m.joined_at and a.deleted_at is null
-                """, Long.class, roomId, owner.accountId())).isEqualTo(1);
+                """, Long.class, roomId, owner.accountId()))
+                .isEqualTo(1);
 
         // 对外的群标识只有 room_id
-        mockMvc.perform(get("/api/rooms/" + roomId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+        mockMvc.perform(get("/api/rooms/" + roomId).header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.room_id").value(roomId))
                 .andExpect(jsonPath("$.name").value("读书会"))
@@ -81,11 +81,12 @@ class RoomApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.name").value("读书会"))
                 // 首尾空白被 trim，简介只存在 PG
                 .andExpect(jsonPath("$.description").value("每周三晚上，聊一本读过的书。"))
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         long roomId = ((Number) JsonPath.read(body, "$.room_id")).longValue();
 
-        mockMvc.perform(get("/api/rooms/" + roomId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+        mockMvc.perform(get("/api/rooms/" + roomId).header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.description").value("每周三晚上，聊一本读过的书。"));
         assertThat(jdbc.queryForObject("select description from room_info where id = ?", String.class, roomId))
@@ -157,8 +158,7 @@ class RoomApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.room_id").value(roomId))
                 .andExpect(jsonPath("$.account_id").value(joiner.accountId()));
 
-        mockMvc.perform(get("/api/rooms/" + roomId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
+        mockMvc.perform(get("/api/rooms/" + roomId).header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/rooms/search?group_no=" + roomId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
@@ -231,27 +231,23 @@ class RoomApiTest extends ApiTestSupport {
         Caller owner = newCaller();
         Caller outsider = newCaller();
         long roomId = createRoom(owner, "读书会");
-        mockMvc.perform(get("/api/rooms")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+        mockMvc.perform(get("/api/rooms").header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].room_id").value(roomId))
                 .andExpect(jsonPath("$.items[0].joined_at").exists());
 
-        mockMvc.perform(get("/api/rooms")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
+        mockMvc.perform(get("/api/rooms").header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
                 .andExpect(jsonPath("$.items.length()").value(0));
 
-        mockMvc.perform(get("/api/rooms/" + roomId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
+        mockMvc.perform(get("/api/rooms/" + roomId).header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("not_room_member"));
         mockMvc.perform(get("/api/rooms/" + roomId + "/members")
                         .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("not_room_member"));
-        mockMvc.perform(get("/api/rooms/99999999")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+        mockMvc.perform(get("/api/rooms/99999999").header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("not_found"));
     }
@@ -326,13 +322,20 @@ class RoomApiTest extends ApiTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
                 .andExpect(status().isNoContent());
 
-        assertThat(jdbc.queryForObject("select deleted_at from room_member where room_id = ? and account_id = ?",
-                Timestamp.class, roomId, member.accountId())).isNotNull();
-        assertThat(jdbc.queryForObject("select deleted_at from account_room where room_id = ? and account_id = ?",
-                Timestamp.class, roomId, member.accountId())).isNotNull();
+        assertThat(jdbc.queryForObject(
+                        "select deleted_at from room_member where room_id = ? and account_id = ?",
+                        Timestamp.class,
+                        roomId,
+                        member.accountId()))
+                .isNotNull();
+        assertThat(jdbc.queryForObject(
+                        "select deleted_at from account_room where room_id = ? and account_id = ?",
+                        Timestamp.class,
+                        roomId,
+                        member.accountId()))
+                .isNotNull();
 
-        mockMvc.perform(get("/api/rooms/" + roomId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
+        mockMvc.perform(get("/api/rooms/" + roomId).header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("not_room_member"));
         mockMvc.perform(delete("/api/rooms/" + roomId + "/members/me")
@@ -378,7 +381,6 @@ class RoomApiTest extends ApiTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("not_found"));
-
     }
 
     @Test
@@ -389,7 +391,9 @@ class RoomApiTest extends ApiTestSupport {
         addMember(owner, roomId, member.accountId());
         Timestamp firstJoin = jdbc.queryForObject(
                 "select joined_at from room_member where room_id = ? and account_id = ?",
-                Timestamp.class, roomId, member.accountId());
+                Timestamp.class,
+                roomId,
+                member.accountId());
 
         mockMvc.perform(delete("/api/rooms/" + roomId + "/members/me")
                         .header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
@@ -531,14 +535,16 @@ class RoomApiTest extends ApiTestSupport {
         Caller target = newCaller();
         long roomId = createRoom(owner, "并发群");
 
-        List<Integer> codes = racePost("/api/rooms/" + roomId + "/members", owner.token(), """
+        List<Integer> codes =
+                racePost("/api/rooms/" + roomId + "/members", owner.token(), """
                 {"account_id":%d}
                 """.formatted(target.accountId()));
 
         assertThat(codes).allMatch(code -> code == 201 || code == 409).contains(201);
         assertThat(jdbc.queryForObject("""
                 select count(*) from room_member where room_id = ? and account_id = ? and deleted_at is null
-                """, Long.class, roomId, target.accountId())).isEqualTo(1);
+                """, Long.class, roomId, target.accountId()))
+                .isEqualTo(1);
     }
 
     /**
@@ -551,10 +557,10 @@ class RoomApiTest extends ApiTestSupport {
         long roomId = createRoom(owner, "撞键");
 
         assertThatThrownBy(() -> roomMemberMapper.insert(RoomMember.builder()
-                .roomId(roomId)
-                .accountId(owner.accountId())
-                .joinedAt(OffsetDateTime.now())
-                .build()))
+                        .roomId(roomId)
+                        .accountId(owner.accountId())
+                        .joinedAt(OffsetDateTime.now())
+                        .build()))
                 .isInstanceOf(DuplicateKeyException.class);
     }
 
@@ -592,7 +598,8 @@ class RoomApiTest extends ApiTestSupport {
         assertThat(jdbc.queryForObject("""
                 select count(*) from room_member
                  where room_id = ? and account_id in (?, ?) and deleted_at is null
-                """, Long.class, roomId, extra.accountId(), joiner.accountId())).isZero();
+                """, Long.class, roomId, extra.accountId(), joiner.accountId()))
+                .isZero();
     }
 
     private long createRoom(Caller owner, String name) throws Exception {
@@ -604,7 +611,9 @@ class RoomApiTest extends ApiTestSupport {
                                 """.formatted(name)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.owner_account_id").value(owner.accountId()))
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         return ((Number) JsonPath.read(body, "$.room_id")).longValue();
     }
 

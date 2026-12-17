@@ -16,11 +16,10 @@ public interface StickerService {
 
     String deletePack(CurrentAccount me, long packId);
 
-    StickerResponses.UploadTicket uploadTicket(CurrentAccount me, long packId,
-            StickerRequests.UploadRequest request);
+    StickerResponses.UploadTicket uploadTicket(CurrentAccount me, long packId, StickerRequests.UploadRequest request);
 
-    Versioned<StickerResponses.StickerItem> addSticker(CurrentAccount me, long packId,
-            StickerRequests.AddStickerRequest request);
+    Versioned<StickerResponses.StickerItem> addSticker(
+            CurrentAccount me, long packId, StickerRequests.AddStickerRequest request);
 
     String deleteSticker(CurrentAccount me, long packId, String stickerId);
 
@@ -28,15 +27,12 @@ public interface StickerService {
     StickerImage stickerImage(String stickerId, String ifNoneMatch);
 
     /** 表情代理读取结果；`notModified` 为真时 `bytes` 为空，控制器只回 304。 */
-    record StickerImage(String etag, String contentType, byte[] bytes, boolean notModified) {
-    }
+    record StickerImage(String etag, String contentType, byte[] bytes, boolean notModified) {}
 
     /** 无任何记录（含软删历史）引用该 key 时删除对象；有引用或属于内置前缀时不删。 */
     boolean deleteObjectIfUnreferenced(String objectKey);
 
-    record Versioned<T>(T value, String etag) {
-    }
+    record Versioned<T>(T value, String etag) {}
 
-    record VersionedPacks(StickerResponses.PacksResponse body, String etag, boolean notModified) {
-    }
+    record VersionedPacks(StickerResponses.PacksResponse body, String etag, boolean notModified) {}
 }

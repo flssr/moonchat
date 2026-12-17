@@ -20,8 +20,7 @@ class MineApiTest extends ApiTestSupport {
         long earlierAgent = insertAgent(me.accountId(), "早建的", now.minus(Duration.ofHours(2)));
         insertAgent(newCaller().accountId(), "别人家的", now);
 
-        mockMvc.perform(get("/api/accounts/mine")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(3))
                 .andExpect(jsonPath("$.items[0].account_id").value(me.accountId()))
@@ -36,8 +35,7 @@ class MineApiTest extends ApiTestSupport {
         Caller me = newCaller();
         Agent agent = newAgent(me, "小助手");
 
-        mockMvc.perform(get("/api/accounts/mine")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].account_id").value(me.accountId()))
                 .andExpect(jsonPath("$.items[1].account_id").value(agent.accountId()))

@@ -1,4 +1,4 @@
-import { Btn, Spinner, type Translator } from './ui.js';
+import { Btn, Spinner, type Translator } from "./ui.js";
 
 /**
  * 32px status strip that sits directly under the top bar. It never overlays the
@@ -31,20 +31,20 @@ export function ErrorBanner({
       <div className="jk-error-banner-actions">
         {onDetails ? (
           <Btn small onClick={onDetails}>
-            {t('errorDetails')}
+            {t("errorDetails")}
           </Btn>
         ) : null}
         <Btn small onClick={onLogs}>
-          {t('errorLogs')}
+          {t("errorLogs")}
         </Btn>
         <Btn small disabled={retrying} onClick={onRetry}>
           {retrying ? (
             <>
-              <Spinner size={11} label={t('busy')} />
-              {t('errorRetry')}
+              <Spinner size={11} label={t("busy")} />
+              {t("errorRetry")}
             </>
           ) : (
-            t('errorRetry')
+            t("errorRetry")
           )}
         </Btn>
       </div>

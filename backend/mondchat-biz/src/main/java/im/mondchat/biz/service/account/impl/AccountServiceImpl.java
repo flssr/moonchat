@@ -8,8 +8,8 @@ import im.mondchat.biz.config.DispatchProperties;
 import im.mondchat.biz.dto.account.AccountRequests;
 import im.mondchat.biz.dto.account.AccountResponses;
 import im.mondchat.biz.entity.Account;
-import im.mondchat.biz.entity.AccountInfo;
 import im.mondchat.biz.entity.AccountConversationState;
+import im.mondchat.biz.entity.AccountInfo;
 import im.mondchat.biz.entity.AccountRoom;
 import im.mondchat.biz.entity.Blocklist;
 import im.mondchat.biz.entity.Friendship;
@@ -21,10 +21,10 @@ import im.mondchat.biz.mapper.account.AccountMapper;
 import im.mondchat.biz.mapper.blocklist.BlocklistMapper;
 import im.mondchat.biz.mapper.friendship.FriendshipMapper;
 import im.mondchat.biz.mapper.friendship.FriendshipReverseMapper;
+import im.mondchat.biz.mapper.message.AccountConversationStateMapper;
 import im.mondchat.biz.mapper.room.AccountRoomMapper;
 import im.mondchat.biz.mapper.room.RoomInfoMapper;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
-import im.mondchat.biz.mapper.message.AccountConversationStateMapper;
 import im.mondchat.biz.service.account.AccountKeyService;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.account.AccountService;
@@ -101,13 +101,14 @@ public class AccountServiceImpl implements AccountService {
 
     /** 发送注册邮箱验证码：IP 限频 -> 邮箱预检 -> 阿里云人机验证 -> 邮箱占用检查 -> 占槽并写 Redis -> 发信。 */
     @Override
-    public AccountResponses.EmailCodeResponse sendRegisterEmailCode(AccountRequests.SendEmailCodeRequest request,
-            String clientIp) {
+    public AccountResponses.EmailCodeResponse sendRegisterEmailCode(
+            AccountRequests.SendEmailCodeRequest request, String clientIp) {
         emailCodeRateLimiter.checkIp(clientIp);
         emailCodeRateLimiter.ensureEmailNotLimited(request.email());
         captchaVerifier.verify(request.captchaVerifyParam());
-        if (accountInfoMapper.selectCount(new LambdaQueryWrapper<AccountInfo>()
-                .eq(AccountInfo::getEmail, request.email())) > 0) {
+        if (accountInfoMapper.selectCount(
+                        new LambdaQueryWrapper<AccountInfo>().eq(AccountInfo::getEmail, request.email()))
+                > 0) {
             throw ApiException.conflict("这个邮箱已经注册过");
         }
         emailCodeRateLimiter.acquireEmailSlot(request.email());
@@ -129,13 +130,14 @@ public class AccountServiceImpl implements AccountService {
     @Transactional
     public AccountResponses.RegisterResponse register(AccountRequests.RegisterRequest request) {
         emailVerificationCodes.verifyAndConsumeRegisterCode(request.email(), request.emailCode());
-        if (accountInfoMapper.selectCount(new LambdaQueryWrapper<AccountInfo>()
-                .eq(AccountInfo::getEmail, request.email())) > 0) {
+        if (accountInfoMapper.selectCount(
+                        new LambdaQueryWrapper<AccountInfo>().eq(AccountInfo::getEmail, request.email()))
+                > 0) {
             throw ApiException.conflict("这个邮箱已经注册过");
         }
 
-        Account account = createAccount(HUMAN, null, request.email(), request.displayName(),
-                hasher.hashPassword(request.password()));
+        Account account = createAccount(
+                HUMAN, null, request.email(), request.displayName(), hasher.hashPassword(request.password()));
         return new AccountResponses.RegisterResponse(account.getId(), request.displayName(), HUMAN);
     }
 
@@ -145,22 +147,24 @@ public class AccountServiceImpl implements AccountService {
      */
     @Override
     @Transactional
-    public AccountResponses.AgentAccountResponse createAgent(CurrentAccount me,
-            AccountRequests.DisplayNameRequest request) {
+    public AccountResponses.AgentAccountResponse createAgent(
+            CurrentAccount me, AccountRequests.DisplayNameRequest request) {
         Account owner = accountLocks.require(me.accountId());
         if (me.source() == CurrentAccount.Source.AGENT || !HUMAN.equals(owner.getType())) {
             throw ApiException.forbidden("agent 不能再建 agent");
         }
         String accountKey = UUID.randomUUID().toString();
-        Account account = createAccount(AGENT, owner.getId(), null, request.displayName(),
-                hasher.hashAccountKey(accountKey));
+        Account account =
+                createAccount(AGENT, owner.getId(), null, request.displayName(), hasher.hashAccountKey(accountKey));
         // 新 agent 自带一枚默认 agent 头像：按账号 id 在三张里轮换，号段固定所以结果稳定；
         // 不落一枚的话，列表与资料页只剩客户端按 id 生成的首字头像（issue #10）。
-        String avatar = ImageRules.AGENT_BUILTIN_AVATARS.get(
-                (int) (account.getId() % ImageRules.AGENT_BUILTIN_AVATARS.size()));
-        accountInfoMapper.update(null, new LambdaUpdateWrapper<AccountInfo>()
-                .eq(AccountInfo::getAccountId, account.getId())
-                .set(AccountInfo::getAvatar, avatar));
+        String avatar =
+                ImageRules.AGENT_BUILTIN_AVATARS.get((int) (account.getId() % ImageRules.AGENT_BUILTIN_AVATARS.size()));
+        accountInfoMapper.update(
+                null,
+                new LambdaUpdateWrapper<AccountInfo>()
+                        .eq(AccountInfo::getAccountId, account.getId())
+                        .set(AccountInfo::getAvatar, avatar));
         // 归属者与这个 agent 创建即好友：同一事务写入
         friendships.createAccepted(owner.getId(), account.getId());
         return new AccountResponses.AgentAccountResponse(account.getId(), request.displayName(), accountKey);
@@ -215,8 +219,8 @@ public class AccountServiceImpl implements AccountService {
     /** 账号不存在与密码错误返回同一个码，不给账号枚举留信号。 */
     @Override
     public AccountResponses.TokenResponse login(AccountRequests.LoginRequest request) {
-        AccountInfo info = accountInfoMapper.selectOne(new LambdaQueryWrapper<AccountInfo>()
-                .eq(AccountInfo::getEmail, request.email()));
+        AccountInfo info = accountInfoMapper.selectOne(
+                new LambdaQueryWrapper<AccountInfo>().eq(AccountInfo::getEmail, request.email()));
         if (info == null || !hasher.matchesPassword(request.password(), info.getCredentialHash())) {
             throw ApiException.unauthenticated();
         }
@@ -233,13 +237,14 @@ public class AccountServiceImpl implements AccountService {
     /** 归属关系本身就是授权：没有授权表，也没有临时凭据。账号密钥形态只换密钥所属账号的凭据。 */
     @Override
     @Transactional
-    public AccountResponses.SessionResponse issueSession(Optional<CurrentAccount> caller,
-            AccountRequests.SessionRequest request) {
+    public AccountResponses.SessionResponse issueSession(
+            Optional<CurrentAccount> caller, AccountRequests.SessionRequest request) {
         boolean keyShape = request.accountKey() != null;
         boolean idShape = request.accountId() != null;
         // 无主体、两种都给、或密钥形态却带了认证头：都不是契约里的两种形态（§3.3）
         if (keyShape == idShape || (keyShape && caller.isPresent())) {
-            throw ApiException.validationFailed(keyShape ? "account_key" : "account_id",
+            throw ApiException.validationFailed(
+                    keyShape ? "account_key" : "account_id",
                     keyShape ? "account_key 与 account_id 只能给一个" : "account_id 不能为空");
         }
 
@@ -266,23 +271,25 @@ public class AccountServiceImpl implements AccountService {
             throw ApiException.accountFrozen();
         }
         // Dispatch 的 /im 只认登录 JWT；agent 密钥形态也签发带 source=agent 的 JWT，避免被当成 owner。
-        LoginTokenService.Issued dispatchToken = keyShape
-                ? loginTokens.issueAgent(account.getId()) : loginTokens.issue(account.getId());
+        LoginTokenService.Issued dispatchToken =
+                keyShape ? loginTokens.issueAgent(account.getId()) : loginTokens.issue(account.getId());
         LoginTokenService.Issued loginToken = keyShape ? null : dispatchToken;
-        return new AccountResponses.SessionResponse(account.getId(), info.getDisplayName(), account.getType(),
+        return new AccountResponses.SessionResponse(
+                account.getId(),
+                info.getDisplayName(),
+                account.getType(),
                 info.getAvatar(),
                 loginToken == null ? null : loginToken.token(),
                 loginToken == null ? null : loginToken.expiresAt(),
-                new AccountResponses.SessionResponse.Dispatch(dispatchProperties.gatewayUrl(),
-                        dispatchToken.token()),
+                new AccountResponses.SessionResponse.Dispatch(dispatchProperties.gatewayUrl(), dispatchToken.token()),
                 dispatchToken.expiresAt());
     }
 
     /** 资料全量提交（`PUT`）：三列一次写。 */
     @Override
     @Transactional
-    public AccountResponses.AccountProfileResponse updateProfile(CurrentAccount me,
-            AccountRequests.UpdateProfileRequest request) {
+    public AccountResponses.AccountProfileResponse updateProfile(
+            CurrentAccount me, AccountRequests.UpdateProfileRequest request) {
         accountLocks.require(me.accountId());
         AccountInfo info = accountInfoMapper.selectById(me.accountId());
         if (info == null) {
@@ -295,15 +302,17 @@ public class AccountServiceImpl implements AccountService {
 
         OffsetDateTime now = OffsetDateTime.now();
         // birthday 清空时必须显式写 null：updateById 会跳过 null 字段，清生日就失效了
-        accountInfoMapper.update(null, new LambdaUpdateWrapper<AccountInfo>()
-                .eq(AccountInfo::getAccountId, me.accountId())
-                .set(AccountInfo::getDisplayName, request.displayName())
-                .set(AccountInfo::getGender, request.gender())
-                .set(AccountInfo::getBirthday, birthday)
-                .set(AccountInfo::getUpdatedAt, now));
+        accountInfoMapper.update(
+                null,
+                new LambdaUpdateWrapper<AccountInfo>()
+                        .eq(AccountInfo::getAccountId, me.accountId())
+                        .set(AccountInfo::getDisplayName, request.displayName())
+                        .set(AccountInfo::getGender, request.gender())
+                        .set(AccountInfo::getBirthday, birthday)
+                        .set(AccountInfo::getUpdatedAt, now));
 
-        return new AccountResponses.AccountProfileResponse(me.accountId(), request.displayName(),
-                request.gender(), birthday, info.getAvatar(), now.toInstant());
+        return new AccountResponses.AccountProfileResponse(
+                me.accountId(), request.displayName(), request.gender(), birthday, info.getAvatar(), now.toInstant());
     }
 
     /** #24 只读自己那一行：不碰 `account` 表、不查好友关系。 */
@@ -313,8 +322,13 @@ public class AccountServiceImpl implements AccountService {
         if (info == null) {
             throw ApiException.unauthenticated();
         }
-        return new AccountResponses.AccountProfileResponse(info.getAccountId(), info.getDisplayName(),
-                info.getGender(), info.getBirthday(), info.getAvatar(), info.getUpdatedAt().toInstant());
+        return new AccountResponses.AccountProfileResponse(
+                info.getAccountId(),
+                info.getDisplayName(),
+                info.getGender(),
+                info.getBirthday(),
+                info.getAvatar(),
+                info.getUpdatedAt().toInstant());
     }
 
     /**
@@ -324,8 +338,7 @@ public class AccountServiceImpl implements AccountService {
      */
     @Override
     @Transactional
-    public AccountResponses.AvatarResponse updateAvatar(CurrentAccount me,
-            AccountRequests.AvatarRequest request) {
+    public AccountResponses.AvatarResponse updateAvatar(CurrentAccount me, AccountRequests.AvatarRequest request) {
         Account account = accountLocks.require(me.accountId());
         AccountInfo info = accountInfoMapper.selectById(me.accountId());
         if (info == null) {
@@ -341,12 +354,11 @@ public class AccountServiceImpl implements AccountService {
             }
             if (avatar != null) {
                 List<String> allowed = AGENT.equals(account.getType())
-                        ? ImageRules.AGENT_BUILTIN_AVATARS : ImageRules.HUMAN_BUILTIN_AVATARS;
+                        ? ImageRules.AGENT_BUILTIN_AVATARS
+                        : ImageRules.HUMAN_BUILTIN_AVATARS;
                 if (!allowed.contains(avatar)) {
-                    throw ApiException.validationFailed("avatar",
-                            AGENT.equals(account.getType())
-                                    ? "agent 只能用 agent 的默认头像"
-                                    : "真人只能用真人的默认头像");
+                    throw ApiException.validationFailed(
+                            "avatar", AGENT.equals(account.getType()) ? "agent 只能用 agent 的默认头像" : "真人只能用真人的默认头像");
                 }
             }
         } else {
@@ -358,10 +370,12 @@ public class AccountServiceImpl implements AccountService {
         }
         String previous = info.getAvatar();
         // avatar 是可空列，清空时必须显式写 null：updateById 会跳过 null 字段
-        accountInfoMapper.update(null, new LambdaUpdateWrapper<AccountInfo>()
-                .eq(AccountInfo::getAccountId, me.accountId())
-                .set(AccountInfo::getAvatar, avatar)
-                .set(AccountInfo::getUpdatedAt, OffsetDateTime.now()));
+        accountInfoMapper.update(
+                null,
+                new LambdaUpdateWrapper<AccountInfo>()
+                        .eq(AccountInfo::getAccountId, me.accountId())
+                        .set(AccountInfo::getAvatar, avatar)
+                        .set(AccountInfo::getUpdatedAt, OffsetDateTime.now()));
         // 旧上传头像只在没有任何记录引用时于事务提交后清理；平台内置对象永不删除。
         if (previous != null && !previous.equals(avatar) && ImageRules.isUploadedAvatar(previous)) {
             deleteAvatarIfUnreferencedAfterCommit(previous);
@@ -371,8 +385,8 @@ public class AccountServiceImpl implements AccountService {
 
     /** 预签名 PUT：对象 key 按账号与 SHA-256 内容寻址，HEAD 命中且元数据一致直接复用。 */
     @Override
-    public AccountResponses.AvatarUploadTicket avatarUploadTicket(CurrentAccount me,
-            AccountRequests.AvatarUploadRequest request) {
+    public AccountResponses.AvatarUploadTicket avatarUploadTicket(
+            CurrentAccount me, AccountRequests.AvatarUploadRequest request) {
         mediaUploadRateLimiter.check(me.accountId());
         accountLocks.require(me.accountId());
         ImageRules.requireAvatar(request.contentType(), request.sizeBytes());
@@ -437,7 +451,8 @@ public class AccountServiceImpl implements AccountService {
             deleteAvatarIfUnreferenced(key.key());
             throw ApiException.validationFailed("size_bytes", "对象大小与声明不一致");
         }
-        if (meta.contentType() == null || meta.contentType().isBlank()
+        if (meta.contentType() == null
+                || meta.contentType().isBlank()
                 || !meta.contentType().equalsIgnoreCase(expected)) {
             deleteAvatarIfUnreferenced(key.key());
             throw ApiException.unsupportedImageType("头像类型与扩展名不一致");
@@ -470,8 +485,8 @@ public class AccountServiceImpl implements AccountService {
         if (key == null || ImageRules.isBuiltinAvatar(key) || !ImageRules.isUploadedAvatar(key)) {
             return;
         }
-        long refs = accountInfoMapper.selectCount(new LambdaQueryWrapper<AccountInfo>()
-                .eq(AccountInfo::getAvatar, key));
+        long refs =
+                accountInfoMapper.selectCount(new LambdaQueryWrapper<AccountInfo>().eq(AccountInfo::getAvatar, key));
         if (refs == 0) {
             objectStorage.delete(key);
         }
@@ -501,8 +516,8 @@ public class AccountServiceImpl implements AccountService {
         if (info == null) {
             throw ApiException.notFound("账号不存在");
         }
-        return new AccountResponses.ProfileResponse(accountId, info.getDisplayName(), info.getAvatar(),
-                friendships.areFriends(me.accountId(), accountId));
+        return new AccountResponses.ProfileResponse(
+                accountId, info.getDisplayName(), info.getAvatar(), friendships.areFriends(me.accountId(), accountId));
     }
 
     /** 自己排第一，名下的 agent 按创建时间升序。 */
@@ -517,7 +532,9 @@ public class AccountServiceImpl implements AccountService {
 
         Map<Long, AccountInfo> infos = accountInfoMapper
                 .selectList(new LambdaQueryWrapper<AccountInfo>()
-                        .in(AccountInfo::getAccountId, accounts.stream().map(Account::getId).toList()))
+                        .in(
+                                AccountInfo::getAccountId,
+                                accounts.stream().map(Account::getId).toList()))
                 .stream()
                 .collect(Collectors.toMap(AccountInfo::getAccountId, info -> info));
 
@@ -545,7 +562,11 @@ public class AccountServiceImpl implements AccountService {
         if (FROZEN.equals(info.getStatus())) {
             throw ApiException.accountFrozen();
         }
-        return tokenResponse(account.getId(), account.getType(), info.getDisplayName(), info.getAvatar(),
+        return tokenResponse(
+                account.getId(),
+                account.getType(),
+                info.getDisplayName(),
+                info.getAvatar(),
                 me.source() == CurrentAccount.Source.AGENT);
     }
 
@@ -568,8 +589,8 @@ public class AccountServiceImpl implements AccountService {
         for (int i = 0; i < accountIds.size(); i++) {
             long parentId = accountIds.get(i);
             accountLocks.require(parentId);
-            List<Account> children = accountMapper.selectList(new LambdaQueryWrapper<Account>()
-                    .eq(Account::getOwnerAccountId, parentId));
+            List<Account> children = accountMapper.selectList(
+                    new LambdaQueryWrapper<Account>().eq(Account::getOwnerAccountId, parentId));
             for (Account child : children) {
                 accountLocks.require(child.getId());
                 if (accountIdSet.add(child.getId())) {
@@ -582,26 +603,28 @@ public class AccountServiceImpl implements AccountService {
 
     /** 硬删账号树与 PG 关联数据；消息历史保留。只要有账号仍是群主就整体拒绝。 */
     private void deleteAccountRows(List<Long> accountIds) {
-        if (roomInfoMapper.selectCount(new LambdaQueryWrapper<RoomInfo>()
-                .in(RoomInfo::getOwnerAccountId, accountIds)) > 0) {
+        if (roomInfoMapper.selectCount(new LambdaQueryWrapper<RoomInfo>().in(RoomInfo::getOwnerAccountId, accountIds))
+                > 0) {
             throw ApiException.ownerCannotDeleteAccount();
         }
         friendshipMapper.delete(new LambdaQueryWrapper<Friendship>()
                 .in(Friendship::getAccountId, accountIds)
-                .or().in(Friendship::getPeerAccountId, accountIds));
+                .or()
+                .in(Friendship::getPeerAccountId, accountIds));
         friendshipReverseMapper.delete(new LambdaQueryWrapper<FriendshipReverse>()
                 .in(FriendshipReverse::getAccountId, accountIds)
-                .or().in(FriendshipReverse::getPeerAccountId, accountIds));
+                .or()
+                .in(FriendshipReverse::getPeerAccountId, accountIds));
         blocklistMapper.delete(new LambdaQueryWrapper<Blocklist>()
                 .in(Blocklist::getOwnerAccountId, accountIds)
-                .or().in(Blocklist::getBlockedAccountId, accountIds));
-        roomMemberMapper.delete(new LambdaQueryWrapper<RoomMember>()
-                .in(RoomMember::getAccountId, accountIds));
-        accountRoomMapper.delete(new LambdaQueryWrapper<AccountRoom>()
-                .in(AccountRoom::getAccountId, accountIds));
+                .or()
+                .in(Blocklist::getBlockedAccountId, accountIds));
+        roomMemberMapper.delete(new LambdaQueryWrapper<RoomMember>().in(RoomMember::getAccountId, accountIds));
+        accountRoomMapper.delete(new LambdaQueryWrapper<AccountRoom>().in(AccountRoom::getAccountId, accountIds));
         conversationStateMapper.delete(new LambdaQueryWrapper<AccountConversationState>()
                 .in(AccountConversationState::getAccountId, accountIds));
-        List<String> uploadedAvatars = accountInfoMapper.selectList(new LambdaQueryWrapper<AccountInfo>()
+        List<String> uploadedAvatars = accountInfoMapper
+                .selectList(new LambdaQueryWrapper<AccountInfo>()
                         .in(AccountInfo::getAccountId, accountIds)
                         .isNotNull(AccountInfo::getAvatar)
                         .select(AccountInfo::getAvatar))
@@ -611,8 +634,7 @@ public class AccountServiceImpl implements AccountService {
                 .filter(ImageRules::isUploadedAvatar)
                 .distinct()
                 .toList();
-        accountInfoMapper.delete(new LambdaQueryWrapper<AccountInfo>()
-                .in(AccountInfo::getAccountId, accountIds));
+        accountInfoMapper.delete(new LambdaQueryWrapper<AccountInfo>().in(AccountInfo::getAccountId, accountIds));
         accountMapper.delete(new LambdaQueryWrapper<Account>().in(Account::getId, accountIds));
         for (String avatarKey : uploadedAvatars) {
             deleteAvatarIfUnreferencedAfterCommit(avatarKey);
@@ -620,12 +642,10 @@ public class AccountServiceImpl implements AccountService {
     }
 
     /** 注册与建 agent 共用的一次建号：身份行 + 资料行，全部在调用方的事务里完成。 */
-    private Account createAccount(String type, Long ownerAccountId, String email, String displayName,
-            String credentialHash) {
-        Account account = Account.builder()
-                .type(type)
-                .ownerAccountId(ownerAccountId)
-                .build();
+    private Account createAccount(
+            String type, Long ownerAccountId, String email, String displayName, String credentialHash) {
+        Account account =
+                Account.builder().type(type).ownerAccountId(ownerAccountId).build();
         accountMapper.insert(account);
 
         accountInfoMapper.insert(AccountInfo.builder()
@@ -649,21 +669,26 @@ public class AccountServiceImpl implements AccountService {
         return account;
     }
 
-    private AccountResponses.TokenResponse tokenResponse(long accountId, String type, String displayName,
-            String avatar) {
+    private AccountResponses.TokenResponse tokenResponse(
+            long accountId, String type, String displayName, String avatar) {
         return tokenResponse(accountId, type, displayName, avatar, false);
     }
 
-    private AccountResponses.TokenResponse tokenResponse(long accountId, String type, String displayName,
-            String avatar, boolean agent) {
+    private AccountResponses.TokenResponse tokenResponse(
+            long accountId, String type, String displayName, String avatar, boolean agent) {
         LoginTokenService.Issued token = agent ? loginTokens.issueAgent(accountId) : loginTokens.issue(accountId);
-        return new AccountResponses.TokenResponse(token.token(), token.expiresAt(),
+        return new AccountResponses.TokenResponse(
+                token.token(),
+                token.expiresAt(),
                 new AccountResponses.AccountSummary(accountId, type, displayName, avatar));
     }
 
     private static AccountResponses.AccountSummary summary(Account account, Map<Long, AccountInfo> infos) {
         AccountInfo info = infos.get(account.getId());
-        return new AccountResponses.AccountSummary(account.getId(), account.getType(),
-                info == null ? null : info.getDisplayName(), info == null ? null : info.getAvatar());
+        return new AccountResponses.AccountSummary(
+                account.getId(),
+                account.getType(),
+                info == null ? null : info.getDisplayName(),
+                info == null ? null : info.getAvatar());
     }
 }

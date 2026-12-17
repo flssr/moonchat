@@ -20,7 +20,7 @@ class LocalTypingRelayTest {
         when(registry.byAccount("43")).thenReturn(List.of(first, second));
         when(first.pushEphemeral(any(), any())).thenReturn(CompletableFuture.completedFuture(true));
         when(second.pushEphemeral(any(), any())).thenReturn(CompletableFuture.completedFuture(true));
-        byte[] frame = new byte[]{1, 2, 3};
+        byte[] frame = new byte[] {1, 2, 3};
 
         new LocalTypingRelay(registry).relay("43", frame);
 
@@ -33,7 +33,7 @@ class LocalTypingRelayTest {
         ConnectionRegistry registry = mock(ConnectionRegistry.class);
         when(registry.byAccount("43")).thenReturn(List.of());
 
-        new LocalTypingRelay(registry).relay("43", new byte[]{1});
+        new LocalTypingRelay(registry).relay("43", new byte[] {1});
 
         // Only the lookup happened; there is no connection to touch.
         verify(registry).byAccount("43");

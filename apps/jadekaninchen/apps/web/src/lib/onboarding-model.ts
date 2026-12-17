@@ -4,13 +4,13 @@
  * dispatches actions and renders the result, so every transition is testable.
  */
 
-import type { DictKey } from '../locale/index.js';
-import type { AccountItem, SyncState } from '../types.js';
+import type { DictKey } from "../locale/index.js";
+import type { AccountItem, SyncState } from "../types.js";
 
-export type OnboardingMode = 'onboarding' | 'quick-add';
-export type WorkMode = 'acp' | 'direct-llm';
-export type CredentialField = 'label' | 'accountKey' | 'apiBase';
-export type TextField = CredentialField | 'workspaceRoot' | 'llmApiKey';
+export type OnboardingMode = "onboarding" | "quick-add";
+export type WorkMode = "acp" | "direct-llm";
+export type CredentialField = "label" | "accountKey" | "apiBase";
+export type TextField = CredentialField | "workspaceRoot" | "llmApiKey";
 
 export interface OnboardingDraft {
   label: string;
@@ -45,41 +45,41 @@ export interface CredentialError {
 }
 
 export type OnboardingAction =
-  | { type: 'field'; field: TextField; value: string }
-  | { type: 'mode'; mode: WorkMode; presetId?: string }
-  | { type: 'preset'; presetId: string }
-  | { type: 'next' }
-  | { type: 'back' }
-  | { type: 'touch' }
-  | { type: 'submit' }
-  | { type: 'submitFailed'; message: string }
-  | { type: 'submitted' };
+  | { type: "field"; field: TextField; value: string }
+  | { type: "mode"; mode: WorkMode; presetId?: string }
+  | { type: "preset"; presetId: string }
+  | { type: "next" }
+  | { type: "back" }
+  | { type: "touch" }
+  | { type: "submit" }
+  | { type: "submitFailed"; message: string }
+  | { type: "submitted" };
 
 export function onboardingStepCount(mode: OnboardingMode): number {
-  return mode === 'quick-add' ? 2 : 3;
+  return mode === "quick-add" ? 2 : 3;
 }
 
 export function createOnboardingState(
   draft: Partial<OnboardingDraft> = {},
-  mode: OnboardingMode = 'onboarding',
+  mode: OnboardingMode = "onboarding",
 ): OnboardingState {
   return {
     mode,
     step: 1,
     draft: {
-      label: '',
-      accountKey: '',
-      apiBase: '',
-      workMode: 'acp',
-      workspaceRoot: '',
-      presetId: '',
-      llmApiKey: '',
+      label: "",
+      accountKey: "",
+      apiBase: "",
+      workMode: "acp",
+      workspaceRoot: "",
+      presetId: "",
+      llmApiKey: "",
       ...draft,
     },
     touched: false,
     edited: {},
     submitting: false,
-    submitError: '',
+    submitError: "",
   };
 }
 
@@ -98,29 +98,38 @@ export function isApiBaseValid(value: string): boolean {
 export function credentialErrors(draft: OnboardingDraft): CredentialError[] {
   const errors: CredentialError[] = [];
   if (!draft.label.trim()) {
-    errors.push({ field: 'label', messageKey: 'onboardingErrLabel' });
+    errors.push({ field: "label", messageKey: "onboardingErrLabel" });
   }
   if (!draft.accountKey.trim()) {
-    errors.push({ field: 'accountKey', messageKey: 'onboardingErrKey' });
+    errors.push({ field: "accountKey", messageKey: "onboardingErrKey" });
   }
   if (!isApiBaseValid(draft.apiBase)) {
-    errors.push({ field: 'apiBase', messageKey: 'onboardingErrApiBase' });
+    errors.push({ field: "apiBase", messageKey: "onboardingErrApiBase" });
   }
   return errors;
 }
 
-export function isStepValid(state: OnboardingState, step: number = state.step): boolean {
+export function isStepValid(
+  state: OnboardingState,
+  step: number = state.step,
+): boolean {
   if (step !== 1) return true;
   return credentialErrors(state.draft).length === 0;
 }
 
-const CREDENTIAL_FIELDS: readonly CredentialField[] = ['label', 'accountKey', 'apiBase'];
+const CREDENTIAL_FIELDS: readonly CredentialField[] = [
+  "label",
+  "accountKey",
+  "apiBase",
+];
 
 /**
  * Errors the wizard may render right now: every error after an explicit
  * continue/submit attempt, otherwise only fields the user edited.
  */
-export function visibleCredentialErrors(state: OnboardingState): CredentialError[] {
+export function visibleCredentialErrors(
+  state: OnboardingState,
+): CredentialError[] {
   const errors = credentialErrors(state.draft);
   if (state.touched) return errors;
   return errors.filter((error) => state.edited[error.field] === true);
@@ -140,13 +149,13 @@ export function reduceOnboarding(
 ): OnboardingState {
   const lastStep = onboardingStepCount(state.mode);
   switch (action.type) {
-    case 'field':
+    case "field":
       return {
         ...state,
         draft: { ...state.draft, [action.field]: action.value },
         edited: markEdited(state.edited, action.field),
       };
-    case 'mode':
+    case "mode":
       return {
         ...state,
         draft: {
@@ -155,35 +164,52 @@ export function reduceOnboarding(
           presetId: action.presetId ?? state.draft.presetId,
         },
       };
-    case 'preset':
+    case "preset":
       return { ...state, draft: { ...state.draft, presetId: action.presetId } };
-    case 'next': {
+    case "next": {
       if (state.submitting || state.step >= lastStep) return state;
       if (!isStepValid(state)) return { ...state, touched: true };
-      return { ...state, step: state.step + 1, touched: false, edited: {}, submitError: '' };
+      return {
+        ...state,
+        step: state.step + 1,
+        touched: false,
+        edited: {},
+        submitError: "",
+      };
     }
-    case 'back':
+    case "back":
       if (state.submitting || state.step <= 1) return state;
-      return { ...state, step: state.step - 1, touched: false, edited: {}, submitError: '' };
-    case 'touch':
+      return {
+        ...state,
+        step: state.step - 1,
+        touched: false,
+        edited: {},
+        submitError: "",
+      };
+    case "touch":
       return state.touched ? state : { ...state, touched: true };
-    case 'submit':
+    case "submit":
       if (state.submitting || state.step !== lastStep || !isStepValid(state)) {
         return state.touched ? state : { ...state, touched: true };
       }
-      return { ...state, submitting: true, submitError: '' };
-    case 'submitFailed':
+      return { ...state, submitting: true, submitError: "" };
+    case "submitFailed":
       // A failed create keeps the user on the review step with an inline error.
-      return { ...state, step: lastStep, submitting: false, submitError: action.message };
-    case 'submitted':
-      return { ...state, submitting: false, submitError: '' };
+      return {
+        ...state,
+        step: lastStep,
+        submitting: false,
+        submitError: action.message,
+      };
+    case "submitted":
+      return { ...state, submitting: false, submitError: "" };
     default:
       return state;
   }
 }
 
-export type ActivationState = 'done' | 'pending' | 'failed';
-export type ActivationItemId = 'key' | 'connection' | 'message';
+export type ActivationState = "done" | "pending" | "failed";
+export type ActivationItemId = "key" | "connection" | "message";
 
 export interface ActivationItem {
   id: ActivationItemId;
@@ -195,7 +221,7 @@ export interface ActivationItem {
   messageCount?: number;
 }
 
-const CONNECTED_STATES: readonly SyncState[] = ['READY', 'SYNCING', 'LIVE'];
+const CONNECTED_STATES: readonly SyncState[] = ["READY", "SYNCING", "LIVE"];
 
 export function deriveActivationChecklist(
   account: AccountItem,
@@ -203,40 +229,40 @@ export function deriveActivationChecklist(
   fallbackError?: { title?: string; raw?: string } | null,
 ): ActivationItem[] {
   const conversationCount =
-    typeof conversations === 'number' ? conversations : conversations.length;
+    typeof conversations === "number" ? conversations : conversations.length;
   const runtime = account.runtime;
   const stats = runtime.stats;
   const messageCount = stats ? stats.inboundReceived + stats.outboundSent : 0;
   const connected = CONNECTED_STATES.includes(runtime.syncState);
   const errorTitle =
     runtime.humanError?.title ||
-    runtime.lastError?.split('\n')[0] ||
-    (connected ? '' : fallbackError?.title) ||
-    '';
+    runtime.lastError?.split("\n")[0] ||
+    (connected ? "" : fallbackError?.title) ||
+    "";
   const errorRaw =
     runtime.humanError?.raw ||
     runtime.lastError ||
-    (connected ? '' : fallbackError?.raw) ||
-    '';
+    (connected ? "" : fallbackError?.raw) ||
+    "";
 
   const connectionState: ActivationState = connected
-    ? 'done'
+    ? "done"
     : errorTitle
-      ? 'failed'
-      : 'pending';
+      ? "failed"
+      : "pending";
 
   return [
-    { id: 'key', state: account.hasAccountKey ? 'done' : 'failed' },
+    { id: "key", state: account.hasAccountKey ? "done" : "failed" },
     {
-      id: 'connection',
+      id: "connection",
       state: connectionState,
       syncState: runtime.syncState,
       errorTitle: errorTitle || undefined,
       errorRaw: errorRaw || undefined,
     },
     {
-      id: 'message',
-      state: messageCount > 0 || conversationCount > 0 ? 'done' : 'pending',
+      id: "message",
+      state: messageCount > 0 || conversationCount > 0 ? "done" : "pending",
       conversationCount,
       messageCount,
     },
@@ -244,7 +270,7 @@ export function deriveActivationChecklist(
 }
 
 export function activationComplete(items: readonly ActivationItem[]): boolean {
-  return items.length > 0 && items.every((item) => item.state === 'done');
+  return items.length > 0 && items.every((item) => item.state === "done");
 }
 
 export function checklistStorageKey(accountId: string): string {

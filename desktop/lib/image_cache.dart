@@ -61,7 +61,8 @@ const Set<String> _transientUrlQueryParams = <String>{
 String normalizeImageCacheUrl(Uri url) {
   final String scheme = url.scheme.toLowerCase();
   final String host = url.host.toLowerCase();
-  final bool omitPort = !url.hasPort ||
+  final bool omitPort =
+      !url.hasPort ||
       (scheme == 'http' && url.port == 80) ||
       (scheme == 'https' && url.port == 443);
 
@@ -114,10 +115,7 @@ String normalizeImageCacheUrl(Uri url) {
 /// 磁盘缓存键：只存用途子目录 + 逻辑标识的 SHA-256 哈希文件名（`.bin`），
 /// 规避路径穿越、Windows 非法字符、超长路径，且不把 token 或原始 URL 暴露到文件名。
 class ImageCacheKey {
-  const ImageCacheKey._({
-    required this.category,
-    required this.fileName,
-  });
+  const ImageCacheKey._({required this.category, required this.fileName});
 
   factory ImageCacheKey._fromLogical(
     ImageCacheCategory category,
@@ -181,7 +179,9 @@ class ImageCacheKey {
         'img-url:${normalizeImageCacheUrl(url)}',
       );
     }
-    throw ArgumentError('ImageCacheKey.image 需要 contentSha256、stableId 或 url 之一');
+    throw ArgumentError(
+      'ImageCacheKey.image 需要 contentSha256、stableId 或 url 之一',
+    );
   }
 
   final ImageCacheCategory category;
@@ -279,11 +279,7 @@ class CachedImage {
 abstract interface class LocalImageCache {
   Future<void> initialize();
   Future<File?> getFile(ImageCacheKey key);
-  Future<File?> put(
-    ImageCacheKey key,
-    Uint8List bytes, {
-    int? maxEntryBytes,
-  });
+  Future<File?> put(ImageCacheKey key, Uint8List bytes, {int? maxEntryBytes});
   Future<void> evict(ImageCacheKey key);
   Future<void> clearAll();
   Future<int> totalBytes();
@@ -305,8 +301,7 @@ class NoopImageCache implements LocalImageCache {
     ImageCacheKey key,
     Uint8List bytes, {
     int? maxEntryBytes,
-  }) async =>
-      null;
+  }) async => null;
 
   @override
   Future<void> evict(ImageCacheKey key) async {}
@@ -335,9 +330,9 @@ class _CacheEntry {
   int accessSeq;
 
   Map<String, Object> toJson() => <String, Object>{
-        'size': sizeBytes,
-        'atime': lastAccessedMs,
-      };
+    'size': sizeBytes,
+    'atime': lastAccessedMs,
+  };
 }
 
 /// 基于平台缓存目录（`path_provider`）的持久化磁盘图片缓存：
@@ -356,8 +351,8 @@ class DiskImageCache implements LocalImageCache {
     DateTime Function()? now,
     this.indexPersistDelay = const Duration(milliseconds: 400),
     this.onEvictFile,
-  })  : _explicitRootDir = rootDir,
-        _now = now ?? DateTime.now;
+  }) : _explicitRootDir = rootDir,
+       _now = now ?? DateTime.now;
 
   final Directory? _explicitRootDir;
   final Future<Directory?> Function()? resolveRootDir;
@@ -425,8 +420,8 @@ class DiskImageCache implements LocalImageCache {
     try {
       // 只取 Windows 实现：聚合包 path_provider 会同时解析 Android 实现，
       // 后者把 jni FFI 插件带进 Windows 原生构建并要求 JDK。
-      final String? platformCache =
-          await PathProviderWindows().getApplicationCachePath();
+      final String? platformCache = await PathProviderWindows()
+          .getApplicationCachePath();
       if (platformCache != null) {
         final Directory candidate = Directory(
           '$platformCache${Platform.pathSeparator}image_cache',
@@ -505,9 +500,9 @@ class DiskImageCache implements LocalImageCache {
       Directory('${root.path}${Platform.pathSeparator}${category.dirName}');
 
   File _fileFor(Directory root, ImageCacheKey key) => File(
-        '${root.path}${Platform.pathSeparator}${key.category.dirName}'
-        '${Platform.pathSeparator}${key.fileName}',
-      );
+    '${root.path}${Platform.pathSeparator}${key.category.dirName}'
+    '${Platform.pathSeparator}${key.fileName}',
+  );
 
   File? _fileForStorageId(Directory root, String storageId) {
     final int slash = storageId.indexOf('/');
@@ -534,7 +529,9 @@ class DiskImageCache implements LocalImageCache {
   /// 清理上次写索引中途退出留下的根目录临时文件（分类目录里的 `.tmp.*` 由对账扫描处理）。
   Future<void> _cleanupRootTempFiles(Directory root) async {
     try {
-      await for (final FileSystemEntity entity in root.list(followLinks: false)) {
+      await for (final FileSystemEntity entity in root.list(
+        followLinks: false,
+      )) {
         if (entity is File &&
             _baseName(entity.path).startsWith('$_indexFileName.tmp.')) {
           await _safeDelete(entity);
@@ -557,7 +554,9 @@ class DiskImageCache implements LocalImageCache {
       if (!await dir.exists()) {
         continue;
       }
-      await for (final FileSystemEntity entity in dir.list(followLinks: false)) {
+      await for (final FileSystemEntity entity in dir.list(
+        followLinks: false,
+      )) {
         if (entity is! File) {
           continue;
         }
@@ -736,7 +735,8 @@ class DiskImageCache implements LocalImageCache {
     if (root == null) {
       return null;
     }
-    final int limit = maxEntryBytes == null || maxEntryBytes > this.maxEntryBytes
+    final int limit =
+        maxEntryBytes == null || maxEntryBytes > this.maxEntryBytes
         ? this.maxEntryBytes
         : maxEntryBytes;
     if (bytes.isEmpty || bytes.length > limit || !isValidImageHeader(bytes)) {
@@ -873,17 +873,18 @@ class DiskImageCache implements LocalImageCache {
     if (_totalBytes <= maxBytes) {
       return false;
     }
-    final List<_CacheEntry> candidates = _entries.values
-        .where((_CacheEntry e) => e.storageId != protectId)
-        .toList()
-      ..sort((_CacheEntry a, _CacheEntry b) {
-        final int byTime = a.lastAccessedMs.compareTo(b.lastAccessedMs);
-        if (byTime != 0) {
-          return byTime;
-        }
-        final int bySeq = a.accessSeq.compareTo(b.accessSeq);
-        return bySeq != 0 ? bySeq : a.storageId.compareTo(b.storageId);
-      });
+    final List<_CacheEntry> candidates =
+        _entries.values
+            .where((_CacheEntry e) => e.storageId != protectId)
+            .toList()
+          ..sort((_CacheEntry a, _CacheEntry b) {
+            final int byTime = a.lastAccessedMs.compareTo(b.lastAccessedMs);
+            if (byTime != 0) {
+              return byTime;
+            }
+            final int bySeq = a.accessSeq.compareTo(b.accessSeq);
+            return bySeq != 0 ? bySeq : a.storageId.compareTo(b.storageId);
+          });
 
     bool evicted = false;
     for (final _CacheEntry entry in candidates) {
@@ -1065,19 +1066,15 @@ class MediaImageStore {
     int accountId,
     String avatarKey,
     Uint8List bytes,
-  ) =>
-      _put(
-        ImageCacheKey.avatar(accountId, avatarKey),
-        bytes,
-        maxBytes: kAvatarMaxBytes,
-      );
+  ) => _put(
+    ImageCacheKey.avatar(accountId, avatarKey),
+    bytes,
+    maxBytes: kAvatarMaxBytes,
+  );
 
   /// 表情上传成功后写穿本地缓存。
-  static Future<void> putSticker(String stickerId, Uint8List bytes) => _put(
-        ImageCacheKey.sticker(stickerId),
-        bytes,
-        maxBytes: kStickerMaxBytes,
-      );
+  static Future<void> putSticker(String stickerId, Uint8List bytes) =>
+      _put(ImageCacheKey.sticker(stickerId), bytes, maxBytes: kStickerMaxBytes);
 
   /// 淘汰指定 key（例如磁盘图片解码失败时主动清除坏文件再重试）。
   static Future<void> evict(ImageCacheKey key) async {
@@ -1101,7 +1098,9 @@ class MediaImageStore {
     Uint8List bytes, {
     required int maxBytes,
   }) async {
-    if (bytes.isEmpty || bytes.length > maxBytes || !isValidImageHeader(bytes)) {
+    if (bytes.isEmpty ||
+        bytes.length > maxBytes ||
+        !isValidImageHeader(bytes)) {
       return;
     }
     final int gen = _generation;
@@ -1133,18 +1132,19 @@ class MediaImageStore {
       return running;
     }
     late final Future<CachedImage?> task;
-    task = _resolveOrDownload(
-      key: key,
-      urlBuilder: urlBuilder,
-      authenticated: authenticated,
-      maxBytes: maxBytes,
-      requireMediaSource: requireMediaSource,
-    ).whenComplete(() {
-      // 按任务身份移除：bind/clearAll 清空后同 key 可能已有新任务，不能被旧完成误删。
-      if (identical(_inFlight[key.storageId], task)) {
-        _inFlight.remove(key.storageId);
-      }
-    });
+    task =
+        _resolveOrDownload(
+          key: key,
+          urlBuilder: urlBuilder,
+          authenticated: authenticated,
+          maxBytes: maxBytes,
+          requireMediaSource: requireMediaSource,
+        ).whenComplete(() {
+          // 按任务身份移除：bind/clearAll 清空后同 key 可能已有新任务，不能被旧完成误删。
+          if (identical(_inFlight[key.storageId], task)) {
+            _inFlight.remove(key.storageId);
+          }
+        });
     _inFlight[key.storageId] = task;
     return task;
   }
@@ -1179,8 +1179,9 @@ class MediaImageStore {
     final bool owns = _client == null;
     try {
       final Uri uri = urlBuilder();
-      final Map<String, String> headers =
-          authenticated ? MediaSource.headers : const <String, String>{};
+      final Map<String, String> headers = authenticated
+          ? MediaSource.headers
+          : const <String, String>{};
       final http.Response res = await client
           .get(uri, headers: headers)
           .timeout(const Duration(seconds: 20));

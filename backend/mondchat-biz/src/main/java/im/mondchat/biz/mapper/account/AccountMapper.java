@@ -6,5 +6,4 @@ import org.apache.ibatis.annotations.Mapper;
 
 /** `account` 表的读写。S1 的条件全是简单等值，用 BaseMapper + Wrapper 就够。 */
 @Mapper
-public interface AccountMapper extends BaseMapper<Account> {
-}
+public interface AccountMapper extends BaseMapper<Account> {}

@@ -38,6 +38,7 @@ public class StickerServiceImpl implements StickerService {
 
     /** 个人表情包上限：够用且能挡住无界增长；超出时给可读的 `limit_exceeded`。 */
     private static final int MAX_PACKS = 20;
+
     private static final int MAX_STICKERS_PER_PACK = 100;
 
     private final StickerPackMapper packMapper;
@@ -60,7 +61,8 @@ public class StickerServiceImpl implements StickerService {
             return new VersionedPacks(new StickerResponses.PacksResponse(List.of()), etag, false);
         }
         List<Long> packIds = packs.stream().map(StickerPack::getId).toList();
-        Map<Long, List<Sticker>> stickers = stickerMapper.selectList(new LambdaQueryWrapper<Sticker>()
+        Map<Long, List<Sticker>> stickers = stickerMapper
+                .selectList(new LambdaQueryWrapper<Sticker>()
                         .in(Sticker::getPackId, packIds)
                         .isNull(Sticker::getDeletedAt)
                         .orderByAsc(Sticker::getCreatedAt)
@@ -69,21 +71,19 @@ public class StickerServiceImpl implements StickerService {
                 .collect(Collectors.groupingBy(Sticker::getPackId));
         List<StickerResponses.PackItem> items = new ArrayList<>(packs.size());
         for (StickerPack pack : packs) {
-            List<StickerResponses.StickerItem> stickersOfPack = stickers
-                    .getOrDefault(pack.getId(), List.of())
-                    .stream()
+            List<StickerResponses.StickerItem> stickersOfPack = stickers.getOrDefault(pack.getId(), List.of()).stream()
                     .map(StickerServiceImpl::toItem)
                     .toList();
-            items.add(new StickerResponses.PackItem(pack.getId(), pack.getName(), instant(pack.getCreatedAt()),
-                    stickersOfPack));
+            items.add(new StickerResponses.PackItem(
+                    pack.getId(), pack.getName(), instant(pack.getCreatedAt()), stickersOfPack));
         }
         return new VersionedPacks(new StickerResponses.PacksResponse(items), etag, false);
     }
 
     @Override
     @Transactional
-    public Versioned<StickerResponses.PackItem> createPack(CurrentAccount me,
-            StickerRequests.CreatePackRequest request) {
+    public Versioned<StickerResponses.PackItem> createPack(
+            CurrentAccount me, StickerRequests.CreatePackRequest request) {
         long count = packMapper.selectCount(new LambdaQueryWrapper<StickerPack>()
                 .eq(StickerPack::getOwnerAccountId, me.accountId())
                 .isNull(StickerPack::getDeletedAt));
@@ -97,8 +97,8 @@ public class StickerServiceImpl implements StickerService {
                 .createdAt(now)
                 .build();
         packMapper.insert(pack);
-        StickerResponses.PackItem item = new StickerResponses.PackItem(
-                pack.getId(), pack.getName(), now.toInstant(), List.of());
+        StickerResponses.PackItem item =
+                new StickerResponses.PackItem(pack.getId(), pack.getName(), now.toInstant(), List.of());
         return new Versioned<>(item, computeEtag(me.accountId()));
     }
 
@@ -107,9 +107,11 @@ public class StickerServiceImpl implements StickerService {
     @Transactional
     public String renamePack(CurrentAccount me, long packId, StickerRequests.RenamePackRequest request) {
         ownedPack(me, packId);
-        packMapper.update(null, new LambdaUpdateWrapper<StickerPack>()
-                .eq(StickerPack::getId, packId)
-                .set(StickerPack::getName, request.name()));
+        packMapper.update(
+                null,
+                new LambdaUpdateWrapper<StickerPack>()
+                        .eq(StickerPack::getId, packId)
+                        .set(StickerPack::getName, request.name()));
         return computeEtag(me.accountId());
     }
 
@@ -124,10 +126,13 @@ public class StickerServiceImpl implements StickerService {
         if (pack.getDeletedAt() != null) {
             return computeEtag(me.accountId());
         }
-        packMapper.update(null, new LambdaUpdateWrapper<StickerPack>()
-                .eq(StickerPack::getId, packId)
-                .set(StickerPack::getDeletedAt, OffsetDateTime.now()));
-        List<String> keys = stickerMapper.selectList(new LambdaQueryWrapper<Sticker>()
+        packMapper.update(
+                null,
+                new LambdaUpdateWrapper<StickerPack>()
+                        .eq(StickerPack::getId, packId)
+                        .set(StickerPack::getDeletedAt, OffsetDateTime.now()));
+        List<String> keys = stickerMapper
+                .selectList(new LambdaQueryWrapper<Sticker>()
                         .eq(Sticker::getPackId, packId)
                         .select(Sticker::getObjectKey))
                 .stream()
@@ -141,13 +146,12 @@ public class StickerServiceImpl implements StickerService {
     }
 
     @Override
-    public StickerResponses.UploadTicket uploadTicket(CurrentAccount me, long packId,
-            StickerRequests.UploadRequest request) {
+    public StickerResponses.UploadTicket uploadTicket(
+            CurrentAccount me, long packId, StickerRequests.UploadRequest request) {
         mediaUploadRateLimiter.check(me.accountId());
         ownedPack(me, packId);
-        long count = stickerMapper.selectCount(new LambdaQueryWrapper<Sticker>()
-                .eq(Sticker::getPackId, packId)
-                .isNull(Sticker::getDeletedAt));
+        long count = stickerMapper.selectCount(
+                new LambdaQueryWrapper<Sticker>().eq(Sticker::getPackId, packId).isNull(Sticker::getDeletedAt));
         if (count >= MAX_STICKERS_PER_PACK) {
             throw ApiException.limitExceeded("每个表情包最多 100 个表情");
         }
@@ -164,13 +168,12 @@ public class StickerServiceImpl implements StickerService {
 
     @Override
     @Transactional
-    public Versioned<StickerResponses.StickerItem> addSticker(CurrentAccount me, long packId,
-            StickerRequests.AddStickerRequest request) {
+    public Versioned<StickerResponses.StickerItem> addSticker(
+            CurrentAccount me, long packId, StickerRequests.AddStickerRequest request) {
         mediaUploadRateLimiter.check(me.accountId());
         ownedPack(me, packId);
-        long count = stickerMapper.selectCount(new LambdaQueryWrapper<Sticker>()
-                .eq(Sticker::getPackId, packId)
-                .isNull(Sticker::getDeletedAt));
+        long count = stickerMapper.selectCount(
+                new LambdaQueryWrapper<Sticker>().eq(Sticker::getPackId, packId).isNull(Sticker::getDeletedAt));
         if (count >= MAX_STICKERS_PER_PACK) {
             throw ApiException.limitExceeded("每个表情包最多 100 个表情");
         }
@@ -201,7 +204,8 @@ public class StickerServiceImpl implements StickerService {
             deleteObjectIfUnreferenced(key.key());
             throw ApiException.validationFailed("size_bytes", "对象大小与声明不一致");
         }
-        if (meta.contentType() == null || meta.contentType().isBlank()
+        if (meta.contentType() == null
+                || meta.contentType().isBlank()
                 || !meta.contentType().equalsIgnoreCase(expected)) {
             deleteObjectIfUnreferenced(key.key());
             throw ApiException.unsupportedImageType("表情类型与扩展名不一致");
@@ -225,8 +229,8 @@ public class StickerServiceImpl implements StickerService {
                 .createdAt(now)
                 .build();
         stickerMapper.insert(sticker);
-        StickerResponses.StickerItem item = new StickerResponses.StickerItem(sticker.getStickerId(),
-                sticker.getContentType(), sticker.getSizeBytes(), now.toInstant());
+        StickerResponses.StickerItem item = new StickerResponses.StickerItem(
+                sticker.getStickerId(), sticker.getContentType(), sticker.getSizeBytes(), now.toInstant());
         return new Versioned<>(item, computeEtag(me.accountId()));
     }
 
@@ -242,9 +246,11 @@ public class StickerServiceImpl implements StickerService {
         if (sticker.getDeletedAt() != null) {
             return computeEtag(me.accountId());
         }
-        stickerMapper.update(null, new LambdaUpdateWrapper<Sticker>()
-                .eq(Sticker::getStickerId, stickerId)
-                .set(Sticker::getDeletedAt, OffsetDateTime.now()));
+        stickerMapper.update(
+                null,
+                new LambdaUpdateWrapper<Sticker>()
+                        .eq(Sticker::getStickerId, stickerId)
+                        .set(Sticker::getDeletedAt, OffsetDateTime.now()));
         deleteObjectIfUnreferencedAfterCommit(sticker.getObjectKey());
         return computeEtag(me.accountId());
     }
@@ -256,8 +262,7 @@ public class StickerServiceImpl implements StickerService {
             throw ApiException.notFound("表情不存在");
         }
         Long packId = sticker.getPackId();
-        ImageRules.StickerKey key = packId == null ? null
-                : ImageRules.stickerKey(sticker.getObjectKey(), packId);
+        ImageRules.StickerKey key = packId == null ? null : ImageRules.stickerKey(sticker.getObjectKey(), packId);
         String etag = key == null ? null : MediaEtags.ofSha256(key.sha256());
         if (etag != null && MediaEtags.matches(ifNoneMatch, etag)) {
             return new StickerImage(etag, null, null, true);
@@ -278,8 +283,7 @@ public class StickerServiceImpl implements StickerService {
             return false;
         }
         // 包含软删记录在内的所有 sticker 行都计入引用，保护历史消息仍能取图。
-        long refs = stickerMapper.selectCount(new LambdaQueryWrapper<Sticker>()
-                .eq(Sticker::getObjectKey, objectKey));
+        long refs = stickerMapper.selectCount(new LambdaQueryWrapper<Sticker>().eq(Sticker::getObjectKey, objectKey));
         if (refs == 0) {
             objectStorage.delete(objectKey);
             return true;
@@ -308,8 +312,7 @@ public class StickerServiceImpl implements StickerService {
 
     private static String sha256Prefix(String value) {
         try {
-            byte[] hash = MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(hash, 0, 8);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
@@ -325,8 +328,11 @@ public class StickerServiceImpl implements StickerService {
     }
 
     private static StickerResponses.StickerItem toItem(Sticker sticker) {
-        return new StickerResponses.StickerItem(sticker.getStickerId(), sticker.getContentType(),
-                sticker.getSizeBytes() == null ? 0 : sticker.getSizeBytes(), instant(sticker.getCreatedAt()));
+        return new StickerResponses.StickerItem(
+                sticker.getStickerId(),
+                sticker.getContentType(),
+                sticker.getSizeBytes() == null ? 0 : sticker.getSizeBytes(),
+                instant(sticker.getCreatedAt()));
     }
 
     private static Instant instant(OffsetDateTime time) {

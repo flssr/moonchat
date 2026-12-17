@@ -56,7 +56,9 @@ class _ContactsViewState extends State<ContactsView> {
       setState(() => _lookupError = '需要短号或完整账号 ID');
       return;
     }
-    final bool isFriend = widget.state.friends.any((Friendship f) => f.peerAccountId == id);
+    final bool isFriend = widget.state.friends.any(
+      (Friendship f) => f.peerAccountId == id,
+    );
     if (!isFriend) {
       setState(() {
         _lookupError = null;
@@ -122,7 +124,9 @@ class _ContactsViewState extends State<ContactsView> {
                 final Profile profile = await widget.state.loadProfile(id);
                 setDialogState(() => found = profile);
               } on ApiException catch (e) {
-                setDialogState(() => error = e.isNotFound ? '未搜索到此好友' : e.displayText);
+                setDialogState(
+                  () => error = e.isNotFound ? '未搜索到此好友' : e.displayText,
+                );
               } finally {
                 if (context.mounted) {
                   setDialogState(() => busy = false);
@@ -157,10 +161,15 @@ class _ContactsViewState extends State<ContactsView> {
 
             final Profile? profile = found;
             final MoonPalette p = context.moon;
-            final bool isSelf = profile != null && profile.accountId == widget.state.account?.accountId;
+            final bool isSelf =
+                profile != null &&
+                profile.accountId == widget.state.account?.accountId;
             return AlertDialog(
               backgroundColor: p.surface,
-              title: Text(context.tr('添加好友'), style: TextStyle(fontSize: 16, color: p.ink)),
+              title: Text(
+                context.tr('添加好友'),
+                style: TextStyle(fontSize: 16, color: p.ink),
+              ),
               content: SizedBox(
                 width: 360,
                 child: Column(
@@ -173,7 +182,9 @@ class _ContactsViewState extends State<ContactsView> {
                           child: TextField(
                             controller: input,
                             keyboardType: TextInputType.number,
-                            inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+                            inputFormatters: <TextInputFormatter>[
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
                             style: TextStyle(fontSize: 13, color: p.ink),
                             decoration: InputDecoration(
                               isDense: true,
@@ -183,7 +194,12 @@ class _ContactsViewState extends State<ContactsView> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        MoonButton(label: context.tr('搜索'), small: true, busy: busy, onPressed: search),
+                        MoonButton(
+                          label: context.tr('搜索'),
+                          small: true,
+                          busy: busy,
+                          onPressed: search,
+                        ),
                       ],
                     ),
                     if (profile != null) ...<Widget>[
@@ -201,8 +217,13 @@ class _ContactsViewState extends State<ContactsView> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
-                                Text(profile.displayName, style: TextStyle(fontSize: 14, color: p.ink)),
-                                MonoText('#${shortAccountId(profile.accountId)}'),
+                                Text(
+                                  profile.displayName,
+                                  style: TextStyle(fontSize: 14, color: p.ink),
+                                ),
+                                MonoText(
+                                  '#${shortAccountId(profile.accountId)}',
+                                ),
                               ],
                             ),
                           ),
@@ -210,14 +231,19 @@ class _ContactsViewState extends State<ContactsView> {
                       ),
                       const SizedBox(height: 8),
                       if (isSelf)
-                        Text(context.tr('这是你自己。'), style: TextStyle(fontSize: 11.5, color: p.ink3))
+                        Text(
+                          context.tr('这是你自己。'),
+                          style: TextStyle(fontSize: 11.5, color: p.ink3),
+                        )
                       else if (profile.isFriend)
                         MoonButton(
                           label: context.tr('发消息'),
                           small: true,
                           onPressed: () {
                             Navigator.of(context).pop();
-                            widget.state.selectConversation('dm:${profile.accountId}');
+                            widget.state.selectConversation(
+                              'dm:${profile.accountId}',
+                            );
                           },
                         )
                       else
@@ -230,7 +256,10 @@ class _ContactsViewState extends State<ContactsView> {
                     ],
                     if (error != null) ...<Widget>[
                       const SizedBox(height: 10),
-                      Text(context.tr(error!), style: TextStyle(fontSize: 11, color: p.accent)),
+                      Text(
+                        context.tr(error!),
+                        style: TextStyle(fontSize: 11, color: p.accent),
+                      ),
                     ],
                   ],
                 ),
@@ -274,10 +303,14 @@ class _ContactsViewState extends State<ContactsView> {
                 found = null;
               });
               try {
-                final RoomSearchResult result = await widget.state.searchRoom(no);
+                final RoomSearchResult result = await widget.state.searchRoom(
+                  no,
+                );
                 setDialogState(() => found = result);
               } on ApiException catch (e) {
-                setDialogState(() => error = e.isNotFound ? '未搜索到此群聊' : e.displayText);
+                setDialogState(
+                  () => error = e.isNotFound ? '未搜索到此群聊' : e.displayText,
+                );
               } finally {
                 if (context.mounted) {
                   setDialogState(() => busy = false);
@@ -311,7 +344,10 @@ class _ContactsViewState extends State<ContactsView> {
             final MoonPalette p = context.moon;
             return AlertDialog(
               backgroundColor: p.surface,
-              title: Text(context.tr('搜索群聊'), style: TextStyle(fontSize: 16, color: p.ink)),
+              title: Text(
+                context.tr('搜索群聊'),
+                style: TextStyle(fontSize: 16, color: p.ink),
+              ),
               content: SizedBox(
                 width: 360,
                 child: Column(
@@ -332,7 +368,12 @@ class _ContactsViewState extends State<ContactsView> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        MoonButton(label: context.tr('搜索'), small: true, busy: busy, onPressed: search),
+                        MoonButton(
+                          label: context.tr('搜索'),
+                          small: true,
+                          busy: busy,
+                          onPressed: search,
+                        ),
                       ],
                     ),
                     if (room != null) ...<Widget>[
@@ -345,19 +386,32 @@ class _ContactsViewState extends State<ContactsView> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
-                                Text(room.name, style: TextStyle(fontSize: 14, color: p.ink)),
-                                MonoText(trArgs(context, '群号 {id} · {m} 人', <String, String>{
-                                  'id': groupNumberLabel(room.roomId),
-                                  'm': '${room.memberCount}',
-                                })),
-                                if (room.description != null && room.description!.trim().isNotEmpty)
+                                Text(
+                                  room.name,
+                                  style: TextStyle(fontSize: 14, color: p.ink),
+                                ),
+                                MonoText(
+                                  trArgs(
+                                    context,
+                                    '群号 {id} · {m} 人',
+                                    <String, String>{
+                                      'id': groupNumberLabel(room.roomId),
+                                      'm': '${room.memberCount}',
+                                    },
+                                  ),
+                                ),
+                                if (room.description != null &&
+                                    room.description!.trim().isNotEmpty)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 4),
                                     child: Text(
                                       room.description!,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 11.5, color: p.ink3),
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: p.ink3,
+                                      ),
                                     ),
                                   ),
                               ],
@@ -372,7 +426,9 @@ class _ContactsViewState extends State<ContactsView> {
                           small: true,
                           onPressed: () {
                             Navigator.of(context).pop();
-                            widget.state.selectConversation('room:${room.roomId}');
+                            widget.state.selectConversation(
+                              'room:${room.roomId}',
+                            );
                           },
                         )
                       else
@@ -385,7 +441,10 @@ class _ContactsViewState extends State<ContactsView> {
                     ],
                     if (error != null) ...<Widget>[
                       const SizedBox(height: 10),
-                      Text(context.tr(error!), style: TextStyle(fontSize: 11, color: p.accent)),
+                      Text(
+                        context.tr(error!),
+                        style: TextStyle(fontSize: 11, color: p.accent),
+                      ),
                     ],
                   ],
                 ),
@@ -452,8 +511,10 @@ class _ContactsViewState extends State<ContactsView> {
                 error = null;
               });
               try {
-                final Room room =
-                    await widget.state.createRoom(value, description: intro);
+                final Room room = await widget.state.createRoom(
+                  value,
+                  description: intro,
+                );
                 for (final int id in selected) {
                   try {
                     await widget.state.addMember(room.roomId, id);
@@ -478,7 +539,10 @@ class _ContactsViewState extends State<ContactsView> {
 
             return AlertDialog(
               backgroundColor: context.moon.surface,
-              title: Text(context.tr('建群'), style: TextStyle(fontSize: 16, color: context.moon.ink)),
+              title: Text(
+                context.tr('建群'),
+                style: TextStyle(fontSize: 16, color: context.moon.ink),
+              ),
               content: SizedBox(
                 width: 380,
                 child: Column(
@@ -511,10 +575,15 @@ class _ContactsViewState extends State<ContactsView> {
                           child: Text(
                             selected.isEmpty
                                 ? context.tr('邀请好友')
-                                : trArgs(context, '已选 {n} 位好友', <String, String>{
-                                    'n': '${selected.length}',
-                                  }),
-                            style: TextStyle(fontSize: 12.5, color: context.moon.ink3),
+                                : trArgs(
+                                    context,
+                                    '已选 {n} 位好友',
+                                    <String, String>{'n': '${selected.length}'},
+                                  ),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: context.moon.ink3,
+                            ),
                           ),
                         ),
                         MoonButton(
@@ -528,9 +597,11 @@ class _ContactsViewState extends State<ContactsView> {
                               multi: true,
                             );
                             if (picked != null) {
-                              setDialogState(() => selected
-                                ..clear()
-                                ..addAll(picked));
+                              setDialogState(
+                                () => selected
+                                  ..clear()
+                                  ..addAll(picked),
+                              );
                             }
                           },
                         ),
@@ -538,7 +609,13 @@ class _ContactsViewState extends State<ContactsView> {
                     ),
                     if (error != null) ...<Widget>[
                       const SizedBox(height: 8),
-                      Text(context.tr(error!), style: TextStyle(fontSize: 11, color: context.moon.accent)),
+                      Text(
+                        context.tr(error!),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: context.moon.accent,
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -578,234 +655,283 @@ class _ContactsViewState extends State<ContactsView> {
     );
   }
 
-  Widget _list(MoonPalette p, List<Friendship> friends, List<Friendship> pending, bool narrow) {
+  Widget _list(
+    MoonPalette p,
+    List<Friendship> friends,
+    List<Friendship> pending,
+    bool narrow,
+  ) {
     final List<Widget> header = <Widget>[
-              Container(
-                height: 56,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line))),
+      Container(
+        height: 56,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: p.line)),
+        ),
+        child: Row(
+          children: <Widget>[
+            Text(
+              context.tr('联系人'),
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: p.ink,
+              ),
+            ),
+            const Spacer(),
+            // 「+」收掉建群 / 加好友 / 加群三个按钮：联系人页只留搜索框。
+            PopupMenuButton<String>(
+              position: PopupMenuPosition.under,
+              padding: EdgeInsets.zero,
+              color: p.surface,
+              elevation: 6,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: p.line),
+              ),
+              onSelected: (String value) {
+                switch (value) {
+                  case 'create':
+                    _openCreateRoom();
+                  case 'friend':
+                    _openAddFriend();
+                  case 'join':
+                    _openSearchRoom();
+                }
+              },
+              itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                PopupMenuItem<String>(
+                  value: 'create',
+                  child: Text(
+                    context.tr('创建群聊'),
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'friend',
+                  child: Text(
+                    context.tr('添加好友'),
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'join',
+                  child: Text(
+                    context.tr('添加群'),
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ],
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  border: Border.all(color: p.line),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.add, size: 16, color: p.ink2),
+              ),
+            ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Container(
+                height: 34,
+                decoration: BoxDecoration(
+                  border: Border.all(color: p.line),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
                   children: <Widget>[
-                    Text(context.tr('联系人'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.ink)),
-                    const Spacer(),
-                    // 「+」收掉建群 / 加好友 / 加群三个按钮：联系人页只留搜索框。
-                    PopupMenuButton<String>(
-                      position: PopupMenuPosition.under,
-                      padding: EdgeInsets.zero,
-                      color: p.surface,
-                      elevation: 6,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: p.line)),
-                      onSelected: (String value) {
-                        switch (value) {
-                          case 'create':
-                            _openCreateRoom();
-                          case 'friend':
-                            _openAddFriend();
-                          case 'join':
-                            _openSearchRoom();
-                        }
-                      },
-                      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                        PopupMenuItem<String>(
-                          value: 'create',
-                          child: Text(context.tr('创建群聊'), style: const TextStyle(fontSize: 12.5)),
+                    Icon(Icons.search, size: 14, color: p.ink3),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TextField(
+                        controller: _lookup,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: <TextInputFormatter>[
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        style: TextStyle(fontSize: 12.5, color: p.ink),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          border: InputBorder.none,
+                          hintText: context.tr('搜索'),
+                          hintStyle: TextStyle(fontSize: 12.5, color: p.ink3),
                         ),
-                        PopupMenuItem<String>(
-                          value: 'friend',
-                          child: Text(context.tr('添加好友'), style: const TextStyle(fontSize: 12.5)),
-                        ),
-                        PopupMenuItem<String>(
-                          value: 'join',
-                          child: Text(context.tr('添加群'), style: const TextStyle(fontSize: 12.5)),
-                        ),
-                      ],
-                      child: Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: p.line),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(Icons.add, size: 16, color: p.ink2),
+                        onSubmitted: (_) => _find(),
                       ),
                     ),
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Container(
-                        height: 34,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: p.line),
-                          borderRadius: BorderRadius.circular(8),
+            ),
+            const SizedBox(width: 6),
+            MoonButton(
+              label: context.tr('查找'),
+              small: true,
+              busy: _busy,
+              onPressed: _find,
+            ),
+          ],
+        ),
+      ),
+      if (_lookupError != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              context.tr(_lookupError!),
+              style: TextStyle(fontSize: 11, color: p.accent),
+            ),
+          ),
+        ),
+      SizedBox(
+        height: 36,
+        child: Row(
+          children: <Widget>[
+            for (final (String key, String label, int count)
+                in <(String, String, int)>[
+                  ('friends', '好友', friends.length),
+                  ('pending', '待处理', pending.length),
+                ])
+              Expanded(
+                child: InkWell(
+                  onTap: () => widget.state.setContactsTab(key),
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: _tab == key ? p.ink : Colors.transparent,
                         ),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                    ),
+                    child: Text(
+                      '${context.tr(label)} $count',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: _tab == key ? p.ink : p.ink3,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
+    // 窄屏整段可滚：固定头 + 表单 + 列表一起滚，键盘压缩高度时不会把 Column 撑爆。
+    final Widget entries = _tab == 'friends'
+        ? (friends.isEmpty
+              ? MoonEmpty(
+                  title: context.tr('还没有好友'),
+                  hint: context.tr('加好友需要对方的短号或账号 ID。'),
+                )
+              : ListView.builder(
+                  shrinkWrap: narrow,
+                  physics: narrow ? const NeverScrollableScrollPhysics() : null,
+                  itemCount: friends.length,
+                  itemBuilder: (BuildContext context, int i) {
+                    final Friendship f = friends[i];
+                    return InkWell(
+                      onTap: () => _selectFriend(f.peerAccountId),
+                      child: Container(
+                        height: 52,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        color: _selectedId == f.peerAccountId
+                            ? p.surface2
+                            : Colors.transparent,
                         child: Row(
                           children: <Widget>[
-                            Icon(Icons.search, size: 14, color: p.ink3),
-                            const SizedBox(width: 6),
+                            MoonAvatar(
+                              name: f.displayName,
+                              seed: f.peerAccountId,
+                              avatar: widget.state.avatarOf(f.peerAccountId),
+                              size: 30,
+                            ),
+                            const SizedBox(width: 10),
                             Expanded(
-                              child: TextField(
-                                controller: _lookup,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
-                                style: TextStyle(fontSize: 12.5, color: p.ink),
-                                decoration: InputDecoration(
-                                  isDense: true,
-                                  border: InputBorder.none,
-                                  hintText: context.tr('搜索'),
-                                  hintStyle: TextStyle(fontSize: 12.5, color: p.ink3),
-                                ),
-                                onSubmitted: (_) => _find(),
+                              child: Text(
+                                f.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, color: p.ink),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: context.tr('发消息'),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => widget.state.selectConversation(
+                                'dm:${f.peerAccountId}',
+                              ),
+                              icon: Icon(
+                                Icons.chat_bubble_outline,
+                                size: 15,
+                                color: p.ink3,
                               ),
                             ),
                           ],
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    MoonButton(label: context.tr('查找'), small: true, busy: _busy, onPressed: _find),
-                  ],
-                ),
-              ),
-              if (_lookupError != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(context.tr(_lookupError!), style: TextStyle(fontSize: 11, color: p.accent)),
-                  ),
-                ),
-              SizedBox(
-                height: 36,
-                child: Row(
-                  children: <Widget>[
-                    for (final (String key, String label, int count) in <(String, String, int)>[
-                      ('friends', '好友', friends.length),
-                      ('pending', '待处理', pending.length),
-                    ])
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => widget.state.setContactsTab(key),
-                          child: Container(
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: _tab == key ? p.ink : Colors.transparent,
-                                ),
-                              ),
-                            ),
+                    );
+                  },
+                ))
+        : (pending.isEmpty
+              ? MoonEmpty(title: context.tr('没有待处理的申请。'))
+              : ListView.builder(
+                  shrinkWrap: narrow,
+                  physics: narrow ? const NeverScrollableScrollPhysics() : null,
+                  itemCount: pending.length,
+                  itemBuilder: (BuildContext context, int i) {
+                    final Friendship f = pending[i];
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+                      child: Row(
+                        children: <Widget>[
+                          MoonAvatar(
+                            name: f.displayName,
+                            seed: f.peerAccountId,
+                            avatar: widget.state.avatarOf(f.peerAccountId),
+                            size: 30,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
                             child: Text(
-                              '${context.tr(label)} $count',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: _tab == key ? p.ink : p.ink3,
-                              ),
+                              f.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13, color: p.ink),
                             ),
                           ),
-                        ),
+                          IconButton(
+                            tooltip: context.tr('同意'),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _busy
+                                ? null
+                                : () => _respond(f.peerAccountId, 'accept'),
+                            icon: Icon(Icons.check, size: 16, color: p.ink),
+                          ),
+                          IconButton(
+                            tooltip: context.tr('拒绝'),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _busy
+                                ? null
+                                : () => _respond(f.peerAccountId, 'reject'),
+                            icon: Icon(Icons.close, size: 16, color: p.accent),
+                          ),
+                        ],
                       ),
-                  ],
-                ),
-              ),
-            ];
-    // 窄屏整段可滚：固定头 + 表单 + 列表一起滚，键盘压缩高度时不会把 Column 撑爆。
-    final Widget entries = _tab == 'friends'
-                    ? (friends.isEmpty
-                        ? MoonEmpty(
-                            title: context.tr('还没有好友'),
-                            hint: context.tr('加好友需要对方的短号或账号 ID。'),
-                          )
-                        : ListView.builder(
-                            shrinkWrap: narrow,
-                            physics: narrow ? const NeverScrollableScrollPhysics() : null,
-                            itemCount: friends.length,
-                            itemBuilder: (BuildContext context, int i) {
-                              final Friendship f = friends[i];
-                              return InkWell(
-                                onTap: () => _selectFriend(f.peerAccountId),
-                                child: Container(
-                                  height: 52,
-                                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                                  color: _selectedId == f.peerAccountId ? p.surface2 : Colors.transparent,
-                                  child: Row(
-                                    children: <Widget>[
-                                      MoonAvatar(
-                                        name: f.displayName,
-                                        seed: f.peerAccountId,
-                                        avatar: widget.state.avatarOf(f.peerAccountId),
-                                        size: 30,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          f.displayName,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(fontSize: 13, color: p.ink),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: context.tr('发消息'),
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () => widget.state.selectConversation('dm:${f.peerAccountId}'),
-                                        icon: Icon(Icons.chat_bubble_outline, size: 15, color: p.ink3),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ))
-                    : (pending.isEmpty
-                        ? MoonEmpty(title: context.tr('没有待处理的申请。'))
-                        : ListView.builder(
-                            shrinkWrap: narrow,
-                            physics: narrow ? const NeverScrollableScrollPhysics() : null,
-                            itemCount: pending.length,
-                            itemBuilder: (BuildContext context, int i) {
-                              final Friendship f = pending[i];
-                              return Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-                                child: Row(
-                                  children: <Widget>[
-                                    MoonAvatar(
-                                      name: f.displayName,
-                                      seed: f.peerAccountId,
-                                      avatar: widget.state.avatarOf(f.peerAccountId),
-                                      size: 30,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        f.displayName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontSize: 13, color: p.ink),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: context.tr('同意'),
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: _busy ? null : () => _respond(f.peerAccountId, 'accept'),
-                                      icon: Icon(Icons.check, size: 16, color: p.ink),
-                                    ),
-                                    IconButton(
-                                      tooltip: context.tr('拒绝'),
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: _busy ? null : () => _respond(f.peerAccountId, 'reject'),
-                                      icon: Icon(Icons.close, size: 16, color: p.accent),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ));
+                    );
+                  },
+                ));
     final Widget content = Column(
       children: <Widget>[
         ...header,
@@ -832,19 +958,20 @@ class _ContactsViewState extends State<ContactsView> {
           : _selectedId == null
           ? MoonGreeting(name: widget.state.account?.displayName ?? '')
           : SingleChildScrollView(
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 420),
-                      child: ProfilePanel(
-                        key: ValueKey<String>('${_selectedId!}-$_lookupAttempt'),
-                        state: widget.state,
-                        accountId: _selectedId!,
-                        onMessage: () => widget.state.selectConversation('dm:$_selectedId'),
-                      ),
-                    ),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: ProfilePanel(
+                    key: ValueKey<String>('${_selectedId!}-$_lookupAttempt'),
+                    state: widget.state,
+                    accountId: _selectedId!,
+                    onMessage: () =>
+                        widget.state.selectConversation('dm:$_selectedId'),
                   ),
                 ),
+              ),
+            ),
     );
   }
 }

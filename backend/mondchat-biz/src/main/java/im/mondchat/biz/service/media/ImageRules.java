@@ -31,13 +31,12 @@ public final class ImageRules {
             "avatars/builtin/human-5.webp",
             "avatars/builtin/human-6.webp");
 
-    public static final List<String> AGENT_BUILTIN_AVATARS = List.of(
-            "avatars/builtin/agent-1.webp",
-            "avatars/builtin/agent-2.webp",
-            "avatars/builtin/agent-3.webp");
+    public static final List<String> AGENT_BUILTIN_AVATARS =
+            List.of("avatars/builtin/agent-1.webp", "avatars/builtin/agent-2.webp", "avatars/builtin/agent-3.webp");
 
     public static final List<String> ALL_BUILTIN_AVATARS = Stream.concat(
-            HUMAN_BUILTIN_AVATARS.stream(), AGENT_BUILTIN_AVATARS.stream()).toList();
+                    HUMAN_BUILTIN_AVATARS.stream(), AGENT_BUILTIN_AVATARS.stream())
+            .toList();
 
     private static final Set<String> BUILTIN_AVATAR_SET = Set.copyOf(ALL_BUILTIN_AVATARS);
 
@@ -70,17 +69,14 @@ public final class ImageRules {
             "gif", "image/gif");
 
     public static final String SHA256_REGEX = "^[0-9a-f]{64}$";
-    public static final String UUID_REGEX =
-            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+    public static final String UUID_REGEX = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
     private static final Pattern SHA256_PATTERN = Pattern.compile(SHA256_REGEX);
-    private static final Pattern AVATAR_KEY = Pattern.compile(
-            "^avatars/(\\d{1,18})/([0-9a-f]{64})\\.(jpg|png|webp)$");
-    private static final Pattern STICKER_KEY = Pattern.compile(
-            "^stickers/(\\d{1,18})/([0-9a-f]{64})\\.(jpg|png|webp|gif)$");
+    private static final Pattern AVATAR_KEY = Pattern.compile("^avatars/(\\d{1,18})/([0-9a-f]{64})\\.(jpg|png|webp)$");
+    private static final Pattern STICKER_KEY =
+            Pattern.compile("^stickers/(\\d{1,18})/([0-9a-f]{64})\\.(jpg|png|webp|gif)$");
 
-    private ImageRules() {
-    }
+    private ImageRules() {}
 
     public static void requireAvatar(String contentType, long sizeBytes) {
         if (sizeBytes <= 0) {
@@ -231,9 +227,7 @@ public final class ImageRules {
         return extension;
     }
 
-    public record AvatarKey(String key, String sha256, String extension) {
-    }
+    public record AvatarKey(String key, String sha256, String extension) {}
 
-    public record StickerKey(String key, String sha256, String extension) {
-    }
+    public record StickerKey(String key, String sha256, String extension) {}
 }

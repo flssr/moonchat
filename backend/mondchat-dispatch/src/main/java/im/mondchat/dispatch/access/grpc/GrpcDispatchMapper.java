@@ -14,8 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 
 final class GrpcDispatchMapper {
-    private GrpcDispatchMapper() {
-    }
+    private GrpcDispatchMapper() {}
 
     static LocalPushCommand toCommand(PushRequest request, int maxTargets, int maxPushBytes) {
         if (request.getServerFrame().isEmpty()) {
@@ -45,12 +44,17 @@ final class GrpcDispatchMapper {
             }
             parsed.add(connectionId);
         }
-        return new LocalPushCommand(request.getExpectedAccountId(), request.getServerFrame().toByteArray(),
-                parsed);
+        return new LocalPushCommand(
+                request.getExpectedAccountId(), request.getServerFrame().toByteArray(), parsed);
     }
 
-    static List<LocalPushCommand> toCommands(PushBatchRequest request, int maxBatchRequests,
-            int maxBatchBytes, int maxBatchTargets, int maxTargets, int maxPushBytes) {
+    static List<LocalPushCommand> toCommands(
+            PushBatchRequest request,
+            int maxBatchRequests,
+            int maxBatchBytes,
+            int maxBatchTargets,
+            int maxTargets,
+            int maxPushBytes) {
         if (request.getRequestsCount() == 0 || request.getRequestsCount() > maxBatchRequests) {
             throw invalid("invalid batch request count");
         }
@@ -79,9 +83,10 @@ final class GrpcDispatchMapper {
             LocalPushResult.TargetResult targetResult = result.results().get(i);
             response.addResults(PushResponse.TargetResult.newBuilder()
                     .setConnectionId(request.getTargets(i).getConnectionId())
-                    .setResult(targetResult.outcome() == LocalPushResult.Outcome.ACCEPTED
-                            ? PushResponse.Result.ACCEPTED
-                            : PushResponse.Result.MISSING));
+                    .setResult(
+                            targetResult.outcome() == LocalPushResult.Outcome.ACCEPTED
+                                    ? PushResponse.Result.ACCEPTED
+                                    : PushResponse.Result.MISSING));
         }
         return response.build();
     }

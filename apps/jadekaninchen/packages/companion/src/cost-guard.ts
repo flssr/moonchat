@@ -1,5 +1,9 @@
-import path from 'node:path';
-import { getAccountPaths, readJsonSafe, writeJsonAtomic } from '@jadekaninchen/core';
+import path from "node:path";
+import {
+  getAccountPaths,
+  readJsonSafe,
+  writeJsonAtomic,
+} from "@jadekaninchen/core";
 
 export interface CostGuardConfig {
   /** Hard daily USD cap per account for background LLM calls (default $0.50). */
@@ -43,17 +47,37 @@ function safeNonNegative(value: unknown): number {
 }
 
 function normalizeRecord(raw: unknown, today: string): DailyCostRecord {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { date: today, calls: 0, promptTokens: 0, completionTokens: 0, spentUsd: 0, byScope: {} };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {
+      date: today,
+      calls: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      spentUsd: 0,
+      byScope: {},
+    };
   }
   const obj = raw as Record<string, unknown>;
   if (obj.date !== today) {
-    return { date: today, calls: 0, promptTokens: 0, completionTokens: 0, spentUsd: 0, byScope: {} };
+    return {
+      date: today,
+      calls: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      spentUsd: 0,
+      byScope: {},
+    };
   }
   const byScope: Record<string, { calls: number; spentUsd: number }> = {};
-  if (obj.byScope && typeof obj.byScope === 'object' && !Array.isArray(obj.byScope)) {
-    for (const [k, v] of Object.entries(obj.byScope as Record<string, unknown>)) {
-      if (v && typeof v === 'object' && !Array.isArray(v)) {
+  if (
+    obj.byScope &&
+    typeof obj.byScope === "object" &&
+    !Array.isArray(obj.byScope)
+  ) {
+    for (const [k, v] of Object.entries(
+      obj.byScope as Record<string, unknown>,
+    )) {
+      if (v && typeof v === "object" && !Array.isArray(v)) {
         const sv = v as Record<string, unknown>;
         byScope[k] = {
           calls: Math.floor(safeNonNegative(sv.calls)),
@@ -83,7 +107,10 @@ export class CostGuard {
   private readonly homeDir: string;
   private readonly config: CostGuardConfig;
   private readonly now: () => number;
-  private readonly inFlight = new Map<string, { calls: number; estimatedUsd: number }>();
+  private readonly inFlight = new Map<
+    string,
+    { calls: number; estimatedUsd: number }
+  >();
 
   constructor(options: {
     homeDir: string;
@@ -101,7 +128,10 @@ export class CostGuard {
   }
 
   private filePath(accountId: string): string {
-    return path.join(getAccountPaths(this.homeDir, accountId).root, 'cost-usage.json');
+    return path.join(
+      getAccountPaths(this.homeDir, accountId).root,
+      "cost-usage.json",
+    );
   }
 
   getDailyUsage(accountId: string): DailyCostRecord {
@@ -115,12 +145,18 @@ export class CostGuard {
     estimatedUsd = 0.001,
   ): { allowed: boolean; reason?: string; usage: DailyCostRecord } {
     const usage = this.getDailyUsage(accountId);
-    const pending = this.inFlight.get(accountId) ?? { calls: 0, estimatedUsd: 0 };
+    const pending = this.inFlight.get(accountId) ?? {
+      calls: 0,
+      estimatedUsd: 0,
+    };
     if (usage.calls + pending.calls >= this.config.dailyCallCap) {
-      return { allowed: false, reason: 'daily_call_cap_reached', usage };
+      return { allowed: false, reason: "daily_call_cap_reached", usage };
     }
-    if (usage.spentUsd + pending.estimatedUsd + safeNonNegative(estimatedUsd) > this.config.dailyBudgetUsd) {
-      return { allowed: false, reason: 'daily_budget_usd_reached', usage };
+    if (
+      usage.spentUsd + pending.estimatedUsd + safeNonNegative(estimatedUsd) >
+      this.config.dailyBudgetUsd
+    ) {
+      return { allowed: false, reason: "daily_budget_usd_reached", usage };
     }
     return { allowed: true, usage };
   }
@@ -146,18 +182,28 @@ export class CostGuard {
     const prev = this.inFlight.get(reservation.accountId);
     if (!prev) return;
     const nextCalls = Math.max(0, prev.calls - 1);
-    const nextUsd = Math.max(0, Number((prev.estimatedUsd - reservation.estimatedUsd).toFixed(6)));
+    const nextUsd = Math.max(
+      0,
+      Number((prev.estimatedUsd - reservation.estimatedUsd).toFixed(6)),
+    );
     if (nextCalls === 0) {
       this.inFlight.delete(reservation.accountId);
     } else {
-      this.inFlight.set(reservation.accountId, { calls: nextCalls, estimatedUsd: nextUsd });
+      this.inFlight.set(reservation.accountId, {
+        calls: nextCalls,
+        estimatedUsd: nextUsd,
+      });
     }
   }
 
   recordUsage(
     accountId: string,
     scope: string,
-    tokens: { promptTokens?: number; completionTokens?: number; fallbackChars?: number },
+    tokens: {
+      promptTokens?: number;
+      completionTokens?: number;
+      fallbackChars?: number;
+    },
     reservation?: CostReservation | null,
   ): DailyCostRecord {
     this.releaseReservation(reservation);
@@ -168,7 +214,9 @@ export class CostGuard {
         : Math.ceil(safeNonNegative(tokens.fallbackChars ?? 1000) / 2.5),
     );
     const completionTokens = Math.floor(
-      tokens.completionTokens !== undefined ? safeNonNegative(tokens.completionTokens) : 200,
+      tokens.completionTokens !== undefined
+        ? safeNonNegative(tokens.completionTokens)
+        : 200,
     );
     const cost =
       (promptTokens / 1_000_000) * this.config.inputUsdPerMillion +
@@ -195,7 +243,10 @@ export class CostGuard {
       ...usage,
       dailyBudgetUsd: this.config.dailyBudgetUsd,
       dailyCallCap: this.config.dailyCallCap,
-      remainingUsd: Math.max(0, Number((this.config.dailyBudgetUsd - usage.spentUsd).toFixed(6))),
+      remainingUsd: Math.max(
+        0,
+        Number((this.config.dailyBudgetUsd - usage.spentUsd).toFixed(6)),
+      ),
       exhausted: !this.canSpend(accountId, 0).allowed,
     };
   }

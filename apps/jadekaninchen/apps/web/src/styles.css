@@ -1,4 +1,4 @@
-@import './styles/tokens.css';
+@import "./styles/tokens.css";
 
 *,
 *::before,
@@ -17,7 +17,9 @@ body,
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: var(--lh-base);
-  font-feature-settings: 'liga' 0, 'calt' 0;
+  font-feature-settings:
+    "liga" 0,
+    "calt" 0;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -244,7 +246,7 @@ body {
   color: var(--text-primary);
 }
 
-.jk-rail-account[aria-current='true'] {
+.jk-rail-account[aria-current="true"] {
   background: var(--bg-surface);
   border-color: var(--border-l1);
   box-shadow: var(--shadow-control);
@@ -304,15 +306,17 @@ body {
   color: var(--text-primary);
 }
 
-.jk-rail-nav button[aria-current='page'] {
+.jk-rail-nav button[aria-current="page"] {
   background: var(--bg-surface);
   border-color: var(--border-l1);
-  box-shadow: var(--shadow-control), inset 2px 0 0 var(--accent);
+  box-shadow:
+    var(--shadow-control),
+    inset 2px 0 0 var(--accent);
   color: var(--text-primary);
   font-weight: 560;
 }
 
-.jk-rail-nav button[aria-current='page'] .jk-rail-icon {
+.jk-rail-nav button[aria-current="page"] .jk-rail-icon {
   color: var(--accent);
 }
 
@@ -347,7 +351,7 @@ body {
   padding: 0 var(--space-1);
 }
 
-.jk-rail.is-collapsed .jk-rail-nav button[aria-current='page'] {
+.jk-rail.is-collapsed .jk-rail-nav button[aria-current="page"] {
   box-shadow: var(--shadow-control);
   border-color: var(--accent-border);
 }
@@ -793,7 +797,7 @@ body {
 }
 
 .jk-switch::after {
-  content: '';
+  content: "";
   position: absolute;
   top: 2px;
   left: 2px;
@@ -1045,7 +1049,7 @@ body {
   gap: var(--space-2);
 }
 
-.jk-mood-range-row input[type='range'] {
+.jk-mood-range-row input[type="range"] {
   flex: 1;
   min-width: 0;
   accent-color: var(--accent);
@@ -1091,7 +1095,7 @@ body {
 }
 
 .jk-mood-timeline li::before {
-  content: '';
+  content: "";
   position: absolute;
   left: 3px;
   top: 4px;
@@ -1105,7 +1109,7 @@ body {
 }
 
 .jk-mood-timeline li::after {
-  content: '';
+  content: "";
   position: absolute;
   left: 0;
   top: 4px;
@@ -1171,7 +1175,7 @@ body {
 }
 
 .jk-wizard-step:not(:last-child)::after {
-  content: '';
+  content: "";
   position: absolute;
   left: 10px;
   top: 30px;
@@ -1194,14 +1198,14 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.jk-wizard-step[data-state='current'] .jk-wizard-step-index {
+.jk-wizard-step[data-state="current"] .jk-wizard-step-index {
   border-color: var(--primary-bg);
   background: var(--primary-bg);
   color: var(--primary-text);
   font-weight: 600;
 }
 
-.jk-wizard-step[data-state='done'] .jk-wizard-step-index {
+.jk-wizard-step[data-state="done"] .jk-wizard-step-index {
   border-color: var(--state-live-border);
   background: var(--state-live-bg);
   color: var(--state-live);
@@ -1219,7 +1223,7 @@ body {
   color: var(--text-secondary);
 }
 
-.jk-wizard-step[data-state='current'] .jk-wizard-step-text strong {
+.jk-wizard-step[data-state="current"] .jk-wizard-step-text strong {
   color: var(--text-primary);
 }
 
@@ -1315,12 +1319,12 @@ body {
 }
 
 .jk-wizard-advanced > summary::before {
-  content: '▸';
+  content: "▸";
   color: var(--text-tertiary);
 }
 
 .jk-wizard-advanced[open] > summary::before {
-  content: '▾';
+  content: "▾";
 }
 
 .jk-wizard-advanced-body {
@@ -1456,13 +1460,13 @@ body {
   font-size: var(--text-xs);
 }
 
-.jk-checklist-list li[data-state='done'] .jk-check-icon {
+.jk-checklist-list li[data-state="done"] .jk-check-icon {
   border-color: var(--state-live-border);
   background: var(--state-live-bg);
   color: var(--state-live);
 }
 
-.jk-checklist-list li[data-state='failed'] .jk-check-icon {
+.jk-checklist-list li[data-state="failed"] .jk-check-icon {
   border-color: var(--state-err-border);
   background: var(--state-err-bg);
   color: var(--state-err);
@@ -1478,7 +1482,7 @@ body {
   color: var(--text-tertiary);
 }
 
-.jk-checklist-list li[data-state='failed'] .jk-check-state {
+.jk-checklist-list li[data-state="failed"] .jk-check-state {
   color: var(--state-err);
 }
 
@@ -1551,7 +1555,7 @@ body {
 }
 
 .jk-logs-grip::before {
-  content: '';
+  content: "";
   width: 38px;
   height: 3px;
   border-radius: var(--radius-pill);
@@ -3608,7 +3612,7 @@ body {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
-.jk-topic-row[aria-expanded='true'] .jk-topic-chevron {
+.jk-topic-row[aria-expanded="true"] .jk-topic-chevron {
   transform: rotate(90deg);
 }
 

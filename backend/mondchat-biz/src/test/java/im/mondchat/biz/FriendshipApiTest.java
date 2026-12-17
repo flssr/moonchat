@@ -42,16 +42,14 @@ class FriendshipApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.status").value("pending"))
                 .andExpect(jsonPath("$.incoming").value(false));
 
-        mockMvc.perform(get("/api/friendships?status=pending")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
+        mockMvc.perform(get("/api/friendships?status=pending").header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].peer_account_id").value(a.accountId()))
                 .andExpect(jsonPath("$.items[0].display_name").value("路人"))
                 .andExpect(jsonPath("$.items[0].incoming").value(true));
 
-        mockMvc.perform(get("/api/friendships?status=pending")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
+        mockMvc.perform(get("/api/friendships?status=pending").header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(0));
     }
@@ -74,8 +72,7 @@ class FriendshipApiTest extends ApiTestSupport {
 
         for (Caller side : new Caller[] {a, b}) {
             long peer = side == a ? b.accountId() : a.accountId();
-            mockMvc.perform(get("/api/friendships")
-                            .header(HttpHeaders.AUTHORIZATION, bearer(side.token())))
+            mockMvc.perform(get("/api/friendships").header(HttpHeaders.AUTHORIZATION, bearer(side.token())))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.items.length()").value(1))
                     .andExpect(jsonPath("$.items[0].peer_account_id").value(peer))
@@ -83,8 +80,7 @@ class FriendshipApiTest extends ApiTestSupport {
                     .andExpect(jsonPath("$.items[0].incoming").value(false));
         }
 
-        mockMvc.perform(get("/api/accounts/" + b.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
+        mockMvc.perform(get("/api/accounts/" + b.accountId()).header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
                 .andExpect(jsonPath("$.is_friend").value(true));
     }
 
@@ -101,25 +97,25 @@ class FriendshipApiTest extends ApiTestSupport {
                 select account_id, peer_account_id, status, requested_by, id
                 from friendship where peer_account_id = ?
                 """, b.accountId());
-        assertThat(((Number) forward.get("account_id")).longValue())
-                .isEqualTo(Math.min(a.accountId(), b.accountId()));
+        assertThat(((Number) forward.get("account_id")).longValue()).isEqualTo(Math.min(a.accountId(), b.accountId()));
         assertThat(((Number) forward.get("peer_account_id")).longValue())
                 .isEqualTo(Math.max(a.accountId(), b.accountId()));
         assertThat(forward.get("status")).isEqualTo("pending");
         assertThat(((Number) forward.get("requested_by")).longValue()).isEqualTo(a.accountId());
 
-        Map<String, Object> reverse = jdbc.queryForMap("""
+        Map<String, Object> reverse =
+                jdbc.queryForMap("""
                 select account_id, peer_account_id, friendship_id, status, requested_by
                 from friendship_reverse where account_id = ? and peer_account_id = ?
                 """, Math.max(a.accountId(), b.accountId()), Math.min(a.accountId(), b.accountId()));
-        assertThat(((Number) reverse.get("account_id")).longValue())
-                .isEqualTo(Math.max(a.accountId(), b.accountId()));
+        assertThat(((Number) reverse.get("account_id")).longValue()).isEqualTo(Math.max(a.accountId(), b.accountId()));
         assertThat(((Number) reverse.get("friendship_id")).longValue())
                 .isEqualTo(((Number) forward.get("id")).longValue());
         assertThat(reverse.get("status")).isEqualTo("pending");
         assertThat(((Number) reverse.get("requested_by")).longValue()).isEqualTo(a.accountId());
 
-        Map<String, Object> fromLargerId = jdbc.queryForMap("""
+        Map<String, Object> fromLargerId =
+                jdbc.queryForMap("""
                 select account_id, peer_account_id, requested_by from friendship
                 where account_id = ? and peer_account_id = ?
                 """, Math.min(a.accountId(), c.accountId()), Math.max(a.accountId(), c.accountId()));
@@ -140,8 +136,10 @@ class FriendshipApiTest extends ApiTestSupport {
                                 """))
                 .andExpect(status().isNoContent());
 
-        assertThat(jdbc.queryForMap("select status, deleted_at from friendship where peer_account_id = ?",
-                Math.max(a.accountId(), b.accountId())).get("status"))
+        assertThat(jdbc.queryForMap(
+                                "select status, deleted_at from friendship where peer_account_id = ?",
+                                Math.max(a.accountId(), b.accountId()))
+                        .get("status"))
                 .isEqualTo("pending");
         assertThat(jdbc.queryForObject("select count(*) from friendship where deleted_at is not null", Long.class))
                 .isPositive();
@@ -151,13 +149,14 @@ class FriendshipApiTest extends ApiTestSupport {
                 """, Long.class, Math.max(a.accountId(), b.accountId())))
                 .isEqualTo(1);
 
-        mockMvc.perform(get("/api/friendships?status=pending")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
+        mockMvc.perform(get("/api/friendships?status=pending").header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
                 .andExpect(jsonPath("$.items.length()").value(0));
 
         // 被拒之后由被申请方重新发起：复用同一行，不插入第二个同 pair 行
-        Timestamp rejectedAt = jdbc.queryForObject("select updated_at from friendship where peer_account_id = ?",
-                Timestamp.class, Math.max(a.accountId(), b.accountId()));
+        Timestamp rejectedAt = jdbc.queryForObject(
+                "select updated_at from friendship where peer_account_id = ?",
+                Timestamp.class,
+                Math.max(a.accountId(), b.accountId()));
         requestFriend(b, a.accountId());
 
         Map<String, Object> reused = jdbc.queryForMap("""
@@ -186,18 +185,22 @@ class FriendshipApiTest extends ApiTestSupport {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("not_found"));
 
-        mockMvc.perform(get("/api/friendships")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
+        mockMvc.perform(get("/api/friendships").header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
                 .andExpect(jsonPath("$.items.length()").value(0));
-        assertThat(jdbc.queryForObject("select count(*) from friendship_reverse where deleted_at is not null",
-                Long.class)).isPositive();
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from friendship_reverse where deleted_at is not null", Long.class))
+                .isPositive();
 
         requestFriend(a, b.accountId());
-        assertThat(jdbc.queryForObject("select count(*) from friendship where peer_account_id = ?",
-                Long.class, Math.max(a.accountId(), b.accountId())))
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from friendship where peer_account_id = ?",
+                        Long.class,
+                        Math.max(a.accountId(), b.accountId())))
                 .isEqualTo(1);
-        assertThat(jdbc.queryForObject("select deleted_at from friendship where peer_account_id = ?",
-                Timestamp.class, Math.max(a.accountId(), b.accountId())))
+        assertThat(jdbc.queryForObject(
+                        "select deleted_at from friendship where peer_account_id = ?",
+                        Timestamp.class,
+                        Math.max(a.accountId(), b.accountId())))
                 .isNull();
     }
 
@@ -233,8 +236,7 @@ class FriendshipApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("blocked"));
 
         // 取消拉黑后申请恢复
-        mockMvc.perform(delete("/api/blocklist/" + a.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
+        mockMvc.perform(delete("/api/blocklist/" + a.accountId()).header(HttpHeaders.AUTHORIZATION, bearer(b.token())))
                 .andExpect(status().isNoContent());
         requestFriend(b, a.accountId());
     }
@@ -369,8 +371,7 @@ class FriendshipApiTest extends ApiTestSupport {
     void status不在枚举内是校验失败() throws Exception {
         Caller a = newCaller();
 
-        mockMvc.perform(get("/api/friendships?status=blocked")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
+        mockMvc.perform(get("/api/friendships?status=blocked").header(HttpHeaders.AUTHORIZATION, bearer(a.token())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.field").value("status"));
@@ -390,8 +391,7 @@ class FriendshipApiTest extends ApiTestSupport {
                                 """.formatted(peer.accountId())))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(get("/api/friendships?status=pending")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(peer.token())))
+        mockMvc.perform(get("/api/friendships?status=pending").header(HttpHeaders.AUTHORIZATION, bearer(peer.token())))
                 .andExpect(jsonPath("$.items[0].peer_account_id").value(agent.accountId()))
                 .andExpect(jsonPath("$.items[0].display_name").value("小助手"));
     }
@@ -410,11 +410,15 @@ class FriendshipApiTest extends ApiTestSupport {
                 """.formatted(peer.accountId()));
 
         assertThat(codes).allMatch(code -> code == 201 || code == 409).contains(201);
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.queryForObject(
+                        """
                 select count(*) from friendship
                 where account_id = ? and peer_account_id = ? and deleted_at is null
-                """, Long.class, Math.min(from.accountId(), peer.accountId()),
-                Math.max(from.accountId(), peer.accountId()))).isEqualTo(1);
+                """,
+                        Long.class,
+                        Math.min(from.accountId(), peer.accountId()),
+                        Math.max(from.accountId(), peer.accountId())))
+                .isEqualTo(1);
     }
 
     @Test
@@ -428,8 +432,8 @@ class FriendshipApiTest extends ApiTestSupport {
         Caller pendingPeer = newCaller();
         Caller badTargetFriend = newCaller();
 
-        for (Caller friend : List.of(onlineFriend, offlineFriend, blockedByMe, blockedMe, frozenFriend,
-                badTargetFriend)) {
+        for (Caller friend :
+                List.of(onlineFriend, offlineFriend, blockedByMe, blockedMe, frozenFriend, badTargetFriend)) {
             requestFriend(me, friend.accountId());
             acceptFriend(friend, me.accountId());
         }
@@ -469,13 +473,15 @@ class FriendshipApiTest extends ApiTestSupport {
 
             // 断连清理路由后立即变离线
             cleanupRoute(onlineFriend.accountId(), connOnline);
-            assertThat(friendshipOnlineMap(me.token(), "accepted").get(onlineFriend.accountId())).isFalse();
+            assertThat(friendshipOnlineMap(me.token(), "accepted").get(onlineFriend.accountId()))
+                    .isFalse();
 
             // 取消拉黑后恢复显示在线
             mockMvc.perform(delete("/api/blocklist/" + blockedByMe.accountId())
                             .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                     .andExpect(status().isNoContent());
-            assertThat(friendshipOnlineMap(me.token(), "accepted").get(blockedByMe.accountId())).isTrue();
+            assertThat(friendshipOnlineMap(me.token(), "accepted").get(blockedByMe.accountId()))
+                    .isTrue();
         } finally {
             cleanupRoute(onlineFriend.accountId(), connOnline);
             cleanupRoute(blockedByMe.accountId(), connBlockedByMe);
@@ -487,10 +493,12 @@ class FriendshipApiTest extends ApiTestSupport {
     }
 
     private Map<Long, Boolean> friendshipOnlineMap(String token, String status) throws Exception {
-        String body = mockMvc.perform(get("/api/friendships?status=" + status)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+        String body = mockMvc.perform(
+                        get("/api/friendships?status=" + status).header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         List<Map<String, Object>> items = JsonPath.read(body, "$.items");
         Map<Long, Boolean> result = new java.util.LinkedHashMap<>();
         for (Map<String, Object> item : items) {
@@ -503,10 +511,13 @@ class FriendshipApiTest extends ApiTestSupport {
         String connectionId = UUID.randomUUID().toString();
         String routeKey = "mondchat:route:" + connectionId;
         String accountKey = "mondchat:account:" + accountId;
-        redis.opsForHash().putAll(routeKey, Map.of(
-                "account_id", Long.toString(accountId),
-                "node_id", nodeId,
-                "grpc_target", grpcTarget));
+        redis.opsForHash()
+                .putAll(
+                        routeKey,
+                        Map.of(
+                                "account_id", Long.toString(accountId),
+                                "node_id", nodeId,
+                                "grpc_target", grpcTarget));
         redis.expire(routeKey, Duration.ofSeconds(60));
         redis.opsForSet().add(accountKey, connectionId);
         redis.expire(accountKey, Duration.ofSeconds(60));

@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   assignLogKeys,
   buildLogExport,
@@ -8,14 +15,14 @@ import {
   LOG_PAGE_SIZE,
   pageLogEntries,
   type LogLevelFilter,
-} from '../lib/log-filter.js';
-import { isEditableTarget } from '../lib/shortcuts.js';
-import type { AccountItem, LogEntry } from '../types.js';
-import { LogRow } from './LogRow.js';
-import { Btn, cx, Skeleton, type Translator } from './ui.js';
+} from "../lib/log-filter.js";
+import { isEditableTarget } from "../lib/shortcuts.js";
+import type { AccountItem, LogEntry } from "../types.js";
+import { LogRow } from "./LogRow.js";
+import { Btn, cx, Skeleton, type Translator } from "./ui.js";
 
 function heightBounds(): { min: number; max: number } {
-  const viewport = typeof window === 'undefined' ? 600 : window.innerHeight;
+  const viewport = typeof window === "undefined" ? 600 : window.innerHeight;
   const cap = viewport * 0.45;
   return { min: Math.min(240, cap), max: Math.min(520, cap) };
 }
@@ -59,8 +66,8 @@ export function LogsDrawer({
   const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
   const scrollAnchorRef = useRef<number | null>(null);
 
-  const [level, setLevel] = useState<LogLevelFilter>('all');
-  const [keyword, setKeyword] = useState('');
+  const [level, setLevel] = useState<LogLevelFilter>("all");
+  const [keyword, setKeyword] = useState("");
   const [following, setFollowing] = useState(true);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [height, setHeight] = useState<number | null>(null);
@@ -118,7 +125,7 @@ export function LogsDrawer({
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Escape') {
+      if (event.key === "Escape") {
         if (document.activeElement === searchRef.current) {
           event.preventDefault();
           event.stopPropagation();
@@ -130,13 +137,13 @@ export function LogsDrawer({
         onClose();
         return;
       }
-      if (event.key === '/' && !isEditableTarget(event.target)) {
+      if (event.key === "/" && !isEditableTarget(event.target)) {
         event.preventDefault();
         searchRef.current?.focus();
       }
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
   useEffect(() => {
@@ -171,13 +178,13 @@ export function LogsDrawer({
       dragRef.current = null;
       setDragging(false);
     };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     return () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
   }, [dragging]);
 
@@ -200,9 +207,9 @@ export function LogsDrawer({
   };
 
   const clearFilters = () => {
-    setLevel('all');
-    setKeyword('');
-    if (accountFilter) onAccountFilterChange('');
+    setLevel("all");
+    setKeyword("");
+    if (accountFilter) onAccountFilterChange("");
   };
 
   const loadOlder = () => {
@@ -214,11 +221,11 @@ export function LogsDrawer({
   const exportLogs = () => {
     if (visible.length === 0) return;
     const text = buildLogExport(visible.map((item) => item.entry));
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
+    const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `jadekaninchen-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`;
+    anchor.download = `jadekaninchen-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.log`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
@@ -226,36 +233,40 @@ export function LogsDrawer({
   if (!open) return null;
 
   const levelLabel = (filter: LogLevelFilter): string =>
-    filter === 'all' ? t('logAllLevels') : filter.toUpperCase();
+    filter === "all" ? t("logAllLevels") : filter.toUpperCase();
 
   return (
     <div
       ref={panelRef}
-      className={cx('jk-logs-drawer', dragging && 'is-resizing')}
+      className={cx("jk-logs-drawer", dragging && "is-resizing")}
       style={height === null ? undefined : { height }}
       role="dialog"
       aria-modal="false"
-      aria-label={t('logTitle')}
+      aria-label={t("logTitle")}
       tabIndex={-1}
     >
       <div
         className="jk-logs-grip"
-        title={t('logResize')}
+        title={t("logResize")}
         aria-hidden="true"
         onPointerDown={startResize}
       />
 
       <div className="jk-log-toolbar">
-        <h2 className="jk-logs-title">{t('logTitle')}</h2>
+        <h2 className="jk-logs-title">{t("logTitle")}</h2>
 
-        <div className="jk-segmented" role="group" aria-label={t('logLevelFilter')}>
+        <div
+          className="jk-segmented"
+          role="group"
+          aria-label={t("logLevelFilter")}
+        >
           {LOG_FILTER_LEVELS.map((filter) => (
             <button
               key={filter}
               type="button"
-              className={cx('jk-seg', level === filter && 'is-active')}
+              className={cx("jk-seg", level === filter && "is-active")}
               aria-pressed={level === filter}
-              disabled={filter !== 'all' && counts[filter] === 0}
+              disabled={filter !== "all" && counts[filter] === 0}
               onClick={() => setLevel(filter)}
             >
               {levelLabel(filter)}
@@ -266,11 +277,11 @@ export function LogsDrawer({
 
         <select
           className="jk-select"
-          aria-label={t('logAccountFilter')}
+          aria-label={t("logAccountFilter")}
           value={accountFilter}
           onChange={(event) => onAccountFilterChange(event.target.value)}
         >
-          <option value="">{t('logAllAccounts')}</option>
+          <option value="">{t("logAllAccounts")}</option>
           {accounts.map((account) => (
             <option key={account.id} value={account.id}>
               {account.label}
@@ -283,47 +294,53 @@ export function LogsDrawer({
           className="jk-input"
           type="search"
           value={keyword}
-          placeholder={t('logSearchPlaceholder')}
-          aria-label={t('logSearchPlaceholder')}
+          placeholder={t("logSearchPlaceholder")}
+          aria-label={t("logSearchPlaceholder")}
           onChange={(event) => setKeyword(event.target.value)}
         />
 
         <div className="jk-log-toolbar-spacer" />
 
         <Btn small onClick={() => setFollowing(true)}>
-          {following ? t('logFollowOn') : t('logFollowOff')}
+          {following ? t("logFollowOn") : t("logFollowOff")}
         </Btn>
         <Btn small disabled={visible.length === 0} onClick={exportLogs}>
-          {t('logExport')}
+          {t("logExport")}
         </Btn>
         <Btn small onClick={onRefresh}>
-          {t('refresh')}
+          {t("refresh")}
         </Btn>
-        <Btn small ariaLabel={t('closeDrawer')} onClick={onClose}>
-          {t('closeDrawer')}
+        <Btn small ariaLabel={t("closeDrawer")} onClick={onClose}>
+          {t("closeDrawer")}
         </Btn>
       </div>
 
       <div className="jk-log-list" ref={listRef} onScroll={onListScroll}>
         {error ? (
           <div className="jk-log-state" role="alert">
-            <span>{t('logLoadFailed', { message: error })}</span>
+            <span>{t("logLoadFailed", { message: error })}</span>
             <Btn small onClick={onRefresh}>
-              {t('retry')}
+              {t("retry")}
             </Btn>
           </div>
         ) : logs === null ? (
-          <div className="jk-log-skeleton" role="status" aria-label={t('logLoading')}>
+          <div
+            className="jk-log-skeleton"
+            role="status"
+            aria-label={t("logLoading")}
+          >
             {[0, 1, 2, 3, 4].map((row) => (
               <Skeleton key={row} height={27} />
             ))}
           </div>
         ) : visible.length === 0 ? (
           <div className="jk-log-state">
-            <span>{counts.all === 0 ? t('logEmptyAll') : t('logEmptyFiltered')}</span>
+            <span>
+              {counts.all === 0 ? t("logEmptyAll") : t("logEmptyFiltered")}
+            </span>
             {counts.all > 0 ? (
               <Btn small onClick={clearFilters}>
-                {t('logClearFilters')}
+                {t("logClearFilters")}
               </Btn>
             ) : null}
           </div>
@@ -331,7 +348,7 @@ export function LogsDrawer({
           <>
             {page.hidden > 0 ? (
               <button type="button" className="jk-log-more" onClick={loadOlder}>
-                {t('logLoadOlder', { count: page.hidden })}
+                {t("logLoadOlder", { count: page.hidden })}
               </button>
             ) : null}
             {page.shown.map((item) => (

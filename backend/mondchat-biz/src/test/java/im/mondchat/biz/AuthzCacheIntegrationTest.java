@@ -51,8 +51,10 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
     SqlSessionFactory sqlSessionFactory;
 
     @Intercepts({
-            @Signature(type = Executor.class, method = "query",
-                    args = {MappedStatement.class, Object.class, RowBounds.class, ResultHandler.class})
+        @Signature(
+                type = Executor.class,
+                method = "query",
+                args = {MappedStatement.class, Object.class, RowBounds.class, ResultHandler.class})
     })
     static class AuthzSqlCounter implements Interceptor {
         final AtomicInteger authzSelects = new AtomicInteger();
@@ -84,7 +86,9 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
         sendDm(a, b.accountId(), "cold-dm", "cache-dm-1").andExpect(status().isCreated());
         String roomSent = sendRoom(a, roomId, "cold-room", "cache-room-1")
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String msgId = JsonPath.read(roomSent, "$.message_id");
 
         String aActive = AuthzKeys.accountActive(a.accountId());
@@ -126,11 +130,13 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
         befriend(a, b);
         String dmKey = AuthzKeys.dm(a.accountId(), b.accountId());
         redis.delete(dmKey);
-        assertStaleSetBlocked(List.of(dmKey), () -> mockMvc.perform(post("/api/blocklist")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(b.token()))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"account_id\":" + a.accountId() + "}"))
-                .andExpect(status().isCreated()));
+        assertStaleSetBlocked(
+                List.of(dmKey),
+                () -> mockMvc.perform(post("/api/blocklist")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(b.token()))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"account_id\":" + a.accountId() + "}"))
+                        .andExpect(status().isCreated()));
         assertThat(redis.opsForValue().get(dmKey)).isNull();
         sendDm(a, b.accountId(), "after-block", "stale-block")
                 .andExpect(status().isForbidden())
@@ -142,9 +148,11 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
         befriend(c, d);
         String cdKey = AuthzKeys.dm(c.accountId(), d.accountId());
         redis.delete(cdKey);
-        assertStaleSetBlocked(List.of(cdKey), () -> mockMvc.perform(delete("/api/friendships/" + d.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(c.token())))
-                .andExpect(status().isNoContent()));
+        assertStaleSetBlocked(
+                List.of(cdKey),
+                () -> mockMvc.perform(delete("/api/friendships/" + d.accountId())
+                                .header(HttpHeaders.AUTHORIZATION, bearer(c.token())))
+                        .andExpect(status().isNoContent()));
         assertThat(redis.opsForValue().get(cdKey)).isNull();
         sendDm(c, d.accountId(), "after-unfriend", "stale-unfriend")
                 .andExpect(status().isForbidden())
@@ -159,9 +167,11 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
         addMember(owner, roomId, kicked.accountId());
         String leaverKey = AuthzKeys.room(roomId, leaver.accountId());
         redis.delete(leaverKey);
-        assertStaleSetBlocked(List.of(leaverKey), () -> mockMvc.perform(delete("/api/rooms/" + roomId + "/members/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(leaver.token())))
-                .andExpect(status().isNoContent()));
+        assertStaleSetBlocked(
+                List.of(leaverKey),
+                () -> mockMvc.perform(delete("/api/rooms/" + roomId + "/members/me")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(leaver.token())))
+                        .andExpect(status().isNoContent()));
         assertThat(redis.opsForValue().get(leaverKey)).isNull();
         sendRoom(leaver, roomId, "after-leave", "stale-leave")
                 .andExpect(status().isForbidden())
@@ -170,10 +180,11 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
         // 4) 踢人竞态
         String kickedKey = AuthzKeys.room(roomId, kicked.accountId());
         redis.delete(kickedKey);
-        assertStaleSetBlocked(List.of(kickedKey), () -> mockMvc.perform(
-                        delete("/api/rooms/" + roomId + "/members/" + kicked.accountId())
+        assertStaleSetBlocked(
+                List.of(kickedKey),
+                () -> mockMvc.perform(delete("/api/rooms/" + roomId + "/members/" + kicked.accountId())
                                 .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
-                .andExpect(status().isNoContent()));
+                        .andExpect(status().isNoContent()));
         assertThat(redis.opsForValue().get(kickedKey)).isNull();
         sendRoom(kicked, roomId, "after-kick", "stale-kick")
                 .andExpect(status().isForbidden())
@@ -183,14 +194,15 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
         Caller doomed = newCaller();
         String doomedKey = AuthzKeys.accountActive(doomed.accountId());
         redis.delete(doomedKey);
-        assertStaleSetBlocked(List.of(doomedKey), () -> mockMvc.perform(delete("/api/accounts/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(doomed.token()))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"password\":\"secret123\"}"))
-                .andExpect(status().isNoContent()));
+        assertStaleSetBlocked(
+                List.of(doomedKey),
+                () -> mockMvc.perform(delete("/api/accounts/me")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(doomed.token()))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"password\":\"secret123\"}"))
+                        .andExpect(status().isNoContent()));
         assertThat(redis.opsForValue().get(doomedKey)).isNull();
-        mockMvc.perform(get("/api/accounts/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(doomed.token())))
+        mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(doomed.token())))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("unauthenticated"));
     }
@@ -242,11 +254,12 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
         AtomicInteger fallbackCalls = new AtomicInteger();
         try {
             assertThatThrownBy(() -> authzCache.check(List.of(freeKey, busyKey), () -> {
-                // 在未拿到 Lease 退回 PG 时，另一个缺失键 freeKey 绝不能被提前占上 Lease
-                assertThat(redis.opsForValue().get(freeKey)).isNull();
-                fallbackCalls.incrementAndGet();
-                throw ApiException.blocked();
-            })).isInstanceOf(ApiException.class)
+                        // 在未拿到 Lease 退回 PG 时，另一个缺失键 freeKey 绝不能被提前占上 Lease
+                        assertThat(redis.opsForValue().get(freeKey)).isNull();
+                        fallbackCalls.incrementAndGet();
+                        throw ApiException.blocked();
+                    }))
+                    .isInstanceOf(ApiException.class)
                     .extracting(e -> ((ApiException) e).getCode())
                     .isEqualTo("blocked");
             assertThat(fallbackCalls.get()).isEqualTo(1);
@@ -301,15 +314,19 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
         mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(agent2Jwt)))
                 .andExpect(status().isOk());
 
-        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(owner.accountId()))).isEqualTo("1");
-        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(agent1.accountId()))).isEqualTo("1");
-        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(agent2.accountId()))).isEqualTo("1");
+        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(owner.accountId())))
+                .isEqualTo("1");
+        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(agent1.accountId())))
+                .isEqualTo("1");
+        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(agent2.accountId())))
+                .isEqualTo("1");
 
         // 单删 agent1：agent1 缓存立刻清空，owner 仍正常
         mockMvc.perform(delete("/api/agent-accounts/" + agent1.accountId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isNoContent());
-        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(agent1.accountId()))).isNull();
+        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(agent1.accountId())))
+                .isNull();
         mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(agent1Jwt)))
                 .andExpect(status().isUnauthorized());
         sendDm(friend, agent1.accountId(), "after-del-a1", "tree-4").andExpect(status().isNotFound());
@@ -321,8 +338,10 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"password\":\"secret123\"}"))
                 .andExpect(status().isNoContent());
-        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(owner.accountId()))).isNull();
-        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(agent2.accountId()))).isNull();
+        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(owner.accountId())))
+                .isNull();
+        assertThat(redis.opsForValue().get(AuthzKeys.accountActive(agent2.accountId())))
+                .isNull();
         mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/accounts/me").header(HttpHeaders.AUTHORIZATION, bearer(agent2Jwt)))
@@ -382,7 +401,9 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"account_id\":" + agentId + "}"))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         return JsonPath.read(body, "$.login_token");
     }
 
@@ -432,7 +453,9 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"cache-room\"}"))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         return ((Number) JsonPath.read(body, "$.room_id")).longValue();
     }
 

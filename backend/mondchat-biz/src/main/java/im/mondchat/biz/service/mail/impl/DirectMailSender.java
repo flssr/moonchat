@@ -55,8 +55,12 @@ public class DirectMailSender implements MailSender {
             javaMailSender.send(message);
         } catch (Exception e) {
             // 不记录验证码与 SMTP 密码，也不向客户端暴露原始 SMTP 报错。
-            log.error("DirectMail 发送注册验证码邮件失败：email={} host={} port={}",
-                    toEmail, properties.host(), properties.port(), e);
+            log.error(
+                    "DirectMail 发送注册验证码邮件失败：email={} host={} port={}",
+                    toEmail,
+                    properties.host(),
+                    properties.port(),
+                    e);
             throw ApiException.mailSendFailed();
         }
     }

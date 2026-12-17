@@ -1,8 +1,8 @@
-import type { BatchProgress } from '../lib/batch-runner.js';
-import { Btn, Spinner, type Translator } from './ui.js';
+import type { BatchProgress } from "../lib/batch-runner.js";
+import { Btn, Spinner, type Translator } from "./ui.js";
 
 function firstLine(message: string): string {
-  return message.split('\n')[0];
+  return message.split("\n")[0];
 }
 
 export function BatchActionBar({
@@ -30,12 +30,15 @@ export function BatchActionBar({
   const label = (() => {
     if (!progress) return null;
     if (running) {
-      return t(progress.action === 'start' ? 'batchStarting' : 'batchStopping', {
-        done: progress.done,
-        total: progress.total,
-      });
+      return t(
+        progress.action === "start" ? "batchStarting" : "batchStopping",
+        {
+          done: progress.done,
+          total: progress.total,
+        },
+      );
     }
-    return t('batchDone', { done: progress.done, total: progress.total });
+    return t("batchDone", { done: progress.done, total: progress.total });
   })();
 
   return (
@@ -44,16 +47,18 @@ export function BatchActionBar({
         <section
           className="jk-batch-failures"
           role="alert"
-          aria-label={t('batchFailuresTitle', { count: failures.length })}
+          aria-label={t("batchFailuresTitle", { count: failures.length })}
         >
           <div className="jk-batch-failures-head">
-            <strong>{t('batchFailuresTitle', { count: failures.length })}</strong>
+            <strong>
+              {t("batchFailuresTitle", { count: failures.length })}
+            </strong>
             <div className="jk-actions">
               <Btn small disabled={running} onClick={onOpenLogs}>
-                {t('errorLogs')}
+                {t("errorLogs")}
               </Btn>
               <Btn small disabled={running} onClick={onDismissFailures}>
-                {t('batchCloseFailures')}
+                {t("batchCloseFailures")}
               </Btn>
             </div>
           </div>
@@ -75,23 +80,34 @@ export function BatchActionBar({
         </section>
       ) : null}
 
-      <div className="jk-batch-bar" role="region" aria-label={t('batchBarLabel')}>
-        <span className="jk-batch-count">{t('batchSelected', { count: selectedCount })}</span>
+      <div
+        className="jk-batch-bar"
+        role="region"
+        aria-label={t("batchBarLabel")}
+      >
+        <span className="jk-batch-count">
+          {t("batchSelected", { count: selectedCount })}
+        </span>
         {label ? (
           <span className="jk-num jk-batch-progress">
-            {running ? <Spinner size={11} label={t('busy')} /> : null}
+            {running ? <Spinner size={11} label={t("busy")} /> : null}
             {label}
           </span>
         ) : null}
         <div className="jk-batch-actions">
-          <Btn small kind="primary" disabled={running || selectedCount === 0} onClick={onStart}>
-            {t('batchStart', { count: selectedCount })}
+          <Btn
+            small
+            kind="primary"
+            disabled={running || selectedCount === 0}
+            onClick={onStart}
+          >
+            {t("batchStart", { count: selectedCount })}
           </Btn>
           <Btn small disabled={running || selectedCount === 0} onClick={onStop}>
-            {t('batchStop', { count: selectedCount })}
+            {t("batchStop", { count: selectedCount })}
           </Btn>
           <Btn small disabled={running} onClick={onClear}>
-            {t('batchCancel')}
+            {t("batchCancel")}
           </Btn>
         </div>
       </div>

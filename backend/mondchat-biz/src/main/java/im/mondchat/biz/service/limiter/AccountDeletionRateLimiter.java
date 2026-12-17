@@ -21,7 +21,8 @@ public class AccountDeletionRateLimiter {
     private static final DefaultRedisScript<Long> INCR_WITH_EXPIRE = new DefaultRedisScript<>(
             "local hits = redis.call('incr', KEYS[1]); "
                     + "if hits == 1 then redis.call('expire', KEYS[1], ARGV[1]); end; "
-                    + "return hits", Long.class);
+                    + "return hits",
+            Long.class);
 
     private final StringRedisTemplate redis;
     private final LimitProperties properties;

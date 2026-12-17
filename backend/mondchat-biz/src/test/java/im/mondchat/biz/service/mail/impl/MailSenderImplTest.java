@@ -27,8 +27,14 @@ class MailSenderImplTest {
     @Test
     void DirectMail发送中文模板且SMTP报错不泄露原始异常给客户端() throws Exception {
         MailProperties props = new MailProperties(
-                "directmail", "smtpdm.aliyun.com", 465, "noreply@mondchat.com", "secret-smtp",
-                "noreply@mondchat.com", Duration.ofMinutes(5), 5);
+                "directmail",
+                "smtpdm.aliyun.com",
+                465,
+                "noreply@mondchat.com",
+                "secret-smtp",
+                "noreply@mondchat.com",
+                Duration.ofMinutes(5),
+                5);
 
         AtomicReference<MimeMessage> captured = new AtomicReference<>();
         JavaMailSenderImpl fakeJavaMail = new JavaMailSenderImpl() {
@@ -82,8 +88,7 @@ class MailSenderImplTest {
 
     @Test
     void DirectMail未配置SMTP时启动不崩发信返回mail_send_failed() {
-        MailProperties incomplete = new MailProperties(
-                "directmail", "", 465, "", "", "", Duration.ofMinutes(5), 5);
+        MailProperties incomplete = new MailProperties("directmail", "", 465, "", "", "", Duration.ofMinutes(5), 5);
         DirectMailSender sender = new DirectMailSender(incomplete);
 
         assertThatThrownBy(() -> sender.sendVerificationCode("user@example.com", "123456", 5))

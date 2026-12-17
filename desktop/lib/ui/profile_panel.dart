@@ -82,7 +82,10 @@ class _ProfilePanelState extends State<ProfilePanel> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.displayTextIn(context), style: TextStyle(color: context.moon.ink)),
+            content: Text(
+              e.displayTextIn(context),
+              style: TextStyle(color: context.moon.ink),
+            ),
             backgroundColor: context.moon.surface,
           ),
         );
@@ -97,7 +100,9 @@ class _ProfilePanelState extends State<ProfilePanel> {
 
   bool get _isSelf => widget.state.account?.accountId == widget.accountId;
 
-  bool get _hasIncoming => widget.state.pending.any((Friendship f) => f.peerAccountId == widget.accountId);
+  bool get _hasIncoming => widget.state.pending.any(
+    (Friendship f) => f.peerAccountId == widget.accountId,
+  );
 
   /// 资料页 404 的收尾：删得掉好友就删，删不掉（账号已注销）就把本地会话收起来。
   Future<void> _removeUnavailable() async {
@@ -111,7 +116,10 @@ class _ProfilePanelState extends State<ProfilePanel> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.displayTextIn(context), style: TextStyle(color: context.moon.ink)),
+            content: Text(
+              e.displayTextIn(context),
+              style: TextStyle(color: context.moon.ink),
+            ),
             backgroundColor: context.moon.surface,
           ),
         );
@@ -167,10 +175,19 @@ class _ProfilePanelState extends State<ProfilePanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(profile.displayName,
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.ink)),
+                    Text(
+                      profile.displayName,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: p.ink,
+                      ),
+                    ),
                     const SizedBox(height: 2),
-                    MonoText('#${shortAccountId(profile.accountId)}', selectable: true),
+                    MonoText(
+                      '#${shortAccountId(profile.accountId)}',
+                      selectable: true,
+                    ),
                   ],
                 ),
               ),
@@ -178,7 +195,10 @@ class _ProfilePanelState extends State<ProfilePanel> {
           ),
           const SizedBox(height: 16),
           if (_isSelf)
-            Text(context.tr('这是你自己。'), style: TextStyle(fontSize: 12, color: p.ink3))
+            Text(
+              context.tr('这是你自己。'),
+              style: TextStyle(fontSize: 12, color: p.ink3),
+            )
           else if (profile.isFriend) ...<Widget>[
             Wrap(
               spacing: 8,
@@ -197,17 +217,24 @@ class _ProfilePanelState extends State<ProfilePanel> {
                   onPressed: _busy ? null : () => _confirmDelete(profile),
                 ),
                 MoonButton(
-                  label: context.tr(widget.state.isBlocked(profile.accountId) ? '取消黑名单' : '黑名单'),
+                  label: context.tr(
+                    widget.state.isBlocked(profile.accountId) ? '取消黑名单' : '黑名单',
+                  ),
                   kind: MoonButtonKind.secondary,
                   small: true,
                   onPressed: _busy
                       ? null
-                      : () => _run(() => widget.state.toggleBlock(profile.accountId)),
+                      : () => _run(
+                          () => widget.state.toggleBlock(profile.accountId),
+                        ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            Text(context.tr('删除后会话保留、历史只读，不能再发新消息。'), style: TextStyle(fontSize: 11.5, color: p.ink3)),
+            Text(
+              context.tr('删除后会话保留、历史只读，不能再发新消息。'),
+              style: TextStyle(fontSize: 11.5, color: p.ink3),
+            ),
           ] else if (_hasIncoming) ...<Widget>[
             Wrap(
               spacing: 8,
@@ -215,13 +242,27 @@ class _ProfilePanelState extends State<ProfilePanel> {
                 MoonButton(
                   label: context.tr('同意'),
                   small: true,
-                  onPressed: _busy ? null : () => _run(() => widget.state.respondFriend(profile.accountId, 'accept')),
+                  onPressed: _busy
+                      ? null
+                      : () => _run(
+                          () => widget.state.respondFriend(
+                            profile.accountId,
+                            'accept',
+                          ),
+                        ),
                 ),
                 MoonButton(
                   label: context.tr('拒绝'),
                   kind: MoonButtonKind.secondary,
                   small: true,
-                  onPressed: _busy ? null : () => _run(() => widget.state.respondFriend(profile.accountId, 'reject')),
+                  onPressed: _busy
+                      ? null
+                      : () => _run(
+                          () => widget.state.respondFriend(
+                            profile.accountId,
+                            'reject',
+                          ),
+                        ),
                 ),
               ],
             ),
@@ -235,7 +276,9 @@ class _ProfilePanelState extends State<ProfilePanel> {
                   onPressed: _busy || _requested
                       ? null
                       : () async {
-                          if (await _run(() => widget.state.requestFriend(profile.accountId))) {
+                          if (await _run(
+                            () => widget.state.requestFriend(profile.accountId),
+                          )) {
                             if (mounted) {
                               setState(() => _requested = true);
                             }
@@ -243,7 +286,10 @@ class _ProfilePanelState extends State<ProfilePanel> {
                         },
                 ),
                 const SizedBox(height: 8),
-                Text(context.tr('非好友看不到发消息入口：私聊只从好友列表进入。'), style: TextStyle(fontSize: 11.5, color: p.ink3)),
+                Text(
+                  context.tr('非好友看不到发消息入口：私聊只从好友列表进入。'),
+                  style: TextStyle(fontSize: 11.5, color: p.ink3),
+                ),
               ],
             ),
         ],
@@ -256,7 +302,10 @@ class _ProfilePanelState extends State<ProfilePanel> {
       context: context,
       builder: (BuildContext context) => AlertDialog(
         backgroundColor: context.moon.surface,
-        title: Text(context.tr('删除好友'), style: TextStyle(fontSize: 16, color: context.moon.ink)),
+        title: Text(
+          context.tr('删除好友'),
+          style: TextStyle(fontSize: 16, color: context.moon.ink),
+        ),
         content: Text(
           trArgs(context, '确认删除 {name}？会话会保留，历史只读。', <String, String>{
             'name': profile.displayName,
@@ -320,7 +369,9 @@ class ProfileOverlay extends StatelessWidget {
                     ? MediaQuery.sizeOf(context).width * 0.88
                     : 352,
                 height: double.infinity,
-                decoration: BoxDecoration(border: Border(left: BorderSide(color: p.line))),
+                decoration: BoxDecoration(
+                  border: Border(left: BorderSide(color: p.line)),
+                ),
                 child: SafeArea(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

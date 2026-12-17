@@ -47,11 +47,13 @@ MockClient _biz({
       });
     }
     if (req.method == 'PUT' && path == '/api/accounts/me/avatar') {
-      final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
+      final Map<String, dynamic> body =
+          jsonDecode(req.body) as Map<String, dynamic>;
       return _json(<String, Object?>{'avatar': body['avatar']});
     }
     if (req.method == 'PUT' && path == '/api/accounts/me') {
-      final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
+      final Map<String, dynamic> body =
+          jsonDecode(req.body) as Map<String, dynamic>;
       lastPut?.addAll(body);
       if (!echoProfileFields) {
         return _json(<String, Object?>{
@@ -71,11 +73,16 @@ MockClient _biz({
     if (req.method == 'GET' && path == '/api/accounts/mine') {
       return _json(<String, Object?>{
         'items': <Object?>[
-          <String, Object?>{'account_id': 1, 'type': 'human', 'display_name': name},
+          <String, Object?>{
+            'account_id': 1,
+            'type': 'human',
+            'display_name': name,
+          },
         ],
       });
     }
-    if (req.method == 'GET' && (path == '/api/friendships' || path == '/api/rooms')) {
+    if (req.method == 'GET' &&
+        (path == '/api/friendships' || path == '/api/rooms')) {
       return _json(<String, Object?>{'items': <Object?>[]});
     }
     return http.Response('{}', 404);
@@ -83,10 +90,14 @@ MockClient _biz({
 }
 
 AppState _state(MockClient client) {
-  final Account account = Account(accountId: 1, type: 'human', displayName: '阿月');
+  final Account account = Account(
+    accountId: 1,
+    type: 'human',
+    displayName: '阿月',
+  );
   return AppState(
-    api: ApiClient(baseUrl: 'http://mock.local', client: client),
-  )
+      api: ApiClient(baseUrl: 'http://mock.local', client: client),
+    )
     ..loginToken = 'login-jwt'
     ..identityToken = 'login-jwt'
     ..phase = AuthPhase.ready

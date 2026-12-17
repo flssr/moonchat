@@ -1,17 +1,19 @@
 (() => {
-  const stage = document.querySelector('.hero-wrap');
-  const canvas = document.querySelector('.sky');
+  const stage = document.querySelector(".hero-wrap");
+  const canvas = document.querySelector(".sky");
   if (!stage || !canvas) return;
 
-  const ctx = canvas.getContext('2d');
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const ctx = canvas.getContext("2d");
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   // 这是锦上添花的一层：拿不到观察器就整层跳过，月亮仍在。
-  if (!('IntersectionObserver' in window)) return;
+  if (!("IntersectionObserver" in window)) return;
 
   const onReducedChange = (handler) => {
-    if (typeof reduceMotion.addEventListener === 'function') reduceMotion.addEventListener('change', handler);
-    else if (typeof reduceMotion.addListener === 'function') reduceMotion.addListener(handler);
+    if (typeof reduceMotion.addEventListener === "function")
+      reduceMotion.addEventListener("change", handler);
+    else if (typeof reduceMotion.addListener === "function")
+      reduceMotion.addListener(handler);
   };
 
   let width = 0;
@@ -26,7 +28,7 @@
 
   const rand = (min, max) => min + Math.random() * (max - min);
 
-  const ink = alpha => `rgba(226,231,240,${alpha})`;
+  const ink = (alpha) => `rgba(226,231,240,${alpha})`;
 
   function buildStars() {
     const count = Math.max(14, Math.round((width * height) / 2800));
@@ -85,11 +87,11 @@
 
     const gradient = ctx.createLinearGradient(tailX, tailY, meteor.x, meteor.y);
     gradient.addColorStop(0, ink(0));
-    gradient.addColorStop(0.8, `rgba(178,189,204,${alpha * .78})`);
+    gradient.addColorStop(0.8, `rgba(178,189,204,${alpha * 0.78})`);
     gradient.addColorStop(1, ink(alpha));
 
     ctx.save();
-    ctx.shadowColor = '#ccd7e6';
+    ctx.shadowColor = "#ccd7e6";
     ctx.shadowBlur = 7;
     ctx.strokeStyle = gradient;
     ctx.lineWidth = 1.6;
@@ -121,7 +123,8 @@
     ctx.clearRect(0, 0, width, height);
 
     for (const star of stars) {
-      const twinkle = 0.45 + 0.29 * Math.sin((now / 1000) * star.speed + star.phase);
+      const twinkle =
+        0.45 + 0.29 * Math.sin((now / 1000) * star.speed + star.phase);
       ctx.fillStyle = ink(still ? 0.5 : twinkle);
       ctx.beginPath();
       ctx.arc(star.x, star.y - parallax, star.r, 0, Math.PI * 2);
@@ -156,7 +159,8 @@
     if (frame) return;
     if (document.hidden || !visible) return;
     last = performance.now();
-    if (!meteors.length && performance.now() > nextMeteorAt) nextMeteorAt = last + rand(300, 750);
+    if (!meteors.length && performance.now() > nextMeteorAt)
+      nextMeteorAt = last + rand(300, 750);
     frame = requestAnimationFrame(loop);
   }
 
@@ -167,19 +171,22 @@
     }
   }
 
-  new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    if (visible) start();
-    else stop();
-  }, { threshold: 0 }).observe(stage);
+  new IntersectionObserver(
+    ([entry]) => {
+      visible = entry.isIntersecting;
+      if (visible) start();
+      else stop();
+    },
+    { threshold: 0 },
+  ).observe(stage);
 
-  document.addEventListener('visibilitychange', () => {
+  document.addEventListener("visibilitychange", () => {
     if (document.hidden) stop();
     else start();
   });
 
   let resizeTimer = 0;
-  window.addEventListener('resize', () => {
+  window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       stop();

@@ -9,7 +9,6 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -60,16 +59,16 @@ class DispatchPublisherTest {
             String target = "localhost:" + server.getPort();
             DispatchRouteStore routes = mock(DispatchRouteStore.class);
             DispatchFrames frames = mock(DispatchFrames.class);
-            byte[] payload = new byte[]{0, (byte) 0xff, 7};
+            byte[] payload = new byte[] {0, (byte) 0xff, 7};
             when(frames.read(any())).thenReturn(payload);
-            when(routes.routes(eq(42L), any())).thenReturn(List.of(
-                    new DispatchRouteStore.Route(UUID.randomUUID().toString(), 42L, target),
-                    new DispatchRouteStore.Route(UUID.randomUUID().toString(), 42L, target)));
-            publisher = new DispatchPublisher(new DispatchProperties(List.of(target), null, 2, 4,
-                    Duration.ofSeconds(2), 4), routes, frames);
+            when(routes.routes(eq(42L), any()))
+                    .thenReturn(List.of(
+                            new DispatchRouteStore.Route(UUID.randomUUID().toString(), 42L, target),
+                            new DispatchRouteStore.Route(UUID.randomUUID().toString(), 42L, target)));
+            publisher = new DispatchPublisher(
+                    new DispatchProperties(List.of(target), null, 2, 4, Duration.ofSeconds(2), 4), routes, frames);
 
-            publisher.read(new MessageResponses.ConversationState("conversation", "0", "0", 0, null,
-                    "dm", "42"), 42);
+            publisher.read(new MessageResponses.ConversationState("conversation", "0", "0", 0, null, "dm", "42"), 42);
 
             assertTrue(received.await(5, TimeUnit.SECONDS));
             assertEquals(1, requests.size());
@@ -89,14 +88,27 @@ class DispatchPublisherTest {
     void roomMessageEncodesOnlyDistinctPayloads() {
         DispatchRouteStore routes = mock(DispatchRouteStore.class);
         DispatchFrames frames = mock(DispatchFrames.class);
-        when(frames.message(any(), anyInt())).thenReturn(new byte[]{1});
+        when(frames.message(any(), anyInt())).thenReturn(new byte[] {1});
         when(routes.routes(anyCollection(), any())).thenReturn(Map.of());
-        DispatchPublisher publisher = new DispatchPublisher(new DispatchProperties(List.of("localhost:1"), null, 2, 4,
-                Duration.ofSeconds(2), 4), routes, frames);
+        DispatchPublisher publisher = new DispatchPublisher(
+                new DispatchProperties(List.of("localhost:1"), null, 2, 4, Duration.ofSeconds(2), 4), routes, frames);
         try {
             List<Long> recipients = LongStream.rangeClosed(1, 100).boxed().toList();
-            publisher.message(new MessageResponses.Message("91", "42", "7", "1", null, "hello",
-                    Instant.parse("2026-12-03T10:00:00Z"), "room", "77", null), "room", 77L, recipients,
+            publisher.message(
+                    new MessageResponses.Message(
+                            "91",
+                            "42",
+                            "7",
+                            "1",
+                            null,
+                            "hello",
+                            Instant.parse("2026-12-03T10:00:00Z"),
+                            "room",
+                            "77",
+                            null),
+                    "room",
+                    77L,
+                    recipients,
                     Set.of());
 
             verify(frames, timeout(2000).times(2)).message(any(), anyInt());
@@ -109,23 +121,37 @@ class DispatchPublisherTest {
     void dmMessageUsesEachAccountsConversationRef() {
         DispatchRouteStore routes = mock(DispatchRouteStore.class);
         DispatchFrames frames = mock(DispatchFrames.class);
-        when(frames.message(any(), anyInt())).thenReturn(new byte[]{1});
+        when(frames.message(any(), anyInt())).thenReturn(new byte[] {1});
         when(routes.routes(anyCollection(), any())).thenReturn(Map.of());
-        DispatchPublisher publisher = new DispatchPublisher(new DispatchProperties(List.of("localhost:1"), null, 2, 4,
-                Duration.ofSeconds(2), 4), routes, frames);
+        DispatchPublisher publisher = new DispatchPublisher(
+                new DispatchProperties(List.of("localhost:1"), null, 2, 4, Duration.ofSeconds(2), 4), routes, frames);
         try {
-            publisher.message(new MessageResponses.Message("91", "42", "7", "1", null, "hello",
-                    Instant.parse("2026-12-03T10:00:00Z"), "dm", "2", null), "dm", 2L, List.of(1L, 2L),
+            publisher.message(
+                    new MessageResponses.Message(
+                            "91",
+                            "42",
+                            "7",
+                            "1",
+                            null,
+                            "hello",
+                            Instant.parse("2026-12-03T10:00:00Z"),
+                            "dm",
+                            "2",
+                            null),
+                    "dm",
+                    2L,
+                    List.of(1L, 2L),
                     Set.of());
 
-            ArgumentCaptor<MessageResponses.Message> messages =
-                    ArgumentCaptor.forClass(MessageResponses.Message.class);
+            ArgumentCaptor<MessageResponses.Message> messages = ArgumentCaptor.forClass(MessageResponses.Message.class);
             ArgumentCaptor<Integer> deltas = ArgumentCaptor.forClass(Integer.class);
             verify(frames, timeout(2000).times(2)).message(messages.capture(), deltas.capture());
 
             Map<String, Integer> payloads = new HashMap<>();
             for (int i = 0; i < messages.getAllValues().size(); i++) {
-                payloads.put(messages.getAllValues().get(i).conversationRef(), deltas.getAllValues().get(i));
+                payloads.put(
+                        messages.getAllValues().get(i).conversationRef(),
+                        deltas.getAllValues().get(i));
             }
             assertEquals(Map.of("2", 0, "1", 1), payloads);
         } finally {
@@ -137,18 +163,25 @@ class DispatchPublisherTest {
     void 引用摘要只发给能看到被引用消息的账号() {
         DispatchRouteStore routes = mock(DispatchRouteStore.class);
         DispatchFrames frames = mock(DispatchFrames.class);
-        when(frames.message(any(), anyInt())).thenReturn(new byte[]{1});
+        when(frames.message(any(), anyInt())).thenReturn(new byte[] {1});
         when(routes.routes(anyCollection(), any())).thenReturn(Map.of());
-        DispatchPublisher publisher = new DispatchPublisher(new DispatchProperties(List.of("localhost:1"), null, 2, 4,
-                Duration.ofSeconds(2), 4), routes, frames);
+        DispatchPublisher publisher = new DispatchPublisher(
+                new DispatchProperties(List.of("localhost:1"), null, 2, 4, Duration.ofSeconds(2), 4), routes, frames);
         try {
-            MessageResponses.Message message = new MessageResponses.Message("92", "42", "8", "3", null, "回复正文",
-                    Instant.parse("2026-12-03T10:01:00Z"), "room", "77",
+            MessageResponses.Message message = new MessageResponses.Message(
+                    "92",
+                    "42",
+                    "8",
+                    "3",
+                    null,
+                    "回复正文",
+                    Instant.parse("2026-12-03T10:01:00Z"),
+                    "room",
+                    "77",
                     new MessageResponses.Reply("91", "9", "被引用原文"));
             publisher.message(message, "room", 77L, List.of(1L, 2L), Set.of(1L));
 
-            ArgumentCaptor<MessageResponses.Message> messages =
-                    ArgumentCaptor.forClass(MessageResponses.Message.class);
+            ArgumentCaptor<MessageResponses.Message> messages = ArgumentCaptor.forClass(MessageResponses.Message.class);
             verify(frames, timeout(2000).times(2)).message(messages.capture(), anyInt());
             Map<Boolean, MessageResponses.Message> byReply = new LinkedHashMap<>();
             for (MessageResponses.Message captured : messages.getAllValues()) {
@@ -182,24 +215,41 @@ class DispatchPublisherTest {
             String target = "localhost:" + server.getPort();
             DispatchRouteStore routes = mock(DispatchRouteStore.class);
             DispatchFrames frames = mock(DispatchFrames.class);
-            byte[] payload = new byte[]{1};
+            byte[] payload = new byte[] {1};
             when(frames.message(any(), anyInt())).thenReturn(payload);
             Map<Long, List<DispatchRouteStore.Route>> found = new LinkedHashMap<>();
             for (long accountId = 1; accountId <= 65; accountId++) {
-                found.put(accountId, List.of(new DispatchRouteStore.Route(
-                        "connection-" + accountId, accountId, target)));
+                found.put(
+                        accountId, List.of(new DispatchRouteStore.Route("connection-" + accountId, accountId, target)));
             }
             when(routes.routes(anyCollection(), any())).thenReturn(found);
-            publisher = new DispatchPublisher(new DispatchProperties(List.of(target), null, 2, 4,
-                    Duration.ofSeconds(2), 4), routes, frames);
+            publisher = new DispatchPublisher(
+                    new DispatchProperties(List.of(target), null, 2, 4, Duration.ofSeconds(2), 4), routes, frames);
 
-            publisher.message(new MessageResponses.Message("91", "42", "7", "1", null, "hello",
-                    Instant.parse("2026-12-03T10:00:00Z"), "room", "77", null), "room", 77L,
-                    LongStream.rangeClosed(1, 65).boxed().toList(), Set.of());
+            publisher.message(
+                    new MessageResponses.Message(
+                            "91",
+                            "42",
+                            "7",
+                            "1",
+                            null,
+                            "hello",
+                            Instant.parse("2026-12-03T10:00:00Z"),
+                            "room",
+                            "77",
+                            null),
+                    "room",
+                    77L,
+                    LongStream.rangeClosed(1, 65).boxed().toList(),
+                    Set.of());
 
             assertTrue(received.await(5, TimeUnit.SECONDS));
             assertEquals(2, requests.size());
-            assertEquals(65, requests.stream().mapToInt(PushBatchRequest::getRequestsCount).sum());
+            assertEquals(
+                    65,
+                    requests.stream()
+                            .mapToInt(PushBatchRequest::getRequestsCount)
+                            .sum());
             assertTrue(requests.stream().allMatch(request -> request.getRequestsCount() <= 64));
             assertEquals("1", requests.get(0).getRequests(0).getExpectedAccountId());
         } finally {

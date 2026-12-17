@@ -24,6 +24,9 @@ public interface AccountConversationStateMapper extends BaseMapper<AccountConver
                        else latest_read_message_id end
              where account_id = #{accountId} and conversation_id = #{conversationId}
             """)
-    int advanceRead(@Param("accountId") long accountId, @Param("conversationId") long conversationId,
-            @Param("readSeq") long readSeq, @Param("readMessageId") long readMessageId);
+    int advanceRead(
+            @Param("accountId") long accountId,
+            @Param("conversationId") long conversationId,
+            @Param("readSeq") long readSeq,
+            @Param("readMessageId") long readMessageId);
 }

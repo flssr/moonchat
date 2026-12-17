@@ -11,8 +11,8 @@ class MediaEtagsTest {
 
     @Test
     void 内容寻址摘要直接生成强标签() throws Exception {
-        String sha = HexFormat.of().formatHex(
-                MessageDigest.getInstance("SHA-256").digest(new byte[] {1, 2, 3}));
+        String sha =
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(new byte[] {1, 2, 3}));
 
         assertThat(MediaEtags.ofSha256(sha)).isEqualTo("\"" + sha + "\"");
         assertThat(MediaEtags.ofContent(new byte[] {1, 2, 3})).isEqualTo("\"" + sha + "\"");

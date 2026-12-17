@@ -43,29 +43,29 @@ public class AccountController {
 
     /** `PUT` 是全量提交语义：三个字段都必传（契约 §4.3），不是部分更新。 */
     @PutMapping("/me")
-    public AccountResponses.AccountProfileResponse updateProfile(CurrentAccount me,
-            @Valid @RequestBody AccountRequests.UpdateProfileRequest request) {
+    public AccountResponses.AccountProfileResponse updateProfile(
+            CurrentAccount me, @Valid @RequestBody AccountRequests.UpdateProfileRequest request) {
         return accountService.updateProfile(me, request);
     }
 
     /** 头像单独一条路由：资料保存是全量 `PUT`，把头像塞进去会让选头像顺带提交昵称。 */
     @PutMapping("/me/avatar")
-    public AccountResponses.AvatarResponse updateAvatar(CurrentAccount me,
-            @Valid @RequestBody AccountRequests.AvatarRequest request) {
+    public AccountResponses.AvatarResponse updateAvatar(
+            CurrentAccount me, @Valid @RequestBody AccountRequests.AvatarRequest request) {
         return accountService.updateAvatar(me, request);
     }
 
     /** 上传凭证：客户端拿到一次性 PUT 地址后直传私有桶，成功后把 object_key 交给上面的路由。 */
     @PostMapping("/me/avatar/upload-ticket")
-    public AccountResponses.AvatarUploadTicket avatarUploadTicket(CurrentAccount me,
-            @Valid @RequestBody AccountRequests.AvatarUploadRequest request) {
+    public AccountResponses.AvatarUploadTicket avatarUploadTicket(
+            CurrentAccount me, @Valid @RequestBody AccountRequests.AvatarUploadRequest request) {
         return accountService.avatarUploadTicket(me, request);
     }
 
     /** 头像读取：登录账号都能看资料页，因此这里只校验调用方已认证，不额外判好友。 */
     @GetMapping("/{accountId}/avatar")
-    public ResponseEntity<byte[]> avatar(CurrentAccount me, @PathVariable("accountId") long accountId,
-            HttpServletRequest request) {
+    public ResponseEntity<byte[]> avatar(
+            CurrentAccount me, @PathVariable("accountId") long accountId, HttpServletRequest request) {
         AccountService.AvatarImage image =
                 accountService.avatarImage(accountId, request.getHeader(HttpHeaders.IF_NONE_MATCH));
         String version = request.getParameter("v");
@@ -92,14 +92,12 @@ public class AccountController {
     /** 硬删真人账号及其名下 agent 与 PG 关联数据。 */
     @DeleteMapping("/me")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteMe(CurrentAccount me,
-            @Valid @RequestBody AccountRequests.DeleteAccountRequest request) {
+    public void deleteMe(CurrentAccount me, @Valid @RequestBody AccountRequests.DeleteAccountRequest request) {
         accountService.deleteMe(me, request);
     }
 
     @GetMapping("/{accountId}")
-    public AccountResponses.ProfileResponse profile(CurrentAccount me,
-            @PathVariable("accountId") long accountId) {
+    public AccountResponses.ProfileResponse profile(CurrentAccount me, @PathVariable("accountId") long accountId) {
         return accountService.profile(me, accountId);
     }
 }

@@ -292,7 +292,10 @@ void main() {
 
   test('上传头像：本地压缩为 WebP + SHA-256 凭证 → 直传 → 落库，同图二次上传命中去重跳过 PUT', () async {
     final Uint8List rawPng = _samplePng();
-    final PreparedImage expected = prepareAvatar(rawPng, contentType: 'image/png');
+    final PreparedImage expected = prepareAvatar(
+      rawPng,
+      contentType: 'image/png',
+    );
     final String key = 'avatars/1/${expected.sha256}.webp';
     final _MemoryStore store = _MemoryStore();
     final List<String> requests = <String>[];

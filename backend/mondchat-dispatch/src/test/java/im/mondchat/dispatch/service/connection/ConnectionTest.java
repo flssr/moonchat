@@ -41,7 +41,7 @@ class ConnectionTest {
 
         fixture.authenticate();
         assertEquals(Connection.Lifecycle.REGISTERING, fixture.connection.lifecycle());
-        CompletableFuture<Boolean> earlyPush = fixture.connection.push("42", new byte[]{1});
+        CompletableFuture<Boolean> earlyPush = fixture.connection.push("42", new byte[] {1});
         fixture.executor.runAll();
         assertFalse(earlyPush.get(1, TimeUnit.SECONDS));
         assertTrue(fixture.transport.serverFrames.isEmpty());
@@ -77,12 +77,12 @@ class ConnectionTest {
         Fixture fixture = new Fixture();
         fixture.finishReady();
 
-        CompletableFuture<Boolean> wrongAccount = fixture.connection.push("43", new byte[]{1, 2, 3});
+        CompletableFuture<Boolean> wrongAccount = fixture.connection.push("43", new byte[] {1, 2, 3});
         fixture.executor.runAll();
         assertFalse(wrongAccount.get(1, TimeUnit.SECONDS));
         assertTrue(fixture.transport.serverFrames.isEmpty());
 
-        byte[] opaque = new byte[]{0, (byte) 0xff, 7, 8};
+        byte[] opaque = new byte[] {0, (byte) 0xff, 7, 8};
         CompletableFuture<Boolean> accepted = fixture.connection.push("42", opaque);
         fixture.executor.runAll();
         assertTrue(accepted.get(1, TimeUnit.SECONDS));
@@ -97,21 +97,21 @@ class ConnectionTest {
         Fixture fixture = new Fixture();
         fixture.finishReady();
 
-        byte[] opaque = new byte[]{9, 8, 7};
+        byte[] opaque = new byte[] {9, 8, 7};
         CompletableFuture<Boolean> accepted = fixture.connection.pushEphemeral("42", opaque);
         fixture.executor.runAll();
         assertTrue(accepted.get(1, TimeUnit.SECONDS));
         assertArrayEquals(opaque, fixture.transport.serverFrames.get(0));
 
         fixture.transport.writable = false;
-        CompletableFuture<Boolean> dropped = fixture.connection.pushEphemeral("42", new byte[]{1});
+        CompletableFuture<Boolean> dropped = fixture.connection.pushEphemeral("42", new byte[] {1});
         fixture.executor.runAll();
         assertFalse(dropped.get(1, TimeUnit.SECONDS));
         assertEquals(Connection.Lifecycle.READY, fixture.connection.lifecycle());
 
         fixture.transport.writeResult = CompletableFuture.completedFuture(false);
         fixture.transport.writable = true;
-        CompletableFuture<Boolean> failed = fixture.connection.pushEphemeral("42", new byte[]{2});
+        CompletableFuture<Boolean> failed = fixture.connection.pushEphemeral("42", new byte[] {2});
         fixture.executor.runAll();
         assertFalse(failed.get(1, TimeUnit.SECONDS));
         assertEquals(Connection.Lifecycle.READY, fixture.connection.lifecycle());
@@ -145,7 +145,7 @@ class ConnectionTest {
         fixture.finishReady();
         fixture.transport.writeResult = new CompletableFuture<>();
 
-        CompletableFuture<Boolean> write = fixture.connection.push("42", new byte[]{1});
+        CompletableFuture<Boolean> write = fixture.connection.push("42", new byte[] {1});
         fixture.executor.runAll();
         fixture.transport.writeResult.complete(false);
         fixture.executor.runAll();
@@ -157,12 +157,13 @@ class ConnectionTest {
 
     @Test
     void pendingBytesAboveLimitCloseConnection() throws Exception {
-        Fixture fixture = new Fixture(DispatchTestSupport.validToken(),
+        Fixture fixture = new Fixture(
+                DispatchTestSupport.validToken(),
                 DispatchTestSupport.connectionPolicy(Duration.ofMillis(100), Duration.ofMillis(300), 64));
         fixture.finishReady();
         fixture.transport.pendingWriteBytes = 65;
 
-        CompletableFuture<Boolean> write = fixture.connection.push("42", new byte[]{1});
+        CompletableFuture<Boolean> write = fixture.connection.push("42", new byte[] {1});
         fixture.executor.runAll();
         assertTrue(write.get(1, TimeUnit.SECONDS));
         assertEquals(Connection.Lifecycle.CLOSED, fixture.connection.lifecycle());
@@ -225,8 +226,7 @@ class ConnectionTest {
     @Test
     void eventLoopRejectionCannotPublishReady() {
         Fixture fixture = new Fixture();
-        when(fixture.routes.register(any(), anyInt(), any()))
-                .thenReturn(CompletableFuture.completedFuture(true));
+        when(fixture.routes.register(any(), anyInt(), any())).thenReturn(CompletableFuture.completedFuture(true));
         fixture.executor.reject = true;
 
         fixture.connection.authenticate(DispatchTestSupport.validToken());
@@ -239,10 +239,13 @@ class ConnectionTest {
 
     @Test
     void jwtExpiryAfterReadyClosesConnection() throws Exception {
-        String shortLived = DispatchTestSupport.token("42", DispatchTestSupport.ISSUER,
-                DispatchTestSupport.AUDIENCE, Instant.now().plusSeconds(1));
-        Fixture fixture = new Fixture(shortLived,
-                DispatchTestSupport.connectionPolicy(Duration.ofSeconds(3), Duration.ofSeconds(10), 1024));
+        String shortLived = DispatchTestSupport.token(
+                "42",
+                DispatchTestSupport.ISSUER,
+                DispatchTestSupport.AUDIENCE,
+                Instant.now().plusSeconds(1));
+        Fixture fixture = new Fixture(
+                shortLived, DispatchTestSupport.connectionPolicy(Duration.ofSeconds(3), Duration.ofSeconds(10), 1024));
         when(fixture.routes.renew(any(), anyString(), anyInt(), any()))
                 .thenReturn(CompletableFuture.completedFuture(true));
         fixture.finishReady();
@@ -258,7 +261,8 @@ class ConnectionTest {
 
     @Test
     void idleConnectionClosesAfterThreeHeartbeats() throws Exception {
-        Fixture fixture = new Fixture(DispatchTestSupport.validToken(),
+        Fixture fixture = new Fixture(
+                DispatchTestSupport.validToken(),
                 DispatchTestSupport.connectionPolicy(Duration.ofMillis(500), Duration.ofSeconds(10), 1024));
         fixture.finishReady();
 
@@ -272,7 +276,8 @@ class ConnectionTest {
 
     @Test
     void inboundFrameResetsIdleDeadline() throws Exception {
-        Fixture fixture = new Fixture(DispatchTestSupport.validToken(),
+        Fixture fixture = new Fixture(
+                DispatchTestSupport.validToken(),
                 DispatchTestSupport.connectionPolicy(Duration.ofMillis(500), Duration.ofSeconds(10), 1024));
         fixture.finishReady();
 
@@ -310,10 +315,16 @@ class ConnectionTest {
             when(routes.register(any(), anyInt(), any())).thenReturn(registration);
             when(routes.renew(any(), any(), anyInt(), any())).thenReturn(CompletableFuture.completedFuture(true));
             when(routes.cleanup(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(true));
-            connection = new Connection(UUID.randomUUID(), policy,
-                    new JwtAuthenticator(DispatchTestSupport.SECRET, DispatchTestSupport.ISSUER,
-                            DispatchTestSupport.AUDIENCE),
-                    routes, () -> false, transport, executor, connection -> {
+            connection = new Connection(
+                    UUID.randomUUID(),
+                    policy,
+                    new JwtAuthenticator(
+                            DispatchTestSupport.SECRET, DispatchTestSupport.ISSUER, DispatchTestSupport.AUDIENCE),
+                    routes,
+                    () -> false,
+                    transport,
+                    executor,
+                    connection -> {
                         removed.set(connection);
                         removedCount.incrementAndGet();
                     });

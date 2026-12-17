@@ -1,4 +1,4 @@
-import type { DictKey } from '../locale/index.js';
+import type { DictKey } from "../locale/index.js";
 
 /** Mirrors the persona card limits enforced by the companion package. */
 export const PERSONA_LIMITS = {
@@ -10,7 +10,7 @@ export const PERSONA_LIMITS = {
   body: 20_000,
 } as const;
 
-export type PersonaField = 'id' | 'name' | 'description' | 'tags' | 'body';
+export type PersonaField = "id" | "name" | "description" | "tags" | "body";
 
 export interface PersonaContent {
   name: string;
@@ -49,20 +49,20 @@ function unquote(value: string): string {
 }
 
 export function parsePersonaTags(raw: string): string[] {
-  return String(raw ?? '')
-    .replace(/^\[|\]$/g, '')
+  return String(raw ?? "")
+    .replace(/^\[|\]$/g, "")
     .split(/[,，]/)
     .map((tag) => tag.trim())
     .filter(Boolean);
 }
 
 export function parsePersonaContent(raw: string): PersonaContent {
-  let text = String(raw ?? '').replace(/^\uFEFF/, '');
+  let text = String(raw ?? "").replace(/^\uFEFF/, "");
   const parsed: PersonaContent = {
-    name: '',
-    description: '',
+    name: "",
+    description: "",
     tags: [],
-    body: '',
+    body: "",
     extraLines: [],
   };
   const header = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
@@ -75,11 +75,11 @@ export function parsePersonaContent(raw: string): PersonaContent {
       }
       const key = match[1];
       const value = match[2];
-      if (key === 'name') {
+      if (key === "name") {
         parsed.name = unquote(value);
-      } else if (key === 'description') {
+      } else if (key === "description") {
         parsed.description = unquote(value);
-      } else if (key === 'tags') {
+      } else if (key === "tags") {
         parsed.tags = parsePersonaTags(value);
       } else {
         parsed.extraLines.push(line);
@@ -92,8 +92,8 @@ export function parsePersonaContent(raw: string): PersonaContent {
 }
 
 function oneLine(value: string): string {
-  return String(value ?? '')
-    .replace(/[\r\n]+/g, ' ')
+  return String(value ?? "")
+    .replace(/[\r\n]+/g, " ")
     .trim();
 }
 
@@ -105,25 +105,33 @@ export function serializePersonaContent(input: {
   extraLines?: readonly string[];
 }): string {
   const tags = (
-    Array.isArray(input.tags) ? input.tags : parsePersonaTags(String(input.tags))
+    Array.isArray(input.tags)
+      ? input.tags
+      : parsePersonaTags(String(input.tags))
   )
-    .map((tag) => oneLine(tag).replace(/[,[\]]/g, '').trim())
+    .map((tag) =>
+      oneLine(tag)
+        .replace(/[,[\]]/g, "")
+        .trim(),
+    )
     .filter(Boolean);
   const lines = [
-    '---',
+    "---",
     `name: ${oneLine(input.name)}`,
     `description: ${oneLine(input.description)}`,
-    `tags: [${tags.join(', ')}]`,
+    `tags: [${tags.join(", ")}]`,
     ...(input.extraLines ?? []),
-    '---',
-    '',
-    String(input.body ?? '').trim(),
-    '',
+    "---",
+    "",
+    String(input.body ?? "").trim(),
+    "",
   ];
-  return lines.join('\n');
+  return lines.join("\n");
 }
 
-export function validatePersonaDraft(input: PersonaValidationInput): PersonaValidationIssue[] {
+export function validatePersonaDraft(
+  input: PersonaValidationInput,
+): PersonaValidationIssue[] {
   const issues: PersonaValidationIssue[] = [];
   const id = input.id.trim();
   const name = input.name.trim();
@@ -131,49 +139,56 @@ export function validatePersonaDraft(input: PersonaValidationInput): PersonaVali
   const body = input.body.trim();
 
   if (!id) {
-    issues.push({ field: 'id', key: 'personaRequired' });
-  } else if (input.creating && (!/^[A-Za-z0-9_-]+$/.test(id) || id.length > PERSONA_LIMITS.id)) {
-    issues.push({ field: 'id', key: 'personaErrId', values: { max: PERSONA_LIMITS.id } });
+    issues.push({ field: "id", key: "personaRequired" });
+  } else if (
+    input.creating &&
+    (!/^[A-Za-z0-9_-]+$/.test(id) || id.length > PERSONA_LIMITS.id)
+  ) {
+    issues.push({
+      field: "id",
+      key: "personaErrId",
+      values: { max: PERSONA_LIMITS.id },
+    });
   }
 
   if (!name) {
-    issues.push({ field: 'name', key: 'personaRequired' });
+    issues.push({ field: "name", key: "personaRequired" });
   } else if (name.length > PERSONA_LIMITS.name) {
     issues.push({
-      field: 'name',
-      key: 'personaErrNameMax',
+      field: "name",
+      key: "personaErrNameMax",
       values: { max: PERSONA_LIMITS.name },
     });
   }
 
   if (description.length > PERSONA_LIMITS.description) {
     issues.push({
-      field: 'description',
-      key: 'personaErrDescriptionMax',
+      field: "description",
+      key: "personaErrDescriptionMax",
       values: { max: PERSONA_LIMITS.description },
     });
   }
 
   if (input.tags.length > PERSONA_LIMITS.tags) {
     issues.push({
-      field: 'tags',
-      key: 'personaErrTagsCount',
+      field: "tags",
+      key: "personaErrTagsCount",
       values: { count: PERSONA_LIMITS.tags },
     });
   } else if (input.tags.some((tag) => tag.length > PERSONA_LIMITS.tag)) {
     issues.push({
-      field: 'tags',
-      key: 'personaErrTagMax',
+      field: "tags",
+      key: "personaErrTagMax",
       values: { max: PERSONA_LIMITS.tag },
     });
   }
 
   if (!body) {
-    issues.push({ field: 'body', key: 'personaRequired' });
+    issues.push({ field: "body", key: "personaRequired" });
   } else if (body.length > PERSONA_LIMITS.body) {
     issues.push({
-      field: 'body',
-      key: 'personaErrBodyMax',
+      field: "body",
+      key: "personaErrBodyMax",
       values: { max: PERSONA_LIMITS.body },
     });
   }

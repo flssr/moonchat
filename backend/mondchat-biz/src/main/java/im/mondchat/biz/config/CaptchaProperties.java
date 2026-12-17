@@ -9,8 +9,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 密钥字段不输出到 `toString()`，避免误进日志。
  */
 @ConfigurationProperties("mondchat.captcha")
-public record CaptchaProperties(String prefix, String ekey, String sceneId, String akId, String akSecret,
-        String region, String endpoint) {
+public record CaptchaProperties(
+        String prefix, String ekey, String sceneId, String akId, String akSecret, String region, String endpoint) {
 
     public CaptchaProperties {
         prefix = trimToEmpty(prefix);
@@ -29,8 +29,8 @@ public record CaptchaProperties(String prefix, String ekey, String sceneId, Stri
 
     @Override
     public String toString() {
-        return "CaptchaProperties[prefix=" + prefix + ", sceneId=" + sceneId + ", region=" + region
-                + ", endpoint=" + endpoint + ", configured=" + configured() + "]";
+        return "CaptchaProperties[prefix=" + prefix + ", sceneId=" + sceneId + ", region=" + region + ", endpoint="
+                + endpoint + ", configured=" + configured() + "]";
     }
 
     private static String normalizeEndpoint(String value) {

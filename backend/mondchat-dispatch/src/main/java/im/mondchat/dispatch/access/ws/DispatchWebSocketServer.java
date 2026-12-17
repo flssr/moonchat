@@ -38,9 +38,16 @@ public final class DispatchWebSocketServer {
     private volatile LoopResources loopResources;
     private volatile DisposableServer server;
 
-    public DispatchWebSocketServer(String host, int port, int maxFrameBytes, int writeBufferLowBytes,
-            int writeBufferHighBytes, Duration shutdownTimeout, ConnectionFactory connectionFactory,
-            ConnectionRegistry registry, LocalTypingRelay typingRelay) {
+    public DispatchWebSocketServer(
+            String host,
+            int port,
+            int maxFrameBytes,
+            int writeBufferLowBytes,
+            int writeBufferHighBytes,
+            Duration shutdownTimeout,
+            ConnectionFactory connectionFactory,
+            ConnectionRegistry registry,
+            LocalTypingRelay typingRelay) {
         this.host = host;
         this.port = port;
         this.maxFrameBytes = maxFrameBytes;
@@ -63,7 +70,8 @@ public final class DispatchWebSocketServer {
         server = HttpServer.create()
                 .host(host)
                 .port(port)
-                .option(ChannelOption.WRITE_BUFFER_WATER_MARK,
+                .option(
+                        ChannelOption.WRITE_BUFFER_WATER_MARK,
                         new WriteBufferWaterMark(writeBufferLowBytes, writeBufferHighBytes))
                 .runOn(loopResources)
                 .handle((request, response) -> {
@@ -76,24 +84,27 @@ public final class DispatchWebSocketServer {
                     }
                     AtomicReference<Connection> connectionRef = new AtomicReference<>();
                     return response.withConnection(nettyConnection -> {
-                                WebSocketConnectionTransport transport = new WebSocketConnectionTransport(
-                                        nettyConnection.channel(), codec);
+                                WebSocketConnectionTransport transport =
+                                        new WebSocketConnectionTransport(nettyConnection.channel(), codec);
                                 NettyConnectionExecutor executor = new NettyConnectionExecutor(
                                         nettyConnection.channel().eventLoop());
                                 connectionRef.set(connectionFactory.create(transport, executor));
                             })
-                            .sendWebsocket((inbound, outbound) -> {
-                                Connection connection = connectionRef.get();
-                                if (connection == null) {
-                                    return Mono.error(new IllegalStateException("WebSocket channel unavailable"));
-                                }
-                                registry.add(connection);
-                                return inbound.receiveFrames()
-                                        .doOnNext(frame -> onFrame(connection, frame))
-                                        .doOnError(ignored -> connection.close())
-                                        .doFinally(signal -> connection.close())
-                                        .thenMany(Mono.never());
-                            }, websocketSpec);
+                            .sendWebsocket(
+                                    (inbound, outbound) -> {
+                                        Connection connection = connectionRef.get();
+                                        if (connection == null) {
+                                            return Mono.error(
+                                                    new IllegalStateException("WebSocket channel unavailable"));
+                                        }
+                                        registry.add(connection);
+                                        return inbound.receiveFrames()
+                                                .doOnNext(frame -> onFrame(connection, frame))
+                                                .doOnError(ignored -> connection.close())
+                                                .doFinally(signal -> connection.close())
+                                                .thenMany(Mono.never());
+                                    },
+                                    websocketSpec);
                 })
                 .bindNow();
     }
@@ -108,8 +119,7 @@ public final class DispatchWebSocketServer {
             LoopResources currentLoops = loopResources;
             loopResources = null;
             if (currentLoops != null) {
-                currentLoops.disposeLater(shutdownTimeout, shutdownTimeout)
-                        .block(shutdownTimeout.plusSeconds(1));
+                currentLoops.disposeLater(shutdownTimeout, shutdownTimeout).block(shutdownTimeout.plusSeconds(1));
             }
         } catch (RuntimeException ignored) {
             // Shutdown must still reach gRPC, the Redis executor and the Redis client.
@@ -130,7 +140,8 @@ public final class DispatchWebSocketServer {
         }
         connection.onInboundFrame();
         switch (clientFrame.getPayloadCase()) {
-            case AUTHENTICATE -> connection.authenticate(clientFrame.getAuthenticate().getJwt());
+            case AUTHENTICATE ->
+                connection.authenticate(clientFrame.getAuthenticate().getJwt());
             case HEARTBEAT -> connection.heartbeat();
             case TYPING -> onTyping(connection, clientFrame.getTyping());
             default -> connection.close();
@@ -158,8 +169,7 @@ public final class DispatchWebSocketServer {
     }
 
     private static boolean validPeer(String senderId, String peerId) {
-        if (senderId == null || peerId == null || peerId.isEmpty() || peerId.length() > 19
-                || senderId.equals(peerId)) {
+        if (senderId == null || peerId == null || peerId.isEmpty() || peerId.length() > 19 || senderId.equals(peerId)) {
             return false;
         }
         for (int i = 0; i < peerId.length(); i++) {

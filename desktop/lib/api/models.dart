@@ -94,13 +94,13 @@ class Account {
   });
 
   factory Account.fromJson(Map<String, dynamic> j) => Account(
-        accountId: _int(j['account_id']),
-        type: _str(j['type']),
-        displayName: _str(j['display_name']),
-        avatar: _strOrNull(j['avatar']),
-        gender: _strOrNull(j['gender']),
-        birthday: _dateOnly(j['birthday']),
-      );
+    accountId: _int(j['account_id']),
+    type: _str(j['type']),
+    displayName: _str(j['display_name']),
+    avatar: _strOrNull(j['avatar']),
+    gender: _strOrNull(j['gender']),
+    birthday: _dateOnly(j['birthday']),
+  );
 
   final int accountId;
   final String type;
@@ -129,13 +129,12 @@ class MyProfile {
   });
 
   factory MyProfile.fromJson(Map<String, dynamic> j) => MyProfile(
-        accountId: j.containsKey('account_id') ? _int(j['account_id']) : 0,
-        displayName:
-            j['display_name'] is String ? j['display_name'] as String : '',
-        gender: j['gender'] is String ? j['gender'] as String : null,
-        birthday: _dateOnly(j['birthday']),
-        avatar: j['avatar'] is String ? j['avatar'] as String : null,
-      );
+    accountId: j.containsKey('account_id') ? _int(j['account_id']) : 0,
+    displayName: j['display_name'] is String ? j['display_name'] as String : '',
+    gender: j['gender'] is String ? j['gender'] as String : null,
+    birthday: _dateOnly(j['birthday']),
+    avatar: j['avatar'] is String ? j['avatar'] as String : null,
+  );
 
   final int accountId;
   final String displayName;
@@ -153,10 +152,10 @@ class LoginResult {
   });
 
   factory LoginResult.fromJson(Map<String, dynamic> j) => LoginResult(
-        token: _str(j['token']),
-        expiresAt: _date(j['expires_at']),
-        account: Account.fromJson(j['account'] as Map<String, dynamic>),
-      );
+    token: _str(j['token']),
+    expiresAt: _date(j['expires_at']),
+    account: Account.fromJson(j['account'] as Map<String, dynamic>),
+  );
 
   final String token;
   final DateTime? expiresAt;
@@ -217,16 +216,16 @@ class MessageReply {
   });
 
   factory MessageReply.fromJson(Map<String, dynamic> j) => MessageReply(
-        messageId: _str(j['message_id']),
-        senderId: _int(j['sender_id']),
-        text: _str(j['text']),
-      );
+    messageId: _str(j['message_id']),
+    senderId: _int(j['sender_id']),
+    text: _str(j['text']),
+  );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'message_id': messageId,
-        'sender_id': senderId,
-        'text': text,
-      };
+    'message_id': messageId,
+    'sender_id': senderId,
+    'text': text,
+  };
 
   final String messageId;
   final int senderId;
@@ -349,10 +348,10 @@ class CreatedAgent {
   });
 
   factory CreatedAgent.fromJson(Map<String, dynamic> j) => CreatedAgent(
-        accountId: _int(j['account_id']),
-        displayName: _str(j['display_name']),
-        accountKey: _str(j['account_key']),
-      );
+    accountId: _int(j['account_id']),
+    displayName: _str(j['display_name']),
+    accountKey: _str(j['account_key']),
+  );
 
   final int accountId;
   final String displayName;
@@ -369,11 +368,11 @@ class Profile {
   });
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
-        accountId: _int(j['account_id']),
-        displayName: _str(j['display_name']),
-        isFriend: _bool(j['is_friend']),
-        avatar: _strOrNull(j['avatar']),
-      );
+    accountId: _int(j['account_id']),
+    displayName: _str(j['display_name']),
+    isFriend: _bool(j['is_friend']),
+    avatar: _strOrNull(j['avatar']),
+  );
 
   final int accountId;
   final String displayName;
@@ -393,14 +392,14 @@ class Friendship {
   });
 
   factory Friendship.fromJson(Map<String, dynamic> j) => Friendship(
-        peerAccountId: _int(j['peer_account_id']),
-        displayName: _str(j['display_name']),
-        status: _str(j['status']),
-        incoming: _bool(j['incoming']),
-        requestedAt: _date(j['requested_at']),
-        avatar: _strOrNull(j['avatar']),
-        online: _bool(j['online']),
-      );
+    peerAccountId: _int(j['peer_account_id']),
+    displayName: _str(j['display_name']),
+    status: _str(j['status']),
+    incoming: _bool(j['incoming']),
+    requestedAt: _date(j['requested_at']),
+    avatar: _strOrNull(j['avatar']),
+    online: _bool(j['online']),
+  );
 
   final int peerAccountId;
   final String displayName;
@@ -422,11 +421,11 @@ class Room {
   /// 列表返回带 `joined_at`；`POST /api/rooms` 的返回只有 `created_at`（自己刚建的群，
   /// 加入时间就是创建时间），缺哪个用另一个顶上，而不是留空。
   factory Room.fromJson(Map<String, dynamic> j) => Room(
-        roomId: _int(j['room_id']),
-        name: _str(j['name']),
-        ownerAccountId: _int(j['owner_account_id']),
-        joinedAt: _date(j['joined_at'] ?? j['created_at']),
-      );
+    roomId: _int(j['room_id']),
+    name: _str(j['name']),
+    ownerAccountId: _int(j['owner_account_id']),
+    joinedAt: _date(j['joined_at'] ?? j['created_at']),
+  );
 
   final int roomId;
   final String name;
@@ -445,13 +444,13 @@ class RoomDetail {
   });
 
   factory RoomDetail.fromJson(Map<String, dynamic> j) => RoomDetail(
-        name: _str(j['name']),
-        ownerAccountId: _int(j['owner_account_id']),
-        memberCount: _intOrNull(j['member_count']) ?? 0,
-        memberLimit: _intOrNull(j['member_limit']) ?? 0,
-        createdAt: _date(j['created_at']),
-        description: _strOrNull(j['description']),
-      );
+    name: _str(j['name']),
+    ownerAccountId: _int(j['owner_account_id']),
+    memberCount: _intOrNull(j['member_count']) ?? 0,
+    memberLimit: _intOrNull(j['member_limit']) ?? 0,
+    createdAt: _date(j['created_at']),
+    description: _strOrNull(j['description']),
+  );
 
   final String name;
   final int ownerAccountId;
@@ -477,13 +476,13 @@ class RoomSearchResult {
   });
 
   factory RoomSearchResult.fromJson(Map<String, dynamic> j) => RoomSearchResult(
-        roomId: _int(j['room_id']),
-        name: _str(j['name']),
-        ownerAccountId: _int(j['owner_account_id']),
-        memberCount: _intOrNull(j['member_count']) ?? 0,
-        isMember: _bool(j['is_member']),
-        description: _strOrNull(j['description']),
-      );
+    roomId: _int(j['room_id']),
+    name: _str(j['name']),
+    ownerAccountId: _int(j['owner_account_id']),
+    memberCount: _intOrNull(j['member_count']) ?? 0,
+    isMember: _bool(j['is_member']),
+    description: _strOrNull(j['description']),
+  );
 
   final int roomId;
   final String name;
@@ -503,12 +502,12 @@ class RoomMember {
   });
 
   factory RoomMember.fromJson(Map<String, dynamic> j) => RoomMember(
-        accountId: _int(j['account_id']),
-        displayName: _str(j['display_name']),
-        isFriend: _bool(j['is_friend']),
-        joinedAt: _date(j['joined_at']),
-        avatar: _strOrNull(j['avatar']),
-      );
+    accountId: _int(j['account_id']),
+    displayName: _str(j['display_name']),
+    isFriend: _bool(j['is_friend']),
+    joinedAt: _date(j['joined_at']),
+    avatar: _strOrNull(j['avatar']),
+  );
 
   final int accountId;
   final String displayName;
@@ -541,10 +540,10 @@ class BlocklistItem {
   });
 
   factory BlocklistItem.fromJson(Map<String, dynamic> j) => BlocklistItem(
-        accountId: _int(j['account_id']),
-        displayName: _str(j['display_name']),
-        createdAt: _date(j['created_at']),
-      );
+    accountId: _int(j['account_id']),
+    displayName: _str(j['display_name']),
+    createdAt: _date(j['created_at']),
+  );
 
   final int accountId;
   final String displayName;
@@ -581,12 +580,12 @@ class UploadTicket {
   });
 
   factory UploadTicket.fromJson(Map<String, dynamic> j) => UploadTicket(
-        uploadUrl: _strOrNull(j['upload_url']),
-        objectKey: _str(j['object_key']),
-        expiresAt: _date(j['expires_at']),
-        stickerId: _strOrNull(j['sticker_id']),
-        alreadyExists: _bool(j['already_exists']),
-      );
+    uploadUrl: _strOrNull(j['upload_url']),
+    objectKey: _str(j['object_key']),
+    expiresAt: _date(j['expires_at']),
+    stickerId: _strOrNull(j['sticker_id']),
+    alreadyExists: _bool(j['already_exists']),
+  );
 
   final String? uploadUrl;
   final String objectKey;
@@ -608,18 +607,18 @@ class Sticker {
   });
 
   factory Sticker.fromJson(Map<String, dynamic> j) => Sticker(
-        stickerId: _str(j['sticker_id']),
-        contentType: _str(j['content_type']),
-        sizeBytes: _intOrNull(j['size_bytes']) ?? 0,
-        createdAt: _date(j['created_at']),
-      );
+    stickerId: _str(j['sticker_id']),
+    contentType: _str(j['content_type']),
+    sizeBytes: _intOrNull(j['size_bytes']) ?? 0,
+    createdAt: _date(j['created_at']),
+  );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'sticker_id': stickerId,
-        'content_type': contentType,
-        'size_bytes': sizeBytes,
-        'created_at': createdAt?.toUtc().toIso8601String(),
-      };
+    'sticker_id': stickerId,
+    'content_type': contentType,
+    'size_bytes': sizeBytes,
+    'created_at': createdAt?.toUtc().toIso8601String(),
+  };
 
   final String stickerId;
   final String contentType;
@@ -636,22 +635,21 @@ class StickerPack {
   });
 
   factory StickerPack.fromJson(Map<String, dynamic> j) => StickerPack(
-        packId: _int(j['pack_id']),
-        name: _str(j['name']),
-        createdAt: _date(j['created_at']),
-        stickers: ((j['stickers'] as List<dynamic>?) ?? const <dynamic>[])
-            .cast<Map<String, dynamic>>()
-            .map(Sticker.fromJson)
-            .toList(growable: false),
-      );
+    packId: _int(j['pack_id']),
+    name: _str(j['name']),
+    createdAt: _date(j['created_at']),
+    stickers: ((j['stickers'] as List<dynamic>?) ?? const <dynamic>[])
+        .cast<Map<String, dynamic>>()
+        .map(Sticker.fromJson)
+        .toList(growable: false),
+  );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'pack_id': packId,
-        'name': name,
-        'created_at': createdAt?.toUtc().toIso8601String(),
-        'stickers':
-            stickers.map((Sticker s) => s.toJson()).toList(growable: false),
-      };
+    'pack_id': packId,
+    'name': name,
+    'created_at': createdAt?.toUtc().toIso8601String(),
+    'stickers': stickers.map((Sticker s) => s.toJson()).toList(growable: false),
+  };
 
   final int packId;
   final String name;
@@ -661,11 +659,7 @@ class StickerPack {
 
 /// 带 ETag 版本信息的表情包列表响应；命中 `304 Not Modified` 时 `packs` 为 null。
 class StickerPacksResult {
-  const StickerPacksResult({
-    required this.notModified,
-    this.packs,
-    this.etag,
-  });
+  const StickerPacksResult({required this.notModified, this.packs, this.etag});
 
   final bool notModified;
   final List<StickerPack>? packs;

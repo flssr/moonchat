@@ -25,11 +25,12 @@ import org.springframework.test.context.TestPropertySource;
 
 /** 注册发码与双闸全链路集成测试：真实 PG + Redis，人机验证与邮件发送替换为内存桩，不依赖外网。 */
 @Import(EmailCodeApiTest.StubVerificationConfig.class)
-@TestPropertySource(properties = {
-        "mondchat.limit.email-code-cooldown-seconds=60",
-        "mondchat.limit.email-code-per-hour-per-email=3",
-        "mondchat.limit.email-code-per-hour-per-ip=4"
-})
+@TestPropertySource(
+        properties = {
+            "mondchat.limit.email-code-cooldown-seconds=60",
+            "mondchat.limit.email-code-per-hour-per-email=3",
+            "mondchat.limit.email-code-per-hour-per-ip=4"
+        })
 class EmailCodeApiTest extends ApiTestSupport {
 
     @Autowired
@@ -276,11 +277,14 @@ class EmailCodeApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.field").value("captcha_verify_param"));
     }
 
-    record SentMail(String email, String code, int ttlMinutes) {
-    }
+    record SentMail(String email, String code, int ttlMinutes) {}
 
     static class StubCaptchaVerifier implements CaptchaVerifier {
-        enum Mode { PASS, FAIL, UNAVAILABLE }
+        enum Mode {
+            PASS,
+            FAIL,
+            UNAVAILABLE
+        }
 
         volatile Mode mode = Mode.PASS;
         final AtomicInteger verifyCalls = new AtomicInteger();

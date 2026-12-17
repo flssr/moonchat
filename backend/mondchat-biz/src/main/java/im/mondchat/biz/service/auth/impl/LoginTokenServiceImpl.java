@@ -75,10 +75,14 @@ public class LoginTokenServiceImpl implements LoginTokenService {
             JWTClaimsSet claims = jwt.getJWTClaimsSet();
             Date expiration = claims.getExpirationTime();
             boolean fresh = expiration != null && expiration.toInstant().isAfter(Instant.now());
-            boolean expectedAlgorithm = JWSAlgorithm.HS256.equals(jwt.getHeader().getAlgorithm());
-            if (!expectedAlgorithm || !fresh || !jwt.verify(verifier)
+            boolean expectedAlgorithm =
+                    JWSAlgorithm.HS256.equals(jwt.getHeader().getAlgorithm());
+            if (!expectedAlgorithm
+                    || !fresh
+                    || !jwt.verify(verifier)
                     || !issuer.equals(claims.getIssuer())
-                    || claims.getAudience() == null || !claims.getAudience().contains(audience)) {
+                    || claims.getAudience() == null
+                    || !claims.getAudience().contains(audience)) {
                 throw ApiException.unauthenticated();
             }
             String source = claims.getStringClaim("source");

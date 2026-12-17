@@ -24,10 +24,10 @@ class StickerCacheSnapshot {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'etag': etag,
-        'packs': packs.map((StickerPack p) => p.toJson()).toList(growable: false),
-        'recent_ids': recentIds,
-      };
+    'etag': etag,
+    'packs': packs.map((StickerPack p) => p.toJson()).toList(growable: false),
+    'recent_ids': recentIds,
+  };
 
   final List<StickerPack> packs;
   final String? etag;

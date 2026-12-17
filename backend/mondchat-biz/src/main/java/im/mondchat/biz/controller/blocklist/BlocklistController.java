@@ -26,7 +26,8 @@ public class BlocklistController {
     private final BlocklistService blocklistService;
 
     @GetMapping
-    public BlocklistResponses.ListResponse list(CurrentAccount me,
+    public BlocklistResponses.ListResponse list(
+            CurrentAccount me,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "50") int size) {
         return blocklistService.list(me, page, size);
@@ -34,8 +35,8 @@ public class BlocklistController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public BlocklistResponses.Item block(CurrentAccount me,
-            @Valid @RequestBody BlocklistRequests.CreateRequest request) {
+    public BlocklistResponses.Item block(
+            CurrentAccount me, @Valid @RequestBody BlocklistRequests.CreateRequest request) {
         return blocklistService.block(me, request);
     }
 

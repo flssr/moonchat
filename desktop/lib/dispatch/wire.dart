@@ -4,10 +4,12 @@ import 'proto/ws.pb.dart';
 
 /// 帧格式：`varint32` 长度前缀 + 一个 `ClientFrame`/`ServerFrame` 的 Protobuf 字节。
 /// 传输层每次回调就是一个完整 WS 消息，所以这里只解一层长度前缀。
-Uint8List encodeClientFrame(ClientFrame frame) => _withLength(frame.writeToBuffer());
+Uint8List encodeClientFrame(ClientFrame frame) =>
+    _withLength(frame.writeToBuffer());
 
 /// 只给测试与本地 mock 服务用；线上客户端不会发 `ServerFrame`。
-Uint8List encodeServerFrame(ServerFrame frame) => _withLength(frame.writeToBuffer());
+Uint8List encodeServerFrame(ServerFrame frame) =>
+    _withLength(frame.writeToBuffer());
 
 ServerFrame decodeServerFrame(List<int> data) {
   final (int length, int offset) = _readVarint(data);

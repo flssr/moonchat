@@ -45,7 +45,8 @@ public class DispatchFrames {
         }
         return ServerFrame.newBuilder()
                 .setConversationRead(ConversationRead.newBuilder().setState(builder))
-                .build().toByteArray();
+                .build()
+                .toByteArray();
     }
 
     private static MessageCreated toProto(MessageResponses.Message message, int unreadDelta) {

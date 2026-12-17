@@ -74,7 +74,8 @@ Future<void> main() async {
     MondChatApp(
       state: state,
       store: settings,
-      chrome: (BuildContext context, Widget child) => DesktopShell(state: state, child: child),
+      chrome: (BuildContext context, Widget child) =>
+          DesktopShell(state: state, child: child),
       edgeToEdge: true,
       update: DesktopUpdate(),
     ),

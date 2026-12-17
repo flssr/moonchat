@@ -21,7 +21,11 @@ public final class Connection {
     private static final long TYPING_INTERVAL_NANOS = Duration.ofSeconds(1).toNanos();
 
     public enum Lifecycle {
-        AUTHENTICATING, REGISTERING, READY, CLOSING, CLOSED
+        AUTHENTICATING,
+        REGISTERING,
+        READY,
+        CLOSING,
+        CLOSED
     }
 
     private final UUID connectionId;
@@ -49,9 +53,15 @@ public final class Connection {
     private volatile ConnectionExecutor.ScheduledTask idleTask;
     private volatile long lastTypingNanos = System.nanoTime() - TYPING_INTERVAL_NANOS;
 
-    Connection(UUID connectionId, ConnectionPolicy policy, JwtAuthenticator jwt,
-            ConnectionRouteRepository routes, NodeState nodeState, ConnectionTransport transport,
-            ConnectionExecutor executor, Consumer<Connection> removed) {
+    Connection(
+            UUID connectionId,
+            ConnectionPolicy policy,
+            JwtAuthenticator jwt,
+            ConnectionRouteRepository routes,
+            NodeState nodeState,
+            ConnectionTransport transport,
+            ConnectionExecutor executor,
+            Consumer<Connection> removed) {
         this.connectionId = connectionId;
         this.policy = policy;
         this.jwt = jwt;
@@ -88,8 +98,7 @@ public final class Connection {
     }
 
     boolean isReadyFor(String expectedAccountId) {
-        return lifecycle.get() == Lifecycle.READY && expectedAccountId != null
-                && expectedAccountId.equals(accountId);
+        return lifecycle.get() == Lifecycle.READY && expectedAccountId != null && expectedAccountId.equals(accountId);
     }
 
     public void authenticate(String token) {
@@ -111,8 +120,7 @@ public final class Connection {
             return;
         }
         registering = true;
-        ConnectionRoute route = new ConnectionRoute(connectionId, account.id(), policy.nodeId(),
-                policy.grpcTarget());
+        ConnectionRoute route = new ConnectionRoute(connectionId, account.id(), policy.nodeId(), policy.grpcTarget());
         routes.register(route, policy.leaseTtlSeconds(), policy.registrationTimeout())
                 .whenComplete((registered, error) -> onExecutor(() -> registrationFinished(registered, error)));
     }
@@ -131,8 +139,9 @@ public final class Connection {
                     return;
                 }
                 try {
-                    transport.sendServerFrame(serverFrame).whenComplete((sent, error) ->
-                            onExecutor(() -> ephemeralFinished(result, sent, error)));
+                    transport
+                            .sendServerFrame(serverFrame)
+                            .whenComplete((sent, error) -> onExecutor(() -> ephemeralFinished(result, sent, error)));
                 } catch (RuntimeException e) {
                     result.complete(false);
                 }
@@ -174,8 +183,9 @@ public final class Connection {
                     return;
                 }
                 try {
-                    transport.sendServerFrame(serverFrame).whenComplete((sent, error) ->
-                            onExecutor(() -> pushFinished(result, sent, error)));
+                    transport
+                            .sendServerFrame(serverFrame)
+                            .whenComplete((sent, error) -> onExecutor(() -> pushFinished(result, sent, error)));
                     enforcePendingBytes();
                 } catch (RuntimeException e) {
                     result.complete(false);
@@ -224,21 +234,28 @@ public final class Connection {
 
     private void registrationFinished(Boolean registered, Throwable error) {
         registrationSettled.complete(null);
-        if (error != null || !Boolean.TRUE.equals(registered) || lifecycle.get() != Lifecycle.REGISTERING
-                || nodeState.draining() || jwtExpired()) {
+        if (error != null
+                || !Boolean.TRUE.equals(registered)
+                || lifecycle.get() != Lifecycle.REGISTERING
+                || nodeState.draining()
+                || jwtExpired()) {
             close();
             return;
         }
         leaseDeadlineNanos = System.nanoTime() + policy.leaseTtl().toNanos();
         int heartbeatIntervalMs = (int) policy.heartbeatInterval().toMillis();
-        transport.sendReady(connectionId.toString(), heartbeatIntervalMs)
-                .whenComplete((sent, sendError) -> onExecutor(
-                        () -> readyWritten(sendError == null && Boolean.TRUE.equals(sent))));
+        transport
+                .sendReady(connectionId.toString(), heartbeatIntervalMs)
+                .whenComplete((sent, sendError) ->
+                        onExecutor(() -> readyWritten(sendError == null && Boolean.TRUE.equals(sent))));
     }
 
     private void readyWritten(boolean success) {
-        if (!success || lifecycle.get() != Lifecycle.REGISTERING || nodeState.draining()
-                || jwtExpired() || leaseExpired()) {
+        if (!success
+                || lifecycle.get() != Lifecycle.REGISTERING
+                || nodeState.draining()
+                || jwtExpired()
+                || leaseExpired()) {
             if (!success) {
                 log.warn("WS READY write failed, closing connection {}", connectionId);
             }
@@ -282,7 +299,8 @@ public final class Connection {
     }
 
     private void scheduleIdleCheck() {
-        idleTask = executor.schedule(this::enforceIdleDeadline, policy.idleTimeout().toNanos());
+        idleTask = executor.schedule(
+                this::enforceIdleDeadline, policy.idleTimeout().toNanos());
     }
 
     private void enforceIdleDeadline() {
@@ -315,14 +333,16 @@ public final class Connection {
             close();
             return;
         }
-        routes.renew(connectionId, accountId, policy.leaseTtlSeconds(), policy.leaseTtl().dividedBy(4))
-                .whenComplete((renewed, error) ->
-                        onExecutor(() -> renewalFinished(renewed, error, previousDeadline)));
+        routes.renew(
+                        connectionId,
+                        accountId,
+                        policy.leaseTtlSeconds(),
+                        policy.leaseTtl().dividedBy(4))
+                .whenComplete((renewed, error) -> onExecutor(() -> renewalFinished(renewed, error, previousDeadline)));
     }
 
     private void renewalFinished(Boolean renewed, Throwable error, long previousDeadline) {
-        if (error != null || !Boolean.TRUE.equals(renewed) || lifecycle.get() != Lifecycle.READY
-                || jwtExpired()) {
+        if (error != null || !Boolean.TRUE.equals(renewed) || lifecycle.get() != Lifecycle.READY || jwtExpired()) {
             close();
             return;
         }
@@ -337,7 +357,8 @@ public final class Connection {
 
     private void beginClose() {
         Lifecycle previous = lifecycle.get();
-        if (previous == Lifecycle.CLOSING || previous == Lifecycle.CLOSED
+        if (previous == Lifecycle.CLOSING
+                || previous == Lifecycle.CLOSED
                 || !lifecycle.compareAndSet(previous, Lifecycle.CLOSING)) {
             return;
         }
@@ -353,15 +374,16 @@ public final class Connection {
         if (registrationSettled.isDone()) {
             startCleanup();
         } else {
-            registrationSettled.orTimeout(policy.registrationTimeout().toMillis(), TimeUnit.MILLISECONDS)
+            registrationSettled
+                    .orTimeout(policy.registrationTimeout().toMillis(), TimeUnit.MILLISECONDS)
                     .whenComplete((ignored, error) -> onExecutor(this::startCleanup));
         }
     }
 
     private void startCleanup() {
         if (cleanupStarted.compareAndSet(false, true)) {
-            routes.cleanup(connectionId, accountId, policy.cleanupTimeout()).whenComplete((ignored, error) ->
-                    onExecutor(() -> {
+            routes.cleanup(connectionId, accountId, policy.cleanupTimeout())
+                    .whenComplete((ignored, error) -> onExecutor(() -> {
                         lifecycle.set(Lifecycle.CLOSED);
                         closed.complete(null);
                     }));
@@ -380,7 +402,8 @@ public final class Connection {
         if (lifecycle.get() == Lifecycle.CLOSING || lifecycle.get() == Lifecycle.CLOSED || unwritableTask != null) {
             return;
         }
-        unwritableTask = executor.schedule(this::close, policy.unwritableTimeout().toNanos());
+        unwritableTask =
+                executor.schedule(this::close, policy.unwritableTimeout().toNanos());
     }
 
     private void cancelUnwritableTimer() {

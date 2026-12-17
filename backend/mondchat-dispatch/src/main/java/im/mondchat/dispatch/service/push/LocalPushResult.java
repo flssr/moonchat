@@ -5,11 +5,11 @@ import java.util.UUID;
 
 public record LocalPushResult(List<TargetResult> results) {
     public enum Outcome {
-        ACCEPTED, MISSING
+        ACCEPTED,
+        MISSING
     }
 
-    public record TargetResult(UUID connectionId, Outcome outcome) {
-    }
+    public record TargetResult(UUID connectionId, Outcome outcome) {}
 
     public LocalPushResult {
         results = List.copyOf(results);

@@ -16,8 +16,8 @@ class DispatchPropertiesTest {
 
     @Test
     void keepsAnExplicitGatewayUrl() {
-        DispatchProperties properties = new DispatchProperties(List.of("dispatch:10511"),
-                "wss://api.mondchat.com/im", 2, 16, java.time.Duration.ofSeconds(2), 8);
+        DispatchProperties properties = new DispatchProperties(
+                List.of("dispatch:10511"), "wss://api.mondchat.com/im", 2, 16, java.time.Duration.ofSeconds(2), 8);
 
         assertEquals("wss://api.mondchat.com/im", properties.gatewayUrl());
     }

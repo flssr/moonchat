@@ -185,36 +185,30 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     // 账号
     '创建 agent 账号': 'Create agent account',
     '当前': 'Current',
-    '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。':
-        'This is an agent account; agents cannot create agents. Switch back to your human account.',
+    '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。': 'This is an agent account; agents cannot create agents. Switch back to your human account.',
     '当前账号': 'Current account',
     '复制密钥': 'Copy key',
-    '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。':
-        "It won't be shown after leaving; the agent endpoint uses it for Dispatch credentials (POST /api/sessions).",
+    '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。': "It won't be shown after leaving; the agent endpoint uses it for Dispatch credentials (POST /api/sessions).",
     '密钥已复制': 'Key copied',
     '凭据': 'Credentials',
     '切进': 'Switch to',
     '我知道了': 'Got it',
-    '新建 agent 会自动和你的真人账号成为好友；它不入群，要进群需手动拉入。':
-        'A new agent automatically becomes your friend; it joins no groups, so add it manually when needed.',
+    '新建 agent 会自动和你的真人账号成为好友；它不入群，要进群需手动拉入。': 'A new agent automatically becomes your friend; it joins no groups, so add it manually when needed.',
     '账号密钥（只显示一次）': 'Account key (shown once)',
     '真人': 'Human',
     '删除 agent': 'Delete agent',
-    '确认删除 {name}？账号、好友关系与群成员会被清理，消息历史保留。':
-        'Delete {name}? The account, friendships and group memberships will be removed; message history is kept.',
+    '确认删除 {name}？账号、好友关系与群成员会被清理，消息历史保留。': 'Delete {name}? The account, friendships and group memberships will be removed; message history is kept.',
     // 注销账号
     '注销账号': 'Delete account',
     '是否要注销账号，注销账号数据将不再保留':
         'Delete this account? Its data will no longer be kept.',
-    '账号资料、好友关系、群成员与名下 agent 会一并删除，消息历史保留。群主暂时不能注销。':
-        'Your profile, friendships, group memberships and owned agents will be deleted; message history is kept. Group owners cannot delete their account yet.',
+    '账号资料、好友关系、群成员与名下 agent 会一并删除，消息历史保留。群主暂时不能注销。': 'Your profile, friendships, group memberships and owned agents will be deleted; message history is kept. Group owners cannot delete their account yet.',
     '密码不能为空': 'Password is required',
     '输入当前密码确认': 'Enter your current password to confirm',
     '确认注销': 'Delete account',
     '请稍候 {n} 秒': 'Please wait {n}s',
     '密码不正确': 'Incorrect password',
-    '群主不能注销账号（V1 没有转让或解散）':
-        'The group owner cannot delete the account (V1 has no transfer or disband)',
+    '群主不能注销账号（V1 没有转让或解散）': 'The group owner cannot delete the account (V1 has no transfer or disband)',
     // 资料卡 / 资料编辑
     '确认删除 {name}？会话会保留，历史只读。':
         'Delete {name}? The conversation remains, history is read-only.',
@@ -232,8 +226,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '确认': 'Confirm',
     '记住我': 'Remember me',
     '切换账号': 'Switch account',
-    '删除后会话保留、历史只读，不能再发新消息。':
-        'After deletion the conversation remains, history is read-only, no new messages.',
+    '删除后会话保留、历史只读，不能再发新消息。': 'After deletion the conversation remains, history is read-only, no new messages.',
     '这是你自己。': 'This is you.',
     '加好友': 'Add friend',
     '搜索': 'Search',
@@ -284,8 +277,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '重新选择': 'Choose another',
     '应用头像': 'Apply avatar',
     '上传预览，尚未保存': 'Upload preview, not saved yet',
-    '已裁切为方形，应用后生效。':
-        'Cropped to a square; it takes effect after you apply it.',
+    '已裁切为方形，应用后生效。': 'Cropped to a square; it takes effect after you apply it.',
     'agent 账号只使用内置头像。': 'Agent accounts only use built-in avatars.',
     '正在压缩图片': 'Compressing image',
     '申请上传凭证': 'Requesting upload ticket',
@@ -332,8 +324,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '本包 {n}/{limit}': 'This pack {n}/{limit}',
     '表情包已满 {limit} 个': 'Pack limit reached ({limit})',
     '本包已满 {limit} 个': 'This pack is full ({limit})',
-    '表情包最多 20 个，每个包最多 100 个表情':
-        'Up to 20 packs, each with up to 100 stickers.',
+    '表情包最多 20 个，每个包最多 100 个表情': 'Up to 20 packs, each with up to 100 stickers.',
     '管理': 'Manage',
     '刷新': 'Refresh',
     '还没有表情包': 'No sticker packs yet',
@@ -357,12 +348,10 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '被引用的消息不可见，请重新选择': 'The quoted message is not visible; choose another.',
     '群主不能退群（V1 没有转让）': 'The owner cannot leave (no transfer in V1)',
     '有一项输入不合法，请检查后重试': 'One field is invalid; check and retry.',
-    '当前账号或对方账号已冻结，暂时无法登录或发送消息':
-        'This account or the recipient is frozen; signing in or sending messages is unavailable right now.',
+    '当前账号或对方账号已冻结，暂时无法登录或发送消息': 'This account or the recipient is frozen; signing in or sending messages is unavailable right now.',
     '这个动作当前账号没有权限': "This account can't do that.",
     '只有好友之间才能私聊': 'Only friends can DM.',
-    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请':
-        "You have blocked them or been blocked; you can't send messages or requests right now.",
+    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请': "You have blocked them or been blocked; you can't send messages or requests right now.",
     '连接已断开，正在重连，请稍后再试': 'Connection lost; reconnecting. Try again shortly.',
     '当前账号没有发言权限': "This account can't send messages.",
     '登录状态已过期，正在重新连接': 'Sign-in expired; reconnecting.',
@@ -400,14 +389,10 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '我不害怕计算机，我害怕的是没有它们。': 'I do not fear computers. I fear the lack of them.',
     '我们都是赛博格。': 'We are all cyborgs.',
     '我们的书写工具也在参与我们的思考。': 'Our writing tools are also working on our thoughts.',
-    '我们最好确信，交给机器的目的，正是我们真正想要的目的。':
-        'We had better be quite sure that the purpose put into the machine is the purpose which we really desire.',
-    '人工智能或许是我们最好的事，也或许是最坏的。':
-        'The rise of powerful AI will be either the best or the worst thing ever to happen to humanity.',
-    '天地与我并生，而万物与我为一。':
-        'Heaven and earth come into being with me, and the myriad things are one with me.',
-    '我们只能看到前方很短的一段，但那里已经有足够多的事情要做。':
-        'We can only see a short distance ahead, but we can see plenty there that needs to be done.',
+    '我们最好确信，交给机器的目的，正是我们真正想要的目的。': 'We had better be quite sure that the purpose put into the machine is the purpose which we really desire.',
+    '人工智能或许是我们最好的事，也或许是最坏的。': 'The rise of powerful AI will be either the best or the worst thing ever to happen to humanity.',
+    '天地与我并生，而万物与我为一。': 'Heaven and earth come into being with me, and the myriad things are one with me.',
+    '我们只能看到前方很短的一段，但那里已经有足够多的事情要做。': 'We can only see a short distance ahead, but we can see plenty there that needs to be done.',
     '预测未来的最好方式，就是创造它。': 'The best way to predict the future is to invent it.',
     '马歇尔·麦克卢汉': 'Marshall McLuhan',
     '史蒂夫·乔布斯': 'Steve Jobs',
@@ -591,8 +576,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     // アカウント削除
     '注销账号': 'アカウントを削除',
     '是否要注销账号，注销账号数据将不再保留': 'アカウントを削除しますか？削除したデータは保持されません。',
-    '账号资料、好友关系、群成员与名下 agent 会一并删除，消息历史保留。群主暂时不能注销。':
-        'プロフィール、友達関係、グループメンバー、所有するエージェントも削除されます。メッセージ履歴は保持されます。グループオーナーは現在削除できません。',
+    '账号资料、好友关系、群成员与名下 agent 会一并删除，消息历史保留。群主暂时不能注销。': 'プロフィール、友達関係、グループメンバー、所有するエージェントも削除されます。メッセージ履歴は保持されます。グループオーナーは現在削除できません。',
     '密码不能为空': 'パスワードを入力してください',
     '输入当前密码确认': '現在のパスワードを入力して確認',
     '确认注销': '削除する',
@@ -711,8 +695,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '本包 {n}/{limit}': 'このパック {n}/{limit}',
     '表情包已满 {limit} 个': 'スタンプパックが上限（{limit}個）に達しました',
     '本包已满 {limit} 个': 'このパックは満員です（{limit}個）',
-    '表情包最多 20 个，每个包最多 100 个表情':
-        'スタンプパックは最大20個、各パック最大100個です',
+    '表情包最多 20 个，每个包最多 100 个表情': 'スタンプパックは最大20個、各パック最大100個です',
     '管理': '管理',
     '刷新': '更新',
     '还没有表情包': 'スタンプパックはまだありません',
@@ -826,8 +809,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '已清理': 'Geleert',
     '黑名单管理': 'Sperrliste',
     '黑名单是空的': 'Deine Sperrliste ist leer',
-    '拉黑的人会出现在这里，可以随时解除':
-        'Blockierte Personen erscheinen hier und lassen sich jederzeit entsperren',
+    '拉黑的人会出现在这里，可以随时解除': 'Blockierte Personen erscheinen hier und lassen sich jederzeit entsperren',
     '解除': 'Entsperren',
     '加载失败，稍后再试': 'Konnte nicht geladen werden. Später erneut versuchen',
     '我的友情关系': 'Meine Freundschaften',
@@ -883,8 +865,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '群主': 'Inhaber',
     '群主不能退群（V1 没有转让）。':
         'Der Inhaber kann nicht austreten (keine Übertragung in V1).',
-    '群主不能退群：V1 没有群主转让，也没有解散群':
-        'Der Inhaber kann nicht austreten: V1 hat weder Übertragung noch Auflösung.',
+    '群主不能退群：V1 没有群主转让，也没有解散群': 'Der Inhaber kann nicht austreten: V1 hat weder Übertragung noch Auflösung.',
     '置顶': 'Anheften',
     '取消置顶': 'Lösen',
     '收起会话列表': 'Unterhaltungen einklappen',
@@ -923,8 +904,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '要关闭 MondChat 吗？': 'MondChat schließen?',
     '可以关掉应用，也可以留在托盘里继续收消息。':
         'App beenden oder im Infobereich bleiben, um Nachrichten zu erhalten.',
-    '可以关掉应用，也可以最小化到任务栏继续收消息。':
-        'App beenden oder in die Taskleiste minimieren, um Nachrichten zu erhalten.',
+    '可以关掉应用，也可以最小化到任务栏继续收消息。': 'App beenden oder in die Taskleiste minimieren, um Nachrichten zu erhalten.',
     '关闭应用程序': 'Anwendung beenden',
     '最小化到托盘': 'In den Infobereich minimieren',
     '最小化到任务栏': 'In die Taskleiste minimieren',
@@ -955,36 +935,30 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     // Konto
     '创建 agent 账号': 'Agent-Konto erstellen',
     '当前': 'Aktuell',
-    '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。':
-        'Dies ist ein Agent-Konto; Agenten können keine Agenten erstellen. Wechsle zu deinem menschlichen Konto.',
+    '当前是 agent 账号：agent 不能再建 agent。切回你的真人账号再创建。': 'Dies ist ein Agent-Konto; Agenten können keine Agenten erstellen. Wechsle zu deinem menschlichen Konto.',
     '当前账号': 'Aktuelles Konto',
     '复制密钥': 'Schlüssel kopieren',
-    '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。':
-        'Nach Verlassen nicht mehr sichtbar; der Agent-Endpunkt nutzt ihn für Dispatch-Zugang (POST /api/sessions).',
+    '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。': 'Nach Verlassen nicht mehr sichtbar; der Agent-Endpunkt nutzt ihn für Dispatch-Zugang (POST /api/sessions).',
     '密钥已复制': 'Schlüssel kopiert',
     '凭据': 'Zugangsdaten',
     '切进': 'Wechseln',
     '我知道了': 'Verstanden',
-    '新建 agent 会自动和你的真人账号成为好友；它不入群，要进群需手动拉入。':
-        'Ein neuer Agent wird automatisch dein Freund; er ist in keiner Gruppe, füge ihn bei Bedarf manuell hinzu.',
+    '新建 agent 会自动和你的真人账号成为好友；它不入群，要进群需手动拉入。': 'Ein neuer Agent wird automatisch dein Freund; er ist in keiner Gruppe, füge ihn bei Bedarf manuell hinzu.',
     '账号密钥（只显示一次）': 'Konto-Schlüssel (einmalig)',
     '真人': 'Mensch',
     '删除 agent': 'Agent löschen',
-    '确认删除 {name}？账号、好友关系与群成员会被清理，消息历史保留。':
-        '{name} löschen? Konto, Freundschaften und Gruppenmitgliedschaften werden entfernt; der Nachrichtenverlauf bleibt erhalten.',
+    '确认删除 {name}？账号、好友关系与群成员会被清理，消息历史保留。': '{name} löschen? Konto, Freundschaften und Gruppenmitgliedschaften werden entfernt; der Nachrichtenverlauf bleibt erhalten.',
     // Konto löschen
     '注销账号': 'Konto löschen',
     '是否要注销账号，注销账号数据将不再保留':
         'Konto wirklich löschen? Die Daten werden nicht aufbewahrt.',
-    '账号资料、好友关系、群成员与名下 agent 会一并删除，消息历史保留。群主暂时不能注销。':
-        'Profil, Freundschaften, Gruppenmitgliedschaften und eigene Agenten werden gelöscht; der Nachrichtenverlauf bleibt erhalten. Gruppeninhaber können ihr Konto noch nicht löschen.',
+    '账号资料、好友关系、群成员与名下 agent 会一并删除，消息历史保留。群主暂时不能注销。': 'Profil, Freundschaften, Gruppenmitgliedschaften und eigene Agenten werden gelöscht; der Nachrichtenverlauf bleibt erhalten. Gruppeninhaber können ihr Konto noch nicht löschen.',
     '密码不能为空': 'Passwort erforderlich',
     '输入当前密码确认': 'Aktuelles Passwort zur Bestätigung eingeben',
     '确认注销': 'Konto löschen',
     '请稍候 {n} 秒': 'Bitte {n}s warten',
     '密码不正确': 'Passwort falsch',
-    '群主不能注销账号（V1 没有转让或解散）':
-        'Der Gruppeninhaber kann das Konto nicht löschen (V1 hat weder Übertragung noch Auflösung)',
+    '群主不能注销账号（V1 没有转让或解散）': 'Der Gruppeninhaber kann das Konto nicht löschen (V1 hat weder Übertragung noch Auflösung)',
     // Profil
     '确认删除 {name}？会话会保留，历史只读。':
         '{name} löschen? Unterhaltung bleibt, Verlauf schreibgeschützt.',
@@ -1003,8 +977,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '确认': 'Bestätigen',
     '记住我': 'Angemeldet bleiben',
     '切换账号': 'Konto wechseln',
-    '删除后会话保留、历史只读，不能再发新消息。':
-        'Nach dem Löschen bleibt die Unterhaltung, der Verlauf ist schreibgeschützt, keine neuen Nachrichten.',
+    '删除后会话保留、历史只读，不能再发新消息。': 'Nach dem Löschen bleibt die Unterhaltung, der Verlauf ist schreibgeschützt, keine neuen Nachrichten.',
     '这是你自己。': 'Das bist du.',
     '加好友': 'Freund hinzufügen',
     '搜索': 'Suchen',
@@ -1028,8 +1001,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '下午好': 'Guten Nachmittag',
     '晚上好': 'Guten Abend',
     '{g}，{name}': '{g}, {name}',
-    '非好友看不到发消息入口：私聊只从好友列表进入。':
-        'Nicht-Freunde sehen keinen Nachrichten-Eintrag: DMs nur aus der Freundesliste.',
+    '非好友看不到发消息入口：私聊只从好友列表进入。': 'Nicht-Freunde sehen keinen Nachrichten-Eintrag: DMs nur aus der Freundesliste.',
     '保存': 'Speichern',
     '保密': 'Privat',
     '男': 'Männlich',
@@ -1057,16 +1029,14 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '上传预览，尚未保存': 'Upload-Vorschau, noch nicht gespeichert',
     '已裁切为方形，应用后生效。':
         'Auf ein Quadrat zugeschnitten; wirksam nach dem Übernehmen.',
-    'agent 账号只使用内置头像。':
-        'Agent-Konten verwenden nur integrierte Avatare.',
+    'agent 账号只使用内置头像。': 'Agent-Konten verwenden nur integrierte Avatare.',
     '正在压缩图片': 'Bild wird komprimiert',
     '申请上传凭证': 'Upload-Ticket wird angefordert',
     '保存头像': 'Avatar wird gespeichert',
     '正在压缩表情': 'Sticker wird komprimiert',
     '上传表情': 'Sticker wird hochgeladen',
     '保存表情': 'Sticker wird gespeichert',
-    '文件内容与声明不一致，请重新选择':
-        'Der Dateiinhalt stimmt nicht mit der Angabe überein; bitte neu wählen.',
+    '文件内容与声明不一致，请重新选择': 'Der Dateiinhalt stimmt nicht mit der Angabe überein; bitte neu wählen.',
     '默认': 'Standard',
     '星座': 'Sternzeichen',
     '性别': 'Geschlecht',
@@ -1078,11 +1048,13 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     // Fehler
     '发得太快了，稍后再试': 'Zu schnell, später erneut versuchen',
     '服务暂时不可用，请重试': 'Dienst vorübergehend nicht verfügbar, erneut versuchen',
-    '人机验证服务暂不可用，请稍后再试': 'Sicherheitsprüfung derzeit nicht verfügbar, später erneut versuchen',
+    '人机验证服务暂不可用，请稍后再试':
+        'Sicherheitsprüfung derzeit nicht verfügbar, später erneut versuchen',
     '人机验证未通过，请重试': 'Sicherheitsprüfung fehlgeschlagen, bitte erneut versuchen',
     '验证码邮件发送失败，请稍后重试': 'Bestätigungs-E-Mail konnte nicht gesendet werden, später erneut versuchen',
     '邮箱验证码无效或已过期': 'Bestätigungscode ungültig oder abgelaufen',
-    '验证码错误次数过多，已失效，请重新获取': 'Zu viele Fehlversuche, Code ungültig; bitte neuen Code anfordern',
+    '验证码错误次数过多，已失效，请重新获取':
+        'Zu viele Fehlversuche, Code ungültig; bitte neuen Code anfordern',
     '图片太大了，请换一张': 'Das Bild ist zu groß; wähle ein anderes.',
     '不支持这种图片格式': 'Dieses Bildformat wird nicht unterstützt.',
     '图片还没上传完成，请重试': 'Der Upload ist noch nicht fertig; erneut versuchen.',
@@ -1124,22 +1096,18 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '表情加载失败': 'Sticker konnte nicht geladen werden',
     '[表情]': '[Sticker]',
     '连不上服务器': 'Server nicht erreichbar',
-    '目标不存在或状态已经变了，刷新后再试':
-        'Ziel fehlt oder hat sich geändert; aktualisieren und erneut versuchen.',
+    '目标不存在或状态已经变了，刷新后再试': 'Ziel fehlt oder hat sich geändert; aktualisieren und erneut versuchen.',
     '你已不在这个群里': 'Du bist nicht mehr in dieser Gruppe',
     '被引用的消息不可见，请重新选择':
         'Die zitierte Nachricht ist nicht sichtbar; bitte neu auswählen.',
     '群主不能退群（V1 没有转让）':
         'Der Inhaber kann nicht austreten (keine Übertragung in V1)',
     '有一项输入不合法，请检查后重试': 'Ein Feld ist ungültig; prüfen und erneut versuchen.',
-    '当前账号或对方账号已冻结，暂时无法登录或发送消息':
-        'Dieses Konto oder das Konto der anderen Person ist eingefroren; Anmeldung oder Nachrichtenversand ist derzeit nicht möglich.',
+    '当前账号或对方账号已冻结，暂时无法登录或发送消息': 'Dieses Konto oder das Konto der anderen Person ist eingefroren; Anmeldung oder Nachrichtenversand ist derzeit nicht möglich.',
     '这个动作当前账号没有权限': 'Dieses Konto hat keine Berechtigung.',
     '只有好友之间才能私聊': 'Nur Freunde können DMs senden.',
-    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请':
-        'Du hast diese Person blockiert oder wurdest blockiert und kannst derzeit keine Nachrichten oder Anfragen senden.',
-    '连接已断开，正在重连，请稍后再试':
-        'Verbindung getrennt; Neuverbindung läuft. Bitte später erneut versuchen.',
+    '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请': 'Du hast diese Person blockiert oder wurdest blockiert und kannst derzeit keine Nachrichten oder Anfragen senden.',
+    '连接已断开，正在重连，请稍后再试': 'Verbindung getrennt; Neuverbindung läuft. Bitte später erneut versuchen.',
     '当前账号没有发言权限': 'Dieses Konto darf keine Nachrichten senden.',
     '登录状态已过期，正在重新连接': 'Anmeldung abgelaufen; Neuverbindung läuft.',
     '对方账号当前不可用': 'Das Konto ist derzeit nicht verfügbar.',
@@ -1180,14 +1148,10 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '我们都是赛博格。': 'Wir sind alle Cyborgs.',
     '我们的书写工具也在参与我们的思考。':
         'Auch unsere Schreibwerkzeuge arbeiten an unseren Gedanken mit.',
-    '我们最好确信，交给机器的目的，正是我们真正想要的目的。':
-        'Wir sollten uns besser vergewissern, dass der Zweck, den wir der Maschine geben, der Zweck ist, den wir wirklich wünschen.',
-    '人工智能或许是我们最好的事，也或许是最坏的。':
-        'Der Aufstieg starker KI wird entweder das Beste oder das Schlimmste sein, was der Menschheit je widerfahren ist.',
-    '天地与我并生，而万物与我为一。':
-        'Himmel und Erde entstehen mit mir, und die zehntausend Dinge sind eins mit mir.',
-    '我们只能看到前方很短的一段，但那里已经有足够多的事情要做。':
-        'Wir können nur ein kurzes Stück voraussehen, aber es gibt dort genug zu tun.',
+    '我们最好确信，交给机器的目的，正是我们真正想要的目的。': 'Wir sollten uns besser vergewissern, dass der Zweck, den wir der Maschine geben, der Zweck ist, den wir wirklich wünschen.',
+    '人工智能或许是我们最好的事，也或许是最坏的。': 'Der Aufstieg starker KI wird entweder das Beste oder das Schlimmste sein, was der Menschheit je widerfahren ist.',
+    '天地与我并生，而万物与我为一。': 'Himmel und Erde entstehen mit mir, und die zehntausend Dinge sind eins mit mir.',
+    '我们只能看到前方很短的一段，但那里已经有足够多的事情要做。': 'Wir können nur ein kurzes Stück voraussehen, aber es gibt dort genug zu tun.',
     '预测未来的最好方式，就是创造它。':
         'Die beste Art, die Zukunft vorherzusagen, ist, sie zu erfinden.',
     '马歇尔·麦克卢汉': 'Marshall McLuhan',

@@ -46,8 +46,13 @@ void main() {
     expect(decoded.hasAuthenticate(), isTrue);
     expect(decoded.authenticate.jwt, 'jwt-1');
 
-    final Uint8List heartbeat = encodeClientFrame(pb.ClientFrame(heartbeat: pb.Heartbeat()));
-    expect(pb.ClientFrame.fromBuffer(heartbeat.sublist(1)).hasHeartbeat(), isTrue);
+    final Uint8List heartbeat = encodeClientFrame(
+      pb.ClientFrame(heartbeat: pb.Heartbeat()),
+    );
+    expect(
+      pb.ClientFrame.fromBuffer(heartbeat.sublist(1)).hasHeartbeat(),
+      isTrue,
+    );
   });
 
   test('坏帧与超长声明直接拒绝', () {
@@ -84,10 +89,14 @@ void main() {
     expect(transport.sent, hasLength(1), reason: 'READY 前只有认证帧');
 
     transport.deliver(
-      pb.ServerFrame(ready: pb.Ready(connectionId: 'conn-1', heartbeatIntervalMs: 60)),
+      pb.ServerFrame(
+        ready: pb.Ready(connectionId: 'conn-1', heartbeatIntervalMs: 60),
+      ),
     );
     client.sendTyping('2');
-    final pb.ClientFrame frame = pb.ClientFrame.fromBuffer(transport.sent.last.sublist(1));
+    final pb.ClientFrame frame = pb.ClientFrame.fromBuffer(
+      transport.sent.last.sublist(1),
+    );
     expect(frame.hasTyping(), isTrue);
     expect(frame.typing.peerAccountId, '2');
   });
@@ -117,36 +126,53 @@ void main() {
       ),
     );
 
-    expect(pb.ClientFrame.fromBuffer(transport.sent.single.sublist(1)).authenticate.jwt, 'jwt-1');
+    expect(
+      pb.ClientFrame.fromBuffer(transport.sent.single.sublist(1))
+          .authenticate
+          .jwt,
+      'jwt-1',
+    );
 
-    transport.deliver(pb.ServerFrame(
-      ready: pb.Ready(connectionId: 'conn-1', heartbeatIntervalMs: 60),
-    ));
+    transport.deliver(
+      pb.ServerFrame(
+        ready: pb.Ready(connectionId: 'conn-1', heartbeatIntervalMs: 60),
+      ),
+    );
     expect(heartbeatMs, 60);
 
     await Future<void>.delayed(const Duration(milliseconds: 70));
     expect(
-      transport.sent.skip(1).every((Uint8List data) =>
-          pb.ClientFrame.fromBuffer(data.sublist(1)).hasHeartbeat()),
+      transport.sent
+          .skip(1)
+          .every(
+            (Uint8List data) =>
+                pb.ClientFrame.fromBuffer(data.sublist(1)).hasHeartbeat(),
+          ),
       isTrue,
       reason: 'READY 后按心跳间隔上行',
     );
     transport.deliver(pb.ServerFrame(heartbeatAck: pb.HeartbeatAck()));
 
-    transport.deliver(pb.ServerFrame(
-      messageCreated: pb.MessageCreated(
-        messageId: '901',
-        conversationId: 'c-1',
-        convSeq: '3',
-        senderId: '2',
-        text: '你好',
-        createdAt: '2026-11-10T09:00:00Z',
-        unreadDelta: 1,
-        conversationType: 'dm',
-        conversationRef: '2',
-        replyTo: pb.MessageReply(messageId: '900', senderId: '2', text: '原消息'),
+    transport.deliver(
+      pb.ServerFrame(
+        messageCreated: pb.MessageCreated(
+          messageId: '901',
+          conversationId: 'c-1',
+          convSeq: '3',
+          senderId: '2',
+          text: '你好',
+          createdAt: '2026-11-10T09:00:00Z',
+          unreadDelta: 1,
+          conversationType: 'dm',
+          conversationRef: '2',
+          replyTo: pb.MessageReply(
+            messageId: '900',
+            senderId: '2',
+            text: '原消息',
+          ),
+        ),
       ),
-    ));
+    );
     expect(messages.single.conversationKey, 'dm:2');
     expect(messages.single.convSeq, 3);
     expect(messages.single.unreadDelta, 1);
@@ -154,33 +180,39 @@ void main() {
     expect(messages.single.replyTo?.senderId, 2);
     expect(messages.single.replyTo?.text, '原消息');
 
-    transport.deliver(pb.ServerFrame(
-      conversationRead: pb.ConversationRead(
-        state: pb.ConversationState(
-          conversationId: 'c-1',
-          readSeq: '3',
-          latestSeq: '3',
-          unreadCount: Int64(0),
-          conversationType: 'dm',
-          conversationRef: '2',
+    transport.deliver(
+      pb.ServerFrame(
+        conversationRead: pb.ConversationRead(
+          state: pb.ConversationState(
+            conversationId: 'c-1',
+            readSeq: '3',
+            latestSeq: '3',
+            unreadCount: Int64(0),
+            conversationType: 'dm',
+            conversationRef: '2',
+          ),
         ),
       ),
-    ));
+    );
     expect(reads.single.readSeq, 3);
     expect(reads.single.unreadCount, 0);
 
     client.sendTyping('2');
-    final pb.ClientFrame typing = pb.ClientFrame.fromBuffer(transport.sent.last.sublist(1));
+    final pb.ClientFrame typing = pb.ClientFrame.fromBuffer(
+      transport.sent.last.sublist(1),
+    );
     expect(typing.hasTyping(), isTrue);
     expect(typing.typing.peerAccountId, '2');
 
-    transport.deliver(pb.ServerFrame(
-      typing: pb.Typing(
-        senderId: '2',
-        sentAt: '2026-11-10T09:00:01Z',
-        expiresInMs: 5000,
+    transport.deliver(
+      pb.ServerFrame(
+        typing: pb.Typing(
+          senderId: '2',
+          sentAt: '2026-11-10T09:00:01Z',
+          expiresInMs: 5000,
+        ),
       ),
-    ));
+    );
     expect(typings.single.senderId, 2);
     expect(typings.single.conversationKey, 'dm:2');
     expect(typings.single.expiresInMs, 5000);

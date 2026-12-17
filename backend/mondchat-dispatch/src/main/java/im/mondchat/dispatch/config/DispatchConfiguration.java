@@ -28,15 +28,23 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 public class DispatchConfiguration {
     @Bean
     JwtAuthenticator jwtAuthenticator(DispatchProperties properties) {
-        return new JwtAuthenticator(properties.auth().jwtSecret(), properties.auth().issuer(),
+        return new JwtAuthenticator(
+                properties.auth().jwtSecret(),
+                properties.auth().issuer(),
                 properties.auth().audience());
     }
 
     @Bean
     ConnectionPolicy connectionPolicy(DispatchProperties properties) {
-        return new ConnectionPolicy(properties.nodeId(), properties.grpcTarget(),
-                properties.heartbeatInterval(), properties.leaseTtl(), properties.registrationTimeout(),
-                properties.cleanupTimeout(), properties.unwritableTimeout(), properties.maxPendingBytes());
+        return new ConnectionPolicy(
+                properties.nodeId(),
+                properties.grpcTarget(),
+                properties.heartbeatInterval(),
+                properties.leaseTtl(),
+                properties.registrationTimeout(),
+                properties.cleanupTimeout(),
+                properties.unwritableTimeout(),
+                properties.maxPendingBytes());
     }
 
     @Bean
@@ -50,16 +58,24 @@ public class DispatchConfiguration {
     }
 
     @Bean
-    ConnectionFactory connectionFactory(ConnectionPolicy policy, JwtAuthenticator jwt,
-            ConnectionRouteRepository routes, @Lazy NodeState nodeState, ConnectionRegistry registry) {
+    ConnectionFactory connectionFactory(
+            ConnectionPolicy policy,
+            JwtAuthenticator jwt,
+            ConnectionRouteRepository routes,
+            @Lazy NodeState nodeState,
+            ConnectionRegistry registry) {
         return new ConnectionFactory(policy, jwt, routes, nodeState, registry);
     }
 
     @Bean(destroyMethod = "close")
-    RedisConnectionRouteRepository connectionRouteRepository(StringRedisTemplate redis,
-            DispatchProperties properties) {
-        ThreadPoolExecutor executor = new ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(32), new DefaultThreadFactory("dispatch-redis", true));
+    RedisConnectionRouteRepository connectionRouteRepository(StringRedisTemplate redis, DispatchProperties properties) {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                2,
+                4,
+                30,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(32),
+                new DefaultThreadFactory("dispatch-redis", true));
         return new RedisConnectionRouteRepository(redis, executor, properties.shutdownTimeout());
     }
 
@@ -74,11 +90,20 @@ public class DispatchConfiguration {
     }
 
     @Bean
-    DispatchGrpcEndpoint dispatchGrpcEndpoint(@Lazy NodeState nodeState, LocalPushService localPush,
-            ConnectionRegistry registry, DispatchProperties properties) {
-        return new DispatchGrpcEndpoint(nodeState, localPush, registry,
-                properties.maxTargets(), properties.maxPushBytes(),
-                properties.maxBatchRequests(), properties.maxBatchBytes(), properties.maxBatchTargets());
+    DispatchGrpcEndpoint dispatchGrpcEndpoint(
+            @Lazy NodeState nodeState,
+            LocalPushService localPush,
+            ConnectionRegistry registry,
+            DispatchProperties properties) {
+        return new DispatchGrpcEndpoint(
+                nodeState,
+                localPush,
+                registry,
+                properties.maxTargets(),
+                properties.maxPushBytes(),
+                properties.maxBatchRequests(),
+                properties.maxBatchBytes(),
+                properties.maxBatchTargets());
     }
 
     @Bean
@@ -87,18 +112,32 @@ public class DispatchConfiguration {
     }
 
     @Bean
-    DispatchWebSocketServer dispatchWebSocketServer(DispatchProperties properties,
-            ConnectionFactory factory, ConnectionRegistry registry, LocalTypingRelay typingRelay) {
-        return new DispatchWebSocketServer(properties.host(), properties.wsPort(), properties.maxFrameBytes(),
-                properties.writeBufferLowBytes(), properties.writeBufferHighBytes(),
-                properties.shutdownTimeout(), factory, registry, typingRelay);
+    DispatchWebSocketServer dispatchWebSocketServer(
+            DispatchProperties properties,
+            ConnectionFactory factory,
+            ConnectionRegistry registry,
+            LocalTypingRelay typingRelay) {
+        return new DispatchWebSocketServer(
+                properties.host(),
+                properties.wsPort(),
+                properties.maxFrameBytes(),
+                properties.writeBufferLowBytes(),
+                properties.writeBufferHighBytes(),
+                properties.shutdownTimeout(),
+                factory,
+                registry,
+                typingRelay);
     }
 
     @Bean(initMethod = "start", destroyMethod = "stop")
-    DispatchRuntime dispatchRuntime(ConnectionRegistry registry, DispatchGrpcServer grpcServer,
-            DispatchWebSocketServer webSocketServer, RedisConnectionRouteRepository routes,
-            RedisConnectionFactory redisConnectionFactory, DispatchProperties properties) {
-        return new DispatchRuntime(registry, grpcServer, webSocketServer, routes, redisConnectionFactory,
-                properties.cleanupTimeout());
+    DispatchRuntime dispatchRuntime(
+            ConnectionRegistry registry,
+            DispatchGrpcServer grpcServer,
+            DispatchWebSocketServer webSocketServer,
+            RedisConnectionRouteRepository routes,
+            RedisConnectionFactory redisConnectionFactory,
+            DispatchProperties properties) {
+        return new DispatchRuntime(
+                registry, grpcServer, webSocketServer, routes, redisConnectionFactory, properties.cleanupTimeout());
     }
 }

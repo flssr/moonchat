@@ -55,7 +55,9 @@ class ConversationPgApiTest extends ApiTestSupport {
             jdbc.execute("drop trigger if exists fail_message on message");
         }
 
-        List<Integer> codes = racePost("/api/conversations/dm/" + peer.accountId() + "/messages", me.token(),
+        List<Integer> codes = racePost(
+                "/api/conversations/dm/" + peer.accountId() + "/messages",
+                me.token(),
                 "{\"text\":\"ok\",\"client_message_id\":\"race-1\"}");
         assertThat(codes).allMatch(code -> code == 201 || code == 409);
         if (codes.contains(409)) {
@@ -75,10 +77,12 @@ class ConversationPgApiTest extends ApiTestSupport {
         long roomId = createRoom(owner);
         sendRoom(owner, roomId, "one", "room-1").andExpect(status().isCreated());
         sendRoom(owner, roomId, "two", "room-2").andExpect(status().isCreated());
-        assertThat(jdbc.queryForObject("select count(*) from conversation where type='room' and room_id=?",
-                Long.class, roomId)).isEqualTo(1L);
-        assertThat(jdbc.queryForObject("select last_seq from conversation where type='room' and room_id=?",
-                Long.class, roomId)).isEqualTo(2L);
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from conversation where type='room' and room_id=?", Long.class, roomId))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                        "select last_seq from conversation where type='room' and room_id=?", Long.class, roomId))
+                .isEqualTo(2L);
     }
 
     @Test
@@ -103,7 +107,9 @@ class ConversationPgApiTest extends ApiTestSupport {
         befriend(me, friend);
         String existing = send(friend, me.accountId(), "before-freeze", "authz-before-freeze")
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
 
         // 给自己发私聊：validation_failed
         send(me, me.accountId(), "self", "authz-self")
@@ -175,7 +181,9 @@ class ConversationPgApiTest extends ApiTestSupport {
                 .andExpect(status().isCreated());
         String sent = sendRoom(owner, roomId, "hello", "room-authz-1")
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
 
         // 群不存在：not_found
         sendRoom(owner, 999999999L, "missing", "room-authz-missing")
@@ -203,8 +211,7 @@ class ConversationPgApiTest extends ApiTestSupport {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("account_frozen"));
 
-        sendRoom(member, roomId, "active-still-works", "room-authz-active")
-                .andExpect(status().isCreated());
+        sendRoom(member, roomId, "active-still-works", "room-authz-active").andExpect(status().isCreated());
     }
 
     @Test
@@ -212,10 +219,16 @@ class ConversationPgApiTest extends ApiTestSupport {
         Caller me = newCaller();
         Caller peer = newCaller();
         befriend(me, peer);
-        String first = send(me, peer.accountId(), "one", "one").andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        String second = send(peer, me.accountId(), "two", "two").andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String first = send(me, peer.accountId(), "one", "one")
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        String second = send(peer, me.accountId(), "two", "two")
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String conversationId = JsonPath.read(first, "$.conversation_id");
         String conversationRef = JsonPath.read(first, "$.conversation_ref");
         assertThat(conversationRef).isEqualTo(Long.toString(peer.accountId()));
@@ -226,21 +239,25 @@ class ConversationPgApiTest extends ApiTestSupport {
         String snapshot = snapshot(me.token());
         assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].conversation_id"))
                 .isEqualTo(conversationId);
-        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].conversation_type")).isEqualTo("dm");
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].conversation_type"))
+                .isEqualTo("dm");
         assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].conversation_ref"))
                 .isEqualTo(conversationRef);
-        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].latest_seq")).isEqualTo("2");
-        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].read_seq")).isEqualTo("0");
-        assertThat(((Number) JsonPath.read(snapshot, "$.conversations[0].unread_count")).intValue()).isEqualTo(1);
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].latest_seq"))
+                .isEqualTo("2");
+        assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].read_seq"))
+                .isEqualTo("0");
+        assertThat(((Number) JsonPath.read(snapshot, "$.conversations[0].unread_count")).intValue())
+                .isEqualTo(1);
         assertThat(JsonPath.<String>read(snapshot, "$.conversations[0].latest_message.message_id"))
                 .isEqualTo(JsonPath.read(second, "$.message_id"));
 
-        String read2 = read(me.token(), "dm", Long.parseLong(conversationRef), "2",
-                JsonPath.read(second, "$.message_id"));
+        String read2 =
+                read(me.token(), "dm", Long.parseLong(conversationRef), "2", JsonPath.read(second, "$.message_id"));
         assertThat(JsonPath.<String>read(read2, "$.read_seq")).isEqualTo("2");
         assertThat(((Number) JsonPath.read(read2, "$.unread_count")).intValue()).isZero();
-        String read1 = read(me.token(), "dm", Long.parseLong(conversationRef), "1",
-                JsonPath.read(first, "$.message_id"));
+        String read1 =
+                read(me.token(), "dm", Long.parseLong(conversationRef), "1", JsonPath.read(first, "$.message_id"));
         assertThat(JsonPath.<String>read(read1, "$.read_seq")).isEqualTo("2");
     }
 
@@ -253,21 +270,23 @@ class ConversationPgApiTest extends ApiTestSupport {
         befriend(me, two);
         String fromOne = send(one, me.accountId(), "one", "one")
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         send(two, me.accountId(), "two", "two").andExpect(status().isCreated());
         long roomId = createRoom(me);
         String inRoom = sendRoom(me, roomId, "room", "room")
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
 
-        String dmRead = read(me.token(), "dm", one.accountId(), "1",
-                JsonPath.read(fromOne, "$.message_id"));
+        String dmRead = read(me.token(), "dm", one.accountId(), "1", JsonPath.read(fromOne, "$.message_id"));
         assertThat(JsonPath.<String>read(dmRead, "$.conversation_id"))
                 .isEqualTo(JsonPath.read(fromOne, "$.conversation_id"));
         assertThat(JsonPath.<String>read(dmRead, "$.read_seq")).isEqualTo("1");
 
-        String roomRead = read(me.token(), "room", roomId, "1",
-                JsonPath.read(inRoom, "$.message_id"));
+        String roomRead = read(me.token(), "room", roomId, "1", JsonPath.read(inRoom, "$.message_id"));
         assertThat(JsonPath.<String>read(roomRead, "$.conversation_id"))
                 .isEqualTo(JsonPath.read(inRoom, "$.conversation_id"));
         assertThat(JsonPath.<String>read(roomRead, "$.read_seq")).isEqualTo("1");
@@ -289,8 +308,10 @@ class ConversationPgApiTest extends ApiTestSupport {
         String body = snapshot(owner.token());
         assertThat(JsonPath.<String>read(body, "$.conversations[0].latest_seq")).isEqualTo("5");
         assertThat(JsonPath.<String>read(body, "$.conversations[0].read_seq")).isEqualTo("0");
-        assertThat(((Number) JsonPath.read(body, "$.conversations[0].unread_count")).intValue()).isZero();
-        assertThat(JsonPath.<Object>read(body, "$.conversations[0].latest_message")).isNull();
+        assertThat(((Number) JsonPath.read(body, "$.conversations[0].unread_count")).intValue())
+                .isZero();
+        assertThat(JsonPath.<Object>read(body, "$.conversations[0].latest_message"))
+                .isNull();
     }
 
     @Test
@@ -300,8 +321,11 @@ class ConversationPgApiTest extends ApiTestSupport {
         Caller two = newCaller();
         befriend(me, one);
         befriend(me, two);
-        String first = send(me, one.accountId(), "1", "1").andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String first = send(me, one.accountId(), "1", "1")
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         long conversationRef = Long.parseLong(JsonPath.read(first, "$.conversation_ref"));
         send(me, one.accountId(), "2", "2").andExpect(status().isCreated());
         send(me, one.accountId(), "3", "3").andExpect(status().isCreated());
@@ -327,8 +351,8 @@ class ConversationPgApiTest extends ApiTestSupport {
         Caller me = newCaller();
         Caller ref = newCaller();
         Caller other = newCaller();
-        String collidedDmKey = Math.min(me.accountId(), other.accountId()) + ":"
-                + Math.max(me.accountId(), other.accountId());
+        String collidedDmKey =
+                Math.min(me.accountId(), other.accountId()) + ":" + Math.max(me.accountId(), other.accountId());
         Long collidedId = jdbc.queryForObject("""
                 insert into conversation (id, type, dm_key, last_seq)
                 values (?, 'dm', ?, 1) returning id
@@ -369,14 +393,18 @@ class ConversationPgApiTest extends ApiTestSupport {
         befriend(me, peer);
         String first = send(me, peer.accountId(), "被引用的原文", "one")
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String firstId = JsonPath.read(first, "$.message_id");
         String second = send(me, peer.accountId(), "引用回复", "two", firstId)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.reply_to.message_id").value(firstId))
                 .andExpect(jsonPath("$.reply_to.sender_id").value(Long.toString(me.accountId())))
                 .andExpect(jsonPath("$.reply_to.text").value("被引用的原文"))
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
 
         String secondId = JsonPath.read(second, "$.message_id");
         history(me.token(), "dm", peer.accountId(), null, null)
@@ -402,7 +430,9 @@ class ConversationPgApiTest extends ApiTestSupport {
         befriend(me, other);
         String elsewhere = send(me, other.accountId(), "别处", "elsewhere")
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String elsewhereId = JsonPath.read(elsewhere, "$.message_id");
 
         send(me, peer.accountId(), "跨会话", "cross", elsewhereId)
@@ -418,7 +448,9 @@ class ConversationPgApiTest extends ApiTestSupport {
         long roomId = createRoom(me);
         String beforeJoin = sendRoom(me, roomId, "入群前", "before")
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         mockMvc.perform(post("/api/rooms/" + roomId + "/members")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -437,7 +469,9 @@ class ConversationPgApiTest extends ApiTestSupport {
         String longText = "一".repeat(90);
         String first = send(me, peer.accountId(), longText, "long")
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         send(me, peer.accountId(), "引用", "reply", JsonPath.read(first, "$.message_id"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.reply_to.text").value("一".repeat(80)));
@@ -479,8 +513,11 @@ class ConversationPgApiTest extends ApiTestSupport {
         List<MessageResponses.ConversationState> states = new ArrayList<>();
         String messageId = null;
         for (int i = 1; i <= 4; i++) {
-            String sent = send(me, peer.accountId(), "m" + i, "m" + i).andExpect(status().isCreated())
-                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            String sent = send(me, peer.accountId(), "m" + i, "m" + i)
+                    .andExpect(status().isCreated())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString(StandardCharsets.UTF_8);
             if (i == 2) {
                 messageId = JsonPath.read(sent, "$.message_id");
             }
@@ -502,8 +539,7 @@ class ConversationPgApiTest extends ApiTestSupport {
 
         MessageResponses.ConversationState latest = stateFromJson(snapshot(me.token()));
         String dmKey = Math.min(me.accountId(), peer.accountId()) + ":" + Math.max(me.accountId(), peer.accountId());
-        Long conversationDbId = jdbc.queryForObject("select id from conversation where dm_key = ?",
-                Long.class, dmKey);
+        Long conversationDbId = jdbc.queryForObject("select id from conversation where dm_key = ?", Long.class, dmKey);
         var sql = jdbc.queryForMap("""
                 select c.last_seq, s.read_seq,
                        (select count(*) from message m
@@ -519,7 +555,8 @@ class ConversationPgApiTest extends ApiTestSupport {
         assertThat(latest.readSeq()).isEqualTo(sql.get("read_seq").toString());
         assertThat(latest.unreadCount()).isEqualTo(((Number) sql.get("unread_count")).longValue());
         if (sql.get("latest_visible") != null) {
-            assertThat(latest.latestMessage().convSeq()).isEqualTo(sql.get("latest_visible").toString());
+            assertThat(latest.latestMessage().convSeq())
+                    .isEqualTo(sql.get("latest_visible").toString());
         }
     }
 
@@ -533,11 +570,16 @@ class ConversationPgApiTest extends ApiTestSupport {
         MessageResponses.Message latestMessage = null;
         if (latest instanceof java.util.Map<?, ?> map) {
             latestMessage = new MessageResponses.Message(
-                    map.get("message_id").toString(), map.get("conversation_id").toString(),
-                    map.get("conv_seq").toString(), map.get("sender_id").toString(),
-                    (String) map.get("client_message_id"), (String) map.get("text"),
+                    map.get("message_id").toString(),
+                    map.get("conversation_id").toString(),
+                    map.get("conv_seq").toString(),
+                    map.get("sender_id").toString(),
+                    (String) map.get("client_message_id"),
+                    (String) map.get("text"),
                     java.time.Instant.parse(map.get("sent_at").toString()),
-                    (String) map.get("conversation_type"), (String) map.get("conversation_ref"), null);
+                    (String) map.get("conversation_type"),
+                    (String) map.get("conversation_ref"),
+                    null);
         }
         return new MessageResponses.ConversationState(
                 JsonPath.read(json, prefix + ".conversation_id"),
@@ -559,8 +601,7 @@ class ConversationPgApiTest extends ApiTestSupport {
         return mockMvc.perform(post("/api/conversations/dm/" + peerId + "/messages")
                 .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"%s}"
-                        .formatted(text, clientMessageId, reply)));
+                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"%s}".formatted(text, clientMessageId, reply)));
     }
 
     private ResultActions sendRoom(Caller me, long roomId, String text, String clientMessageId) throws Exception {
@@ -573,15 +614,16 @@ class ConversationPgApiTest extends ApiTestSupport {
         return mockMvc.perform(post("/api/conversations/room/" + roomId + "/messages")
                 .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"%s}"
-                        .formatted(text, clientMessageId, reply)));
+                .content("{\"text\":\"%s\",\"client_message_id\":\"%s\"%s}".formatted(text, clientMessageId, reply)));
     }
 
     private String snapshot(String token) throws Exception {
-        return mockMvc.perform(get("/api/conversations/unread-snapshot")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+        return mockMvc.perform(
+                        get("/api/conversations/unread-snapshot").header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
     }
 
     private String read(String token, String type, long id, String seq, String messageId) throws Exception {
@@ -590,11 +632,12 @@ class ConversationPgApiTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"read_seq\":\"%s\",\"read_message_id\":\"%s\"}".formatted(seq, messageId)))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
     }
 
-    private ResultActions history(String token, String type, long id, String before, String after)
-            throws Exception {
+    private ResultActions history(String token, String type, long id, String before, String after) throws Exception {
         String query = (before == null ? "" : "before_seq=" + before)
                 + (after == null ? "" : (before == null ? "" : "&") + "after_seq=" + after);
         return mockMvc.perform(get("/api/conversations/" + type + "/" + id + "/messages" + "?" + query)
@@ -610,7 +653,8 @@ class ConversationPgApiTest extends ApiTestSupport {
                 end;
                 $$ language plpgsql
                 """);
-        jdbc.execute("create trigger fail_message before insert on message for each row execute function fail_message()");
+        jdbc.execute(
+                "create trigger fail_message before insert on message for each row execute function fail_message()");
     }
 
     private long createRoom(Caller owner) throws Exception {
@@ -619,7 +663,9 @@ class ConversationPgApiTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"room\"}"))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         return ((Number) JsonPath.read(body, "$.room_id")).longValue();
     }
 

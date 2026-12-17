@@ -28,7 +28,7 @@ class WebSocketFrameCodecTest {
             ReferenceCountUtil.release(valid);
         }
 
-        BinaryWebSocketFrame shortPrefix = frame(new byte[]{5, 1});
+        BinaryWebSocketFrame shortPrefix = frame(new byte[] {5, 1});
         try {
             assertThrows(WebSocketFrameCodec.InvalidFrameException.class, () -> codec.decode(shortPrefix));
         } finally {
@@ -49,25 +49,26 @@ class WebSocketFrameCodecTest {
     void encodesReadyHeartbeatAndOpaqueServerFrames() throws Exception {
         String connectionId = UUID.randomUUID().toString();
         byte[] ready = codec.encodeReady(connectionId, 100);
-        assertEquals(connectionId, DispatchTestSupport.serverFrame(ready).getReady().getConnectionId());
+        assertEquals(
+                connectionId, DispatchTestSupport.serverFrame(ready).getReady().getConnectionId());
         assertEquals(100, DispatchTestSupport.serverFrame(ready).getReady().getHeartbeatIntervalMs());
         assertTrue(DispatchTestSupport.serverFrame(codec.encodeHeartbeatAck()).hasHeartbeatAck());
 
-        byte[] opaque = new byte[]{0, (byte) 0xff, 7, 8};
+        byte[] opaque = new byte[] {0, (byte) 0xff, 7, 8};
         assertArrayEquals(DispatchTestSupport.encode(opaque), codec.encodeServerFrame(opaque));
     }
 
     @Test
     void rejectsOversizedInboundAndOutboundFrames() {
         WebSocketFrameCodec small = new WebSocketFrameCodec(4);
-        BinaryWebSocketFrame oversizedInbound = frame(new byte[]{1, 2, 3, 4, 5});
+        BinaryWebSocketFrame oversizedInbound = frame(new byte[] {1, 2, 3, 4, 5});
         try {
-            assertThrows(WebSocketFrameCodec.InvalidFrameException.class,
-                    () -> small.decode(oversizedInbound));
+            assertThrows(WebSocketFrameCodec.InvalidFrameException.class, () -> small.decode(oversizedInbound));
         } finally {
             ReferenceCountUtil.release(oversizedInbound);
         }
-        assertThrows(WebSocketFrameCodec.InvalidFrameException.class,
+        assertThrows(
+                WebSocketFrameCodec.InvalidFrameException.class,
                 () -> new WebSocketFrameCodec(8).encodeServerFrame(new byte[100]));
     }
 

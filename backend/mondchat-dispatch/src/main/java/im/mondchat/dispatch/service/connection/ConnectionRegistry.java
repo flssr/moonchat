@@ -35,11 +35,10 @@ public final class ConnectionRegistry {
 
     public Optional<ConnectionSnapshot> snapshot(UUID connectionId, String expectedAccountId) {
         Connection connection = connections.get(connectionId);
-        if (connection == null || expectedAccountId == null
-                || !expectedAccountId.equals(connection.accountId())) {
+        if (connection == null || expectedAccountId == null || !expectedAccountId.equals(connection.accountId())) {
             return Optional.empty();
         }
-        return Optional.of(new ConnectionSnapshot(connection.connectionId(), connection.accountId(),
-                connection.nodeId(), connection.lifecycle()));
+        return Optional.of(new ConnectionSnapshot(
+                connection.connectionId(), connection.accountId(), connection.nodeId(), connection.lifecycle()));
     }
 }
