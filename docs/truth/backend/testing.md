@@ -14,7 +14,7 @@
 - 批量推送：`PushBatch` 保持每个条目单账号、单 payload；整批超限或任一条非法整批拒绝，超时只关闭未完成的连接。
 - 慢连接：无无界出站增长、无 `.sync()`，超限关闭。
 - 安全与关闭：非法 JWT、超大帧、重复认证按协议关闭；draining 全过程有超时界。
-- 依赖约束：ArchUnit 约束主源码分层，`service` 不依赖 access/runtime/config、Netty/gRPC/Reactor/Protobuf/Spring Data Redis 或生成 proto；生成类型只在 `access..`；Runtime 不被下层注入。
+- 依赖约束：ArchUnit（`DispatchArchitectureTest`）约束主源码分层，`service` 不依赖 access/runtime/config、Netty/gRPC/Reactor/Protobuf/Spring Data Redis 或生成 proto；生成类型只在 `access..`；Runtime 不被下层注入；整个 Dispatch 生产代码禁止引入 `java.sql..`、`javax.sql..`、`org.postgresql..`、`org.apache.ibatis..`、`com.baomidou..`、`com.mongodb..`、禁止 `@Autowired` 字段注入与 `System.out`/`System.err`/`printStackTrace()`。
 
 ## Biz 数据与一致性
 
@@ -58,9 +58,19 @@ flutter test test/real_backend_e2e_test.dart
 全仓通过根目录 `.editorconfig` 统一 UTF-8、LF、末尾换行与缩进基线（默认 2 空格，Java 4 空格，Markdown 保留行尾空白，`*.bat`/`*.cmd` 保留 CRLF，`*.ps1`/`*.isl` 保留 UTF-8 BOM 以兼容 Windows PowerShell 5.1 与 Inno Setup）。三端均采用官方默认格式化器，CI 在 PR 与 `main` 上强制校验，不阻断 `cd.yml` / `site.yml` 的 `workflow_run` 链条：
 
 - **Java（`backend/`）**：`backend/pom.xml` 配置 `spotless-maven-plugin` `3.12.0` 与 `palantir-java-format` `2.103.0`（4 空格），仅扫描 `src/main/java/**/*.java` 与 `src/test/java/**/*.java`（不触碰 `target/**` 生成源码，无 Java 源码的 `mondchat-common` 正常通过）。本地运行 `.\mvnw.cmd -B spotless:apply` / `.\mvnw.cmd -B spotless:check`；CI `test` job 在 `./mvnw -B test` 前执行 `./mvnw -B spotless:check`。
-- **TS / React / JS / CSS / JSON（`apps/jadekaninchen/`、`site/`、`.github/scripts/`）**：`apps/jadekaninchen/package.json` 锁定 `@biomejs/biome` `2.6.11`，由根目录 `biome.json` 仅开启 `formatter` 并启用 `useEditorconfig: true`（复用根 `.editorconfig` 的 2 空格缩进、LF 与末尾换行，其余保持 Biome 官方默认；`linter`、`assist` 与 HTML 格式化关闭），覆盖 `biome.json` 及上述三个目录下的 JS/TS/TSX/CTS/MJS/CSS/JSON，排除 `node_modules`、`dist`、`dist_electron`、`build`、`release`、`coverage`、`staged-resources`、`docs/openapi.json`、`*.lock`、`pnpm-lock.yaml`、`*.html`（避免改动 `site/index.html` 影响 `site.yml` 的 `sed` 指纹替换）、`*.md`/`*.markdown`、`*.yml`/`*.yaml` 与 `*.svg`。本地在 `apps/jadekaninchen` 下运行 `pnpm run format` / `pnpm run format:check`；CI `jadekaninchen` job 在 `pnpm install --frozen-lockfile` 后复用同一次安装执行 `pnpm run format:check`（`ci.yml` 无 `paths` 过滤，改动 `site/` 或 `.github/scripts/` 同样触发）。
-- **Flutter / Dart（`desktop/`）**：`.github/scripts/check-dart-format.mjs` 枚举 `desktop/lib` 与 `desktop/test` 下的手写 `.dart` 文件，排除 `desktop/lib/dispatch/proto/` 与 `*.{pb,pbenum,pbjson,pbserver,g,freezed}.dart`，调用官方 `dart format --output=none --set-exit-if-changed`（传入 `--write` 可本地格式化）。CI `frontend` job 在 `flutter pub get` 之后执行 `node ../.github/scripts/check-dart-format.mjs`。
-- **Blame 噪声隔离**：仓库根目录 `.git-blame-ignore-revs` 记录纯全仓自动格式化提交 SHA，避免掩盖历史业务修改归属。
+- **TS / React / JS / CSS / JSON（`apps/jadekaninchen/`、`site/`、`.github/scripts/`、`.github/guardrails/`）**：`apps/jadekaninchen/package.json` 锁定 `@biomejs/biome` `2.6.11`，由根目录 `biome.json` 开启 `formatter`（`useEditorconfig: true`，2 空格缩进、LF 与末尾换行）与 `linter`（`preset: "none"`，仅启用客观正确性、安全与反逃逸规则，如 `noExplicitAny`、`useHookAtTopLevel`、`noUnreachable`、`noDoubleEquals`、`noDangerouslySetInnerHtml`、`noGlobalEval`，并通过 `overrides` 的 `style.noRestrictedImports` 禁止 `apps/jadekaninchen/apps/web/src/**` 非测试代码引入 `electron`、`node:*`、Node 内置裸模块与 `apps/desktop`）。排除 `node_modules`、`dist`、`dist_electron`、`build`、`release`、`coverage`、`staged-resources`、`docs/openapi.json`、`*.lock`、`pnpm-lock.yaml`、`*.html`、`*.md`/`*.markdown`、`*.yml`/`*.yaml` 与 `*.svg`。本地在 `apps/jadekaninchen` 下运行 `pnpm run format` / `pnpm run format:check` / `pnpm run lint`（同时运行 `check-boundaries.mjs`）；CI `jadekaninchen` job 执行 `format:check` 与 `lint`。
+- **Flutter / Dart（`desktop/`）**：`.github/scripts/check-dart-format.mjs` 枚举 `desktop/lib` 与 `desktop/test` 下的手写 `.dart` 文件，排除 `desktop/lib/dispatch/proto/` 与 `*.{pb,pbenum,pbjson,pbserver,g,freezed}.dart`，调用官方 `dart format --output=none --set-exit-if-changed`（传入 `--write` 可本地格式化）。`desktop/analysis_options.yaml` 在排除生成物后开启 `strict-casts`、`strict-inference`、`strict-raw-types` 与 12 条低噪音正确性 lint（含 `avoid_print`、`cancel_subscriptions`、`close_sinks`、`unawaited_futures` 等）。CI `frontend` job 在 `flutter pub get` 之后执行 `check-dart-format.mjs`、`flutter analyze` 与 `flutter test`。
+- **Blame 噪声隔离**：仓库根目录 `.git-blame-ignore-revs` 记录纯全仓自动格式化 squash 提交 SHA（`bdc94e3d46ce7d689f46750400e3c4731fa8facf`），避免掩盖历史业务修改归属。
+
+## 架构边界与静态护栏
+
+不依赖 Docker 的架构与静态护栏在 PR 与 `main` 上强制执行：
+
+- **Biz 架构与配置守护（`mondchat-biz`）**：`BizArchitectureTest`（ArchUnit `1.5.1`）校验 `controller..` 不依赖 `mapper..`/`entity..`、禁止 `@Autowired` 字段注入、禁止 `System.out`/`System.err`/`printStackTrace()`、`entity..` 顶层类必须标注 `@TableName`，以及 `im.mondchat.biz.(*)..` 顶层包不新增循环依赖（仅显式豁免两条既有跨包边：`CurrentAccountArgumentResolver -> service..` 与 `dto.. -> ImageRules`，留待后续包收口移除）。`BizConfigGuardTest` 静态校验 `application*.yml` 与 `@Value` 不得为密钥/凭据键设置明文非空默认值，且 `application*.yml` 与 `logback*.xml` 不得开启 MyBatis 明文 SQL 参数日志。
+- **跨端边界与反逃逸（`.github/scripts/check-boundaries.mjs`）**：补充校验 `apps/jadekaninchen/apps/web/src/**`（排除测试）不得经相对路径或 `node:module` 全部内置模块名越权引入 `electron` / Node / `apps/desktop`；禁止非测试源码注释中出现 `@ts-ignore`、`@ts-nocheck`、无理由 `biome-ignore`（须带规则名与具体原因）以及无注释空 `catch {}`。
+- **协议单真相源（`.github/scripts/check-proto-sync.mjs`）**：断言仓库仅存在 `backend/mondchat-common/src/main/proto/ws.proto`，并核验 Flutter `desktop/lib/dispatch/proto/ws.pb*.dart`（message/enum/field/tag 双向一致）与 Jadekaninchen `apps/jadekaninchen/packages/core/src/transport/proto.ts` + `dispatch-client.ts` 覆盖全部协议字段与枚举值。
+- **反杂草棘轮（`.github/scripts/check-ratchet.mjs` + `.github/guardrails/baseline.json`）**：对非测试、非生成源码的 10 项指标（`jadekaninchen.useEffect`、`jadekaninchen.setTimeout`、`desktop.dynamic`、`desktop.timer`、`backend.emptyCatch`、`todosAndWorkarounds`、分语言 `cjkCommentLines.{java,dart,ts}`、`dartIgnoreDirectives`）以及单文件 `800` 行上限（既有超长文件按当前行数锁定白名单）执行只降不升检查；超标时以退出码 `1` 失败并输出 `file:line` 与修复指引。
+- **CI `guardrails` job**：在 `ubuntu-latest`（Node 22）运行 `check-boundaries.mjs`、`check-proto-sync.mjs`、`check-ratchet.mjs` 及自测 `node --test .github/scripts/guardrails.test.mjs`，与现有 `test`/`frontend`/`jadekaninchen`/`site`/`docs` job 并列，不改动 `cd.yml` / `site.yml` 的 `workflow_run` 触发链条。
 
 ## OpenAPI 与前端
 
