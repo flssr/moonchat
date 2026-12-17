@@ -1,12 +1,14 @@
 name: CD
 
-# 只做后端：push 到 main（用户合完 PR 之后）成对构建 biz/dispatch 镜像、推 GHCR、上机 pull + up。
-# 上机前会幂等清理旧 Turms 环境变量、容器、镜像与 Mongo 卷；PG/Redis 数据卷保留。
-# Flutter Web 产物不在这条流水线里，前端与它的反代都在别处。
+# Backend-only deploy: after CI succeeds on a main push, or manually via workflow_dispatch.
+# Before deploy it idempotently removes legacy Turms env/containers/images/Mongo volumes; PG/Redis volumes stay.
+# Frontend and its reverse proxy are not part of this pipeline.
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-  # 手动触发：Actions 恢复后不用再推一次 main 就能重新构建并上线（`gh workflow run cd.yml --ref main`）。
+  # Manual emergency trigger deploys the selected ref directly.
   workflow_dispatch:
 
 # 部署串行排队，不取消进行中的那次：半截部署比晚几分钟更糟。
@@ -20,17 +22,28 @@ permissions:
 
 jobs:
   deploy:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # workflow_run runs on the default branch; checkout the exact commit CI validated.
+          ref: ${{ env.DEPLOY_SHA }}
 
       # GHCR 只收小写；仓库所属账号可能带大写。
       - name: 算出镜像名
         run: |
           echo "BIZ_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mondchat-biz" >> "$GITHUB_ENV"
           echo "DISPATCH_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mondchat-dispatch" >> "$GITHUB_ENV"
-          echo "IMAGE_TAG=${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "IMAGE_TAG=${DEPLOY_SHA}" >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -278,7 +291,7 @@ jobs:
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
-          IMAGE_TAG: ${{ github.sha }}
+          IMAGE_TAG: ${{ env.DEPLOY_SHA }}
         run: |
           scp -i ~/.ssh/id_deploy infra/prod/compose.yaml "$SSH_USER@$SSH_HOST:/opt/mondchat/compose.yaml"
           ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
@@ -305,6 +318,8 @@ jobs:
   prune:
     # 删不了包就别清，清理失败不能挡住已经上线的部署。
     needs: deploy
+    # Run only after a real deploy; skipped deploy must not trigger pruning.
+    if: needs.deploy.result == 'success'
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:

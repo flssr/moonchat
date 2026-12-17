@@ -18,7 +18,13 @@
 
 新条目在上，旧条目保留。
 
-## 未知路径回 404，不再按未分类 500 记堆栈
+## Phase 0 补齐 CI 校验并让 CD 与官网等待 CI 通过，移除旧 OneBot 桥
+
+2026-12-17 23:10 CST   [2026-12-17 15:10 UTC]
+
+决策：`ci.yml` 新增 `jadekaninchen`（Node 22 + pnpm 9.15.9，执行 `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm test`、`pnpm build`，跳过 Electron 二进制下载）、`site`（JavaScript 语法、`site/index.html` 本地资源与关键文件校验）与 `docs`（全仓 Markdown 相对链接、禁止 `integrations/` 目录与 `docs/reports/` 施工草稿）校验；把 `apps/jadekaninchen` 的 `typecheck` 脚本从与 composite 项目不兼容的 `tsc -b --noEmit` 改为 `tsc -b`。`cd.yml` 与 `site.yml` 的自动触发由 `push main` 改为 `workflow_run` 监听 `CI` 的 `completed`，严格限定结论 `success`、事件 `push`、`head_branch` 为 `main`，checkout、镜像 tag 与部署统一使用 `workflow_run.head_sha`，保留 `workflow_dispatch` 手动应急触发；`site.yml` 在自动触发时用 `git diff` 检查该提交是否改动 `site/`，未改动直接跳过；`prune` 仅在 `deploy` 成功后执行。删除 `integrations/`（旧 OneBot 桥与 DSH 插件），把桌面端打包仍需要的 `icon.svg` 移到 `apps/jadekaninchen/apps/desktop/assets/icon.svg` 并更新脚本路径；删除旧连接教程、过时的 `ux-plan.md`/`ux-research.md` 与 `docs/reports/` 报告，更新 README、`docs/truth/` 与 `apps/jadekaninchen/docs/` 的当前事实。
+
+原因：此前 `push main` 时 CI 与 CD 并行，CI 红灯仍可能发布生产；`site.yml` 也会在未改 `site/` 的提交上重发官网。旧 OneBot 桥与 DSH 插件已被 `apps/jadekaninchen` 桌面端取代，继续保留会留下无维护代码、死链与过时教程。补齐静态站点、文档链接与 Jadekaninchen 的自动化校验，让坏资源、死链和一次性草稿在合入前被拦住。
 
 2026-12-11 15:47 CET   [2026-12-11 14:47 UTC]
 

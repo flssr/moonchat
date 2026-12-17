@@ -57,7 +57,8 @@ python -m http.server 8130 --directory site
 
 ## 部署与缓存
 
-- `site/` 推到 `main`（或手动触发）后由 [`.github/workflows/site.yml`](../../../.github/workflows/site.yml) 铺到 `mondchat.com` 根目录：先解压全部资源，最后落 `index.html`，中途刷新不会拿到「新 HTML 指向还没到的新资源」。
+- `site/` 相关提交在 `main` 上通过 `CI` 后由 [`.github/workflows/site.yml`](../../../.github/workflows/site.yml) 铺到 `mondchat.com` 根目录：`workflow_run` 监听 `CI` 的 `completed`，仅当结论为 `success`、事件为 `push` 且 `head_branch` 为 `main` 时触发，checkout 与资源指纹都针对 CI 的 `head_sha`；只有该提交相对父提交改动 `site/` 才实际上传与冒烟，未改动时干净跳过。手动 `workflow_dispatch` 忽略改动检测并直接部署当前 ref。
+- 上传时先解压全部资源，最后落 `index.html`，中途刷新不会拿到「新 HTML 指向还没到的新资源」。
 - 部署时把 `styles.css` / `app.js` / `sky.js` / 品牌图的内容哈希写成 `?v=` 指纹，只写在部署产物里；仓库里的 `index.html` 保持裸文件名，本地直接打开照常工作。资源一变地址就变，浏览器不会拿旧 CSS 配新 HTML。
 - 站点服务器上给 `index.html` 发 `Cache-Control: no-cache`、给带指纹的资源发长缓存（`max-age` + `immutable`）是部署侧的事，不在仓库里；没配之前浏览器会按 `Last-Modified` 猜有效期，改样式后老访客可能短时间看到旧 CSS。
 

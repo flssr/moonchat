@@ -1,11 +1,13 @@
 name: Site
 
-# 官网静态页：site/ 推到 main 就铺到服务器 80 端口站点的根目录。
-# CD 只做后端镜像；这一条只动 site/，也能手动触发（合并前先试发一次）。
+# Static site deploy: after CI succeeds on a main push, or manually via workflow_dispatch.
+# Automated runs skip unless the triggering commit actually changes site/.
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-    paths: ['site/**']
+  # Manual trigger always deploys the selected ref (also useful before merging).
   workflow_dispatch:
 
 # 静态页部署很快，串行排队、不取消进行中的那次：半截替换比晚几秒更糟。
@@ -18,12 +20,46 @@ permissions:
 
 jobs:
   deploy:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # workflow_run runs on the default branch; checkout the exact commit CI validated.
+          ref: ${{ env.DEPLOY_SHA }}
+          # Two commits are enough to diff the triggering commit against its parent.
+          fetch-depth: 2
+
+      - name: 判断是否改动 site/
+        id: site-change
+        if: github.event_name == 'workflow_run'
+        run: |
+          set -eu
+          if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            # No parent in shallow history (initial commit): deploy to stay safe.
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only HEAD~1 HEAD | grep -q '^site/'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 未改动 site/ 时跳过
+        if: steps.site-change.outputs.changed == 'false'
+        run: echo "本次 main 提交未改动 site/，跳过官网部署。"
 
       - name: 配置 SSH
+        if: steps.site-change.outputs.changed != 'false'
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
@@ -36,6 +72,7 @@ jobs:
       # 站点根目录不写死：用 styles.css 里的固定标语在候选目录里找，找到就说明是同一份官网。
       # 要覆盖就配仓库变量 SITE_ROOT（Settings → Variables）。
       - name: 找站点根目录
+        if: steps.site-change.outputs.changed != 'false'
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
@@ -63,6 +100,7 @@ jobs:
       # 资源地址带内容指纹：CSS/JS 内容一变地址就变，浏览器不会拿旧 CSS 去配新 HTML。
       # 指纹只写在部署时的 index.html 上，仓库里保持裸文件名（本地直接打开也能用）。
       - name: 给静态资源加内容指纹
+        if: steps.site-change.outputs.changed != 'false'
         run: |
           set -eu
           css=$(sha256sum site/styles.css | cut -c1-10)
@@ -86,6 +124,7 @@ jobs:
       # 只覆盖 site/ 里有的文件：不删站点目录里的其它东西（1Panel 自己的入口文件等）。
       # 站点目录是 1Panel 建的、多半归 root；部署账号没有写权限时用免密 sudo 覆盖（没有就明确失败）。
       - name: 同步 site/（资源先铺，index.html 最后）
+        if: steps.site-change.outputs.changed != 'false'
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
@@ -108,6 +147,7 @@ jobs:
           echo "已铺到 $SITE_ROOT"
 
       - name: 冒烟：线上文件与部署产物逐字节一致，资源地址带内容指纹
+        if: steps.site-change.outputs.changed != 'false'
         run: |
           for f in styles.css index.html app.js sky.js; do
             want=$(sha256sum "site/$f" | awk '{print $1}')
