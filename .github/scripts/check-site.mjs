@@ -30,22 +30,42 @@ function listJsFiles(dir) {
   return out;
 }
 
-for (const file of listJsFiles(siteDir)) {
-  const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
-  if (result.status !== 0) {
-    fail(`Syntax check failed for ${path.relative(root, file)}:\n${result.stderr || result.stdout}`);
+if (fs.existsSync(siteDir) && fs.statSync(siteDir).isDirectory()) {
+  for (const file of listJsFiles(siteDir)) {
+    const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+    if (result.status !== 0) {
+      const rel = path.relative(root, file).split(path.sep).join('/');
+      fail(`Syntax check failed for ${rel}:\n${result.stderr || result.stdout}`);
+    }
   }
 }
 
 const indexPath = path.join(siteDir, 'index.html');
 if (fs.existsSync(indexPath)) {
-  const html = fs.readFileSync(indexPath, 'utf8');
-  const refs = [...html.matchAll(/\b(?:href|src)\s*=\s*(["'])(.*?)\1/g)].map((m) => m[2]);
+  const rawHtml = fs.readFileSync(indexPath, 'utf8');
+  // Strip comments and inline script/style bodies while keeping opening tags (e.g. <script src>).
+  const html = rawHtml
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/(<(?:script|style)\b[^>]*>)[\s\S]*?(<\/(?:script|style)>)/gi, '$1$2');
+  const refs = [...html.matchAll(/\b(?:href|src)\s*=\s*(["'])(.*?)\1/gi)].map((m) => m[2].trim());
   for (const ref of refs) {
     if (!ref || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref)) continue;
     const clean = ref.split('#')[0].split('?')[0];
     if (!clean) continue;
-    const target = path.resolve(siteDir, decodeURIComponent(clean));
+    let decoded;
+    try {
+      decoded = decodeURIComponent(clean);
+    } catch {
+      fail(`site/index.html contains a malformed percent-encoded reference: ${ref}`);
+      continue;
+    }
+    if (clean.includes('\\') || decoded.includes('\\')) {
+      fail(`site/index.html reference must use forward slashes: ${ref}`);
+      continue;
+    }
+    const target = decoded.startsWith('/')
+      ? path.resolve(siteDir, `.${decoded}`)
+      : path.resolve(siteDir, decoded);
     if (target !== siteDir && !target.startsWith(siteDir + path.sep)) {
       fail(`site/index.html references a path outside site/: ${ref}`);
     } else if (!fs.existsSync(target) || !fs.statSync(target).isFile() || fs.statSync(target).size === 0) {

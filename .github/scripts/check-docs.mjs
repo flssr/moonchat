@@ -50,25 +50,54 @@ if (fs.existsSync(reportsDir)) {
   }
 }
 
-function stripCode(content) {
-  return content.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
+// Preserve line count so reported file:line locations match the original source.
+function stripCodeLines(raw) {
+  const lines = raw.split(/\r?\n/);
+  let fenceChar = '';
+  let fenceLen = 0;
+  return lines.map((line) => {
+    const fence = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+    if (!fenceChar) {
+      if (fence && !(fence[1][0] === '`' && line.slice(fence[0].length).includes('`'))) {
+        fenceChar = fence[1][0];
+        fenceLen = fence[1].length;
+        return '';
+      }
+      return line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, '');
+    }
+    if (
+      fence &&
+      fence[1][0] === fenceChar &&
+      fence[1].length >= fenceLen &&
+      /^\s*$/.test(line.slice(fence[0].length))
+    ) {
+      fenceChar = '';
+      fenceLen = 0;
+    }
+    return '';
+  });
 }
+
+// Allow angle-bracketed destinations (with spaces/parens) and balanced parens in URLs.
+const LINK_RE =
+  /(?<!\\)!?\[[^\]]*\]\((<(?:[^<>\\]|\\.)+>(?:\s+(?:"[^"]*"|'[^']*'))?|(?:[^()\\]|\\.|\((?:[^()\\]|\\.)*\))+)\)/g;
 
 walk(root, (file) => {
   if (!file.endsWith('.md')) return;
   const relFile = path.relative(root, file).split(path.sep).join('/');
   const raw = fs.readFileSync(file, 'utf8');
-  const content = stripCode(raw);
-  const lines = content.split(/\r?\n/);
+  const lines = stripCodeLines(raw);
   for (let i = 0; i < lines.length; i += 1) {
-    for (const match of lines[i].matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g)) {
+    for (const match of lines[i].matchAll(LINK_RE)) {
       let dest = match[1].trim();
       if (dest.startsWith('<')) {
         const end = dest.indexOf('>');
-        if (end > 0) dest = dest.slice(1, end);
+        if (end > 0) dest = dest.slice(1, end).trim();
       } else {
-        dest = dest.split(/\s+/)[0];
+        const ws = dest.search(/(?<!\\)\s/);
+        if (ws >= 0) dest = dest.slice(0, ws);
       }
+      dest = dest.replace(/\\([() ])/g, '$1');
       if (!dest || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(dest)) continue;
       const clean = dest.split('#')[0].split('?')[0];
       if (!clean) continue;
@@ -78,6 +107,10 @@ walk(root, (file) => {
         decoded = decodeURIComponent(clean);
       } catch {
         decoded = clean;
+      }
+      if (clean.includes('\\') || decoded.includes('\\')) {
+        fail(`${relFile}:${i + 1}: relative link must use forward slashes: ${dest}`);
+        continue;
       }
       const target = decoded.startsWith('/')
         ? path.resolve(root, `.${decoded}`)
