@@ -15,13 +15,18 @@ export class DesktopControlClient {
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: DesktopControlClientOptions = {}) {
-    const raw = (options.baseUrl ?? 'http://127.0.0.1:17890').replace(/\/+$/, '');
+    const raw = (options.baseUrl ?? "http://127.0.0.1:17890").replace(
+      /\/+$/,
+      "",
+    );
     const parsed = new URL(raw);
-    if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(parsed.hostname)) {
-      throw new Error(`Desktop thin shell only connects to loopback Control API, refused: ${raw}`);
+    if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(parsed.hostname)) {
+      throw new Error(
+        `Desktop thin shell only connects to loopback Control API, refused: ${raw}`,
+      );
     }
     this.baseUrl = raw;
-    this.controlToken = options.controlToken?.trim() ?? '';
+    this.controlToken = options.controlToken?.trim() ?? "";
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -31,11 +36,11 @@ export class DesktopControlClient {
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers: Record<string, string> = {
-      'content-type': 'application/json',
+      "content-type": "application/json",
       ...(init.headers as Record<string, string> | undefined),
     };
     if (this.controlToken) {
-      headers['x-jk-token'] = this.controlToken;
+      headers["x-jk-token"] = this.controlToken;
     }
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
       ...init,
@@ -45,9 +50,11 @@ export class DesktopControlClient {
     const text = await res.text();
     const data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
     if (!res.ok) {
-      const human = data.human as { title?: string; suggestion?: string } | undefined;
+      const human = data.human as
+        | { title?: string; suggestion?: string }
+        | undefined;
       const msg = human?.title
-        ? `${human.title}：${human.suggestion ?? ''}`
+        ? `${human.title}：${human.suggestion ?? ""}`
         : String(data.error ?? `HTTP ${res.status}`);
       throw new Error(msg);
     }
@@ -59,13 +66,15 @@ export class DesktopControlClient {
     apiPath: string,
     body?: unknown,
   ): Promise<T> {
-    const cleanMethod = String(method || 'GET').toUpperCase();
-    if (!['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].includes(cleanMethod)) {
+    const cleanMethod = String(method || "GET").toUpperCase();
+    if (!["GET", "POST", "PUT", "DELETE", "PATCH"].includes(cleanMethod)) {
       throw new Error(`Unsupported HTTP method: ${cleanMethod}`);
     }
-    const cleanPath = String(apiPath || '');
-    if (!cleanPath.startsWith('/api/')) {
-      throw new Error(`Desktop Control API client only allows /api/* paths, refused: ${cleanPath}`);
+    const cleanPath = String(apiPath || "");
+    if (!cleanPath.startsWith("/api/")) {
+      throw new Error(
+        `Desktop Control API client only allows /api/* paths, refused: ${cleanPath}`,
+      );
     }
     return this.request<T>(cleanPath, {
       method: cleanMethod,
@@ -74,15 +83,15 @@ export class DesktopControlClient {
   }
 
   async health(): Promise<{ ok: boolean; pid?: number; version?: string }> {
-    return this.request('/api/health');
+    return this.request("/api/health");
   }
 
   async getStatus(): Promise<Record<string, unknown>> {
-    return this.request('/api/status');
+    return this.request("/api/status");
   }
 
   async listAccounts(): Promise<{ accounts: Array<Record<string, unknown>> }> {
-    return this.request('/api/accounts');
+    return this.request("/api/accounts");
   }
 
   async addAccount(payload: {
@@ -93,55 +102,76 @@ export class DesktopControlClient {
     llmApiKey?: string;
     autoStart?: boolean;
   }): Promise<Record<string, unknown>> {
-    return this.request('/api/accounts', {
-      method: 'POST',
+    return this.request("/api/accounts", {
+      method: "POST",
       body: JSON.stringify(payload),
     });
   }
 
   async startAccount(id: string): Promise<Record<string, unknown>> {
-    return this.request(`/api/accounts/${encodeURIComponent(id)}/start`, { method: 'POST' });
+    return this.request(`/api/accounts/${encodeURIComponent(id)}/start`, {
+      method: "POST",
+    });
   }
 
   async stopAccount(id: string): Promise<Record<string, unknown>> {
-    return this.request(`/api/accounts/${encodeURIComponent(id)}/stop`, { method: 'POST' });
+    return this.request(`/api/accounts/${encodeURIComponent(id)}/stop`, {
+      method: "POST",
+    });
   }
 
   async deleteAccount(id: string): Promise<Record<string, unknown>> {
-    return this.request(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    return this.request(`/api/accounts/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   }
 
   async listPresets(): Promise<{ presets: Array<Record<string, unknown>> }> {
-    return this.request('/api/presets');
+    return this.request("/api/presets");
   }
 
-  async savePreset(preset: Record<string, unknown>): Promise<Record<string, unknown>> {
-    return this.request('/api/presets', {
-      method: 'POST',
+  async savePreset(
+    preset: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return this.request("/api/presets", {
+      method: "POST",
       body: JSON.stringify(preset),
     });
   }
 
   async deletePreset(id: string): Promise<Record<string, unknown>> {
-    return this.request(`/api/presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    return this.request(`/api/presets/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   }
 
   async getMood(accountId: string): Promise<Record<string, unknown>> {
     return this.request(`/api/accounts/${encodeURIComponent(accountId)}/mood`);
   }
 
-  async setMood(accountId: string, value: number, reason?: string): Promise<Record<string, unknown>> {
+  async setMood(
+    accountId: string,
+    value: number,
+    reason?: string,
+  ): Promise<Record<string, unknown>> {
     return this.request(`/api/accounts/${encodeURIComponent(accountId)}/mood`, {
-      method: 'POST',
+      method: "POST",
       body: JSON.stringify({ value, reason }),
     });
   }
 
-  async listMemoryConversations(accountId: string): Promise<{ conversations: string[] }> {
-    return this.request(`/api/accounts/${encodeURIComponent(accountId)}/memory`);
+  async listMemoryConversations(
+    accountId: string,
+  ): Promise<{ conversations: string[] }> {
+    return this.request(
+      `/api/accounts/${encodeURIComponent(accountId)}/memory`,
+    );
   }
 
-  async getMemoryFiles(accountId: string, convKey: string): Promise<Record<string, unknown>> {
+  async getMemoryFiles(
+    accountId: string,
+    convKey: string,
+  ): Promise<Record<string, unknown>> {
     return this.request(
       `/api/accounts/${encodeURIComponent(accountId)}/memory/${encodeURIComponent(convKey)}`,
     );
@@ -155,7 +185,7 @@ export class DesktopControlClient {
     return this.request(
       `/api/accounts/${encodeURIComponent(accountId)}/memory/${encodeURIComponent(convKey)}`,
       {
-        method: 'PUT',
+        method: "PUT",
         body: JSON.stringify(patch),
       },
     );
@@ -166,7 +196,9 @@ export class DesktopControlClient {
     convKey: string,
     query: string,
     limit = 8,
-  ): Promise<{ snippets: Array<{ source: string; text: string; score?: number }> }> {
+  ): Promise<{
+    snippets: Array<{ source: string; text: string; score?: number }>;
+  }> {
     const qs = new URLSearchParams({ q: query, limit: String(limit) });
     return this.request(
       `/api/accounts/${encodeURIComponent(accountId)}/memory/${encodeURIComponent(convKey)}/recall?${qs.toString()}`,
@@ -178,16 +210,21 @@ export class DesktopControlClient {
   }
 
   async getProactive(accountId: string): Promise<Record<string, unknown>> {
-    return this.request(`/api/accounts/${encodeURIComponent(accountId)}/proactive`);
+    return this.request(
+      `/api/accounts/${encodeURIComponent(accountId)}/proactive`,
+    );
   }
 
-  async getLogs(limit = 120, accountId?: string): Promise<{ logs: Array<Record<string, unknown>> }> {
+  async getLogs(
+    limit = 120,
+    accountId?: string,
+  ): Promise<{ logs: Array<Record<string, unknown>> }> {
     const qs = new URLSearchParams({ limit: String(limit) });
-    if (accountId) qs.set('accountId', accountId);
+    if (accountId) qs.set("accountId", accountId);
     return this.request(`/api/logs?${qs.toString()}`);
   }
 
   async shutdownDaemon(): Promise<Record<string, unknown>> {
-    return this.request('/api/shutdown', { method: 'POST' });
+    return this.request("/api/shutdown", { method: "POST" });
   }
 }

@@ -27,7 +27,8 @@ public class ConversationController {
 
     @PostMapping("/{type}/{id}/messages")
     @ResponseStatus(HttpStatus.CREATED)
-    public MessageResponses.SendResponse send(CurrentAccount me,
+    public MessageResponses.SendResponse send(
+            CurrentAccount me,
             @PathVariable("type") String conversationType,
             @PathVariable("id") long conversationId,
             @Valid @RequestBody MessageRequests.SendRequest request) {
@@ -36,7 +37,8 @@ public class ConversationController {
 
     /** 返回完整会话状态。 */
     @PostMapping("/{type}/{id}/read")
-    public MessageResponses.ConversationState markRead(CurrentAccount me,
+    public MessageResponses.ConversationState markRead(
+            CurrentAccount me,
             @PathVariable("type") String conversationType,
             @PathVariable("id") long conversationId,
             @RequestBody(required = false) @Valid MessageRequests.ReadRequest request) {
@@ -44,14 +46,15 @@ public class ConversationController {
     }
 
     @GetMapping("/{type}/{id}/messages")
-    public MessageResponses.HistoryResponse history(CurrentAccount me,
+    public MessageResponses.HistoryResponse history(
+            CurrentAccount me,
             @PathVariable("type") String type,
             @PathVariable("id") long id,
             @RequestParam(name = "before_seq", required = false) String beforeSeq,
             @RequestParam(name = "after_seq", required = false) String afterSeq,
             @RequestParam(name = "limit", defaultValue = "50") int limit) {
-        return messageService.history(me, type, id, seq(beforeSeq, "before_seq", false),
-                seq(afterSeq, "after_seq", true), limit);
+        return messageService.history(
+                me, type, id, seq(beforeSeq, "before_seq", false), seq(afterSeq, "after_seq", true), limit);
     }
 
     @GetMapping("/unread-snapshot")
@@ -73,5 +76,4 @@ public class ConversationController {
             throw ApiException.validationFailed(field, field + " 必须是合法序号");
         }
     }
-
 }

@@ -12,8 +12,12 @@ public final class ConnectionFactory {
     private final NodeState nodeState;
     private final ConnectionRegistry registry;
 
-    public ConnectionFactory(ConnectionPolicy policy, JwtAuthenticator jwt,
-            ConnectionRouteRepository routes, NodeState nodeState, ConnectionRegistry registry) {
+    public ConnectionFactory(
+            ConnectionPolicy policy,
+            JwtAuthenticator jwt,
+            ConnectionRouteRepository routes,
+            NodeState nodeState,
+            ConnectionRegistry registry) {
         this.policy = policy;
         this.jwt = jwt;
         this.routes = routes;
@@ -22,7 +26,6 @@ public final class ConnectionFactory {
     }
 
     public Connection create(ConnectionTransport transport, ConnectionExecutor executor) {
-        return new Connection(UUID.randomUUID(), policy, jwt, routes, nodeState, transport, executor,
-                registry::remove);
+        return new Connection(UUID.randomUUID(), policy, jwt, routes, nodeState, transport, executor, registry::remove);
     }
 }

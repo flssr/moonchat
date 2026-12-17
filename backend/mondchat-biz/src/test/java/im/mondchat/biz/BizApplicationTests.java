@@ -27,10 +27,21 @@ class BizApplicationTests extends ApiTestSupport {
                 order by table_name
                 """, String.class);
 
-        assertThat(tables).containsExactly(
-                "account", "account_conversation_state", "account_info", "account_room", "blocklist",
-                "conversation", "friendship", "friendship_reverse",
-                "message", "room_info", "room_member", "sticker", "sticker_pack");
+        assertThat(tables)
+                .containsExactly(
+                        "account",
+                        "account_conversation_state",
+                        "account_info",
+                        "account_room",
+                        "blocklist",
+                        "conversation",
+                        "friendship",
+                        "friendship_reverse",
+                        "message",
+                        "room_info",
+                        "room_member",
+                        "sticker",
+                        "sticker_pack");
     }
 
     @Test
@@ -39,14 +50,12 @@ class BizApplicationTests extends ApiTestSupport {
         assertThatThrownBy(() -> jdbc.update("""
                 insert into friendship (account_id, peer_account_id, status, requested_by)
                 values (9, 3, 'pending', 9)
-                """))
-                .isInstanceOf(DataAccessException.class);
+                """)).isInstanceOf(DataAccessException.class);
 
         // 黑名单不能拉黑自己
         assertThatThrownBy(() -> jdbc.update("""
                 insert into blocklist (owner_account_id, blocked_account_id) values (9, 9)
-                """))
-                .isInstanceOf(DataAccessException.class);
+                """)).isInstanceOf(DataAccessException.class);
 
         // 真人邮箱唯一
         jdbc.update("""
@@ -56,7 +65,6 @@ class BizApplicationTests extends ApiTestSupport {
         assertThatThrownBy(() -> jdbc.update("""
                 insert into account_info (account_id, display_name, email, credential_hash)
                 values (90002, '重复邮箱 b', 'dup@example.com', 'bcrypt$2a$10$dupb')
-                """))
-                .isInstanceOf(DataAccessException.class);
+                """)).isInstanceOf(DataAccessException.class);
     }
 }

@@ -93,10 +93,8 @@ class BrowserCaptchaChallenge implements CaptchaChallenge {
       await _launchUrl(pageUri);
       return await completer.future.timeout(
         timeout,
-        onTimeout: () => throw ApiException(
-          code: 'captcha_failed',
-          message: '人机验证已超时，请重试',
-        ),
+        onTimeout: () =>
+            throw ApiException(code: 'captcha_failed', message: '人机验证已超时，请重试'),
       );
     } finally {
       if (identical(_activeServer, server)) {
@@ -125,11 +123,13 @@ class BrowserCaptchaChallenge implements CaptchaChallenge {
       req.response.statusCode = HttpStatus.ok;
       req.response.headers.contentType = ContentType.html;
       req.response.headers.set('Cache-Control', 'no-store');
-      req.response.write(renderCaptchaHtml(
-        config: config,
-        nonce: nonce,
-        languageCode: languageCode,
-      ));
+      req.response.write(
+        renderCaptchaHtml(
+          config: config,
+          nonce: nonce,
+          languageCode: languageCode,
+        ),
+      );
       await req.response.close();
       return;
     }
@@ -142,7 +142,8 @@ class BrowserCaptchaChallenge implements CaptchaChallenge {
         await req.response.close();
         return;
       }
-      final String param = (decoded['captcha_verify_param'] as String? ?? '').trim();
+      final String param = (decoded['captcha_verify_param'] as String? ?? '')
+          .trim();
       if (param.isEmpty) {
         req.response.statusCode = HttpStatus.badRequest;
         await req.response.close();

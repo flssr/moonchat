@@ -5,7 +5,8 @@ import 'moon_strings.dart';
 
 /// 从当前 `Localizations` 取语言，按中文 key 查译文。
 extension MoonContextText on BuildContext {
-  String tr(String zh) => moonText(Localizations.localeOf(this).languageCode, zh);
+  String tr(String zh) =>
+      moonText(Localizations.localeOf(this).languageCode, zh);
 }
 
 /// 与替换循环同源的占位符：`{name}`、`{n2}`、`{user_id}` 都算。

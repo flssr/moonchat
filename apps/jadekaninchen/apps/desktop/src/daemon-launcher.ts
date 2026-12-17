@@ -1,10 +1,15 @@
-import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { DesktopControlClient } from './control-client.js';
+import {
+  execFile,
+  execFileSync,
+  spawn,
+  type ChildProcess,
+} from "node:child_process";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { DesktopControlClient } from "./control-client.js";
 
 export interface DaemonLauncherOptions {
   host?: string;
@@ -26,7 +31,7 @@ export interface DaemonLauncherOptions {
 }
 
 export class DaemonVersionMismatchError extends Error {
-  readonly phase = 'version-lockstep' as const;
+  readonly phase = "version-lockstep" as const;
   readonly shellVersion: string;
   readonly daemonVersion: string;
 
@@ -34,50 +39,57 @@ export class DaemonVersionMismatchError extends Error {
     super(
       `Version lockstep check failed: desktop shell (${shellVersion}) does not match daemon (${daemonVersion}). Startup refused; please reinstall or update the full package.`,
     );
-    this.name = 'DaemonVersionMismatchError';
+    this.name = "DaemonVersionMismatchError";
     this.shellVersion = shellVersion;
     this.daemonVersion = daemonVersion;
   }
 }
 
 export class DaemonLaunchError extends Error {
-  readonly phase = 'daemon-start' as const;
+  readonly phase = "daemon-start" as const;
   readonly stderrTail: string[];
 
   constructor(message: string, stderrTail: string[] = []) {
     super(message);
-    this.name = 'DaemonLaunchError';
+    this.name = "DaemonLaunchError";
     this.stderrTail = stderrTail;
   }
 }
 
-export function verifyVersionLockstep(shellVersion: string, daemonVersion: string | undefined): void {
+export function verifyVersionLockstep(
+  shellVersion: string,
+  daemonVersion: string | undefined,
+): void {
   const expected = shellVersion.trim();
-  const actual = (daemonVersion ?? '').trim();
+  const actual = (daemonVersion ?? "").trim();
   if (!expected) return;
   if (!actual || actual !== expected) {
-    throw new DaemonVersionMismatchError(expected, actual || 'unknown');
+    throw new DaemonVersionMismatchError(expected, actual || "unknown");
   }
 }
 
 function resolveDefaultHomeDir(override?: string): string {
   if (override?.trim()) return path.resolve(override.trim());
-  if (process.env.JADEKANINCHEN_HOME?.trim()) return path.resolve(process.env.JADEKANINCHEN_HOME.trim());
-  if (process.platform === 'win32') {
-    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-    return path.join(appData, 'Jadekaninchen');
+  if (process.env.JADEKANINCHEN_HOME?.trim())
+    return path.resolve(process.env.JADEKANINCHEN_HOME.trim());
+  if (process.platform === "win32") {
+    const appData =
+      process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+    return path.join(appData, "Jadekaninchen");
   }
-  return path.join(os.homedir(), '.jadekaninchen');
+  return path.join(os.homedir(), ".jadekaninchen");
 }
 
 function readControlTokenFromPidFile(homeDir: string): string {
-  const pidFile = path.join(homeDir, 'daemon.pid');
-  if (!fs.existsSync(pidFile)) return '';
+  const pidFile = path.join(homeDir, "daemon.pid");
+  if (!fs.existsSync(pidFile)) return "";
   try {
-    const info = JSON.parse(fs.readFileSync(pidFile, 'utf8')) as { token?: string };
-    return typeof info.token === 'string' ? info.token : '';
+    const info = JSON.parse(fs.readFileSync(pidFile, "utf8")) as {
+      token?: string;
+    };
+    return typeof info.token === "string" ? info.token : "";
   } catch {
-    return '';
+    return "";
   }
 }
 
@@ -94,7 +106,7 @@ export function buildDaemonSpawnEnv(
     ...baseEnv,
     // Crucial in Electron main process: forces Electron's `process.execPath` to run as headless Node.js
     // instead of spawning a duplicate Electron GUI app instance!
-    ELECTRON_RUN_AS_NODE: '1',
+    ELECTRON_RUN_AS_NODE: "1",
   };
   if (extra?.wsProtoPath) {
     env.MONDCHAT_WS_PROTO_PATH = extra.wsProtoPath;
@@ -106,7 +118,7 @@ export function buildDaemonSpawnEnv(
     env.JK_CONTROL_TOKEN = extra.controlToken;
   }
   if (extra?.omitTokenFromPidFile) {
-    env.JK_OMIT_PID_TOKEN = '1';
+    env.JK_OMIT_PID_TOKEN = "1";
   }
   return env;
 }
@@ -116,20 +128,22 @@ export function buildDaemonSpawnEnv(
  * - Windows: `taskkill /PID <pid> /T /F`
  * - POSIX: `process.kill(-pid, 'SIGKILL')` (with fallback to `process.kill(pid, 'SIGKILL')`)
  */
-export async function killDaemonProcessTree(pid: number | undefined): Promise<void> {
+export async function killDaemonProcessTree(
+  pid: number | undefined,
+): Promise<void> {
   if (!pid || pid <= 0) return;
 
-  if (process.platform === 'win32') {
+  if (process.platform === "win32") {
     await new Promise<void>((resolve) => {
       execFile(
-        'taskkill',
-        ['/PID', String(pid), '/T', '/F'],
+        "taskkill",
+        ["/PID", String(pid), "/T", "/F"],
         { windowsHide: true, timeout: 10_000 },
         () => resolve(),
       );
     });
     try {
-      process.kill(pid, 'SIGKILL');
+      process.kill(pid, "SIGKILL");
     } catch {
       // already exited
     }
@@ -137,10 +151,10 @@ export async function killDaemonProcessTree(pid: number | undefined): Promise<vo
   }
 
   try {
-    process.kill(-pid, 'SIGKILL');
+    process.kill(-pid, "SIGKILL");
   } catch {
     try {
-      process.kill(pid, 'SIGKILL');
+      process.kill(pid, "SIGKILL");
     } catch {
       // already exited
     }
@@ -150,12 +164,12 @@ export async function killDaemonProcessTree(pid: number | undefined): Promise<vo
 export function killDaemonProcessTreeSync(pid: number | undefined): void {
   if (!pid || pid <= 0) return;
 
-  if (process.platform === 'win32') {
+  if (process.platform === "win32") {
     try {
-      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
+      execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
         windowsHide: true,
         timeout: 5_000,
-        stdio: 'ignore',
+        stdio: "ignore",
       });
     } catch {
       // already exited
@@ -164,30 +178,33 @@ export function killDaemonProcessTreeSync(pid: number | undefined): void {
   }
 
   try {
-    process.kill(-pid, 'SIGKILL');
+    process.kill(-pid, "SIGKILL");
   } catch {
     try {
-      process.kill(pid, 'SIGKILL');
+      process.kill(pid, "SIGKILL");
     } catch {
       // already exited
     }
   }
 }
 
-function waitForChildExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+function waitForChildExit(
+  child: ChildProcess,
+  timeoutMs: number,
+): Promise<boolean> {
   if (child.exitCode !== null || child.signalCode !== null) {
     return Promise.resolve(true);
   }
   return new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => {
-      child.off('exit', onExit);
+      child.off("exit", onExit);
       resolve(false);
     }, timeoutMs);
     const onExit = () => {
       clearTimeout(timer);
       resolve(true);
     };
-    child.once('exit', onExit);
+    child.once("exit", onExit);
   });
 }
 
@@ -217,20 +234,23 @@ export class DaemonLauncher {
   private readonly webDistDir?: string;
   private readonly expectedVersion?: string;
   private readonly startupTimeoutMs: number;
-  private readonly onUnexpectedExit?: DaemonLauncherOptions['onUnexpectedExit'];
+  private readonly onUnexpectedExit?: DaemonLauncherOptions["onUnexpectedExit"];
   private spawnedChild: ChildProcess | null = null;
   private intentionalStop = false;
   private activeUrl: string;
-  private activeToken = '';
+  private activeToken = "";
   private lastStderrTail: string[] = [];
 
   constructor(options: DaemonLauncherOptions = {}) {
-    this.host = options.host ?? '127.0.0.1';
+    this.host = options.host ?? "127.0.0.1";
     this.requestedPort = options.port ?? 0;
     this.homeDir = resolveDefaultHomeDir(options.homeDir);
     this.daemonCliPath =
       options.daemonCliPath ??
-      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../daemon/dist/cli.js');
+      path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "../../daemon/dist/cli.js",
+      );
     this.nodeExecPath = options.nodeExecPath ?? process.execPath;
     this.wsProtoPath = options.wsProtoPath;
     this.webDistDir = options.webDistDir;
@@ -253,7 +273,7 @@ export class DaemonLauncher {
   }
 
   get logFilePath(): string {
-    return path.join(this.homeDir, 'daemon.log');
+    return path.join(this.homeDir, "daemon.log");
   }
 
   get ownedPid(): number | null {
@@ -285,7 +305,7 @@ export class DaemonLauncher {
           spawnedByDesktop: false,
           controlUrl: fixedUrl,
           controlToken: existingToken,
-          daemonVersion: health.version ?? '',
+          daemonVersion: health.version ?? "",
         };
       } catch (err) {
         if (err instanceof DaemonVersionMismatchError) {
@@ -296,18 +316,20 @@ export class DaemonLauncher {
     }
 
     if (!fs.existsSync(this.daemonCliPath)) {
-      throw new DaemonLaunchError(`Daemon entry script not found: ${this.daemonCliPath}`);
+      throw new DaemonLaunchError(
+        `Daemon entry script not found: ${this.daemonCliPath}`,
+      );
     }
 
-    const ephemeralToken = randomBytes(32).toString('hex');
+    const ephemeralToken = randomBytes(32).toString("hex");
     const args = [
       this.daemonCliPath,
-      'start',
-      '--host',
+      "start",
+      "--host",
       this.host,
-      '--port',
+      "--port",
       String(this.requestedPort),
-      '--home',
+      "--home",
       this.homeDir,
     ];
 
@@ -320,51 +342,54 @@ export class DaemonLauncher {
         controlToken: ephemeralToken,
         omitTokenFromPidFile: true,
       }),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
       windowsHide: true,
     });
     this.spawnedChild = child;
 
-    let readyPort: number | null = this.requestedPort > 0 ? this.requestedPort : null;
+    let readyPort: number | null =
+      this.requestedPort > 0 ? this.requestedPort : null;
     let readyVersion: string | undefined;
-    let stdoutBuf = '';
+    let stdoutBuf = "";
     if (child.stdout) {
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk: string) => {
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
         stdoutBuf += chunk;
-        let idx = stdoutBuf.indexOf('\n');
+        let idx = stdoutBuf.indexOf("\n");
         while (idx >= 0) {
           const line = stdoutBuf.slice(0, idx).trim();
           stdoutBuf = stdoutBuf.slice(idx + 1);
-          if (line.startsWith('JK_DAEMON_READY ')) {
+          if (line.startsWith("JK_DAEMON_READY ")) {
             try {
-              const info = JSON.parse(line.slice('JK_DAEMON_READY '.length)) as {
+              const info = JSON.parse(
+                line.slice("JK_DAEMON_READY ".length),
+              ) as {
                 port?: number;
                 version?: string;
               };
-              if (typeof info.port === 'number' && info.port > 0) {
+              if (typeof info.port === "number" && info.port > 0) {
                 readyPort = info.port;
               }
-              if (typeof info.version === 'string') {
+              if (typeof info.version === "string") {
                 readyVersion = info.version;
               }
             } catch {
               // ignore malformed handshake line
             }
           }
-          idx = stdoutBuf.indexOf('\n');
+          idx = stdoutBuf.indexOf("\n");
         }
       });
-      child.stdout.on('error', () => {
+      child.stdout.on("error", () => {
         // ignore broken pipe
       });
     }
 
     const stderrTail: string[] = [];
     if (child.stderr) {
-      child.stderr.setEncoding('utf8');
-      child.stderr.on('data', (chunk: string) => {
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk: string) => {
         for (const rawLine of chunk.split(/\r?\n/)) {
           const line = rawLine.trim();
           if (!line) continue;
@@ -373,21 +398,25 @@ export class DaemonLauncher {
           this.lastStderrTail = [...stderrTail];
         }
       });
-      child.stderr.on('error', () => {
+      child.stderr.on("error", () => {
         // ignore broken pipe during shutdown
       });
     }
 
     let startupDone = false;
     let earlyFailure: Error | null = null;
-    child.once('error', (err) => {
-      earlyFailure = new DaemonLaunchError(`Failed to start daemon: ${err.message}`, [...stderrTail]);
+    child.once("error", (err) => {
+      earlyFailure = new DaemonLaunchError(
+        `Failed to start daemon: ${err.message}`,
+        [...stderrTail],
+      );
     });
-    child.once('exit', (code, signal) => {
+    child.once("exit", (code, signal) => {
       if (!startupDone) {
-        const detail = stderrTail.length > 0 ? `\n${stderrTail.slice(-5).join('\n')}` : '';
+        const detail =
+          stderrTail.length > 0 ? `\n${stderrTail.slice(-5).join("\n")}` : "";
         earlyFailure = new DaemonLaunchError(
-          `Daemon exited before becoming ready (code=${code ?? 'null'}, signal=${signal ?? 'null'})${detail}`,
+          `Daemon exited before becoming ready (code=${code ?? "null"}, signal=${signal ?? "null"})${detail}`,
           [...stderrTail],
         );
         return;
@@ -420,7 +449,7 @@ export class DaemonLauncher {
         });
         try {
           const health = await authedClient.health();
-          const daemonVersion = health.version ?? readyVersion ?? '';
+          const daemonVersion = health.version ?? readyVersion ?? "";
           if (this.expectedVersion) {
             verifyVersionLockstep(this.expectedVersion, daemonVersion);
           }
@@ -445,7 +474,8 @@ export class DaemonLauncher {
       await new Promise((r) => setTimeout(r, 120));
     }
 
-    const tailInfo = stderrTail.length > 0 ? `\n${stderrTail.slice(-5).join('\n')}` : '';
+    const tailInfo =
+      stderrTail.length > 0 ? `\n${stderrTail.slice(-5).join("\n")}` : "";
     await this.stopIfOwned();
     throw new DaemonLaunchError(
       `Daemon did not pass health check within ${Math.round(this.startupTimeoutMs / 1000)}s${tailInfo}`,

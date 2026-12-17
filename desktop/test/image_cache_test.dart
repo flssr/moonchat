@@ -23,32 +23,41 @@ Uint8List _pngBytes({int r = 40, int g = 120, int b = 200, int size = 8}) {
 
 /// 最小合法 GIF89a 动图样本（带多帧原始字节，验证缓存逐字节透传不重编码）。
 Uint8List _animatedGifSample() => Uint8List.fromList(<int>[
-      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, // GIF89a
-      0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF,
-      0x21, 0xFF, 0x0B, 0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32,
-      0x2E, 0x30, 0x03, 0x01, 0x00, 0x00, 0x00, // NETSCAPE2.0 loop
-      0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
-      0x02, 0x02, 0x44, 0x01, 0x00,
-      0x3B, // trailer
-    ]);
+  0x47, 0x49, 0x46, 0x38, 0x39, 0x61, // GIF89a
+  0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
+  0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF,
+  0x21, 0xFF, 0x0B, 0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32,
+  0x2E, 0x30, 0x03, 0x01, 0x00, 0x00, 0x00, // NETSCAPE2.0 loop
+  0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+  0x02, 0x02, 0x44, 0x01, 0x00,
+  0x3B, // trailer
+]);
 
 /// 合法 RIFF/WEBP 头 + 动图 VP8X 标志位字节样本。
 Uint8List _animatedWebpSample() => Uint8List.fromList(<int>[
-      0x52, 0x49, 0x46, 0x46, // RIFF
-      0x1A, 0x00, 0x00, 0x00,
-      0x57, 0x45, 0x42, 0x50, // WEBP
-      0x56, 0x50, 0x38, 0x58, // VP8X
-      0x0A, 0x00, 0x00, 0x00,
-      0x02, // ANIM flag
-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    ]);
+  0x52, 0x49, 0x46, 0x46, // RIFF
+  0x1A, 0x00, 0x00, 0x00,
+  0x57, 0x45, 0x42, 0x50, // WEBP
+  0x56, 0x50, 0x38, 0x58, // VP8X
+  0x0A, 0x00, 0x00, 0x00,
+  0x02, // ANIM flag
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+]);
 
 /// 构造指定字节数的合法 PNG 头填充样本（仅用于容量/LRU 测试，不经解码器）。
 Uint8List _sizedPngPayload(int totalBytes, int seed) {
   assert(totalBytes >= 16);
   final Uint8List out = Uint8List(totalBytes);
-  const List<int> header = <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+  const List<int> header = <int>[
+    0x89,
+    0x50,
+    0x4E,
+    0x47,
+    0x0D,
+    0x0A,
+    0x1A,
+    0x0A,
+  ];
   out.setRange(0, header.length, header);
   for (int i = header.length; i < totalBytes; i++) {
     out[i] = (seed + i) & 0xFF;
@@ -70,8 +79,7 @@ class _ThrowingImageCache implements LocalImageCache {
     ImageCacheKey key,
     Uint8List bytes, {
     int? maxEntryBytes,
-  }) async =>
-      null;
+  }) async => null;
 
   @override
   Future<void> evict(ImageCacheKey key) async {}
@@ -104,8 +112,7 @@ class _RetryThrowingImageCache implements LocalImageCache {
     ImageCacheKey key,
     Uint8List bytes, {
     int? maxEntryBytes,
-  }) async =>
-      file;
+  }) async => file;
 
   @override
   Future<void> evict(ImageCacheKey key) async {
@@ -171,11 +178,22 @@ void main() {
     test('头像按 accountId + avatarKey 生成稳定哈希键，换头像后 key 变化', () {
       final String sha1 = 'a' * 64;
       final String sha2 = 'b' * 64;
-      final ImageCacheKey k1 = ImageCacheKey.avatar(101, 'avatars/101/$sha1.webp');
-      final ImageCacheKey k1Same = ImageCacheKey.avatar(101, 'avatars/101/$sha1.webp');
-      final ImageCacheKey k2 = ImageCacheKey.avatar(101, 'avatars/101/$sha2.webp');
-      final ImageCacheKey kOtherAccount =
-          ImageCacheKey.avatar(102, 'avatars/101/$sha1.webp');
+      final ImageCacheKey k1 = ImageCacheKey.avatar(
+        101,
+        'avatars/101/$sha1.webp',
+      );
+      final ImageCacheKey k1Same = ImageCacheKey.avatar(
+        101,
+        'avatars/101/$sha1.webp',
+      );
+      final ImageCacheKey k2 = ImageCacheKey.avatar(
+        101,
+        'avatars/101/$sha2.webp',
+      );
+      final ImageCacheKey kOtherAccount = ImageCacheKey.avatar(
+        102,
+        'avatars/101/$sha1.webp',
+      );
 
       expect(k1, k1Same);
       expect(k1, isNot(k2));
@@ -234,17 +252,30 @@ void main() {
       expect(k1.category, ImageCacheCategory.images);
 
       // 通用参数的语义不一定是鉴权，不能把不同变体折叠成同一个 key。
-      for (final String param in <String>['token', 'policy', 'exp', 'sig', 'sign']) {
+      for (final String param in <String>[
+        'token',
+        'policy',
+        'exp',
+        'sig',
+        'sign',
+      ]) {
         final ImageCacheKey first = ImageCacheKey.image(
-          url: Uri.parse('https://cdn.example.com/pic.webp?$param=variant-a&v=1'),
+          url: Uri.parse(
+            'https://cdn.example.com/pic.webp?$param=variant-a&v=1',
+          ),
         );
         final ImageCacheKey second = ImageCacheKey.image(
-          url: Uri.parse('https://cdn.example.com/pic.webp?$param=variant-b&v=1'),
+          url: Uri.parse(
+            'https://cdn.example.com/pic.webp?$param=variant-b&v=1',
+          ),
         );
         expect(first, isNot(second), reason: '$param 不应被当作鉴权参数剥离');
-        expect(normalizeImageCacheUrl(
-          Uri.parse('https://cdn.example.com/pic.webp?$param=variant-a&v=1'),
-        ), contains('$param=variant-a'));
+        expect(
+          normalizeImageCacheUrl(
+            Uri.parse('https://cdn.example.com/pic.webp?$param=variant-a&v=1'),
+          ),
+          contains('$param=variant-a'),
+        );
       }
 
       // 优先使用内容 SHA-256，与 URL 变化解耦。
@@ -263,12 +294,16 @@ void main() {
   group('DiskImageCache 命中/未命中、原字节动图、LRU 与启动清理', () {
     test('按用途分目录持久化，重开实例命中，GIF/WebP 动图逐字节透传不重编码', () async {
       final DiskImageCache cache = openCache();
-      final ImageCacheKey avatarKey =
-          ImageCacheKey.avatar(1, 'avatars/1/${'a' * 64}.webp');
-      final ImageCacheKey gifKey =
-          ImageCacheKey.sticker('11111111-2222-3333-4444-555555555555');
-      final ImageCacheKey webpKey =
-          ImageCacheKey.image(contentSha256: 'e' * 64);
+      final ImageCacheKey avatarKey = ImageCacheKey.avatar(
+        1,
+        'avatars/1/${'a' * 64}.webp',
+      );
+      final ImageCacheKey gifKey = ImageCacheKey.sticker(
+        '11111111-2222-3333-4444-555555555555',
+      );
+      final ImageCacheKey webpKey = ImageCacheKey.image(
+        contentSha256: 'e' * 64,
+      );
 
       final Uint8List avatarBytes = _pngBytes();
       final Uint8List gifBytes = _animatedGifSample();
@@ -282,18 +317,33 @@ void main() {
       await cache.flush();
 
       expect(fAvatar, isNotNull);
-      expect(fAvatar!.path, contains('${Platform.pathSeparator}avatars${Platform.pathSeparator}'));
-      expect(fGif!.path, contains('${Platform.pathSeparator}stickers${Platform.pathSeparator}'));
-      expect(fWebp!.path, contains('${Platform.pathSeparator}images${Platform.pathSeparator}'));
+      expect(
+        fAvatar!.path,
+        contains('${Platform.pathSeparator}avatars${Platform.pathSeparator}'),
+      );
+      expect(
+        fGif!.path,
+        contains('${Platform.pathSeparator}stickers${Platform.pathSeparator}'),
+      );
+      expect(
+        fWebp!.path,
+        contains('${Platform.pathSeparator}images${Platform.pathSeparator}'),
+      );
 
       // 重开新实例模拟应用重启：磁盘直接命中且动图字节完全一致。
       final DiskImageCache reopened = openCache();
-      expect(await (await reopened.getFile(avatarKey))!.readAsBytes(),
-          orderedEquals(avatarBytes));
-      expect(await (await reopened.getFile(gifKey))!.readAsBytes(),
-          orderedEquals(gifBytes));
-      expect(await (await reopened.getFile(webpKey))!.readAsBytes(),
-          orderedEquals(webpBytes));
+      expect(
+        await (await reopened.getFile(avatarKey))!.readAsBytes(),
+        orderedEquals(avatarBytes),
+      );
+      expect(
+        await (await reopened.getFile(gifKey))!.readAsBytes(),
+        orderedEquals(gifBytes),
+      );
+      expect(
+        await (await reopened.getFile(webpKey))!.readAsBytes(),
+        orderedEquals(webpBytes),
+      );
       expect(
         await reopened.totalBytes(),
         avatarBytes.length + gifBytes.length + webpBytes.length,
@@ -333,7 +383,8 @@ void main() {
       final Directory legacyDir = Directory(
         '${tempDir.path}${Platform.pathSeparator}legacy_stickers',
       )..createSync(recursive: true);
-      File('${legacyDir.path}${Platform.pathSeparator}old').writeAsBytesSync(<int>[1, 2]);
+      File('${legacyDir.path}${Platform.pathSeparator}old')
+          .writeAsBytesSync(<int>[1, 2]);
 
       final Directory cacheRoot = Directory(
         '${tempDir.path}${Platform.pathSeparator}cache',
@@ -443,18 +494,17 @@ void main() {
       String storageId(ImageCacheKey key) =>
           '${key.category.dirName}/${key.fileName}';
       final List<ImageCacheKey> sorted = List<ImageCacheKey>.of(keys)
-        ..sort((ImageCacheKey a, ImageCacheKey b) =>
-            storageId(a).compareTo(storageId(b)));
+        ..sort(
+          (ImageCacheKey a, ImageCacheKey b) =>
+              storageId(a).compareTo(storageId(b)),
+        );
       final ImageCacheKey kept = sorted.last;
 
       final DiskImageCache restarted = openCache(maxBytes: 150);
       await restarted.initialize();
 
       for (final ImageCacheKey key in keys) {
-        expect(
-          await restarted.getFile(key),
-          key == kept ? isNotNull : isNull,
-        );
+        expect(await restarted.getFile(key), key == kept ? isNotNull : isNull);
       }
       expect(await restarted.totalBytes(), 100);
     });
@@ -469,11 +519,7 @@ void main() {
 
       final ImageCacheKey tooBig = ImageCacheKey.image(stableId: 'too-big');
       expect(
-        await cache.put(
-          tooBig,
-          _sizedPngPayload(200, 1),
-          maxEntryBytes: 4096,
-        ),
+        await cache.put(tooBig, _sizedPngPayload(200, 1), maxEntryBytes: 4096),
         isNull,
       );
       expect(await cache.getFile(tooBig), isNull);
@@ -557,7 +603,9 @@ void main() {
       expect(await MediaImageStore.fetchSticker(stickerId), isNull);
       expect(await disk.totalBytes(), 0);
 
-      final CachedImage? fetched = await MediaImageStore.fetchSticker(stickerId);
+      final CachedImage? fetched = await MediaImageStore.fetchSticker(
+        stickerId,
+      );
       expect(fetched?.file, isNotNull);
       expect(calls, 2);
 
@@ -585,8 +633,9 @@ void main() {
         }),
       );
 
-      final Future<CachedImage?> pending =
-          MediaImageStore.fetchSticker(stickerId);
+      final Future<CachedImage?> pending = MediaImageStore.fetchSticker(
+        stickerId,
+      );
       await started.future;
 
       // 注销/清理缓存发生在下载完成之前：清空后旧任务不得落盘。
@@ -601,8 +650,9 @@ void main() {
     test('bind 换缓存后旧任务不得写入新缓存', () async {
       const String stickerId = '11111111-2222-3333-4444-555555555555';
       final DiskImageCache oldDisk = openCache();
-      final Directory newDir =
-          Directory.systemTemp.createTempSync('mondchat-image-cache-bind-');
+      final Directory newDir = Directory.systemTemp.createTempSync(
+        'mondchat-image-cache-bind-',
+      );
       final DiskImageCache newDisk = DiskImageCache(
         rootDir: newDir,
         indexPersistDelay: Duration.zero,
@@ -626,8 +676,9 @@ void main() {
         }),
       );
 
-      final Future<CachedImage?> pending =
-          MediaImageStore.fetchSticker(stickerId);
+      final Future<CachedImage?> pending = MediaImageStore.fetchSticker(
+        stickerId,
+      );
       await started.future;
       MediaImageStore.bind(newDisk);
       gate.complete();
@@ -661,13 +712,15 @@ void main() {
         }),
       );
 
-      final Future<CachedImage?> first =
-          MediaImageStore.fetchSticker(stickerId);
+      final Future<CachedImage?> first = MediaImageStore.fetchSticker(
+        stickerId,
+      );
       await started[0].future;
       await MediaImageStore.clearAll();
 
-      final Future<CachedImage?> second =
-          MediaImageStore.fetchSticker(stickerId);
+      final Future<CachedImage?> second = MediaImageStore.fetchSticker(
+        stickerId,
+      );
       await started[1].future;
       expect(calls, 2);
 
@@ -675,8 +728,9 @@ void main() {
       expect(await first, isNull);
 
       // 旧任务完成时不能按 key 误删新任务的在途记录：第三次读取必须复用第二次。
-      final Future<CachedImage?> third =
-          MediaImageStore.fetchSticker(stickerId);
+      final Future<CachedImage?> third = MediaImageStore.fetchSticker(
+        stickerId,
+      );
       expect(identical(second, third), isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(calls, 2);
@@ -687,8 +741,9 @@ void main() {
       expect(await disk.totalBytes(), greaterThan(0));
     });
 
-    testWidgets('内置头像零网络请求；上传头像落盘后二次渲染零网络；坏图降级不崩 UI',
-        (WidgetTester tester) async {
+    testWidgets('内置头像零网络请求；上传头像落盘后二次渲染零网络；坏图降级不崩 UI', (
+      WidgetTester tester,
+    ) async {
       final DiskImageCache disk = DiskImageCache(
         rootDir: tempDir,
         indexPersistDelay: Duration.zero,
@@ -750,17 +805,14 @@ void main() {
         MaterialApp(
           theme: buildMoonTheme(Brightness.light),
           home: Scaffold(
-            body: MoonAvatar(
-              name: '阿月',
-              seed: 42,
-              avatar: uploadedKey,
-            ),
+            body: MoonAvatar(name: '阿月', seed: 42, avatar: uploadedKey),
           ),
         ),
       );
       await settleIo(until: () async => (await disk.totalBytes()) > 0);
       expect(avatarRequests, 1);
-      final int cachedBytes = await tester.runAsync(() => disk.totalBytes()) ?? 0;
+      final int cachedBytes =
+          await tester.runAsync(() => disk.totalBytes()) ?? 0;
       expect(cachedBytes, avatarPng.length);
 
       // 3) 卸载后重新渲染同一头像：命中本地磁盘缓存，不发第二次网络请求。
@@ -770,11 +822,7 @@ void main() {
         MaterialApp(
           theme: buildMoonTheme(Brightness.light),
           home: Scaffold(
-            body: MoonAvatar(
-              name: '阿月',
-              seed: 42,
-              avatar: uploadedKey,
-            ),
+            body: MoonAvatar(name: '阿月', seed: 42, avatar: uploadedKey),
           ),
         ),
       );
@@ -788,8 +836,22 @@ void main() {
       final ImageCacheKey key = ImageCacheKey.sticker(stickerId);
       // 合法 PNG 头 + 垃圾字节：能通过磁盘文件校验，但解码必然失败。
       final Uint8List corrupt = Uint8List.fromList(<int>[
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        1, 2, 3, 4, 5, 6, 7, 8,
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
       ]);
       final Directory stickersDir = Directory(
         '${tempDir.path}${Platform.pathSeparator}stickers',
@@ -877,20 +939,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('解码失败重试路径抛异常时保持错误占位而不是未处理异常',
-        (WidgetTester tester) async {
-      final Directory dir =
-          Directory.systemTemp.createTempSync('mondchat-retry-throw-test-');
+    testWidgets('解码失败重试路径抛异常时保持错误占位而不是未处理异常', (WidgetTester tester) async {
+      final Directory dir = Directory.systemTemp.createTempSync(
+        'mondchat-retry-throw-test-',
+      );
       addTearDown(() {
         if (dir.existsSync()) {
           dir.deleteSync(recursive: true);
         }
       });
-      final File bad = File(
-        '${dir.path}${Platform.pathSeparator}bad.bin',
-      )..writeAsBytesSync(<int>[
-          0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-          1, 2, 3, 4, 5, 6, 7, 8,
+      final File bad = File('${dir.path}${Platform.pathSeparator}bad.bin')
+        ..writeAsBytesSync(<int>[
+          0x89,
+          0x50,
+          0x4E,
+          0x47,
+          0x0D,
+          0x0A,
+          0x1A,
+          0x0A,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
         ]);
       final _RetryThrowingImageCache cache = _RetryThrowingImageCache(bad);
       MediaImageStore.bind(cache);
@@ -920,23 +995,30 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    test('注销账号会清空图片缓存，退出登录保留图片缓存', () async {      final DiskImageCache disk = openCache();
-      final AppState state = AppState(
-        api: ApiClient(
-          baseUrl: 'http://mock.local',
-          client: MockClient((http.Request req) async {
-            if (req.method == 'DELETE' && req.url.path == '/api/accounts/me') {
-              return http.Response('', 204);
-            }
-            return http.Response('{}', 404);
-          }),
-        ),
-        imageCache: disk,
-      )
-        ..loginToken = 'jwt'
-        ..identityToken = 'jwt'
-        ..phase = AuthPhase.ready
-        ..account = const Account(accountId: 1, type: 'human', displayName: '阿月');
+    test('注销账号会清空图片缓存，退出登录保留图片缓存', () async {
+      final DiskImageCache disk = openCache();
+      final AppState state =
+          AppState(
+              api: ApiClient(
+                baseUrl: 'http://mock.local',
+                client: MockClient((http.Request req) async {
+                  if (req.method == 'DELETE' &&
+                      req.url.path == '/api/accounts/me') {
+                    return http.Response('', 204);
+                  }
+                  return http.Response('{}', 404);
+                }),
+              ),
+              imageCache: disk,
+            )
+            ..loginToken = 'jwt'
+            ..identityToken = 'jwt'
+            ..phase = AuthPhase.ready
+            ..account = const Account(
+              accountId: 1,
+              type: 'human',
+              displayName: '阿月',
+            );
       addTearDown(state.dispose);
 
       const String stickerId = '11111111-2222-3333-4444-555555555555';
@@ -953,7 +1035,11 @@ void main() {
         ..loginToken = 'jwt'
         ..identityToken = 'jwt'
         ..phase = AuthPhase.ready
-        ..account = const Account(accountId: 1, type: 'human', displayName: '阿月');
+        ..account = const Account(
+          accountId: 1,
+          type: 'human',
+          displayName: '阿月',
+        );
       await state.deleteAccount(password: 'secret123');
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(await state.imageCacheBytes(), 0);

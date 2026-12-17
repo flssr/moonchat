@@ -1,5 +1,5 @@
-import { appendJsonl } from '../storage/atomic-fs.js';
-import { getAccountPaths } from '../storage/paths.js';
+import { appendJsonl } from "../storage/atomic-fs.js";
+import { getAccountPaths } from "../storage/paths.js";
 import type {
   ChatMessage,
   CompanionPort,
@@ -7,7 +7,7 @@ import type {
   ConversationType,
   SendMessageResult,
   TurnContext,
-} from '../types.js';
+} from "../types.js";
 
 /**
  * Phase 0 default CompanionPort implementation:
@@ -28,9 +28,11 @@ export class NoopCompanionService implements CompanionPort {
     convKey: ConversationKey,
     message: ChatMessage,
   ): Promise<void> {
-    const rawFile = getAccountPaths(this.homeDir, accountId).rawFileFor(convKey);
+    const rawFile = getAccountPaths(this.homeDir, accountId).rawFileFor(
+      convKey,
+    );
     appendJsonl(rawFile, {
-      dir: 'in',
+      dir: "in",
       ts: message.sentAt || new Date().toISOString(),
       messageId: message.messageId,
       convSeq: message.convSeq,
@@ -46,9 +48,11 @@ export class NoopCompanionService implements CompanionPort {
     convKey: ConversationKey,
     message: SendMessageResult,
   ): Promise<void> {
-    const rawFile = getAccountPaths(this.homeDir, accountId).rawFileFor(convKey);
+    const rawFile = getAccountPaths(this.homeDir, accountId).rawFileFor(
+      convKey,
+    );
     appendJsonl(rawFile, {
-      dir: 'out',
+      dir: "out",
       ts: message.sentAt || new Date().toISOString(),
       messageId: message.messageId,
       convSeq: message.convSeq,

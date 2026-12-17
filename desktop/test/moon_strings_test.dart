@@ -12,8 +12,10 @@ void main() {
   test('所有语言的 key 与占位符集合一致', () {
     final RegExp placeholder = RegExp(r'\{[a-zA-Z]+\}');
     for (final String key in moonAllKeys()) {
-      final Set<String> expected =
-          placeholder.allMatches(key).map((RegExpMatch m) => m.group(0)!).toSet();
+      final Set<String> expected = placeholder
+          .allMatches(key)
+          .map((RegExpMatch m) => m.group(0)!)
+          .toSet();
       for (final String code in translated) {
         expect(moonHasText(code, key), isTrue, reason: '$key 在 $code 缺翻译');
         final Set<String> actual = placeholder
@@ -30,9 +32,12 @@ void main() {
       RegExp(r"'([^']*[\u4e00-\u9fff][^']*)'"),
       RegExp(r'"([^"]*[\u4e00-\u9fff][^"]*)"'),
     ];
-    final Set<String> nativeNames =
-        kMoonLanguages.map(((String, String) item) => item.$2).toSet();
-    for (final FileSystemEntity entity in Directory('lib').listSync(recursive: true)) {
+    final Set<String> nativeNames = kMoonLanguages
+        .map(((String, String) item) => item.$2)
+        .toSet();
+    for (final FileSystemEntity entity in Directory(
+      'lib',
+    ).listSync(recursive: true)) {
       final String path = entity.path.replaceAll('\\', '/');
       if (entity is! File ||
           !path.endsWith('.dart') ||
@@ -43,7 +48,9 @@ void main() {
       final List<String> lines = entity.readAsLinesSync();
       for (int i = 0; i < lines.length; i++) {
         final String line = lines[i].trimLeft();
-        if (line.startsWith('//') || line.startsWith('*') || line.contains('assert(')) {
+        if (line.startsWith('//') ||
+            line.startsWith('*') ||
+            line.contains('assert(')) {
           continue;
         }
         for (final RegExp literal in literals) {

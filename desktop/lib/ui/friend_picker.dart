@@ -17,11 +17,8 @@ Future<List<int>?> showFriendPicker(
 }) {
   return showDialog<List<int>>(
     context: context,
-    builder: (BuildContext context) => _FriendPicker(
-      state: state,
-      exclude: exclude,
-      multi: multi,
-    ),
+    builder: (BuildContext context) =>
+        _FriendPicker(state: state, exclude: exclude, multi: multi),
   );
 }
 
@@ -63,7 +60,9 @@ class _FriendPickerState extends State<_FriendPicker> {
     if (id == null) {
       return const <Friendship>[];
     }
-    return _all.where((Friendship f) => f.peerAccountId == id).toList(growable: false);
+    return _all
+        .where((Friendship f) => f.peerAccountId == id)
+        .toList(growable: false);
   }
 
   bool get _noFriend => _search.text.trim().isNotEmpty && _shown.isEmpty;
@@ -112,7 +111,9 @@ class _FriendPickerState extends State<_FriendPicker> {
                     child: TextField(
                       controller: _search,
                       keyboardType: TextInputType.number,
-                      inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+                      inputFormatters: <TextInputFormatter>[
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
                       style: TextStyle(fontSize: 12.5, color: p.ink),
                       decoration: InputDecoration(
                         isDense: true,
@@ -136,50 +137,66 @@ class _FriendPickerState extends State<_FriendPicker> {
                       ),
                     )
                   : shown.isEmpty
-                      ? Center(
-                          child: Text(
-                            context.tr('还没有好友'),
-                            style: TextStyle(fontSize: 12.5, color: p.ink3),
-                          ),
-                        )
-                      : ListView.builder(
-                          itemCount: shown.length,
-                          itemBuilder: (BuildContext context, int i) {
-                            final Friendship f = shown[i];
-                            final bool selected = _selected.contains(f.peerAccountId);
-                            return InkWell(
-                              onTap: () => _toggle(f),
-                              child: Container(
-                                height: 48,
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
-                                child: Row(
-                                  children: <Widget>[
-                                    MoonAvatar(
-                                      name: f.displayName,
-                                      seed: f.peerAccountId,
-                                      avatar: widget.state.avatarOf(f.peerAccountId),
-                                      size: 30,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: <Widget>[
-                                          Text(f.displayName,
-                                              style: TextStyle(fontSize: 13, color: p.ink)),
-                                          Text('#${shortAccountId(f.peerAccountId)}',
-                                              style: TextStyle(fontSize: 11, color: p.ink3)),
-                                        ],
-                                      ),
-                                    ),
-                                    if (selected) Icon(Icons.check, size: 18, color: p.accent),
-                                  ],
+                  ? Center(
+                      child: Text(
+                        context.tr('还没有好友'),
+                        style: TextStyle(fontSize: 12.5, color: p.ink3),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: shown.length,
+                      itemBuilder: (BuildContext context, int i) {
+                        final Friendship f = shown[i];
+                        final bool selected = _selected.contains(
+                          f.peerAccountId,
+                        );
+                        return InkWell(
+                          onTap: () => _toggle(f),
+                          child: Container(
+                            height: 48,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Row(
+                              children: <Widget>[
+                                MoonAvatar(
+                                  name: f.displayName,
+                                  seed: f.peerAccountId,
+                                  avatar: widget.state.avatarOf(
+                                    f.peerAccountId,
+                                  ),
+                                  size: 30,
                                 ),
-                              ),
-                            );
-                          },
-                        ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        f.displayName,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: p.ink,
+                                        ),
+                                      ),
+                                      Text(
+                                        '#${shortAccountId(f.peerAccountId)}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: p.ink3,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (selected)
+                                  Icon(Icons.check, size: 18, color: p.accent),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),
@@ -198,7 +215,9 @@ class _FriendPickerState extends State<_FriendPicker> {
           small: true,
           onPressed: _selected.isEmpty
               ? null
-              : () => Navigator.of(context).pop(_selected.toList(growable: false)),
+              : () =>
+                    Navigator.of(context)
+                        .pop(_selected.toList(growable: false)),
         ),
       ],
     );

@@ -56,7 +56,8 @@ class AvatarApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.avatar").value(HUMAN_2));
 
         // #8 好友列表（好友视角）
-        mockMvc.perform(get("/api/friendships").param("status", "accepted")
+        mockMvc.perform(get("/api/friendships")
+                        .param("status", "accepted")
                         .header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].peer_account_id").value(me.accountId()))
@@ -142,14 +143,16 @@ class AvatarApiTest extends ApiTestSupport {
         Caller owner = newCaller();
         Agent agent = newAgent(owner, "小助手");
 
-        String mine = mockMvc.perform(get("/api/accounts/mine")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+        String mine = mockMvc.perform(
+                        get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
 
         List<String> avatars = JsonPath.read(mine, "$.items[*].avatar");
-        assertThat(avatars).contains(ImageRules.AGENT_BUILTIN_AVATARS
-                .get((int) (agent.accountId() % ImageRules.AGENT_BUILTIN_AVATARS.size())));
+        assertThat(avatars).contains(ImageRules.AGENT_BUILTIN_AVATARS.get((int)
+                (agent.accountId() % ImageRules.AGENT_BUILTIN_AVATARS.size())));
     }
 
     private ResultActions putAvatar(String token, String avatar) throws Exception {
@@ -161,13 +164,11 @@ class AvatarApiTest extends ApiTestSupport {
     }
 
     private String avatarColumn(long accountId) {
-        return jdbc.queryForObject("select avatar from account_info where account_id = ?",
-                String.class, accountId);
+        return jdbc.queryForObject("select avatar from account_info where account_id = ?", String.class, accountId);
     }
 
     private String emailOf(long accountId) {
-        return jdbc.queryForObject("select email from account_info where account_id = ?",
-                String.class, accountId);
+        return jdbc.queryForObject("select email from account_info where account_id = ?", String.class, accountId);
     }
 
     /** 两人互为好友：a 申请、b 同意。 */
@@ -197,7 +198,9 @@ class AvatarApiTest extends ApiTestSupport {
                                 {"name":"%s"}
                                 """.formatted(name)))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         long roomId = ((Number) JsonPath.read(body, "$.room_id")).longValue();
         mockMvc.perform(post("/api/rooms/" + roomId + "/members")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))

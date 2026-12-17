@@ -8,12 +8,12 @@ import type {
   MoodSnapshot,
   SendMessageResult,
   TurnContext,
-} from '@jadekaninchen/core';
-import { CostGuard, type CostGuardConfig } from './cost-guard.js';
-import { MemoryService } from './memory-service.js';
-import { MoodService } from './mood-service.js';
-import { PersonaService } from './persona-service.js';
-import { ProactiveEngine, type ProactiveConfig } from './proactive-engine.js';
+} from "@jadekaninchen/core";
+import { CostGuard, type CostGuardConfig } from "./cost-guard.js";
+import { MemoryService } from "./memory-service.js";
+import { MoodService } from "./mood-service.js";
+import { PersonaService } from "./persona-service.js";
+import { ProactiveEngine, type ProactiveConfig } from "./proactive-engine.js";
 
 export interface CompanionServiceOptions {
   homeDir: string;
@@ -37,7 +37,9 @@ export class CompanionService implements CompanionPort {
   readonly persona: PersonaService;
   readonly proactive: ProactiveEngine;
 
-  private readonly backgroundLlmProvider?: (accountId: string) => BackgroundLlmPort | null;
+  private readonly backgroundLlmProvider?: (
+    accountId: string,
+  ) => BackgroundLlmPort | null;
   private readonly personaIdProvider?: (accountId: string) => string;
   private readonly lastPrunedAt = new Map<string, number>();
 
@@ -82,7 +84,7 @@ export class CompanionService implements CompanionPort {
     this.memory.appendInbound(accountId, convKey, message);
 
     // Fast-path zero-cost keyword mood scoring
-    const weight = message.conversationType === 'dm' ? 1.0 : 0.5;
+    const weight = message.conversationType === "dm" ? 1.0 : 0.5;
     this.mood.applyInboundMessage(accountId, message.text, weight);
 
     // Reset unanswered proactive streak on real human inbound message
@@ -111,11 +113,15 @@ export class CompanionService implements CompanionPort {
     conversationRef: string;
     messages: ChatMessage[];
   }): Promise<TurnContext> {
-    const personaId = this.personaIdProvider?.(input.accountId) ?? 'default';
+    const personaId = this.personaIdProvider?.(input.accountId) ?? "default";
     const persona = this.persona.getPersona(input.accountId, personaId);
     const mood = this.mood.getSnapshot(input.accountId);
-    const latestText = input.messages[input.messages.length - 1]?.text ?? '';
-    const mem = this.memory.buildPromptMemory(input.accountId, input.conversationKey, latestText);
+    const latestText = input.messages[input.messages.length - 1]?.text ?? "";
+    const mem = this.memory.buildPromptMemory(
+      input.accountId,
+      input.conversationKey,
+      latestText,
+    );
 
     return {
       accountId: input.accountId,
@@ -148,7 +154,7 @@ export class CompanionService implements CompanionPort {
     fact: string,
     topic?: string,
   ): Promise<void> {
-    this.memory.remember(accountId, convKey, fact, { topic, source: 'agent' });
+    this.memory.remember(accountId, convKey, fact, { topic, source: "agent" });
   }
 
   async getMood(accountId: string): Promise<MoodSnapshot> {

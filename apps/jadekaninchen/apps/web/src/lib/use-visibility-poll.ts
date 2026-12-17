@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef } from "react";
 
 export interface VisibilityPollOptions {
   /** When false the interval is not started (e.g. locked panel or no account). */
@@ -23,7 +23,7 @@ export function useVisibilityPoll(
 
   useEffect(() => {
     if (!enabled || intervalMs <= 0) return;
-    if (typeof window === 'undefined') return;
+    if (typeof window === "undefined") return;
 
     let timer: number | undefined;
     let stopped = false;
@@ -65,16 +65,16 @@ export function useVisibilityPoll(
     const onBlur = () => stop();
 
     start();
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('focus', onFocus);
-    window.addEventListener('blur', onBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
 
     return () => {
       stopped = true;
       stop();
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('focus', onFocus);
-      window.removeEventListener('blur', onBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
     };
   }, [enabled, intervalMs, minGapMs]);
 }

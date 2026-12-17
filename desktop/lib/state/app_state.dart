@@ -2594,9 +2594,7 @@ class AppState extends ChangeNotifier {
       ),
     );
     final String? issuedId = ticket.stickerId;
-    if (issuedId != null &&
-        issuedId.isNotEmpty &&
-        reuseStickerId == null) {
+    if (issuedId != null && issuedId.isNotEmpty && reuseStickerId == null) {
       onTicketIssued?.call(issuedId);
     }
     final String stickerId = reuseStickerId ?? issuedId ?? '';

@@ -29,9 +29,10 @@ class LoginApiTest extends ApiTestSupport {
         JWTClaimsSet claims = loginClaims(tokenOf(body));
         assertThat(claims.getSubject()).isEqualTo(Long.toString(accountId));
         Instant expiresAt = claims.getExpirationTime().toInstant();
-        assertThat(expiresAt).isBetween(
-                Instant.now().plus(Duration.ofDays(7)).minusSeconds(5),
-                Instant.now().plus(Duration.ofDays(7)));
+        assertThat(expiresAt)
+                .isBetween(
+                        Instant.now().plus(Duration.ofDays(7)).minusSeconds(5),
+                        Instant.now().plus(Duration.ofDays(7)));
     }
 
     @Test

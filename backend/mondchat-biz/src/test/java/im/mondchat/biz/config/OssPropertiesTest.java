@@ -19,8 +19,7 @@ class OssPropertiesTest {
 
     @Test
     void 缺scheme时补https() {
-        assertThat(endpoint("oss-cn-beijing.aliyuncs.com").endpoint())
-                .isEqualTo("https://oss-cn-beijing.aliyuncs.com");
+        assertThat(endpoint("oss-cn-beijing.aliyuncs.com").endpoint()).isEqualTo("https://oss-cn-beijing.aliyuncs.com");
     }
 
     @Test

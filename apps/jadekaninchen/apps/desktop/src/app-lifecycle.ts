@@ -1,19 +1,24 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import fs from "node:fs";
+import path from "node:path";
 
 export const TRAY_MENU_LABELS = {
-  OPEN_MAIN: '打开主界面',
-  QUIT_AND_STOP: '退出（停止托管守护进程）',
+  OPEN_MAIN: "打开主界面",
+  QUIT_AND_STOP: "退出（停止托管守护进程）",
 } as const;
 
-export const BACKGROUND_CLOSE_MARKER_FILE = 'background-close-confirmed';
+export const BACKGROUND_CLOSE_MARKER_FILE = "background-close-confirmed";
 
-const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const ALLOWED_LOOPBACK_HOSTS = new Set([
+  "127.0.0.1",
+  "localhost",
+  "::1",
+  "[::1]",
+]);
 
 export interface SingleInstanceAppLike {
   requestSingleInstanceLock(): boolean;
   quit(): void;
-  on(event: 'second-instance', listener: () => void): unknown;
+  on(event: "second-instance", listener: () => void): unknown;
 }
 
 export interface FocusableWindowLike {
@@ -37,13 +42,15 @@ export function acquireSingleInstance(
     appLike.quit();
     return false;
   }
-  appLike.on('second-instance', () => {
+  appLike.on("second-instance", () => {
     onSecondInstance();
   });
   return true;
 }
 
-export function focusMainWindow(win: FocusableWindowLike | null | undefined): void {
+export function focusMainWindow(
+  win: FocusableWindowLike | null | undefined,
+): void {
   if (!win) return;
   if (win.isMinimized()) {
     win.restore();
@@ -52,7 +59,7 @@ export function focusMainWindow(win: FocusableWindowLike | null | undefined): vo
   win.focus();
 }
 
-export type ClosePromptChoice = 'minimize' | 'quit';
+export type ClosePromptChoice = "minimize" | "quit";
 
 export interface BackgroundCloseFlowDeps {
   isQuitting: boolean;
@@ -72,24 +79,24 @@ export interface BackgroundCloseFlowDeps {
  */
 export async function handleWindowCloseToTray(
   deps: BackgroundCloseFlowDeps,
-): Promise<'allow-close' | 'hidden' | 'quit'> {
+): Promise<"allow-close" | "hidden" | "quit"> {
   if (deps.isQuitting) {
-    return 'allow-close';
+    return "allow-close";
   }
   const markerPath = path.join(deps.homeDir, BACKGROUND_CLOSE_MARKER_FILE);
   const exists = deps.fileExists ?? ((p: string) => fs.existsSync(p));
   if (exists(markerPath)) {
     deps.hideWindow();
-    return 'hidden';
+    return "hidden";
   }
 
   const choice = await deps.confirmBackgroundClose();
-  if (choice === 'minimize') {
+  if (choice === "minimize") {
     const write =
       deps.writeMarker ??
       ((p: string, content: string) => {
         fs.mkdirSync(path.dirname(p), { recursive: true });
-        fs.writeFileSync(p, content, 'utf8');
+        fs.writeFileSync(p, content, "utf8");
       });
     try {
       write(markerPath, `${new Date().toISOString()}\n`);
@@ -97,21 +104,24 @@ export async function handleWindowCloseToTray(
       // Ignore disk write failure; still hide to tray.
     }
     deps.hideWindow();
-    return 'hidden';
+    return "hidden";
   }
 
   await deps.quitApp();
-  return 'quit';
+  return "quit";
 }
 
-export type StartupErrorChoice = 'retry' | 'copy-diag' | 'open-log' | 'quit';
+export type StartupErrorChoice = "retry" | "copy-diag" | "open-log" | "quit";
 
 export interface StartDaemonFlowDeps<TResult> {
   ensureRunning: () => Promise<TResult>;
   stopIfOwned: () => Promise<void>;
   logFilePath: string;
   dataDir: string;
-  recordCrashDiagnostic?: (err: unknown) => { filePath: string; reportText: string };
+  recordCrashDiagnostic?: (err: unknown) => {
+    filePath: string;
+    reportText: string;
+  };
   showFailureDialog: (info: {
     detail: string;
     logFilePath: string;
@@ -150,7 +160,7 @@ export async function startDaemonWithRecovery<TResult>(
           crashLogPath: diag?.filePath,
           reportText: diag?.reportText,
         });
-        if (choice === 'copy-diag') {
+        if (choice === "copy-diag") {
           if (diag?.reportText) {
             deps.copyToClipboard?.(diag.reportText);
           } else {
@@ -158,7 +168,7 @@ export async function startDaemonWithRecovery<TResult>(
           }
           continue;
         }
-        if (choice === 'open-log') {
+        if (choice === "open-log") {
           const target =
             diag?.filePath && exists(diag.filePath)
               ? diag.filePath
@@ -168,7 +178,7 @@ export async function startDaemonWithRecovery<TResult>(
           await deps.openPath(target).catch(() => {});
           continue;
         }
-        if (choice === 'retry') {
+        if (choice === "retry") {
           break;
         }
         deps.exit(1);
@@ -184,7 +194,7 @@ export async function startDaemonWithRecovery<TResult>(
  */
 export function parseLoopbackOrigin(controlUrl: string): string {
   const parsed = new URL(controlUrl);
-  if (parsed.protocol !== 'http:') {
+  if (parsed.protocol !== "http:") {
     throw new Error(`Expected http:// loopback daemon URL, got: ${controlUrl}`);
   }
   if (!ALLOWED_LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
@@ -202,7 +212,10 @@ export function parseLoopbackOrigin(controlUrl: string): string {
  * `http://127.0.0.1:54321/api/status` matches ONLY `http://127.0.0.1:54321`.
  * Never matches a different port, `localhost`, `https:`, or any external host.
  */
-export function isExactOriginMatch(requestUrl: string, targetOrigin: string): boolean {
+export function isExactOriginMatch(
+  requestUrl: string,
+  targetOrigin: string,
+): boolean {
   if (!targetOrigin) return false;
   try {
     return new URL(requestUrl).origin === targetOrigin;
@@ -245,17 +258,20 @@ export function installLoopbackTokenInjector(
   const targetOrigin = parseLoopbackOrigin(controlUrl);
   const cleanToken = controlToken.trim();
 
-  webRequest.onBeforeSendHeaders({ urls: [`${targetOrigin}/*`] }, (details, callback) => {
-    const headers: Record<string, string> = {};
-    for (const [key, value] of Object.entries(details.requestHeaders ?? {})) {
-      if (key.toLowerCase() === 'x-jk-token') continue;
-      headers[key] = value;
-    }
-    if (cleanToken && isExactOriginMatch(details.url, targetOrigin)) {
-      headers['X-JK-Token'] = cleanToken;
-    }
-    callback({ requestHeaders: headers });
-  });
+  webRequest.onBeforeSendHeaders(
+    { urls: [`${targetOrigin}/*`] },
+    (details, callback) => {
+      const headers: Record<string, string> = {};
+      for (const [key, value] of Object.entries(details.requestHeaders ?? {})) {
+        if (key.toLowerCase() === "x-jk-token") continue;
+        headers[key] = value;
+      }
+      if (cleanToken && isExactOriginMatch(details.url, targetOrigin)) {
+        headers["X-JK-Token"] = cleanToken;
+      }
+      callback({ requestHeaders: headers });
+    },
+  );
 
   return {
     targetOrigin,
@@ -266,9 +282,12 @@ export function installLoopbackTokenInjector(
 }
 
 export interface NavigationWebContentsLike {
-  on(event: 'will-navigate', listener: (event: { preventDefault(): void }, url: string) => void): unknown;
+  on(
+    event: "will-navigate",
+    listener: (event: { preventDefault(): void }, url: string) => void,
+  ): unknown;
   setWindowOpenHandler(
-    handler: (details: { url: string }) => { action: 'deny' | 'allow' },
+    handler: (details: { url: string }) => { action: "deny" | "allow" },
   ): void;
 }
 
@@ -283,7 +302,7 @@ export function attachNavigationGuards(
   getAllowedOrigin: () => string,
   openExternal?: (url: string) => void,
 ): void {
-  webContents.on('will-navigate', (event, url) => {
+  webContents.on("will-navigate", (event, url) => {
     if (!isExactOriginMatch(url, getAllowedOrigin())) {
       event.preventDefault();
     }
@@ -293,13 +312,13 @@ export function attachNavigationGuards(
     if (openExternal) {
       try {
         const parsed = new URL(url);
-        if (parsed.protocol === 'https:') {
+        if (parsed.protocol === "https:") {
           openExternal(parsed.toString());
         }
       } catch {
         // ignore invalid URL
       }
     }
-    return { action: 'deny' };
+    return { action: "deny" };
   });
 }

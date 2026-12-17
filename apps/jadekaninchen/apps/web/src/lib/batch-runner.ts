@@ -4,7 +4,7 @@
  * and every completed step reports progress so the bar can show `2/5`.
  */
 
-export type BatchAction = 'start' | 'stop';
+export type BatchAction = "start" | "stop";
 
 export interface BatchTarget {
   id: string;

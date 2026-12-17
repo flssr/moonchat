@@ -23,11 +23,13 @@ void main() {
 
   test('设置与头像写入本机文件后重新读取', () {
     final DesktopSettingsStore store = DesktopSettingsStore(dir: dir);
-    store.save(const MoonSettings(
-      textScale: 1.12,
-      languageCode: 'en',
-      themeMode: ThemeMode.dark,
-    ));
+    store.save(
+      const MoonSettings(
+        textScale: 1.12,
+        languageCode: 'en',
+        themeMode: ThemeMode.dark,
+      ),
+    );
     store.saveAvatars(<int, String>{7: 'avatars/builtin/human-1.webp'});
 
     final DesktopSettingsStore reopened = DesktopSettingsStore(dir: dir);
@@ -51,7 +53,9 @@ void main() {
       },
     });
 
-    final DesktopMessageCacheStore reopened = DesktopMessageCacheStore(dir: dir);
+    final DesktopMessageCacheStore reopened = DesktopMessageCacheStore(
+      dir: dir,
+    );
     final Map<String, dynamic>? data = reopened.load(1);
     expect(data?['active'], 'dm:2');
     expect((data?['messages'] as Map<String, dynamic>)['dm:2'], hasLength(1));
@@ -61,9 +65,8 @@ void main() {
   });
 
   test('本机文件里的未知头像 key 当作没选过，旧内置短名自动升级为标准 key', () {
-    File('${dir.path}\\avatars.json').writeAsStringSync(
-      '{"7":"female_01","8":"not_an_avatar"}',
-    );
+    File('${dir.path}\\avatars.json')
+        .writeAsStringSync('{"7":"female_01","8":"not_an_avatar"}');
     final DesktopSettingsStore store = DesktopSettingsStore(dir: dir);
     expect(store.loadAvatars(), <int, String>{
       7: 'avatars/builtin/human-1.webp',
@@ -107,7 +110,9 @@ void main() {
       ),
     );
 
-    final DesktopStickerCacheStore reopened = DesktopStickerCacheStore(dir: dir);
+    final DesktopStickerCacheStore reopened = DesktopStickerCacheStore(
+      dir: dir,
+    );
     final StickerCacheSnapshot? loaded = reopened.load(1);
     expect(loaded?.etag, '"sp-1"');
     expect(loaded?.packs.single.name, '本地包');

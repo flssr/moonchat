@@ -1,5 +1,5 @@
-import { useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { apiRequest } from '../api.js';
+import { useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { apiRequest } from "../api.js";
 import {
   countPresetUsage,
   copyPresetDraft,
@@ -10,12 +10,12 @@ import {
   presetUsageCount,
   presetToDraft,
   type PresetDraft,
-} from '../lib/preset-model.js';
-import type { PlatformKind } from '../lib/shortcuts.js';
-import { formatNumber, type LocaleCode } from '../locale/index.js';
-import type { AccountItem, PresetItem } from '../types.js';
-import { PresetDrawer, type PresetDrawerMode } from './PresetDrawer.js';
-import { Btn, CopyBtn, cx, InlineConfirm, type Translator } from './ui.js';
+} from "../lib/preset-model.js";
+import type { PlatformKind } from "../lib/shortcuts.js";
+import { formatNumber, type LocaleCode } from "../locale/index.js";
+import type { AccountItem, PresetItem } from "../types.js";
+import { PresetDrawer, type PresetDrawerMode } from "./PresetDrawer.js";
+import { Btn, CopyBtn, cx, InlineConfirm, type Translator } from "./ui.js";
 
 interface DrawerState {
   key: number;
@@ -27,7 +27,7 @@ interface DrawerState {
 
 interface PresetNotice {
   message: string;
-  tone: 'info' | 'warn';
+  tone: "info" | "warn";
 }
 
 export function PresetListView({
@@ -45,13 +45,13 @@ export function PresetListView({
   presets: PresetItem[];
   accounts: AccountItem[];
   onChanged: () => Promise<void>;
-  onToast: (message: string, tone?: 'info' | 'error') => void;
+  onToast: (message: string, tone?: "info" | "error") => void;
 }) {
   const [drawer, setDrawer] = useState<DrawerState | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState('');
+  const [deletingId, setDeletingId] = useState("");
   const [notice, setNotice] = useState<PresetNotice | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
   const drawerSeqRef = useRef(0);
 
   const usage = countPresetUsage(accounts);
@@ -65,20 +65,20 @@ export function PresetListView({
   ) => {
     drawerSeqRef.current += 1;
     setDrawer({ key: drawerSeqRef.current, mode, draft, baseline, hasApiKey });
-    setError('');
+    setError("");
   };
 
   const openNew = () => {
-    const draft = emptyPresetDraft('acp');
-    openDrawer('new', draft, emptyPresetDraft('acp'), false);
+    const draft = emptyPresetDraft("acp");
+    openDrawer("new", draft, emptyPresetDraft("acp"), false);
   };
 
   const openEdit = (preset: PresetItem) => {
     openDrawer(
-      'edit',
+      "edit",
       presetToDraft(preset),
       presetToDraft(preset),
-      preset.type === 'direct-llm' && Boolean(preset.hasApiKey),
+      preset.type === "direct-llm" && Boolean(preset.hasApiKey),
     );
   };
 
@@ -87,33 +87,42 @@ export function PresetListView({
       preset,
       presets.map((item) => item.id),
     );
-    openDrawer('copy', draft, emptyPresetDraft(draft.type), false);
+    openDrawer("copy", draft, emptyPresetDraft(draft.type), false);
   };
 
   const handleDelete = async (preset: PresetItem) => {
     setDeletingId(preset.id);
-    setError('');
+    setError("");
     const usedBy = presetUsageCount(accounts, preset.id);
     try {
-      await apiRequest(`/api/presets/${encodeURIComponent(preset.id)}`, { method: 'DELETE' });
+      await apiRequest(`/api/presets/${encodeURIComponent(preset.id)}`, {
+        method: "DELETE",
+      });
       setConfirmingDelete(null);
       const message =
         usedBy > 0
-          ? t('presetDeletedInUse', { name: preset.name, count: usedBy })
-          : t('presetDeleted');
-      setNotice({ message, tone: usedBy > 0 ? 'warn' : 'info' });
+          ? t("presetDeletedInUse", { name: preset.name, count: usedBy })
+          : t("presetDeleted");
+      setNotice({ message, tone: usedBy > 0 ? "warn" : "info" });
       onToast(message);
       await onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setDeletingId('');
+      setDeletingId("");
     }
   };
 
   const rowOpensDrawer = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest('button, a, input, select, textarea')) return;
-    const preset = presets.find((item) => item.id === (event.currentTarget as HTMLElement).dataset.id);
+    if (
+      (event.target as HTMLElement).closest(
+        "button, a, input, select, textarea",
+      )
+    )
+      return;
+    const preset = presets.find(
+      (item) => item.id === (event.currentTarget as HTMLElement).dataset.id,
+    );
     if (preset) openEdit(preset);
   };
 
@@ -121,18 +130,21 @@ export function PresetListView({
     <div className="jk-preset-view">
       <header className="jk-page-head jk-preset-head">
         <div className="jk-preset-head-text">
-          <h1>{t('navPresets')}</h1>
-          <p className="jk-desc">{t('presetsDesc')}</p>
+          <h1>{t("navPresets")}</h1>
+          <p className="jk-desc">{t("presetsDesc")}</p>
         </div>
         <div className="jk-spacer" />
         <Btn kind="primary" onClick={openNew}>
-          {t('presetAdd')}
+          {t("presetAdd")}
         </Btn>
       </header>
 
       {notice ? (
-        <div className={cx('jk-callout', notice.tone === 'warn' && 'warn')} role="status">
-          <span aria-hidden="true">{notice.tone === 'warn' ? '!' : '✓'}</span>
+        <div
+          className={cx("jk-callout", notice.tone === "warn" && "warn")}
+          role="status"
+        >
+          <span aria-hidden="true">{notice.tone === "warn" ? "!" : "✓"}</span>
           <span>{notice.message}</span>
         </div>
       ) : null}
@@ -144,10 +156,10 @@ export function PresetListView({
 
       {presets.length === 0 ? (
         <div className="jk-preset-empty">
-          <h2>{t('presetEmptyTitle')}</h2>
-          <p className="jk-desc">{t('presetEmptyDesc')}</p>
+          <h2>{t("presetEmptyTitle")}</h2>
+          <p className="jk-desc">{t("presetEmptyDesc")}</p>
           <Btn kind="primary" onClick={openNew}>
-            {t('presetEmptyAdd')}
+            {t("presetEmptyAdd")}
           </Btn>
         </div>
       ) : (
@@ -157,12 +169,14 @@ export function PresetListView({
             <section className="jk-preset-group" key={group.type}>
               <header className="jk-preset-group-head">
                 <h2>{t(group.titleKey)}</h2>
-                <span className="jk-badge">{formatNumber(items.length, locale)}</span>
+                <span className="jk-badge">
+                  {formatNumber(items.length, locale)}
+                </span>
                 <span className="jk-note">{t(group.descKey)}</span>
               </header>
 
               {items.length === 0 ? (
-                <p className="jk-preset-empty-row">{t('presetGroupEmpty')}</p>
+                <p className="jk-preset-empty-row">{t("presetGroupEmpty")}</p>
               ) : (
                 <div className="jk-preset-list">
                   {items.map((preset) => {
@@ -172,7 +186,10 @@ export function PresetListView({
                     return (
                       <div
                         key={preset.id}
-                        className={cx('jk-preset-row', confirming && 'is-confirming')}
+                        className={cx(
+                          "jk-preset-row",
+                          confirming && "is-confirming",
+                        )}
                         data-id={preset.id}
                         onClick={confirming ? undefined : rowOpensDrawer}
                       >
@@ -180,16 +197,20 @@ export function PresetListView({
                           <InlineConfirm
                             message={
                               usedBy > 0
-                                ? t('presetDeleteConfirmCount', {
+                                ? t("presetDeleteConfirmCount", {
                                     name: preset.name,
                                     count: usedBy,
                                   })
-                                : t('presetDeleteConfirmUnused', { name: preset.name })
+                                : t("presetDeleteConfirmUnused", {
+                                    name: preset.name,
+                                  })
                             }
                             confirmLabel={
-                              deletingId === preset.id ? t('busy') : t('presetDeleteAction')
+                              deletingId === preset.id
+                                ? t("busy")
+                                : t("presetDeleteAction")
                             }
-                            cancelLabel={t('cancel')}
+                            cancelLabel={t("cancel")}
                             busy={deletingId === preset.id}
                             focusCancel
                             onConfirm={() => void handleDelete(preset)}
@@ -198,44 +219,53 @@ export function PresetListView({
                         ) : (
                           <>
                             <div className="jk-preset-main">
-                              <strong className="jk-ellipsis">{preset.name}</strong>
+                              <strong className="jk-ellipsis">
+                                {preset.name}
+                              </strong>
                               <span className="jk-note jk-ellipsis">
                                 {preset.description || preset.id}
                               </span>
                             </div>
 
                             <div className="jk-preset-command">
-                              <code className="jk-mono jk-ellipsis" title={command}>
+                              <code
+                                className="jk-mono jk-ellipsis"
+                                title={command}
+                              >
                                 {command}
                               </code>
                               <CopyBtn
                                 text={command}
-                                label={t('presetCopyCommand')}
-                                copiedLabel={t('copied')}
+                                label={t("presetCopyCommand")}
+                                copiedLabel={t("copied")}
                                 title={command}
                               />
                             </div>
 
                             <div className="jk-preset-row-actions">
-                              <span className={cx('jk-badge', usedBy > 0 && 'ok')}>
-                                {t('presetUsage', { count: formatNumber(usedBy, locale) })}
+                              <span
+                                className={cx("jk-badge", usedBy > 0 && "ok")}
+                              >
+                                {t("presetUsage", {
+                                  count: formatNumber(usedBy, locale),
+                                })}
                               </span>
                               <Btn small onClick={() => openEdit(preset)}>
-                                {t('edit')}
+                                {t("edit")}
                               </Btn>
                               <Btn small onClick={() => openCopy(preset)}>
-                                {t('presetCopy')}
+                                {t("presetCopy")}
                               </Btn>
                               <Btn
                                 kind="danger"
                                 small
-                                disabled={deletingId !== ''}
+                                disabled={deletingId !== ""}
                                 onClick={() => {
                                   setConfirmingDelete(preset.id);
                                   setNotice(null);
                                 }}
                               >
-                                {t('delete')}
+                                {t("delete")}
                               </Btn>
                             </div>
                           </>

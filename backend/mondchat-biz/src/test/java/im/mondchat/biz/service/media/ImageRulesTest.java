@@ -16,7 +16,8 @@ class ImageRulesTest {
         assertThat(ImageRules.avatarKey("avatars/7/" + SHA256 + ".webp", 7)).isNotNull();
         assertThat(ImageRules.avatarKey("avatars/8/" + SHA256 + ".webp", 7)).isNull();
         assertThat(ImageRules.avatarKey("avatars/7/" + SHA256 + ".gif", 7)).isNull();
-        assertThat(ImageRules.avatarKey("avatars/7/11111111-2222-3333-4444-555555555555.png", 7)).isNull();
+        assertThat(ImageRules.avatarKey("avatars/7/11111111-2222-3333-4444-555555555555.png", 7))
+                .isNull();
         assertThat(ImageRules.avatarKey("avatars/builtin/human-1.webp", 7)).isNull();
         assertThat(ImageRules.isUploadedAvatar("avatars/7/" + SHA256 + ".webp")).isTrue();
         assertThat(ImageRules.isUploadedAvatar("avatars/builtin/human-1.webp")).isFalse();
@@ -30,11 +31,11 @@ class ImageRulesTest {
         assertThat(ImageRules.normalizeBuiltinAvatar("agent_gold")).isEqualTo("avatars/builtin/agent-3.webp");
         assertThat(ImageRules.resolveAvatarObjectKey("avatars/builtin/human-2.webp", 7))
                 .isEqualTo("avatars/builtin/human-2.webp");
-        assertThat(ImageRules.resolveAvatarObjectKey("female_02", 7))
-                .isEqualTo("avatars/builtin/human-2.webp");
+        assertThat(ImageRules.resolveAvatarObjectKey("female_02", 7)).isEqualTo("avatars/builtin/human-2.webp");
         assertThat(ImageRules.resolveAvatarObjectKey("avatars/7/" + SHA256 + ".webp", 7))
                 .isEqualTo("avatars/7/" + SHA256 + ".webp");
-        assertThat(ImageRules.resolveAvatarObjectKey("avatars/8/" + SHA256 + ".webp", 7)).isNull();
+        assertThat(ImageRules.resolveAvatarObjectKey("avatars/8/" + SHA256 + ".webp", 7))
+                .isNull();
         assertThat(ImageRules.resolveAvatarObjectKey(null, 7)).isNull();
     }
 
@@ -51,10 +52,12 @@ class ImageRulesTest {
         assertThat(ImageRules.avatarExtension("image/png")).isEqualTo("png");
         assertThatThrownBy(() -> ImageRules.requireAvatar("image/gif", 1))
                 .isInstanceOf(ApiException.class)
-                .extracting("code").isEqualTo("unsupported_image_type");
+                .extracting("code")
+                .isEqualTo("unsupported_image_type");
         assertThatThrownBy(() -> ImageRules.requireAvatar("image/png", ImageRules.AVATAR_MAX_BYTES + 1))
                 .isInstanceOf(ApiException.class)
-                .extracting("code").isEqualTo("file_too_large");
+                .extracting("code")
+                .isEqualTo("file_too_large");
     }
 
     @Test
@@ -62,9 +65,11 @@ class ImageRulesTest {
         assertThat(ImageRules.stickerExtension("image/gif")).isEqualTo("gif");
         assertThatThrownBy(() -> ImageRules.requireSticker("image/bmp", 1))
                 .isInstanceOf(ApiException.class)
-                .extracting("code").isEqualTo("unsupported_image_type");
+                .extracting("code")
+                .isEqualTo("unsupported_image_type");
         assertThatThrownBy(() -> ImageRules.requireSticker("image/gif", ImageRules.STICKER_MAX_BYTES + 1))
                 .isInstanceOf(ApiException.class)
-                .extracting("code").isEqualTo("file_too_large");
+                .extracting("code")
+                .isEqualTo("file_too_large");
     }
 }

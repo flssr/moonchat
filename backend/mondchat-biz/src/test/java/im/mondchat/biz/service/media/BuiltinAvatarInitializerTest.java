@@ -15,8 +15,8 @@ import org.springframework.boot.DefaultApplicationArguments;
 class BuiltinAvatarInitializerTest {
 
     private static OssProperties enabledProperties() {
-        return new OssProperties("ak", "sk", "moonchat-flssr",
-                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), true);
+        return new OssProperties(
+                "ak", "sk", "moonchat-flssr", "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), true);
     }
 
     @Test
@@ -35,8 +35,10 @@ class BuiltinAvatarInitializerTest {
             assertThat(file).isNotNull();
             assertThat(file.contentType()).isEqualTo("image/webp");
             assertThat(file.bytes().length).isGreaterThan(100);
-            assertThat(new String(file.bytes(), 0, 4, StandardCharsets.US_ASCII)).isEqualTo("RIFF");
-            assertThat(new String(file.bytes(), 8, 4, StandardCharsets.US_ASCII)).isEqualTo("WEBP");
+            assertThat(new String(file.bytes(), 0, 4, StandardCharsets.US_ASCII))
+                    .isEqualTo("RIFF");
+            assertThat(new String(file.bytes(), 8, 4, StandardCharsets.US_ASCII))
+                    .isEqualTo("WEBP");
         }
 
         BuiltinAvatarInitializer.SyncResult second = initializer.sync();
@@ -54,8 +56,8 @@ class BuiltinAvatarInitializerTest {
         assertThat(storage.objects).isEmpty();
 
         storage.configured = true;
-        OssProperties disabled = new OssProperties("ak", "sk", "moonchat-flssr",
-                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false);
+        OssProperties disabled = new OssProperties(
+                "ak", "sk", "moonchat-flssr", "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false);
         new BuiltinAvatarInitializer(disabled, storage).run(new DefaultApplicationArguments());
         assertThat(storage.objects).isEmpty();
     }
@@ -70,8 +72,7 @@ class BuiltinAvatarInitializerTest {
             }
 
             @Override
-            public void put(String key, String contentType, byte[] bytes) {
-            }
+            public void put(String key, String contentType, byte[] bytes) {}
 
             @Override
             public StoredObject head(String key) {
@@ -89,8 +90,7 @@ class BuiltinAvatarInitializerTest {
             }
 
             @Override
-            public void delete(String key) {
-            }
+            public void delete(String key) {}
         };
         BuiltinAvatarInitializer initializer = new BuiltinAvatarInitializer(enabledProperties(), blocking);
         long started = System.nanoTime();
@@ -124,8 +124,7 @@ class BuiltinAvatarInitializerTest {
             }
 
             @Override
-            public void delete(String key) {
-            }
+            public void delete(String key) {}
         };
         BuiltinAvatarInitializer initializer = new BuiltinAvatarInitializer(enabledProperties(), failing);
         initializer.run(new DefaultApplicationArguments());

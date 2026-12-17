@@ -6,8 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** `mondchat.dispatch.*`：提交后通知的有界执行与内部 gRPC 目标。 */
 @ConfigurationProperties("mondchat.dispatch")
-public record DispatchProperties(List<String> targets, String gatewayUrl, int poolSize, int queueCapacity,
-        Duration timeout, int maxChannels) {
+public record DispatchProperties(
+        List<String> targets, String gatewayUrl, int poolSize, int queueCapacity, Duration timeout, int maxChannels) {
 
     public DispatchProperties {
         targets = targets == null ? List.of() : List.copyOf(targets);

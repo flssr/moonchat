@@ -37,12 +37,13 @@ class AgentAccountApiTest extends ApiTestSupport {
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.display_name").value("小助手"))
-                .andReturn().getResponse().getContentAsString();
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
 
         long agentId = ((Number) JsonPath.read(body, "$.account_id")).longValue();
         String accountKey = JsonPath.read(body, "$.account_key");
-        assertThat(accountKey)
-                .matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+        assertThat(accountKey).matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
         assertThat(jdbc.queryForObject("select type from account where id = ?", String.class, agentId))
                 .isEqualTo("agent");
@@ -50,8 +51,8 @@ class AgentAccountApiTest extends ApiTestSupport {
                 .isEqualTo(me.accountId());
         assertThat(jdbc.queryForObject("select email from account_info where account_id = ?", String.class, agentId))
                 .isNull();
-        assertThat(jdbc.queryForObject("select credential_hash from account_info where account_id = ?",
-                String.class, agentId))
+        assertThat(jdbc.queryForObject(
+                        "select credential_hash from account_info where account_id = ?", String.class, agentId))
                 .startsWith("hmac-sha256$")
                 .doesNotContain(accountKey);
     }
@@ -70,8 +71,8 @@ class AgentAccountApiTest extends ApiTestSupport {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("forbidden"));
 
-        assertThat(jdbc.queryForObject("select count(*) from account where owner_account_id = ?", Long.class,
-                agent.accountId()))
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from account where owner_account_id = ?", Long.class, agent.accountId()))
                 .isZero();
     }
 
@@ -82,8 +83,9 @@ class AgentAccountApiTest extends ApiTestSupport {
             newAgent(me, "助手" + i);
         }
 
-        assertThat(jdbc.queryForObject("select count(*) from account where owner_account_id = ?", Long.class,
-                me.accountId())).isEqualTo(5);
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from account where owner_account_id = ?", Long.class, me.accountId()))
+                .isEqualTo(5);
     }
 
     @Test
@@ -92,7 +94,8 @@ class AgentAccountApiTest extends ApiTestSupport {
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try (Connection lock = jdbc.getDataSource().getConnection()) {
             lock.setAutoCommit(false);
-            try (PreparedStatement statement = lock.prepareStatement("select id from account where id = ? for update")) {
+            try (PreparedStatement statement =
+                    lock.prepareStatement("select id from account where id = ? for update")) {
                 statement.setLong(1, me.accountId());
                 statement.executeQuery().close();
             }
@@ -102,10 +105,11 @@ class AgentAccountApiTest extends ApiTestSupport {
                             .content("""
                                     {"display_name":"等锁的 agent"}
                                     """))
-                    .andReturn().getResponse().getStatus());
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
 
-            assertThatThrownBy(() -> created.get(300, TimeUnit.MILLISECONDS))
-                    .isInstanceOf(TimeoutException.class);
+            assertThatThrownBy(() -> created.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
             lock.commit();
             assertThat(created.get(5, TimeUnit.SECONDS)).isEqualTo(201);
         } finally {
@@ -119,8 +123,7 @@ class AgentAccountApiTest extends ApiTestSupport {
         Agent agent = newAgent(me, "小助手");
 
         // 归属者侧看得见新 agent，状态已是 accepted、且不是「发给我的待处理」
-        mockMvc.perform(get("/api/friendships")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/friendships").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].peer_account_id").value(agent.accountId()))
@@ -128,14 +131,12 @@ class AgentAccountApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.items[0].incoming").value(false));
 
         // agent 用密钥看自己那一侧
-        mockMvc.perform(get("/api/friendships")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+        mockMvc.perform(get("/api/friendships").header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].peer_account_id").value(me.accountId()));
 
-        mockMvc.perform(get("/api/accounts/" + agent.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/" + agent.accountId()).header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(jsonPath("$.is_friend").value(true));
 
         // 一对账号两行：主表记 requested_by = 归属者，镜像按 friendship_id 指回主表
@@ -148,7 +149,8 @@ class AgentAccountApiTest extends ApiTestSupport {
         assertThat(jdbc.queryForObject("""
                 select count(*) from friendship_reverse where account_id = ? and peer_account_id = ?
                     and friendship_id = (select id from friendship where account_id = ? and peer_account_id = ?)
-                """, Long.class, higher, lower, lower, higher)).isEqualTo(1);
+                """, Long.class, higher, lower, lower, higher))
+                .isEqualTo(1);
     }
 
     @Test
@@ -156,9 +158,15 @@ class AgentAccountApiTest extends ApiTestSupport {
         Caller me = newCaller();
         Agent agent = newAgent(me, "小助手");
 
-        assertThat(sendDm(me.token(), agent.accountId(), "你好").andReturn().getResponse().getStatus())
+        assertThat(sendDm(me.token(), agent.accountId(), "你好")
+                        .andReturn()
+                        .getResponse()
+                        .getStatus())
                 .isEqualTo(201);
-        assertThat(sendDm(agent.accountKey(), me.accountId(), "在").andReturn().getResponse().getStatus())
+        assertThat(sendDm(agent.accountKey(), me.accountId(), "在")
+                        .andReturn()
+                        .getResponse()
+                        .getStatus())
                 .isEqualTo(201);
     }
 
@@ -171,16 +179,21 @@ class AgentAccountApiTest extends ApiTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/api/friendships")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/friendships").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(jsonPath("$.items.length()").value(0));
         // 删除写 tombstone，不会因为「归属关系还在」再插一行
-        assertThat(jdbc.queryForObject("select count(*) from friendship where account_id = ? and peer_account_id = ?",
-                Long.class, Math.min(me.accountId(), agent.accountId()),
-                Math.max(me.accountId(), agent.accountId()))).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select deleted_at from friendship where account_id = ? and peer_account_id = ?",
-                java.sql.Timestamp.class, Math.min(me.accountId(), agent.accountId()),
-                Math.max(me.accountId(), agent.accountId()))).isNotNull();
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from friendship where account_id = ? and peer_account_id = ?",
+                        Long.class,
+                        Math.min(me.accountId(), agent.accountId()),
+                        Math.max(me.accountId(), agent.accountId())))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                        "select deleted_at from friendship where account_id = ? and peer_account_id = ?",
+                        java.sql.Timestamp.class,
+                        Math.min(me.accountId(), agent.accountId()),
+                        Math.max(me.accountId(), agent.accountId())))
+                .isNotNull();
     }
 
     /** 建 agent 后不用手工加好友就能发私聊：直接打写入网关的 dm 分支。 */
@@ -250,42 +263,56 @@ class AgentAccountApiTest extends ApiTestSupport {
 
         assertAccountRowsAbsent(agent.accountId());
         assertAccountRowsAbsent(nestedAgentId);
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.queryForObject(
+                        """
                 select count(*) from friendship
                 where account_id in (?, ?) or peer_account_id in (?, ?)
                 """, Long.class, agent.accountId(), nestedAgentId, agent.accountId(), nestedAgentId))
                 .isZero();
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.queryForObject(
+                        """
                 select count(*) from friendship_reverse
                 where account_id in (?, ?) or peer_account_id in (?, ?)
                 """, Long.class, agent.accountId(), nestedAgentId, agent.accountId(), nestedAgentId))
                 .isZero();
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.queryForObject(
+                        """
                 select count(*) from blocklist
                 where owner_account_id in (?, ?) or blocked_account_id in (?, ?)
                 """, Long.class, agent.accountId(), nestedAgentId, agent.accountId(), nestedAgentId))
                 .isZero();
-        assertThat(jdbc.queryForObject("select count(*) from room_member where account_id in (?, ?)",
-                Long.class, agent.accountId(), nestedAgentId)).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from account_room where account_id in (?, ?)",
-                Long.class, agent.accountId(), nestedAgentId)).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from account_conversation_state where account_id in (?, ?)",
-                Long.class, agent.accountId(), nestedAgentId)).isZero();
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from room_member where account_id in (?, ?)",
+                        Long.class,
+                        agent.accountId(),
+                        nestedAgentId))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from account_room where account_id in (?, ?)",
+                        Long.class,
+                        agent.accountId(),
+                        nestedAgentId))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from account_conversation_state where account_id in (?, ?)",
+                        Long.class,
+                        agent.accountId(),
+                        nestedAgentId))
+                .isZero();
         // 消息历史保留：归属者历史里仍有 agent 发来的那条
-        assertThat(jdbc.queryForObject("select count(*) from message where sender_id = ?",
-                Long.class, agent.accountId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from message where sender_id = ?", Long.class, agent.accountId()))
+                .isEqualTo(1);
         mockMvc.perform(get("/api/conversations/dm/" + agent.accountId() + "/messages")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.messages.length()").value(2));
 
-        mockMvc.perform(get("/api/accounts/mine")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].account_id").value(me.accountId()));
-        mockMvc.perform(get("/api/accounts/mine")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+        mockMvc.perform(get("/api/accounts/mine").header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/sessions")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
@@ -323,8 +350,12 @@ class AgentAccountApiTest extends ApiTestSupport {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("unauthenticated"));
 
-        assertThat(jdbc.queryForObject("select count(*) from account where id in (?, ?)",
-                Long.class, agent.accountId(), nestedAgentId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from account where id in (?, ?)",
+                        Long.class,
+                        agent.accountId(),
+                        nestedAgentId))
+                .isEqualTo(2);
     }
 
     @Test
@@ -339,8 +370,8 @@ class AgentAccountApiTest extends ApiTestSupport {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("owner_cannot_delete_account"));
 
-        assertThat(jdbc.queryForObject("select count(*) from account where id = ?",
-                Long.class, agent.accountId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from account where id = ?", Long.class, agent.accountId()))
+                .isEqualTo(1);
     }
 
     @Test
@@ -350,15 +381,17 @@ class AgentAccountApiTest extends ApiTestSupport {
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try (Connection lock = jdbc.getDataSource().getConnection()) {
             lock.setAutoCommit(false);
-            try (PreparedStatement statement = lock.prepareStatement("select id from account where id = ? for update")) {
+            try (PreparedStatement statement =
+                    lock.prepareStatement("select id from account where id = ? for update")) {
                 statement.setLong(1, agent.accountId());
                 statement.executeQuery().close();
             }
             Future<Integer> deleted = pool.submit(() -> deleteAgent(me.token(), agent.accountId())
-                    .andReturn().getResponse().getStatus());
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
 
-            assertThatThrownBy(() -> deleted.get(300, TimeUnit.MILLISECONDS))
-                    .isInstanceOf(TimeoutException.class);
+            assertThatThrownBy(() -> deleted.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
             lock.commit();
             assertThat(deleted.get(5, TimeUnit.SECONDS)).isEqualTo(204);
             assertAccountRowsAbsent(agent.accountId());
@@ -368,8 +401,8 @@ class AgentAccountApiTest extends ApiTestSupport {
     }
 
     private ResultActions deleteAgent(String credential, long accountId) throws Exception {
-        return mockMvc.perform(delete("/api/agent-accounts/" + accountId)
-                .header(HttpHeaders.AUTHORIZATION, bearer(credential)));
+        return mockMvc.perform(
+                delete("/api/agent-accounts/" + accountId).header(HttpHeaders.AUTHORIZATION, bearer(credential)));
     }
 
     private long createRoom(Caller owner) throws Exception {
@@ -380,7 +413,9 @@ class AgentAccountApiTest extends ApiTestSupport {
                                 {"name":"删除 agent 测试群"}
                                 """))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
         return ((Number) JsonPath.read(body, "$.room_id")).longValue();
     }
 
@@ -397,7 +432,7 @@ class AgentAccountApiTest extends ApiTestSupport {
     private void assertAccountRowsAbsent(long accountId) {
         assertThat(jdbc.queryForObject("select count(*) from account where id = ?", Long.class, accountId))
                 .isZero();
-        assertThat(jdbc.queryForObject("select count(*) from account_info where account_id = ?",
-                Long.class, accountId)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from account_info where account_id = ?", Long.class, accountId))
+                .isZero();
     }
 }

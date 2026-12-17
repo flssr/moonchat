@@ -1,19 +1,25 @@
-export type ConversationType = 'dm' | 'room';
+export type ConversationType = "dm" | "room";
 
 export type ConversationKey = `${ConversationType}:${string}`;
 
-export function makeConversationKey(type: ConversationType, ref: string): ConversationKey {
+export function makeConversationKey(
+  type: ConversationType,
+  ref: string,
+): ConversationKey {
   return `${type}:${ref}`;
 }
 
-export function parseConversationKey(key: ConversationKey): { type: ConversationType; ref: string } {
-  const idx = key.indexOf(':');
+export function parseConversationKey(key: ConversationKey): {
+  type: ConversationType;
+  ref: string;
+} {
+  const idx = key.indexOf(":");
   if (idx <= 0) {
     throw new Error(`Invalid conversation key: ${key}`);
   }
   const type = key.slice(0, idx);
   const ref = key.slice(idx + 1);
-  if (type !== 'dm' && type !== 'room') {
+  if (type !== "dm" && type !== "room") {
     throw new Error(`Invalid conversation type in key: ${key}`);
   }
   return { type, ref };
@@ -108,7 +114,8 @@ export interface RoomMemberItem {
   joinedAt: string;
 }
 
-export type SyncState = 'DISCONNECTED' | 'CONNECTING' | 'READY' | 'SYNCING' | 'LIVE';
+export type SyncState =
+  "DISCONNECTED" | "CONNECTING" | "READY" | "SYNCING" | "LIVE";
 
 export interface SyncCursorRecord {
   conversationId: string;
@@ -192,7 +199,11 @@ export interface TransportPort {
   listFriends(status?: string): Promise<FriendItem[]>;
   listRooms(): Promise<RoomItem[]>;
   getRoomInfo(roomId: string): Promise<RoomItem>;
-  getRoomMembers(roomId: string, page?: number, size?: number): Promise<RoomMemberItem[]>;
+  getRoomMembers(
+    roomId: string,
+    page?: number,
+    size?: number,
+  ): Promise<RoomMemberItem[]>;
   getCursors(): SyncCursorMap;
 }
 
@@ -200,8 +211,8 @@ export interface TransportPort {
 // Layer 3 Companion / Product-Services Ports (Phase 1 placeholders)
 // ============================================================================
 
-export type MoodLevel = 'bright' | 'good' | 'normal' | 'low' | 'sad';
-export type MoodToneTag = 'playful' | 'touched' | 'annoyed' | 'hurt' | null;
+export type MoodLevel = "bright" | "good" | "normal" | "low" | "sad";
+export type MoodToneTag = "playful" | "touched" | "annoyed" | "hurt" | null;
 
 export interface MoodSnapshot {
   value: number;
@@ -212,7 +223,7 @@ export interface MoodSnapshot {
 }
 
 export interface MemorySnippet {
-  source: 'summary' | 'memory' | 'topic' | 'raw';
+  source: "summary" | "memory" | "topic" | "raw";
   text: string;
   score?: number;
 }
@@ -240,7 +251,7 @@ export interface TurnContext {
 }
 
 export interface BackgroundLlmMessage {
-  role: 'system' | 'user' | 'assistant';
+  role: "system" | "user" | "assistant";
   content: string;
 }
 
@@ -254,7 +265,10 @@ export interface BackgroundLlmPort {
     temperature?: number;
     maxTokens?: number;
     jsonMode?: boolean;
-  }): Promise<{ text: string; usage?: { promptTokens?: number; completionTokens?: number } }>;
+  }): Promise<{
+    text: string;
+    usage?: { promptTokens?: number; completionTokens?: number };
+  }>;
 }
 
 /**
@@ -263,8 +277,16 @@ export interface BackgroundLlmPort {
  * Phase 0 mounts `NoopCompanionService` which persists raw JSONL and returns neutral context.
  */
 export interface CompanionPort {
-  recordInbound(accountId: string, convKey: ConversationKey, message: ChatMessage): Promise<void>;
-  recordOutbound(accountId: string, convKey: ConversationKey, message: SendMessageResult): Promise<void>;
+  recordInbound(
+    accountId: string,
+    convKey: ConversationKey,
+    message: ChatMessage,
+  ): Promise<void>;
+  recordOutbound(
+    accountId: string,
+    convKey: ConversationKey,
+    message: SendMessageResult,
+  ): Promise<void>;
   buildContext(input: {
     accountId: string;
     selfDisplayName: string;
@@ -273,8 +295,18 @@ export interface CompanionPort {
     conversationRef: string;
     messages: ChatMessage[];
   }): Promise<TurnContext>;
-  recall?(accountId: string, convKey: ConversationKey, query: string, limit?: number): Promise<MemorySnippet[]>;
-  remember?(accountId: string, convKey: ConversationKey, fact: string, topic?: string): Promise<void>;
+  recall?(
+    accountId: string,
+    convKey: ConversationKey,
+    query: string,
+    limit?: number,
+  ): Promise<MemorySnippet[]>;
+  remember?(
+    accountId: string,
+    convKey: ConversationKey,
+    fact: string,
+    topic?: string,
+  ): Promise<void>;
   getMood?(accountId: string): Promise<MoodSnapshot>;
 }
 
@@ -282,12 +314,12 @@ export interface CompanionPort {
 // Layer 4 Agent Runtime Port
 // ============================================================================
 
-export type RuntimeType = 'acp' | 'direct-llm';
+export type RuntimeType = "acp" | "direct-llm";
 
 export interface AcpPresetConfig {
   id: string;
   name: string;
-  type: 'acp';
+  type: "acp";
   description?: string;
   command: string;
   args: string[];
@@ -307,7 +339,7 @@ export interface AcpPresetConfig {
 export interface DirectLlmPresetConfig {
   id: string;
   name: string;
-  type: 'direct-llm';
+  type: "direct-llm";
   description?: string;
   baseUrl: string;
   model: string;
@@ -365,8 +397,14 @@ export interface RuntimeTurnResult {
 export interface ConversationRuntime {
   readonly type: RuntimeType;
   runTurn(input: RuntimeTurnInput): Promise<RuntimeTurnResult>;
-  resetConversation(accountId: string, conversationKey: ConversationKey): Promise<void>;
-  getSessionId?(accountId: string, conversationKey: ConversationKey): string | null;
+  resetConversation(
+    accountId: string,
+    conversationKey: ConversationKey,
+  ): Promise<void>;
+  getSessionId?(
+    accountId: string,
+    conversationKey: ConversationKey,
+  ): string | null;
   shutdown(): Promise<void>;
 }
 
@@ -374,7 +412,7 @@ export interface ConversationRuntime {
 // Account, Group Policy & Control Plane Models
 // ============================================================================
 
-export type OutboundPriority = 'P0' | 'P1' | 'P2';
+export type OutboundPriority = "P0" | "P1" | "P2";
 
 export interface GroupPolicyConfig {
   /** Default true: only reply in group when @mentioned or replying to self. */
@@ -428,7 +466,7 @@ export interface GlobalConfig {
 
 export interface LogEntry {
   ts: string;
-  level: 'debug' | 'info' | 'warn' | 'error';
+  level: "debug" | "info" | "warn" | "error";
   accountId?: string;
   scope: string;
   message: string;

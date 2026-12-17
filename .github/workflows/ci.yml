@@ -29,6 +29,8 @@ jobs:
           java-version: '21'
           cache: maven
       - run: chmod +x mvnw
+      # Fail fast on formatting violations before starting Testcontainers.
+      - run: ./mvnw -B spotless:check
       - run: ./mvnw -B test
 
   frontend:
@@ -39,6 +41,9 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.9
@@ -46,6 +51,8 @@ jobs:
           cache: true
       # 客户端也要进门槛：视图、状态机或协议坏了不该能合进去。
       - run: flutter pub get
+      # Run after pub get so dart format resolves analysis_options.yaml without package warnings.
+      - run: node ../.github/scripts/check-dart-format.mjs
       - run: flutter analyze
       - run: flutter test
 
@@ -69,6 +76,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: apps/jadekaninchen/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # Reuses the single pnpm install to format-check apps/jadekaninchen, site, and .github/scripts.
+      - run: pnpm run format:check
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test

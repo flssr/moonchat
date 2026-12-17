@@ -11,6 +11,5 @@ public interface CaptchaVerifier {
     /** 校验客户端返回的 `captchaVerifyParam`；未配置抛 `503 captcha_unavailable`，不通过抛 `400 captcha_failed`。 */
     void verify(String captchaVerifyParam);
 
-    record ClientConfig(String prefix, String sceneId, String region) {
-    }
+    record ClientConfig(String prefix, String sceneId, String region) {}
 }

@@ -12,10 +12,10 @@ import im.mondchat.biz.entity.AccountRoom;
 import im.mondchat.biz.entity.RoomInfo;
 import im.mondchat.biz.entity.RoomMember;
 import im.mondchat.biz.mapper.account.AccountInfoMapper;
+import im.mondchat.biz.mapper.message.ConversationMapper;
 import im.mondchat.biz.mapper.room.AccountRoomMapper;
 import im.mondchat.biz.mapper.room.RoomInfoMapper;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
-import im.mondchat.biz.mapper.message.ConversationMapper;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.friendship.FriendshipService;
@@ -72,8 +72,8 @@ public class RoomServiceImpl implements RoomService {
         roomInfoMapper.insert(room);
         addMembership(room.getId(), owner.getId(), now);
 
-        return new RoomResponses.CreateResponse(room.getId(), room.getName(), room.getDescription(),
-                owner.getId(), now.toInstant());
+        return new RoomResponses.CreateResponse(
+                room.getId(), room.getName(), room.getDescription(), owner.getId(), now.toInstant());
     }
 
     /** 我加入的群只读 `account_room`。 */
@@ -89,13 +89,18 @@ public class RoomServiceImpl implements RoomService {
 
         Map<Long, RoomInfo> rooms = roomInfoMapper
                 .selectList(new LambdaQueryWrapper<RoomInfo>()
-                        .in(RoomInfo::getId, links.stream().map(AccountRoom::getRoomId).toList()))
+                        .in(
+                                RoomInfo::getId,
+                                links.stream().map(AccountRoom::getRoomId).toList()))
                 .stream()
                 .collect(Collectors.toMap(RoomInfo::getId, Function.identity()));
         List<RoomResponses.Item> items = links.stream()
                 .map(link -> {
                     RoomInfo room = rooms.get(link.getRoomId());
-                    return new RoomResponses.Item(link.getRoomId(), room.getName(), room.getOwnerAccountId(),
+                    return new RoomResponses.Item(
+                            link.getRoomId(),
+                            room.getName(),
+                            room.getOwnerAccountId(),
                             link.getJoinedAt().toInstant());
                 })
                 .toList();
@@ -109,8 +114,13 @@ public class RoomServiceImpl implements RoomService {
     @Override
     public RoomResponses.SearchResponse search(CurrentAccount me, long groupNo) {
         RoomInfo room = requireRoom(groupNo);
-        return new RoomResponses.SearchResponse(room.getId(), room.getName(), room.getDescription(),
-                room.getOwnerAccountId(), memberCount(room.getId()), isMember(room.getId(), me.accountId()));
+        return new RoomResponses.SearchResponse(
+                room.getId(),
+                room.getName(),
+                room.getDescription(),
+                room.getOwnerAccountId(),
+                memberCount(room.getId()),
+                isMember(room.getId(), me.accountId()));
     }
 
     @Override
@@ -135,8 +145,14 @@ public class RoomServiceImpl implements RoomService {
     public RoomResponses.InfoResponse info(CurrentAccount me, long roomId) {
         RoomInfo room = requireRoom(roomId);
         requireMember(roomId, me.accountId());
-        return new RoomResponses.InfoResponse(room.getId(), room.getName(), room.getDescription(),
-                room.getOwnerAccountId(), memberCount(roomId), MAX_ROOM_MEMBERS, room.getCreatedAt().toInstant());
+        return new RoomResponses.InfoResponse(
+                room.getId(),
+                room.getName(),
+                room.getDescription(),
+                room.getOwnerAccountId(),
+                memberCount(roomId),
+                MAX_ROOM_MEMBERS,
+                room.getCreatedAt().toInstant());
     }
 
     @Override
@@ -164,15 +180,18 @@ public class RoomServiceImpl implements RoomService {
                 .orderByAsc(RoomMember::getJoinedAt)
                 .orderByAsc(RoomMember::getAccountId)
                 .last("limit " + size + " offset " + ((long) (page - 1) * size)));
-        Map<Long, AccountInfo> infos = infos(rows.stream().map(RoomMember::getAccountId).toList());
+        Map<Long, AccountInfo> infos =
+                infos(rows.stream().map(RoomMember::getAccountId).toList());
         Set<Long> friends = acceptedFriendIds(me.accountId());
         List<RoomResponses.MemberItem> items = rows.stream()
                 .map(row -> {
                     AccountInfo member = infos.get(row.getAccountId());
-                    return new RoomResponses.MemberItem(row.getAccountId(),
+                    return new RoomResponses.MemberItem(
+                            row.getAccountId(),
                             member == null ? null : member.getDisplayName(),
                             member == null ? null : member.getAvatar(),
-                            friends.contains(row.getAccountId()), row.getJoinedAt().toInstant());
+                            friends.contains(row.getAccountId()),
+                            row.getJoinedAt().toInstant());
                 })
                 .toList();
         return new RoomResponses.MembersResponse(items, page, size, total);
@@ -180,8 +199,8 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     @Transactional
-    public RoomResponses.MemberResponse addMember(CurrentAccount me, long roomId,
-            RoomRequests.AddMemberRequest request) {
+    public RoomResponses.MemberResponse addMember(
+            CurrentAccount me, long roomId, RoomRequests.AddMemberRequest request) {
         long accountId = request.accountId();
         Map<Long, Account> locked = accountLocks.lockAll(List.of(me.accountId(), accountId));
         Account operator = locked.get(me.accountId());
@@ -271,29 +290,37 @@ public class RoomServiceImpl implements RoomService {
             conversationMapper.resetRoomVisibility(accountId, roomId);
             return;
         }
-        roomMemberMapper.update(null, new LambdaUpdateWrapper<RoomMember>()
-                .eq(RoomMember::getRoomId, roomId)
-                .eq(RoomMember::getAccountId, accountId)
-                .set(RoomMember::getJoinedAt, now)
-                .set(RoomMember::getDeletedAt, null));
-        accountRoomMapper.update(null, new LambdaUpdateWrapper<AccountRoom>()
-                .eq(AccountRoom::getAccountId, accountId)
-                .eq(AccountRoom::getRoomId, roomId)
-                .set(AccountRoom::getJoinedAt, now)
-                .set(AccountRoom::getDeletedAt, null));
+        roomMemberMapper.update(
+                null,
+                new LambdaUpdateWrapper<RoomMember>()
+                        .eq(RoomMember::getRoomId, roomId)
+                        .eq(RoomMember::getAccountId, accountId)
+                        .set(RoomMember::getJoinedAt, now)
+                        .set(RoomMember::getDeletedAt, null));
+        accountRoomMapper.update(
+                null,
+                new LambdaUpdateWrapper<AccountRoom>()
+                        .eq(AccountRoom::getAccountId, accountId)
+                        .eq(AccountRoom::getRoomId, roomId)
+                        .set(AccountRoom::getJoinedAt, now)
+                        .set(AccountRoom::getDeletedAt, null));
         conversationMapper.resetRoomVisibility(accountId, roomId);
     }
 
     /** 退群与被移除是同一件事：两张成员表同事务写同一个 tombstone 时间。 */
     private void quit(long roomId, long accountId, OffsetDateTime now) {
-        roomMemberMapper.update(null, new LambdaUpdateWrapper<RoomMember>()
-                .eq(RoomMember::getRoomId, roomId)
-                .eq(RoomMember::getAccountId, accountId)
-                .set(RoomMember::getDeletedAt, now));
-        accountRoomMapper.update(null, new LambdaUpdateWrapper<AccountRoom>()
-                .eq(AccountRoom::getAccountId, accountId)
-                .eq(AccountRoom::getRoomId, roomId)
-                .set(AccountRoom::getDeletedAt, now));
+        roomMemberMapper.update(
+                null,
+                new LambdaUpdateWrapper<RoomMember>()
+                        .eq(RoomMember::getRoomId, roomId)
+                        .eq(RoomMember::getAccountId, accountId)
+                        .set(RoomMember::getDeletedAt, now));
+        accountRoomMapper.update(
+                null,
+                new LambdaUpdateWrapper<AccountRoom>()
+                        .eq(AccountRoom::getAccountId, accountId)
+                        .eq(AccountRoom::getRoomId, roomId)
+                        .set(AccountRoom::getDeletedAt, now));
         authzCache.evictRoomAfterCommit(roomId, accountId);
     }
 
@@ -357,17 +384,15 @@ public class RoomServiceImpl implements RoomService {
         if (accountIds.isEmpty()) {
             return Map.of();
         }
-        return accountInfoMapper.selectList(new LambdaQueryWrapper<AccountInfo>()
-                        .in(AccountInfo::getAccountId, accountIds))
+        return accountInfoMapper
+                .selectList(new LambdaQueryWrapper<AccountInfo>().in(AccountInfo::getAccountId, accountIds))
                 .stream()
                 .collect(Collectors.toMap(AccountInfo::getAccountId, info -> info));
     }
 
     /** 成员列表里的 `is_friend`：一次取到我的好友集合，省掉每行一次查询。 */
     private Set<Long> acceptedFriendIds(long me) {
-        return friendshipService.list(new CurrentAccount(me, CurrentAccount.Source.OWNER), ACCEPTED)
-                .items()
-                .stream()
+        return friendshipService.list(new CurrentAccount(me, CurrentAccount.Source.OWNER), ACCEPTED).items().stream()
                 .map(item -> item.peerAccountId())
                 .collect(Collectors.toSet());
     }

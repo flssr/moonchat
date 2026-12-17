@@ -83,12 +83,8 @@ public final class LocalPushService {
         if (!write.isDone() || write.isCompletedExceptionally()) {
             return LocalPushResult.Outcome.MISSING;
         }
-        return Boolean.TRUE.equals(write.join())
-                ? LocalPushResult.Outcome.ACCEPTED
-                : LocalPushResult.Outcome.MISSING;
+        return Boolean.TRUE.equals(write.join()) ? LocalPushResult.Outcome.ACCEPTED : LocalPushResult.Outcome.MISSING;
     }
 
-    private record Attempt(UUID connectionId, Connection connection,
-            CompletableFuture<Boolean> write) {
-    }
+    private record Attempt(UUID connectionId, Connection connection, CompletableFuture<Boolean> write) {}
 }

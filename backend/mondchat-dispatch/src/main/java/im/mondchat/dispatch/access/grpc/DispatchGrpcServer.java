@@ -20,10 +20,8 @@ public final class DispatchGrpcServer {
 
     public void start() {
         try {
-            server = NettyServerBuilder.forPort(port)
-                    .addService(service)
-                    .build()
-                    .start();
+            server =
+                    NettyServerBuilder.forPort(port).addService(service).build().start();
         } catch (java.io.IOException e) {
             throw new IllegalStateException("gRPC server failed to start", e);
         }

@@ -5,8 +5,7 @@ public final class AuthzKeys {
 
     private static final String PREFIX = "mondchat:authz:v1:";
 
-    private AuthzKeys() {
-    }
+    private AuthzKeys() {}
 
     public static String accountActive(long accountId) {
         return PREFIX + "account:" + accountId + ":active";

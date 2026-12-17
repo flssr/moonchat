@@ -44,9 +44,7 @@ final class WebSocketFrameCodec {
 
     byte[] encodeReady(String connectionId, int heartbeatIntervalMs) throws InvalidFrameException {
         ServerFrame ready = ServerFrame.newBuilder()
-                .setReady(Ready.newBuilder()
-                        .setConnectionId(connectionId)
-                        .setHeartbeatIntervalMs(heartbeatIntervalMs))
+                .setReady(Ready.newBuilder().setConnectionId(connectionId).setHeartbeatIntervalMs(heartbeatIntervalMs))
                 .build();
         return encodeChecked(ready.toByteArray());
     }

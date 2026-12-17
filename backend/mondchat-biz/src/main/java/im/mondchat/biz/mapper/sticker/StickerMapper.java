@@ -5,5 +5,4 @@ import im.mondchat.biz.entity.Sticker;
 import org.apache.ibatis.annotations.Mapper;
 
 @Mapper
-public interface StickerMapper extends BaseMapper<Sticker> {
-}
+public interface StickerMapper extends BaseMapper<Sticker> {}

@@ -39,8 +39,7 @@ public class ApiException extends RuntimeException {
     }
 
     public static ApiException accountFrozen() {
-        return new ApiException("account_frozen", HttpStatus.FORBIDDEN,
-                "当前账号或对方账号已冻结，暂时无法登录或发送消息", null);
+        return new ApiException("account_frozen", HttpStatus.FORBIDDEN, "当前账号或对方账号已冻结，暂时无法登录或发送消息", null);
     }
 
     public static ApiException notFound(String message) {
@@ -79,14 +78,12 @@ public class ApiException extends RuntimeException {
 
     /** 注销会留下无群主群；V1 没有转让或解散能力，只能拒绝。 */
     public static ApiException ownerCannotDeleteAccount() {
-        return new ApiException("owner_cannot_delete_account", HttpStatus.CONFLICT,
-                "群主不能注销账号，V1 也不能转让或解散群", null);
+        return new ApiException("owner_cannot_delete_account", HttpStatus.CONFLICT, "群主不能注销账号，V1 也不能转让或解散群", null);
     }
 
     /** 引用目标不属于当前会话、已被删除或不在当前账号可见范围内。 */
     public static ApiException invalidReply() {
-        return new ApiException("invalid_reply", HttpStatus.BAD_REQUEST,
-                "只能引用当前会话里可见的消息", null);
+        return new ApiException("invalid_reply", HttpStatus.BAD_REQUEST, "只能引用当前会话里可见的消息", null);
     }
 
     /** 上传文件超过该用途的上限；客户端按 code 给可读提示，不依赖具体数字。 */
@@ -121,8 +118,7 @@ public class ApiException extends RuntimeException {
 
     /** 人机验证服务未配置 AK/SK 或调用阿里云接口失败；不阻塞应用启动。 */
     public static ApiException captchaUnavailable() {
-        return new ApiException("captcha_unavailable", HttpStatus.SERVICE_UNAVAILABLE,
-                "人机验证服务暂不可用，请稍后再试", null);
+        return new ApiException("captcha_unavailable", HttpStatus.SERVICE_UNAVAILABLE, "人机验证服务暂不可用，请稍后再试", null);
     }
 
     /** 人机验证未通过或凭证已过期。 */
@@ -132,8 +128,7 @@ public class ApiException extends RuntimeException {
 
     /** 邮件发送失败：原始 SMTP 错误只在服务端记日志，不透传给客户端。 */
     public static ApiException mailSendFailed() {
-        return new ApiException("mail_send_failed", HttpStatus.SERVICE_UNAVAILABLE,
-                "验证码邮件发送失败，请稍后重试", null);
+        return new ApiException("mail_send_failed", HttpStatus.SERVICE_UNAVAILABLE, "验证码邮件发送失败，请稍后重试", null);
     }
 
     /** 注册邮箱验证码不存在、已过期、已使用或不匹配。 */
@@ -143,8 +138,7 @@ public class ApiException extends RuntimeException {
 
     /** 验证码连续输入错误达到上限并已作废，需重新获取。 */
     public static ApiException emailCodeTooManyAttempts() {
-        return new ApiException("email_code_too_many_attempts", HttpStatus.BAD_REQUEST,
-                "验证码错误次数过多，已失效，请重新获取", null);
+        return new ApiException("email_code_too_many_attempts", HttpStatus.BAD_REQUEST, "验证码错误次数过多，已失效，请重新获取", null);
     }
 
     public static ApiException conflict(String message) {

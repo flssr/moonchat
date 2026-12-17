@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { apiRequest, isElectronBridge, pickDesktopDirectory } from '../api.js';
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { apiRequest, isElectronBridge, pickDesktopDirectory } from "../api.js";
 import {
   createOnboardingState,
   credentialErrors,
@@ -8,14 +8,14 @@ import {
   visibleCredentialErrors,
   type OnboardingMode,
   type WorkMode,
-} from '../lib/onboarding-model.js';
+} from "../lib/onboarding-model.js";
 import {
   getLanguageLabel,
   SUPPORTED_LOCALES,
   type LocaleCode,
-} from '../locale/index.js';
-import type { HumanError, PresetItem } from '../types.js';
-import { Btn, cx, Field, Spinner, type Translator } from './ui.js';
+} from "../locale/index.js";
+import type { HumanError, PresetItem } from "../types.js";
+import { Btn, cx, Field, Spinner, type Translator } from "./ui.js";
 
 export function OnboardingWizard({
   t,
@@ -27,7 +27,7 @@ export function OnboardingWizard({
   onCreated,
   onDismiss,
   canDismiss,
-  mode = 'onboarding',
+  mode = "onboarding",
 }: {
   t: Translator;
   locale: LocaleCode;
@@ -35,40 +35,41 @@ export function OnboardingWizard({
   presets: PresetItem[];
   defaultApiBase: string;
   defaultWorkspaceRoot?: string;
-  onCreated: (accountId: string, startError?: HumanError | null) => Promise<void>;
+  onCreated: (
+    accountId: string,
+    startError?: HumanError | null,
+  ) => Promise<void>;
   onDismiss?: () => void;
   canDismiss: boolean;
   /** `quick-add` reuses the first two steps and submits from the runtime step. */
   mode?: OnboardingMode;
 }) {
-  const [state, dispatch] = useReducer(
-    reduceOnboarding,
-    undefined,
-    () =>
-      createOnboardingState(
-        {
-          apiBase: defaultApiBase || 'https://api.mondchat.com',
-          workspaceRoot: defaultWorkspaceRoot ?? '',
-          presetId: presets[0]?.id ?? 'opencode-acp',
-        },
-        mode,
-      ),
+  const [state, dispatch] = useReducer(reduceOnboarding, undefined, () =>
+    createOnboardingState(
+      {
+        apiBase: defaultApiBase || "https://api.mondchat.com",
+        workspaceRoot: defaultWorkspaceRoot ?? "",
+        presetId: presets[0]?.id ?? "opencode-acp",
+      },
+      mode,
+    ),
   );
   const { draft, step } = state;
   const stepCount = onboardingStepCount(state.mode);
   // `onboarding` ends on its review step; `quick-add` submits straight from the runtime step.
-  const isReview = state.mode === 'onboarding' && step === stepCount;
-  const isSubmitStep = isReview || (state.mode === 'quick-add' && step === stepCount);
+  const isReview = state.mode === "onboarding" && step === stepCount;
+  const isSubmitStep =
+    isReview || (state.mode === "quick-add" && step === stepCount);
 
   const labelRef = useRef<HTMLInputElement | null>(null);
   const keyRef = useRef<HTMLInputElement | null>(null);
   const modeRefs = useRef<Record<WorkMode, HTMLButtonElement | null>>({
     acp: null,
-    'direct-llm': null,
+    "direct-llm": null,
   });
   const primaryRef = useRef<HTMLButtonElement | null>(null);
   const advancedRef = useRef<HTMLDetailsElement | null>(null);
-  const [pasteHint, setPasteHint] = useState('');
+  const [pasteHint, setPasteHint] = useState("");
 
   const modePresets = useMemo(() => {
     const filtered = presets.filter((preset) => preset.type === draft.workMode);
@@ -76,84 +77,88 @@ export function OnboardingWizard({
   }, [presets, draft.workMode]);
 
   const selectedPreset =
-    modePresets.find((preset) => preset.id === draft.presetId) ?? modePresets[0] ?? presets[0];
-  const selectedPresetId = selectedPreset?.id ?? draft.presetId ?? 'opencode-acp';
+    modePresets.find((preset) => preset.id === draft.presetId) ??
+    modePresets[0] ??
+    presets[0];
+  const selectedPresetId =
+    selectedPreset?.id ?? draft.presetId ?? "opencode-acp";
 
   useEffect(() => {
     if (step === 1) labelRef.current?.focus();
-    else if (step === 2 && !isSubmitStep) modeRefs.current[draft.workMode]?.focus();
+    else if (step === 2 && !isSubmitStep)
+      modeRefs.current[draft.workMode]?.focus();
     else primaryRef.current?.focus();
     // Only react to step changes; focus should not jump while typing.
   }, [step]);
 
   const errors = credentialErrors(draft);
   const visibleErrors = visibleCredentialErrors(state);
-  const errorFor = (field: 'label' | 'accountKey' | 'apiBase') =>
+  const errorFor = (field: "label" | "accountKey" | "apiBase") =>
     visibleErrors.find((error) => error.field === field);
 
   const handleNext = () => {
     if (isSubmitStep) return;
     if (errors.length > 0) {
-      dispatch({ type: 'touch' });
+      dispatch({ type: "touch" });
       focusFirstError(errors[0].field);
       return;
     }
-    dispatch({ type: 'next' });
+    dispatch({ type: "next" });
   };
 
-  const focusFirstError = (field: 'label' | 'accountKey' | 'apiBase') => {
-    if (field === 'label') {
+  const focusFirstError = (field: "label" | "accountKey" | "apiBase") => {
+    if (field === "label") {
       labelRef.current?.focus();
-    } else if (field === 'accountKey') {
+    } else if (field === "accountKey") {
       keyRef.current?.focus();
     } else if (advancedRef.current) {
       advancedRef.current.open = true;
-      advancedRef.current.querySelector('input')?.focus();
+      advancedRef.current.querySelector("input")?.focus();
     }
   };
 
   const handlePaste = async () => {
-    setPasteHint('');
+    setPasteHint("");
     try {
       const text = (await navigator.clipboard.readText()).trim();
       if (!text) {
-        setPasteHint(t('onboardingPasteEmpty'));
+        setPasteHint(t("onboardingPasteEmpty"));
         return;
       }
-      dispatch({ type: 'field', field: 'accountKey', value: text });
+      dispatch({ type: "field", field: "accountKey", value: text });
     } catch {
       keyRef.current?.focus();
-      setPasteHint(t('onboardingPasteManual'));
+      setPasteHint(t("onboardingPasteManual"));
     }
   };
 
   const handlePickWorkspace = async () => {
     const picked = await pickDesktopDirectory(draft.workspaceRoot || undefined);
     if (!picked.canceled && picked.path) {
-      dispatch({ type: 'field', field: 'workspaceRoot', value: picked.path });
+      dispatch({ type: "field", field: "workspaceRoot", value: picked.path });
     }
   };
 
   const handleSubmit = async () => {
     if (!isSubmitStep || state.submitting) return;
     if (errors.length > 0) {
-      dispatch({ type: 'touch' });
+      dispatch({ type: "touch" });
       focusFirstError(errors[0].field);
       return;
     }
-    dispatch({ type: 'submit' });
+    dispatch({ type: "submit" });
     try {
-      if (draft.workspaceRoot.trim() !== (defaultWorkspaceRoot ?? '').trim()) {
-        await apiRequest('/api/config', {
-          method: 'PUT',
+      if (draft.workspaceRoot.trim() !== (defaultWorkspaceRoot ?? "").trim()) {
+        await apiRequest("/api/config", {
+          method: "PUT",
           body: { workspaceRoot: draft.workspaceRoot.trim() },
         });
       }
       const res = await apiRequest<{
         account: { id: string };
         startError?: HumanError | null;
-      }>('/api/accounts', {
-        method: 'POST',
+      }>("/api/accounts", {
+        method: "POST",
         body: {
           label: draft.label.trim(),
           accountKey: draft.accountKey.trim(),
@@ -167,7 +172,7 @@ export function OnboardingWizard({
       await onCreated(res.account.id, res.startError ?? null);
     } catch (err) {
       dispatch({
-        type: 'submitFailed',
+        type: "submitFailed",
         message: err instanceof Error ? err.message : String(err),
       });
     }
@@ -183,44 +188,50 @@ export function OnboardingWizard({
   };
 
   const onEsc = (event: React.KeyboardEvent) => {
-    if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (
+      event.key !== "Escape" ||
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229
+    )
+      return;
     // The wizard never closes on Esc mid-flow; step 1 only when it was opened by hand.
     event.stopPropagation();
     if (state.submitting) return;
     if (step > 1) {
-      dispatch({ type: 'back' });
+      dispatch({ type: "back" });
     } else if (canDismiss && onDismiss) {
       onDismiss();
     }
   };
 
   const stepMeta: Array<{ title: string; desc: string }> = [
-    { title: t('onboardingStep1Title'), desc: t('onboardingStep1Desc') },
-    { title: t('onboardingStep2Title'), desc: t('onboardingStep2Desc') },
-    { title: t('onboardingStep3Title'), desc: t('onboardingStep3Desc') },
+    { title: t("onboardingStep1Title"), desc: t("onboardingStep1Desc") },
+    { title: t("onboardingStep2Title"), desc: t("onboardingStep2Desc") },
+    { title: t("onboardingStep3Title"), desc: t("onboardingStep3Desc") },
   ];
-  const quickAdd = state.mode === 'quick-add';
+  const quickAdd = state.mode === "quick-add";
 
   return (
     <section
-      className={cx('jk-wizard', quickAdd && 'is-quick-add')}
-      aria-label={t(quickAdd ? 'quickAddTitle' : 'onboardingTitle')}
+      className={cx("jk-wizard", quickAdd && "is-quick-add")}
+      aria-label={t(quickAdd ? "quickAddTitle" : "onboardingTitle")}
       onKeyDown={onEsc}
     >
       <aside className="jk-wizard-rail">
         <ol>
           {stepMeta.slice(0, stepCount).map((meta, index) => {
             const stepNo = index + 1;
-            const stateName = stepNo < step ? 'done' : stepNo === step ? 'current' : 'future';
+            const stateName =
+              stepNo < step ? "done" : stepNo === step ? "current" : "future";
             return (
               <li
                 key={meta.title}
                 className="jk-wizard-step"
                 data-state={stateName}
-                aria-current={stateName === 'current' ? 'step' : undefined}
+                aria-current={stateName === "current" ? "step" : undefined}
               >
                 <span className="jk-wizard-step-index" aria-hidden="true">
-                  {stateName === 'done' ? '✓' : stepNo}
+                  {stateName === "done" ? "✓" : stepNo}
                 </span>
                 <span className="jk-wizard-step-text">
                   <strong>{meta.title}</strong>
@@ -237,32 +248,36 @@ export function OnboardingWizard({
           <div>
             <h2>
               {step === 1 && quickAdd
-                ? t('quickAddTitle')
+                ? t("quickAddTitle")
                 : step === 1
-                  ? t('onboardingCredentialsTitle')
+                  ? t("onboardingCredentialsTitle")
                   : step === 2
-                    ? t('onboardingRuntimeTitle')
-                    : t('onboardingReviewTitle')}
+                    ? t("onboardingRuntimeTitle")
+                    : t("onboardingReviewTitle")}
             </h2>
             <p>
               {step === 1 && quickAdd
-                ? t('quickAddDesc')
+                ? t("quickAddDesc")
                 : step === 1
-                  ? t('onboardingCredentialsDesc')
+                  ? t("onboardingCredentialsDesc")
                   : step === 2
-                    ? t('onboardingRuntimeDesc')
-                    : t('onboardingReviewDesc')}
+                    ? t("onboardingRuntimeDesc")
+                    : t("onboardingReviewDesc")}
             </p>
           </div>
           <div className="jk-wizard-header-actions">
             {!quickAdd ? (
               <label className="jk-wizard-locale">
-                <span className="jk-visually-hidden">{t('onboardingLanguage')}</span>
+                <span className="jk-visually-hidden">
+                  {t("onboardingLanguage")}
+                </span>
                 <select
                   className="jk-select"
-                  aria-label={t('onboardingLanguage')}
+                  aria-label={t("onboardingLanguage")}
                   value={locale}
-                  onChange={(event) => onSelectLocale(event.target.value as LocaleCode)}
+                  onChange={(event) =>
+                    onSelectLocale(event.target.value as LocaleCode)
+                  }
                 >
                   {SUPPORTED_LOCALES.map((item) => (
                     <option key={item.code} value={item.code}>
@@ -273,7 +288,12 @@ export function OnboardingWizard({
               </label>
             ) : null}
             {canDismiss && onDismiss ? (
-              <Btn small title={t('close')} ariaLabel={t('close')} onClick={onDismiss}>
+              <Btn
+                small
+                title={t("close")}
+                ariaLabel={t("close")}
+                onClick={onDismiss}
+              >
                 ×
               </Btn>
             ) : null}
@@ -284,24 +304,30 @@ export function OnboardingWizard({
           <div className="jk-wizard-body">
             {step === 1 ? (
               <>
-                <Field label={t('accountName')}>
+                <Field label={t("accountName")}>
                   <input
                     ref={labelRef}
                     className="jk-input"
                     type="text"
                     value={draft.label}
-                    placeholder={t('accountNamePlaceholder')}
-                    aria-invalid={Boolean(errorFor('label'))}
+                    placeholder={t("accountNamePlaceholder")}
+                    aria-invalid={Boolean(errorFor("label"))}
                     onChange={(event) =>
-                      dispatch({ type: 'field', field: 'label', value: event.target.value })
+                      dispatch({
+                        type: "field",
+                        field: "label",
+                        value: event.target.value,
+                      })
                     }
                   />
-                  {errorFor('label') ? (
-                    <span className="jk-field-error">{t(errorFor('label')!.messageKey)}</span>
+                  {errorFor("label") ? (
+                    <span className="jk-field-error">
+                      {t(errorFor("label")!.messageKey)}
+                    </span>
                   ) : null}
                 </Field>
 
-                <Field label={t('accountKey')} hint={t('accountKeyHint')}>
+                <Field label={t("accountKey")} hint={t("accountKeyHint")}>
                   <div className="jk-input-row">
                     <input
                       ref={keyRef}
@@ -311,21 +337,23 @@ export function OnboardingWizard({
                       spellCheck={false}
                       value={draft.accountKey}
                       placeholder="mc_agent_..."
-                      aria-invalid={Boolean(errorFor('accountKey'))}
+                      aria-invalid={Boolean(errorFor("accountKey"))}
                       onChange={(event) =>
                         dispatch({
-                          type: 'field',
-                          field: 'accountKey',
+                          type: "field",
+                          field: "accountKey",
                           value: event.target.value,
                         })
                       }
                     />
                     <Btn small onClick={() => void handlePaste()}>
-                      {t('onboardingPaste')}
+                      {t("onboardingPaste")}
                     </Btn>
                   </div>
-                  {errorFor('accountKey') ? (
-                    <span className="jk-field-error">{t(errorFor('accountKey')!.messageKey)}</span>
+                  {errorFor("accountKey") ? (
+                    <span className="jk-field-error">
+                      {t(errorFor("accountKey")!.messageKey)}
+                    </span>
                   ) : null}
                   {pasteHint ? (
                     <span className="jk-field-hint" role="status">
@@ -335,20 +363,29 @@ export function OnboardingWizard({
                 </Field>
 
                 <details className="jk-wizard-advanced" ref={advancedRef}>
-                  <summary>{t('onboardingAdvanced')}</summary>
+                  <summary>{t("onboardingAdvanced")}</summary>
                   <div className="jk-wizard-advanced-body">
-                    <Field label={t('accountApiBase')} hint={t('onboardingApiBaseHint')}>
+                    <Field
+                      label={t("accountApiBase")}
+                      hint={t("onboardingApiBaseHint")}
+                    >
                       <input
                         className="jk-input"
                         type="url"
                         value={draft.apiBase}
-                        aria-invalid={Boolean(errorFor('apiBase'))}
+                        aria-invalid={Boolean(errorFor("apiBase"))}
                         onChange={(event) =>
-                          dispatch({ type: 'field', field: 'apiBase', value: event.target.value })
+                          dispatch({
+                            type: "field",
+                            field: "apiBase",
+                            value: event.target.value,
+                          })
                         }
                       />
-                      {errorFor('apiBase') ? (
-                        <span className="jk-field-error">{t(errorFor('apiBase')!.messageKey)}</span>
+                      {errorFor("apiBase") ? (
+                        <span className="jk-field-error">
+                          {t(errorFor("apiBase")!.messageKey)}
+                        </span>
                       ) : null}
                     </Field>
                   </div>
@@ -358,47 +395,65 @@ export function OnboardingWizard({
 
             {step === 2 ? (
               <>
-                <div className="jk-mode-cards" role="group" aria-label={t('onboardingRunModeLegend')}>
+                <div
+                  className="jk-mode-cards"
+                  role="group"
+                  aria-label={t("onboardingRunModeLegend")}
+                >
                   <button
                     ref={(element) => {
                       modeRefs.current.acp = element;
                     }}
                     type="button"
-                    className={cx('jk-preset-pick', draft.workMode === 'acp' && 'selected')}
-                    aria-pressed={draft.workMode === 'acp'}
+                    className={cx(
+                      "jk-preset-pick",
+                      draft.workMode === "acp" && "selected",
+                    )}
+                    aria-pressed={draft.workMode === "acp"}
                     onClick={() =>
                       dispatch({
-                        type: 'mode',
-                        mode: 'acp',
-                        presetId: presets.find((preset) => preset.type === 'acp')?.id,
+                        type: "mode",
+                        mode: "acp",
+                        presetId: presets.find(
+                          (preset) => preset.type === "acp",
+                        )?.id,
                       })
                     }
                   >
-                    <strong>{t('onboardingWorkModeAcpTitle')}</strong>
-                    <span className="jk-note">{t('onboardingWorkModeAcpDesc')}</span>
+                    <strong>{t("onboardingWorkModeAcpTitle")}</strong>
+                    <span className="jk-note">
+                      {t("onboardingWorkModeAcpDesc")}
+                    </span>
                   </button>
                   <button
                     ref={(element) => {
-                      modeRefs.current['direct-llm'] = element;
+                      modeRefs.current["direct-llm"] = element;
                     }}
                     type="button"
-                    className={cx('jk-preset-pick', draft.workMode === 'direct-llm' && 'selected')}
-                    aria-pressed={draft.workMode === 'direct-llm'}
+                    className={cx(
+                      "jk-preset-pick",
+                      draft.workMode === "direct-llm" && "selected",
+                    )}
+                    aria-pressed={draft.workMode === "direct-llm"}
                     onClick={() =>
                       dispatch({
-                        type: 'mode',
-                        mode: 'direct-llm',
-                        presetId: presets.find((preset) => preset.type === 'direct-llm')?.id,
+                        type: "mode",
+                        mode: "direct-llm",
+                        presetId: presets.find(
+                          (preset) => preset.type === "direct-llm",
+                        )?.id,
                       })
                     }
                   >
-                    <strong>{t('onboardingWorkModeLlmTitle')}</strong>
-                    <span className="jk-note">{t('onboardingWorkModeLlmDesc')}</span>
+                    <strong>{t("onboardingWorkModeLlmTitle")}</strong>
+                    <span className="jk-note">
+                      {t("onboardingWorkModeLlmDesc")}
+                    </span>
                   </button>
                 </div>
 
-                {draft.workMode === 'direct-llm' ? (
-                  <Field label={t('llmApiKey')} hint={t('llmApiKeyHint')}>
+                {draft.workMode === "direct-llm" ? (
+                  <Field label={t("llmApiKey")} hint={t("llmApiKeyHint")}>
                     <input
                       className="jk-input"
                       type="password"
@@ -406,50 +461,72 @@ export function OnboardingWizard({
                       spellCheck={false}
                       value={draft.llmApiKey}
                       onChange={(event) =>
-                        dispatch({ type: 'field', field: 'llmApiKey', value: event.target.value })
+                        dispatch({
+                          type: "field",
+                          field: "llmApiKey",
+                          value: event.target.value,
+                        })
                       }
                     />
                   </Field>
                 ) : null}
 
                 <details className="jk-wizard-advanced">
-                  <summary>{t('onboardingAdvanced')}</summary>
+                  <summary>{t("onboardingAdvanced")}</summary>
                   <div className="jk-wizard-advanced-body">
-                    <Field label={t('onboardingWorkspaceLabel')} hint={t('onboardingWorkspaceHint')}>
+                    <Field
+                      label={t("onboardingWorkspaceLabel")}
+                      hint={t("onboardingWorkspaceHint")}
+                    >
                       <div className="jk-input-row">
                         <input
                           className="jk-input"
                           type="text"
                           value={draft.workspaceRoot}
-                          placeholder={t('onboardingWorkspaceDefault')}
+                          placeholder={t("onboardingWorkspaceDefault")}
                           onChange={(event) =>
                             dispatch({
-                              type: 'field',
-                              field: 'workspaceRoot',
+                              type: "field",
+                              field: "workspaceRoot",
                               value: event.target.value,
                             })
                           }
                         />
                         {isElectronBridge() ? (
                           <Btn small onClick={() => void handlePickWorkspace()}>
-                            {t('workspacePickBtn')}
+                            {t("workspacePickBtn")}
                           </Btn>
                         ) : null}
                         {draft.workspaceRoot ? (
-                          <Btn small onClick={() => dispatch({ type: 'field', field: 'workspaceRoot', value: '' })}>
-                            {t('workspaceClearBtn')}
+                          <Btn
+                            small
+                            onClick={() =>
+                              dispatch({
+                                type: "field",
+                                field: "workspaceRoot",
+                                value: "",
+                              })
+                            }
+                          >
+                            {t("workspaceClearBtn")}
                           </Btn>
                         ) : null}
                       </div>
                     </Field>
 
-                    <Field label={t('accountPreset')} hint={t('onboardingPresetHint')}>
+                    <Field
+                      label={t("accountPreset")}
+                      hint={t("onboardingPresetHint")}
+                    >
                       {modePresets.length > 0 ? (
                         <select
                           className="jk-select"
-                          value={selectedPreset?.id ?? ''}
+                          value={selectedPreset?.id ?? ""}
                           onChange={(event) =>
-                            dispatch({ type: 'preset', presetId: event.target.value })
+                            dispatch({
+                              type: "preset",
+                              presetId: event.target.value,
+                            })
                           }
                         >
                           {modePresets.map((preset) => (
@@ -459,7 +536,9 @@ export function OnboardingWizard({
                           ))}
                         </select>
                       ) : (
-                        <span className="jk-field-hint">{t('onboardingNoPresets')}</span>
+                        <span className="jk-field-hint">
+                          {t("onboardingNoPresets")}
+                        </span>
                       )}
                     </Field>
                   </div>
@@ -471,53 +550,59 @@ export function OnboardingWizard({
               <>
                 <dl className="jk-review">
                   <div className="jk-review-row">
-                    <dt>{t('accountName')}</dt>
+                    <dt>{t("accountName")}</dt>
                     <dd>{draft.label.trim()}</dd>
                   </div>
                   <div className="jk-review-row">
-                    <dt>{t('accountApiBase')}</dt>
+                    <dt>{t("accountApiBase")}</dt>
                     <dd>
-                      <code>{draft.apiBase.trim() || defaultApiBase || 'https://api.mondchat.com'}</code>
+                      <code>
+                        {draft.apiBase.trim() ||
+                          defaultApiBase ||
+                          "https://api.mondchat.com"}
+                      </code>
                     </dd>
                   </div>
                   <div className="jk-review-row">
-                    <dt>{t('onboardingRunModeLegend')}</dt>
+                    <dt>{t("onboardingRunModeLegend")}</dt>
                     <dd>
-                      {draft.workMode === 'acp'
-                        ? t('onboardingWorkModeAcpTitle')
-                        : t('onboardingWorkModeLlmTitle')}
+                      {draft.workMode === "acp"
+                        ? t("onboardingWorkModeAcpTitle")
+                        : t("onboardingWorkModeLlmTitle")}
                     </dd>
                   </div>
                   <div className="jk-review-row">
-                    <dt>{t('accountPreset')}</dt>
+                    <dt>{t("accountPreset")}</dt>
                     <dd>
                       <code>{selectedPreset?.name ?? selectedPresetId}</code>
                     </dd>
                   </div>
                   <div className="jk-review-row">
-                    <dt>{t('onboardingWorkspaceSummaryLabel')}</dt>
+                    <dt>{t("onboardingWorkspaceSummaryLabel")}</dt>
                     <dd>
                       <code>
-                        {draft.workspaceRoot.trim() || t('onboardingWorkspaceDefault')}
+                        {draft.workspaceRoot.trim() ||
+                          t("onboardingWorkspaceDefault")}
                       </code>
                     </dd>
                   </div>
                   <div className="jk-review-row">
-                    <dt>{t('onboardingPersonaSummaryLabel')}</dt>
+                    <dt>{t("onboardingPersonaSummaryLabel")}</dt>
                     <dd>
-                      {t('onboardingPersonaSummaryValue', {
+                      {t("onboardingPersonaSummaryValue", {
                         language: getLanguageLabel(locale),
                       })}
                     </dd>
                   </div>
                   <div className="jk-review-row">
-                    <dt>{t('accountKey')}</dt>
+                    <dt>{t("accountKey")}</dt>
                     <dd>
-                      <code>••••••••</code> <span className="jk-note">{t('accountHasKey')}</span>
+                      <code>••••••••</code>{" "}
+                      <span className="jk-note">{t("accountHasKey")}</span>
                     </dd>
                   </div>
                 </dl>
-                <p className="jk-note">{t('onboardingReviewNote')}</p>
+                <p className="jk-note">{t("onboardingReviewNote")}</p>
               </>
             ) : null}
 
@@ -529,8 +614,11 @@ export function OnboardingWizard({
           </div>
 
           <footer className="jk-wizard-footer">
-            <Btn disabled={step === 1 || state.submitting} onClick={() => dispatch({ type: 'back' })}>
-              ← {t('onboardingPrev')}
+            <Btn
+              disabled={step === 1 || state.submitting}
+              onClick={() => dispatch({ type: "back" })}
+            >
+              ← {t("onboardingPrev")}
             </Btn>
             <button
               ref={primaryRef}
@@ -539,14 +627,16 @@ export function OnboardingWizard({
               disabled={state.submitting}
               aria-busy={state.submitting || undefined}
             >
-              {state.submitting ? <Spinner size={12} label={t('busy')} /> : null}
+              {state.submitting ? (
+                <Spinner size={12} label={t("busy")} />
+              ) : null}
               {isReview
-                ? t('onboardingFinish')
+                ? t("onboardingFinish")
                 : isSubmitStep
                   ? quickAdd
-                    ? t('onboardingFinish')
-                    : t('accountAddStart')
-                  : t('onboardingNext')}
+                    ? t("onboardingFinish")
+                    : t("accountAddStart")
+                  : t("onboardingNext")}
             </button>
           </footer>
         </form>

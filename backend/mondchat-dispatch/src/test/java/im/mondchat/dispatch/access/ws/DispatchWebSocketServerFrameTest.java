@@ -29,13 +29,21 @@ import org.mockito.ArgumentCaptor;
 class DispatchWebSocketServerFrameTest {
     private final ConnectionFactory factory = mock(ConnectionFactory.class);
     private final LocalTypingRelay typingRelay = mock(LocalTypingRelay.class);
-    private final DispatchWebSocketServer server = new DispatchWebSocketServer("127.0.0.1", 19610, 1024,
-            32, 128, Duration.ofSeconds(1), factory, mock(ConnectionRegistry.class), typingRelay);
+    private final DispatchWebSocketServer server = new DispatchWebSocketServer(
+            "127.0.0.1",
+            19610,
+            1024,
+            32,
+            128,
+            Duration.ofSeconds(1),
+            factory,
+            mock(ConnectionRegistry.class),
+            typingRelay);
 
     @Test
     void malformedLengthPrefixClosesTheConnection() {
         Connection connection = mock(Connection.class);
-        BinaryWebSocketFrame frame = frame(new byte[]{5, 1});
+        BinaryWebSocketFrame frame = frame(new byte[] {5, 1});
         try {
             server.onFrame(connection, frame);
         } finally {
@@ -59,9 +67,8 @@ class DispatchWebSocketServerFrameTest {
         }
         verify(connection).authenticate("jwt");
 
-        BinaryWebSocketFrame heartbeat = frame(DispatchTestSupport.frame(ClientFrame.newBuilder()
-                .setHeartbeat(Heartbeat.newBuilder())
-                .build()));
+        BinaryWebSocketFrame heartbeat = frame(DispatchTestSupport.frame(
+                ClientFrame.newBuilder().setHeartbeat(Heartbeat.newBuilder()).build()));
         try {
             server.onFrame(connection, heartbeat);
         } finally {
@@ -91,7 +98,8 @@ class DispatchWebSocketServerFrameTest {
         assertTrue(serverFrame.hasTyping());
         assertEquals("42", serverFrame.getTyping().getSenderId());
         assertEquals(5000, serverFrame.getTyping().getExpiresInMs());
-        assertTrue(Instant.parse(serverFrame.getTyping().getSentAt()).isBefore(Instant.now().plusSeconds(5)));
+        assertTrue(Instant.parse(serverFrame.getTyping().getSentAt())
+                .isBefore(Instant.now().plusSeconds(5)));
     }
 
     @Test

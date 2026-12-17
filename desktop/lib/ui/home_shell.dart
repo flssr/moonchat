@@ -83,31 +83,32 @@ class _HomeShellState extends State<HomeShell> {
               _listOpen = null;
             }
             // 没有选中会话时列表就是唯一可用的导航，不能再被收起；选中后才允许手动开合。
-            final bool listVisible = !narrow ||
+            final bool listVisible =
+                !narrow ||
                 state.activeConversationKey == null ||
                 (_listOpen ?? false);
 
             final Widget body = switch (state.view) {
               'contacts' => ContactsView(
-                  key: ValueKey<String>('contacts-${state.account?.accountId}'),
-                  state: state,
-                  narrow: narrow,
-                ),
+                key: ValueKey<String>('contacts-${state.account?.accountId}'),
+                state: state,
+                narrow: narrow,
+              ),
               'account' => AccountView(
-                  key: ValueKey<String>('account-${state.account?.accountId}'),
-                  state: state,
-                  narrow: narrow,
-                ),
+                key: ValueKey<String>('account-${state.account?.accountId}'),
+                state: state,
+                narrow: narrow,
+              ),
               _ => MessagesView(
-                  // 切号要重建输入框与草稿控制器，不能把上一个账号的草稿带过来。
-                  key: ValueKey<String>('messages-${state.account?.accountId}'),
-                  state: state,
-                  showInfo: showInfo,
-                  showList: listVisible,
-                  onToggleList: narrow
-                      ? () => setState(() => _listOpen = !listVisible)
-                      : null,
-                ),
+                // 切号要重建输入框与草稿控制器，不能把上一个账号的草稿带过来。
+                key: ValueKey<String>('messages-${state.account?.accountId}'),
+                state: state,
+                showInfo: showInfo,
+                showList: listVisible,
+                onToggleList: narrow
+                    ? () => setState(() => _listOpen = !listVisible)
+                    : null,
+              ),
             };
 
             return Stack(
@@ -117,7 +118,9 @@ class _HomeShellState extends State<HomeShell> {
                     _NavRail(
                       view: state.view,
                       account: state.account,
-                      avatar: state.account == null ? null : state.avatarOf(state.account!.accountId),
+                      avatar: state.account == null
+                          ? null
+                          : state.avatarOf(state.account!.accountId),
                       onOpenProfile: () => showProfileEditor(context, state),
                       onOpenSettings: () => showSettingsDialog(
                         context,
@@ -128,7 +131,8 @@ class _HomeShellState extends State<HomeShell> {
                         onLanguageChanged: widget.onLanguageChanged,
                         notifyOnMessage: widget.notifyOnMessage,
                         onNotifyChanged: widget.onNotifyChanged,
-                        onOpenBlocklist: () => showBlocklistDialog(context, state),
+                        onOpenBlocklist: () =>
+                            showBlocklistDialog(context, state),
                         onLoadImageCacheSize: state.imageCacheBytes,
                         onClearImageCache: state.clearImageCache,
                         onDeleteAccount: state.account?.isAgent == true
@@ -244,7 +248,9 @@ class _NavRail extends StatelessWidget {
             onTap: onOpenSettings,
           ),
           _RailButton(
-            icon: brightness == Brightness.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            icon: brightness == Brightness.dark
+                ? Icons.light_mode_outlined
+                : Icons.dark_mode_outlined,
             label: context.tr(brightness == Brightness.dark ? '切到亮色' : '切到暗色'),
             selected: false,
             onTap: () => onToggleTheme(brightness),
@@ -289,7 +295,12 @@ class _RailButton extends StatelessWidget {
           height: 44,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: selected ? p.ink : Colors.transparent, width: 2)),
+            border: Border(
+              left: BorderSide(
+                color: selected ? p.ink : Colors.transparent,
+                width: 2,
+              ),
+            ),
           ),
           child: Stack(
             clipBehavior: Clip.none,
@@ -304,7 +315,10 @@ class _RailButton extends StatelessWidget {
                     constraints: const BoxConstraints(minWidth: 14),
                     padding: const EdgeInsets.symmetric(horizontal: 3),
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(999)),
+                    decoration: BoxDecoration(
+                      color: p.accent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                     child: Text(
                       badge > 9 ? '9+' : '$badge',
                       style: TextStyle(fontSize: 9, color: p.accentInk),

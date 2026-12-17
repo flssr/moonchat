@@ -27,21 +27,22 @@ public class FriendshipController {
     private final FriendshipService friendshipService;
 
     @GetMapping
-    public FriendshipResponses.ListResponse list(CurrentAccount me,
-            @RequestParam(name = "status", required = false) String status) {
+    public FriendshipResponses.ListResponse list(
+            CurrentAccount me, @RequestParam(name = "status", required = false) String status) {
         return friendshipService.list(me, status);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public FriendshipResponses.RequestResponse request(CurrentAccount me,
-            @Valid @RequestBody FriendshipRequests.CreateRequest request) {
+    public FriendshipResponses.RequestResponse request(
+            CurrentAccount me, @Valid @RequestBody FriendshipRequests.CreateRequest request) {
         return friendshipService.request(me, request);
     }
 
     /** `accept` 有 body（关系变了），`reject` 没有（只写了 tombstone）。 */
     @PostMapping("/{peerAccountId}")
-    public ResponseEntity<FriendshipResponses.AcceptResponse> respond(CurrentAccount me,
+    public ResponseEntity<FriendshipResponses.AcceptResponse> respond(
+            CurrentAccount me,
             @PathVariable("peerAccountId") long peerAccountId,
             @Valid @RequestBody FriendshipRequests.RespondRequest request) {
         if ("accept".equals(request.action())) {

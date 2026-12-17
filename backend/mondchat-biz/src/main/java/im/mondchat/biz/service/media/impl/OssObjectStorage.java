@@ -7,8 +7,8 @@ import com.aliyun.oss.OSS;
 import com.aliyun.oss.OSSClientBuilder;
 import com.aliyun.oss.OSSException;
 import com.aliyun.oss.model.GeneratePresignedUrlRequest;
-import com.aliyun.oss.model.ObjectMetadata;
 import com.aliyun.oss.model.OSSObject;
+import com.aliyun.oss.model.ObjectMetadata;
 import im.mondchat.biz.common.ApiException;
 import im.mondchat.biz.config.OssProperties;
 import im.mondchat.biz.service.media.ImageRules;
@@ -35,13 +35,18 @@ public class OssObjectStorage implements ObjectStorage {
 
     /** 跨境链路会随机挂死：连接 2 秒、读 5 秒、失败重试 1 次，别让上传凭证拖满客户端 20 秒超时。 */
     static final int CONNECTION_TIMEOUT_MS = 2_000;
+
     static final int SOCKET_TIMEOUT_MS = 5_000;
 
     public OssObjectStorage(OssProperties properties) {
         this.properties = properties;
         this.client = properties.configured()
-                ? new OSSClientBuilder().build(properties.endpoint(), properties.accessKeyId(),
-                        properties.accessKeySecret(), configuration())
+                ? new OSSClientBuilder()
+                        .build(
+                                properties.endpoint(),
+                                properties.accessKeyId(),
+                                properties.accessKeySecret(),
+                                configuration())
                 : null;
         if (client == null) {
             log.warn("OSS 未启用：缺少 AK/SK，图片上传与读取将返回 upstream_unavailable");
@@ -59,8 +64,7 @@ public class OssObjectStorage implements ObjectStorage {
     public PresignedUpload presignPut(String key, String contentType) {
         OSS oss = client();
         Instant expiresAt = Instant.now().plus(properties.uploadTtl());
-        GeneratePresignedUrlRequest request =
-                new GeneratePresignedUrlRequest(properties.bucket(), key, HttpMethod.PUT);
+        GeneratePresignedUrlRequest request = new GeneratePresignedUrlRequest(properties.bucket(), key, HttpMethod.PUT);
         request.setExpiration(Date.from(expiresAt));
         // 内容类型参与签名：客户端 PUT 时必须带同一个头，换类型会让签名失效。
         request.setContentType(contentType);

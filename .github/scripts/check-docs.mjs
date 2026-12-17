@@ -1,25 +1,28 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const root = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
 const skippedDirs = new Set([
-  '.git',
-  '.gradle',
-  '.idea',
-  '.pnpm-store',
-  '.thinkrail',
-  '.vscode',
-  'build',
-  'CA-docs',
-  'coverage',
-  'dist',
-  'node_modules',
-  'old_docs',
-  'release',
-  'staged-resources',
-  'target',
-  '.dart_tool',
+  ".git",
+  ".gradle",
+  ".idea",
+  ".pnpm-store",
+  ".thinkrail",
+  ".vscode",
+  "build",
+  "CA-docs",
+  "coverage",
+  "dist",
+  "node_modules",
+  "old_docs",
+  "release",
+  "staged-resources",
+  "target",
+  ".dart_tool",
 ]);
 let failed = false;
 let linkCount = 0;
@@ -38,32 +41,39 @@ function walk(dir, onFile) {
   }
 }
 
-if (fs.existsSync(path.join(root, 'integrations'))) {
-  fail('Forbidden directory present: integrations/ (legacy OneBot bridge and DSH plugin were removed)');
+if (fs.existsSync(path.join(root, "integrations"))) {
+  fail(
+    "Forbidden directory present: integrations/ (legacy OneBot bridge and DSH plugin were removed)",
+  );
 }
 
-const reportsDir = path.join(root, 'docs/reports');
+const reportsDir = path.join(root, "docs/reports");
 if (fs.existsSync(reportsDir)) {
-  const drafts = fs.readdirSync(reportsDir).filter((name) => name !== '.gitkeep');
+  const drafts = fs
+    .readdirSync(reportsDir)
+    .filter((name) => name !== ".gitkeep");
   if (drafts.length > 0) {
-    fail(`docs/reports/ must not contain one-off drafts: ${drafts.join(', ')}`);
+    fail(`docs/reports/ must not contain one-off drafts: ${drafts.join(", ")}`);
   }
 }
 
 // Preserve line count so reported file:line locations match the original source.
 function stripCodeLines(raw) {
   const lines = raw.split(/\r?\n/);
-  let fenceChar = '';
+  let fenceChar = "";
   let fenceLen = 0;
   return lines.map((line) => {
     const fence = line.match(/^\s{0,3}(`{3,}|~{3,})/);
     if (!fenceChar) {
-      if (fence && !(fence[1][0] === '`' && line.slice(fence[0].length).includes('`'))) {
+      if (
+        fence &&
+        !(fence[1][0] === "`" && line.slice(fence[0].length).includes("`"))
+      ) {
         fenceChar = fence[1][0];
         fenceLen = fence[1].length;
-        return '';
+        return "";
       }
-      return line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, '');
+      return line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, "");
     }
     if (
       fence &&
@@ -71,10 +81,10 @@ function stripCodeLines(raw) {
       fence[1].length >= fenceLen &&
       /^\s*$/.test(line.slice(fence[0].length))
     ) {
-      fenceChar = '';
+      fenceChar = "";
       fenceLen = 0;
     }
-    return '';
+    return "";
   });
 }
 
@@ -83,23 +93,23 @@ const LINK_RE =
   /(?<!\\)!?\[[^\]]*\]\((<(?:[^<>\\]|\\.)+>(?:\s+(?:"[^"]*"|'[^']*'))?|(?:[^()\\]|\\.|\((?:[^()\\]|\\.)*\))+)\)/g;
 
 walk(root, (file) => {
-  if (!file.endsWith('.md')) return;
-  const relFile = path.relative(root, file).split(path.sep).join('/');
-  const raw = fs.readFileSync(file, 'utf8');
+  if (!file.endsWith(".md")) return;
+  const relFile = path.relative(root, file).split(path.sep).join("/");
+  const raw = fs.readFileSync(file, "utf8");
   const lines = stripCodeLines(raw);
   for (let i = 0; i < lines.length; i += 1) {
     for (const match of lines[i].matchAll(LINK_RE)) {
       let dest = match[1].trim();
-      if (dest.startsWith('<')) {
-        const end = dest.indexOf('>');
+      if (dest.startsWith("<")) {
+        const end = dest.indexOf(">");
         if (end > 0) dest = dest.slice(1, end).trim();
       } else {
         const ws = dest.search(/(?<!\\)\s/);
         if (ws >= 0) dest = dest.slice(0, ws);
       }
-      dest = dest.replace(/\\([() ])/g, '$1');
+      dest = dest.replace(/\\([() ])/g, "$1");
       if (!dest || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(dest)) continue;
-      const clean = dest.split('#')[0].split('?')[0];
+      const clean = dest.split("#")[0].split("?")[0];
       if (!clean) continue;
       linkCount += 1;
       let decoded;
@@ -108,11 +118,13 @@ walk(root, (file) => {
       } catch {
         decoded = clean;
       }
-      if (clean.includes('\\') || decoded.includes('\\')) {
-        fail(`${relFile}:${i + 1}: relative link must use forward slashes: ${dest}`);
+      if (clean.includes("\\") || decoded.includes("\\")) {
+        fail(
+          `${relFile}:${i + 1}: relative link must use forward slashes: ${dest}`,
+        );
         continue;
       }
-      const target = decoded.startsWith('/')
+      const target = decoded.startsWith("/")
         ? path.resolve(root, `.${decoded}`)
         : path.resolve(path.dirname(file), decoded);
       if (target !== root && !target.startsWith(root + path.sep)) {
@@ -125,4 +137,6 @@ walk(root, (file) => {
 });
 
 if (failed) process.exit(1);
-console.log(`docs checks passed (${linkCount} relative links resolved, no forbidden paths)`);
+console.log(
+  `docs checks passed (${linkCount} relative links resolved, no forbidden paths)`,
+);

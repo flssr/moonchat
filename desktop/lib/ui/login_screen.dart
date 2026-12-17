@@ -40,13 +40,16 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
+class _LoginScreenState extends State<LoginScreen>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _email = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final TextEditingController _name = TextEditingController();
   final TextEditingController _code = TextEditingController();
 
-  static final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$');
+  static final RegExp _emailPattern = RegExp(
+    r'^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$',
+  );
   static final RegExp _codePattern = RegExp(r'^\d{6}$');
 
   /// 800ms 的登舱过渡，只分三个节拍：关门（0–22%）、点火（22–34%）、离地（22–100%）。
@@ -93,6 +96,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       _leftDark = Theme.of(context).brightness == Brightness.dark;
     }
   }
+
   String? _emailError;
   String? _passwordError;
   String? _nameError;
@@ -153,9 +157,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       _codeHint = '请在浏览器中完成人机验证…';
     });
     try {
-      final EmailCodeResult result = await widget.state.requestRegisterEmailCode(
-        email: email,
-      );
+      final EmailCodeResult result = await widget.state
+          .requestRegisterEmailCode(email: email);
       if (!mounted) {
         return;
       }
@@ -197,18 +200,18 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       _passwordError = (password.length < 8 || password.length > 72)
           ? '密码 8–72 位'
           : int.tryParse(password) != null
-              ? '密码不能是纯数字'
-              : null;
+          ? '密码不能是纯数字'
+          : null;
       _nameError = !_registerMode
           ? null
           : (name.isEmpty || name.length > 20)
-              ? '名字 1–20 字'
-              : null;
+          ? '名字 1–20 字'
+          : null;
       _codeError = !_registerMode
           ? null
           : _codePattern.hasMatch(code)
-              ? null
-              : '请输入 6 位数字验证码';
+          ? null
+          : '请输入 6 位数字验证码';
       _formError = null;
     });
     return _emailError == null &&
@@ -329,7 +332,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           if (c.maxWidth < 900) {
             return Column(
               children: <Widget>[
-                Expanded(flex: 3, child: SingleChildScrollView(child: _fade(form))),
+                Expanded(
+                  flex: 3,
+                  child: SingleChildScrollView(child: _fade(form)),
+                ),
                 Expanded(flex: 2, child: stage),
               ],
             );
@@ -339,7 +345,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               Expanded(
                 flex: 44,
                 child: ColoredBox(
-                  color: _leftDark ? MoonPalette.dark.surface : MoonPalette.light.surface,
+                  color: _leftDark
+                      ? MoonPalette.dark.surface
+                      : MoonPalette.light.surface,
                   child: Center(
                     child: SingleChildScrollView(
                       child: ConstrainedBox(
@@ -371,7 +379,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           final bool narrow = c.maxWidth < 900;
           final Widget formBody = _buildLeft(context);
           // 宽屏表单区被 540 高度钉死；注册模式叠上字段错误会超出，给一个只在该分支生效的滚动。
-          final Widget form = _fade(narrow ? formBody : SingleChildScrollView(child: formBody));
+          final Widget form = _fade(
+            narrow ? formBody : SingleChildScrollView(child: formBody),
+          );
           final Widget stage = _buildStage(context);
           return Center(
             child: SingleChildScrollView(
@@ -389,7 +399,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                       borderRadius: BorderRadius.circular(12),
                       child: narrow
                           ? Column(
-                              children: <Widget>[form, SizedBox(height: 300, child: stage)],
+                              children: <Widget>[
+                                form,
+                                SizedBox(height: 300, child: stage),
+                              ],
                             )
                           : SizedBox(
                               height: _registerMode ? 620 : 540,
@@ -450,7 +463,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   Widget _buildRemembered(BuildContext context, StoredSession saved) {
     final bool dark = _leftDark;
     final MoonPalette p = dark ? MoonPalette.dark : MoonPalette.light;
-    final String name = saved.displayName ?? '#${shortAccountId(saved.accountId)}';
+    final String name =
+        saved.displayName ?? '#${shortAccountId(saved.accountId)}';
     return Theme(
       data: buildMoonTheme(dark ? Brightness.dark : Brightness.light),
       child: Container(
@@ -501,7 +515,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                     children: <Widget>[
                       Text(
                         name,
-                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.ink),
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -537,197 +555,222 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     return Theme(
       data: buildMoonTheme(_leftDark ? Brightness.dark : Brightness.light),
       child: Container(
-      color: p.surface,
-      padding: EdgeInsets.fromLTRB(
-        44,
-        _registerMode ? 24 : 40,
-        44,
-        _registerMode ? 20 : 32,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          // 品牌锁排：标与字标并排一次，不再重复小字 MONDCHAT。
-          Row(
-            children: <Widget>[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(7),
-                child: Image.asset(
-                  'assets/mondchat-logo.png',
-                  width: 30,
-                  height: 30,
-                  filterQuality: FilterQuality.high,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'MondChat',
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w400,
-                      letterSpacing: -0.8,
-                      color: p.ink,
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: context.tr(_leftDark ? '切到亮色' : '切到暗色'),
-                visualDensity: VisualDensity.compact,
-                onPressed: () => setState(() => _leftDark = !_leftDark),
-                icon: Icon(
-                  _leftDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                  size: 18,
-                  color: p.ink3,
-                ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: context.tr('语言'),
-                initialValue: widget.languageCode,
-                onSelected: widget.onLanguageChanged,
-                itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                  for (final (String code, String label) in kMoonLanguages)
-                    PopupMenuItem<String>(
-                      value: code,
-                      child: Text(label, style: const TextStyle(fontSize: 13)),
-                    ),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(Icons.language, size: 18, color: p.ink3),
-                      const SizedBox(width: 4),
-                      Text(
-                        widget.languageCode.toUpperCase(),
-                        style: TextStyle(fontSize: 11, color: p.ink3),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // 固定最小高度：引言长短不一，不能让下面的字段每次进入都跟着跳。
-          _quoteBlock(p),
-          SizedBox(height: _registerMode ? 14 : 24),
-          if (_registerMode) ...<Widget>[
-            MoonField(label: context.tr('名字'), controller: _name, errorText: _nameError == null ? null : context.tr(_nameError!), hint: context.tr('1–20 字')),
-            SizedBox(height: fieldGap),
-          ],
-          MoonField(
-            label: context.tr('邮箱'),
-            controller: _email,
-            errorText: _emailError == null ? null : context.tr(_emailError!),
-            hint: 'you@example.com',
-            keyboardType: TextInputType.emailAddress,
-          ),
-          if (_registerMode) ...<Widget>[
-            SizedBox(height: fieldGap),
+        color: p.surface,
+        padding: EdgeInsets.fromLTRB(
+          44,
+          _registerMode ? 24 : 40,
+          44,
+          _registerMode ? 20 : 32,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            // 品牌锁排：标与字标并排一次，不再重复小字 MONDCHAT。
             Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
-                Expanded(
-                  child: MoonField(
-                    label: context.tr('邮箱验证码'),
-                    controller: _code,
-                    errorText: _codeError == null ? null : context.tr(_codeError!),
-                    hint: context.tr('6 位数字'),
-                    keyboardType: TextInputType.number,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(7),
+                  child: Image.asset(
+                    'assets/mondchat-logo.png',
+                    width: 30,
+                    height: 30,
+                    filterQuality: FilterQuality.high,
                   ),
                 ),
                 const SizedBox(width: 10),
-                Padding(
-                  padding: EdgeInsets.only(bottom: _codeError == null ? 0 : 19),
-                  child: MoonButton(
-                    label: _resendCooldown > 0
-                        ? trArgs(context, '{n}s 后重试', <String, String>{
-                            'n': '$_resendCooldown',
-                          })
-                        : context.tr('获取验证码'),
-                    kind: MoonButtonKind.secondary,
-                    busy: _sendingCode,
-                    onPressed: _submitting || _sendingCode || _resendCooldown > 0
-                        ? null
-                        : _sendEmailCode,
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'MondChat',
+                      style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w400,
+                        letterSpacing: -0.8,
+                        color: p.ink,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.tr(_leftDark ? '切到亮色' : '切到暗色'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _leftDark = !_leftDark),
+                  icon: Icon(
+                    _leftDark
+                        ? Icons.light_mode_outlined
+                        : Icons.dark_mode_outlined,
+                    size: 18,
+                    color: p.ink3,
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: context.tr('语言'),
+                  initialValue: widget.languageCode,
+                  onSelected: widget.onLanguageChanged,
+                  itemBuilder: (BuildContext context) =>
+                      <PopupMenuEntry<String>>[
+                        for (final (String code, String label)
+                            in kMoonLanguages)
+                          PopupMenuItem<String>(
+                            value: code,
+                            child: Text(
+                              label,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                      ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(Icons.language, size: 18, color: p.ink3),
+                        const SizedBox(width: 4),
+                        Text(
+                          widget.languageCode.toUpperCase(),
+                          style: TextStyle(fontSize: 11, color: p.ink3),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
-            if (_codeHint != null) ...<Widget>[
-              const SizedBox(height: 6),
-              Text(
-                context.tr(_codeHint!),
-                style: TextStyle(fontSize: 12, color: p.ink3),
-              ),
-            ],
-          ],
-          SizedBox(height: fieldGap),
-          MoonField(
-            label: context.tr('密码'),
-            controller: _password,
-            obscure: true,
-            errorText: _passwordError == null ? null : context.tr(_passwordError!),
-            hint: context.tr('8–72 位，不能是纯数字'),
-            onSubmitted: (_) => _submit(),
-          ),
-          if (_formError != null) ...<Widget>[
             const SizedBox(height: 12),
-            Text(context.tr(_formError!), style: TextStyle(fontSize: 12, color: p.accent)),
-          ],
-          SizedBox(height: _registerMode ? 16 : 24),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: MoonButton(
-                  label: _registerMode ? context.tr('注册并登录') : context.tr('登录'),
-                  onPressed: _submit,
-                  busy: _submitting,
+            // 固定最小高度：引言长短不一，不能让下面的字段每次进入都跟着跳。
+            _quoteBlock(p),
+            SizedBox(height: _registerMode ? 14 : 24),
+            if (_registerMode) ...<Widget>[
+              MoonField(
+                label: context.tr('名字'),
+                controller: _name,
+                errorText: _nameError == null ? null : context.tr(_nameError!),
+                hint: context.tr('1–20 字'),
+              ),
+              SizedBox(height: fieldGap),
+            ],
+            MoonField(
+              label: context.tr('邮箱'),
+              controller: _email,
+              errorText: _emailError == null ? null : context.tr(_emailError!),
+              hint: 'you@example.com',
+              keyboardType: TextInputType.emailAddress,
+            ),
+            if (_registerMode) ...<Widget>[
+              SizedBox(height: fieldGap),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  Expanded(
+                    child: MoonField(
+                      label: context.tr('邮箱验证码'),
+                      controller: _code,
+                      errorText: _codeError == null
+                          ? null
+                          : context.tr(_codeError!),
+                      hint: context.tr('6 位数字'),
+                      keyboardType: TextInputType.number,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Padding(
+                    padding: EdgeInsets.only(
+                      bottom: _codeError == null ? 0 : 19,
+                    ),
+                    child: MoonButton(
+                      label: _resendCooldown > 0
+                          ? trArgs(context, '{n}s 后重试', <String, String>{
+                              'n': '$_resendCooldown',
+                            })
+                          : context.tr('获取验证码'),
+                      kind: MoonButtonKind.secondary,
+                      busy: _sendingCode,
+                      onPressed:
+                          _submitting || _sendingCode || _resendCooldown > 0
+                          ? null
+                          : _sendEmailCode,
+                    ),
+                  ),
+                ],
+              ),
+              if (_codeHint != null) ...<Widget>[
+                const SizedBox(height: 6),
+                Text(
+                  context.tr(_codeHint!),
+                  style: TextStyle(fontSize: 12, color: p.ink3),
                 ),
-              ),
-              const SizedBox(width: 12),
-              MoonButton(
-                label: _registerMode ? context.tr('已有账号') : context.tr('注册'),
-                kind: MoonButtonKind.text,
-                onPressed: _submitting
-                    ? null
-                    : () {
-                        widget.state.cancelCaptcha();
-                        setState(() {
-                          _registerMode = !_registerMode;
-                          _formError = null;
-                          _nameError = null;
-                          _codeError = null;
-                          _codeHint = null;
-                        });
-                      },
-              ),
+              ],
             ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: <Widget>[
-              Checkbox(
-                value: _remember,
-                onChanged: (bool? value) => setState(() => _remember = value ?? true),
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
+            SizedBox(height: fieldGap),
+            MoonField(
+              label: context.tr('密码'),
+              controller: _password,
+              obscure: true,
+              errorText: _passwordError == null
+                  ? null
+                  : context.tr(_passwordError!),
+              hint: context.tr('8–72 位，不能是纯数字'),
+              onSubmitted: (_) => _submit(),
+            ),
+            if (_formError != null) ...<Widget>[
+              const SizedBox(height: 12),
               Text(
-                context.tr('记住我'),
-                style: TextStyle(fontSize: 12, color: p.ink3),
+                context.tr(_formError!),
+                style: TextStyle(fontSize: 12, color: p.accent),
               ),
             ],
-          ),
-        ],
-      ),
+            SizedBox(height: _registerMode ? 16 : 24),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: MoonButton(
+                    label: _registerMode
+                        ? context.tr('注册并登录')
+                        : context.tr('登录'),
+                    onPressed: _submit,
+                    busy: _submitting,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                MoonButton(
+                  label: _registerMode ? context.tr('已有账号') : context.tr('注册'),
+                  kind: MoonButtonKind.text,
+                  onPressed: _submitting
+                      ? null
+                      : () {
+                          widget.state.cancelCaptcha();
+                          setState(() {
+                            _registerMode = !_registerMode;
+                            _formError = null;
+                            _nameError = null;
+                            _codeError = null;
+                            _codeHint = null;
+                          });
+                        },
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                Checkbox(
+                  value: _remember,
+                  onChanged: (bool? value) =>
+                      setState(() => _remember = value ?? true),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                Text(
+                  context.tr('记住我'),
+                  style: TextStyle(fontSize: 12, color: p.ink3),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

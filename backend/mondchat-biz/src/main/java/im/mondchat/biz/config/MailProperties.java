@@ -11,8 +11,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * SMTP 凭据缺省不阻塞启动，真发信时记录错误并向客户端返回 `503 mail_send_failed`。
  */
 @ConfigurationProperties("mondchat.mail")
-public record MailProperties(String mode, String host, Integer port, String username, String password,
-        String from, Duration codeTtl, Integer codeMaxAttempts) {
+public record MailProperties(
+        String mode,
+        String host,
+        Integer port,
+        String username,
+        String password,
+        String from,
+        Duration codeTtl,
+        Integer codeMaxAttempts) {
 
     public static final String MODE_LOG = "log";
     public static final String MODE_DIRECTMAIL = "directmail";
@@ -27,8 +34,7 @@ public record MailProperties(String mode, String host, Integer port, String user
         username = trimToEmpty(username);
         password = trimToEmpty(password);
         from = isBlank(from) ? username : from.trim();
-        codeTtl = codeTtl == null || codeTtl.isNegative() || codeTtl.isZero()
-                ? Duration.ofMinutes(5) : codeTtl;
+        codeTtl = codeTtl == null || codeTtl.isNegative() || codeTtl.isZero() ? Duration.ofMinutes(5) : codeTtl;
         codeMaxAttempts = codeMaxAttempts == null || codeMaxAttempts <= 0 ? 5 : codeMaxAttempts;
     }
 

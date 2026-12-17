@@ -50,7 +50,9 @@ class AvatarUploadApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.object_key").value(expectedKey))
                 .andExpect(jsonPath("$.already_exists").value(false))
                 .andExpect(jsonPath("$.upload_url", containsString("X-Test=1")))
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String key = JsonPath.read(ticket, "$.object_key");
         storage.put(key, "image/webp", bytes);
 
@@ -234,10 +236,10 @@ class AvatarUploadApiTest extends ApiTestSupport {
         Caller me = newCaller();
         for (int i = 0; i < TestStack.MEDIA_UPLOAD_RATE_PER_MINUTE; i++) {
             String sha = sha256(("avatar-rate-" + i).getBytes(StandardCharsets.UTF_8));
-            postTicket(me.token(), "image/webp", 128, sha)
-                    .andExpect(status().isOk());
+            postTicket(me.token(), "image/webp", 128, sha).andExpect(status().isOk());
         }
-        assertThat(redis.getExpire("mondchat:ratelimit:media-upload:" + me.accountId())).isPositive();
+        assertThat(redis.getExpire("mondchat:ratelimit:media-upload:" + me.accountId()))
+                .isPositive();
 
         String overflowSha = sha256("avatar-rate-overflow".getBytes(StandardCharsets.UTF_8));
         postTicket(me.token(), "image/webp", 128, overflowSha)
@@ -248,8 +250,7 @@ class AvatarUploadApiTest extends ApiTestSupport {
     @Test
     void 读头像需要登录() throws Exception {
         Caller me = newCaller();
-        mockMvc.perform(get("/api/accounts/" + me.accountId() + "/avatar"))
-                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/accounts/" + me.accountId() + "/avatar")).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -264,7 +265,9 @@ class AvatarUploadApiTest extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(header().exists(HttpHeaders.ETAG))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=31536000, private, immutable"))
-                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.ETAG);
 
         int readsAfterFirst = storage.readCalls.get();
         mockMvc.perform(get("/api/accounts/" + me.accountId() + "/avatar")
@@ -293,7 +296,9 @@ class AvatarUploadApiTest extends ApiTestSupport {
         String sha = sha256(bytes);
         String ticket = postTicket(me.token(), contentType, bytes.length, sha)
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
         String key = JsonPath.read(ticket, "$.object_key");
         boolean exists = JsonPath.read(ticket, "$.already_exists");
         if (!exists) {
@@ -320,8 +325,8 @@ class AvatarUploadApiTest extends ApiTestSupport {
                 .content("{\"avatar\":" + value + "}"));
     }
 
-    private ResultActions putUploadedAvatar(String token, String avatar, String sha256,
-            String contentType, long sizeBytes) throws Exception {
+    private ResultActions putUploadedAvatar(
+            String token, String avatar, String sha256, String contentType, long sizeBytes) throws Exception {
         return mockMvc.perform(put("/api/accounts/me/avatar")
                 .header(HttpHeaders.AUTHORIZATION, bearer(token))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -331,8 +336,7 @@ class AvatarUploadApiTest extends ApiTestSupport {
     }
 
     private String emailOf(long accountId) {
-        return jdbc.queryForObject("select email from account_info where account_id = ?",
-                String.class, accountId);
+        return jdbc.queryForObject("select email from account_info where account_id = ?", String.class, accountId);
     }
 
     private static String sha256(byte[] bytes) throws Exception {

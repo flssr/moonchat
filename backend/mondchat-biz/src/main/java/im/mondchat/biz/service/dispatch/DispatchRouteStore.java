@@ -40,12 +40,14 @@ public class DispatchRouteStore {
             return Map.of();
         }
         deadline.check();
-        List<Object> memberResults = redis.executePipelined((RedisCallback<Object>) connection -> {
-            for (long accountId : accounts) {
-                connection.setCommands().sMembers(bytes(accountKey(accountId)));
-            }
-            return null;
-        }, RedisSerializer.string());
+        List<Object> memberResults = redis.executePipelined(
+                (RedisCallback<Object>) connection -> {
+                    for (long accountId : accounts) {
+                        connection.setCommands().sMembers(bytes(accountKey(accountId)));
+                    }
+                    return null;
+                },
+                RedisSerializer.string());
 
         Map<Long, Set<String>> connectionIdsByAccount = new LinkedHashMap<>();
         Set<String> allConnectionIds = new LinkedHashSet<>();
@@ -60,12 +62,14 @@ public class DispatchRouteStore {
 
         deadline.check();
         List<String> connectionIds = List.copyOf(allConnectionIds);
-        List<Object> hashResults = redis.executePipelined((RedisCallback<Object>) connection -> {
-            for (String connectionId : connectionIds) {
-                connection.hashCommands().hGetAll(bytes(routeKey(connectionId)));
-            }
-            return null;
-        }, RedisSerializer.string());
+        List<Object> hashResults = redis.executePipelined(
+                (RedisCallback<Object>) connection -> {
+                    for (String connectionId : connectionIds) {
+                        connection.hashCommands().hGetAll(bytes(routeKey(connectionId)));
+                    }
+                    return null;
+                },
+                RedisSerializer.string());
 
         Map<String, Map<String, String>> hashes = new HashMap<>();
         for (int i = 0; i < connectionIds.size(); i++) {
@@ -82,11 +86,18 @@ public class DispatchRouteStore {
                 String routeAccount = text(hash, "account_id");
                 String target = text(hash, "grpc_target");
                 String nodeId = text(hash, "node_id");
-                if (routeAccount == null || target == null || nodeId == null
-                        || !Long.toString(accountId).equals(routeAccount) || !targets.contains(target)) {
+                if (routeAccount == null
+                        || target == null
+                        || nodeId == null
+                        || !Long.toString(accountId).equals(routeAccount)
+                        || !targets.contains(target)) {
                     stale.add(new StaleRoute(accountId, connectionId));
-                    log.warn("丢弃无效 Dispatch 路由：connectionId={} accountId={} routeAccount={} target={}",
-                            connectionId, accountId, routeAccount, target);
+                    log.warn(
+                            "丢弃无效 Dispatch 路由：connectionId={} accountId={} routeAccount={} target={}",
+                            connectionId,
+                            accountId,
+                            routeAccount,
+                            target);
                     continue;
                 }
                 found.add(new Route(connectionId, accountId, target));
@@ -102,13 +113,16 @@ public class DispatchRouteStore {
             return;
         }
         try {
-            redis.executePipelined((RedisCallback<Object>) connection -> {
-                for (StaleRoute route : stale) {
-                    connection.setCommands().sRem(bytes(accountKey(route.accountId())),
-                            bytes(route.connectionId()));
-                }
-                return null;
-            }, RedisSerializer.string());
+            redis.executePipelined(
+                    (RedisCallback<Object>) connection -> {
+                        for (StaleRoute route : stale) {
+                            connection
+                                    .setCommands()
+                                    .sRem(bytes(accountKey(route.accountId())), bytes(route.connectionId()));
+                        }
+                        return null;
+                    },
+                    RedisSerializer.string());
         } catch (RuntimeException e) {
             log.warn("清理无效 Dispatch 路由失败", e);
         }
@@ -168,11 +182,9 @@ public class DispatchRouteStore {
         return "mondchat:route:" + connectionId;
     }
 
-    public record Route(String connectionId, long accountId, String grpcTarget) {
-    }
+    public record Route(String connectionId, long accountId, String grpcTarget) {}
 
-    private record StaleRoute(long accountId, String connectionId) {
-    }
+    private record StaleRoute(long accountId, String connectionId) {}
 
     public record Deadline(long nanos) {
         public static Deadline after(Duration timeout) {

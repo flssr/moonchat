@@ -29,14 +29,19 @@ class DispatchContractTest extends ApiTestSupport {
         String connectionId = "tampered-connection";
         redis.delete(index);
         redis.opsForSet().add(index, connectionId);
-        redis.opsForHash().putAll("mondchat:route:" + connectionId, Map.of(
-                "account_id", Long.toString(accountId),
-                "node_id", "node-1",
-                "grpc_target", "http://attacker.invalid:1"));
+        redis.opsForHash()
+                .putAll(
+                        "mondchat:route:" + connectionId,
+                        Map.of(
+                                "account_id", Long.toString(accountId),
+                                "node_id", "node-1",
+                                "grpc_target", "http://attacker.invalid:1"));
 
-        assertThat(routeStore.routes(accountId, DispatchRouteStore.Deadline.after(Duration.ofSeconds(2)))).isEmpty();
+        assertThat(routeStore.routes(accountId, DispatchRouteStore.Deadline.after(Duration.ofSeconds(2))))
+                .isEmpty();
         assertThat(redis.opsForSet().isMember(index, connectionId)).isFalse();
-        assertThat(redis.opsForHash().hasKey("mondchat:route:" + connectionId, "grpc_target")).isTrue();
+        assertThat(redis.opsForHash().hasKey("mondchat:route:" + connectionId, "grpc_target"))
+                .isTrue();
         redis.delete("mondchat:route:" + connectionId);
     }
 
@@ -46,7 +51,8 @@ class DispatchContractTest extends ApiTestSupport {
         String index = "mondchat:account:" + accountId;
         redis.delete(index);
         redis.opsForSet().add(index, "missing-connection");
-        assertThat(routeStore.routes(accountId, DispatchRouteStore.Deadline.after(Duration.ofSeconds(2)))).isEmpty();
+        assertThat(routeStore.routes(accountId, DispatchRouteStore.Deadline.after(Duration.ofSeconds(2))))
+                .isEmpty();
         assertThat(redis.opsForSet().isMember(index, "missing-connection")).isFalse();
     }
 
@@ -61,26 +67,30 @@ class DispatchContractTest extends ApiTestSupport {
         String target = dispatchProperties.targets().getFirst();
 
         redis.opsForSet().add("mondchat:account:" + first, firstConnection);
-        redis.opsForHash().putAll("mondchat:route:" + firstConnection, Map.of(
-                "account_id", Long.toString(first),
-                "node_id", "node-1",
-                "grpc_target", target));
+        redis.opsForHash()
+                .putAll(
+                        "mondchat:route:" + firstConnection,
+                        Map.of("account_id", Long.toString(first), "node_id", "node-1", "grpc_target", target));
         redis.opsForSet().add("mondchat:account:" + second, secondConnection, missingConnection);
-        redis.opsForHash().putAll("mondchat:route:" + secondConnection, Map.of(
-                "account_id", Long.toString(second),
-                "node_id", "node-1",
-                "grpc_target", target));
+        redis.opsForHash()
+                .putAll(
+                        "mondchat:route:" + secondConnection,
+                        Map.of("account_id", Long.toString(second), "node_id", "node-1", "grpc_target", target));
 
         Map<Long, List<DispatchRouteStore.Route>> routes = routeStore.routes(
                 List.of(first, second, empty), DispatchRouteStore.Deadline.after(Duration.ofSeconds(2)));
 
-        assertThat(routes.get(first)).extracting(DispatchRouteStore.Route::connectionId)
+        assertThat(routes.get(first))
+                .extracting(DispatchRouteStore.Route::connectionId)
                 .containsExactly(firstConnection);
-        assertThat(routes.get(second)).extracting(DispatchRouteStore.Route::connectionId)
+        assertThat(routes.get(second))
+                .extracting(DispatchRouteStore.Route::connectionId)
                 .containsExactly(secondConnection);
         assertThat(routes.get(empty)).isEmpty();
-        assertThat(redis.opsForSet().isMember("mondchat:account:" + second, missingConnection)).isFalse();
-        assertThat(redis.opsForSet().isMember("mondchat:account:" + first, firstConnection)).isTrue();
+        assertThat(redis.opsForSet().isMember("mondchat:account:" + second, missingConnection))
+                .isFalse();
+        assertThat(redis.opsForSet().isMember("mondchat:account:" + first, firstConnection))
+                .isTrue();
 
         redis.delete(List.of(
                 "mondchat:account:" + first,

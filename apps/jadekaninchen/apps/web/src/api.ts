@@ -1,4 +1,4 @@
-import type { DesktopAppMeta, UpdateCheckResult } from './types.js';
+import type { DesktopAppMeta, UpdateCheckResult } from "./types.js";
 
 declare global {
   interface Window {
@@ -6,23 +6,28 @@ declare global {
       getAppMeta?: () => Promise<DesktopAppMeta>;
       setAutoLaunch?: (enabled: boolean) => Promise<{ enabled: boolean }>;
       checkForUpdates?: () => Promise<UpdateCheckResult>;
-      pickDirectory?: (defaultPath?: string) => Promise<{ canceled: boolean; path: string }>;
+      pickDirectory?: (
+        defaultPath?: string,
+      ) => Promise<{ canceled: boolean; path: string }>;
       openExternal?: (url: string) => Promise<void>;
     };
   }
 }
 
-const TOKEN_STORAGE_KEY = 'jk_control_token';
+const TOKEN_STORAGE_KEY = "jk_control_token";
 
 export class AuthRequiredError extends Error {
-  constructor(message = 'Unauthorized: missing or invalid X-JK-Token') {
+  constructor(message = "Unauthorized: missing or invalid X-JK-Token") {
     super(message);
-    this.name = 'AuthRequiredError';
+    this.name = "AuthRequiredError";
   }
 }
 
 export function isElectronBridge(): boolean {
-  return typeof window !== 'undefined' && typeof window.jkDesktop?.getAppMeta === 'function';
+  return (
+    typeof window !== "undefined" &&
+    typeof window.jkDesktop?.getAppMeta === "function"
+  );
 }
 
 export async function getDesktopAppMeta(): Promise<DesktopAppMeta | null> {
@@ -30,16 +35,18 @@ export async function getDesktopAppMeta(): Promise<DesktopAppMeta | null> {
   return window.jkDesktop.getAppMeta();
 }
 
-export async function setDesktopAutoLaunch(enabled: boolean): Promise<{ enabled: boolean }> {
+export async function setDesktopAutoLaunch(
+  enabled: boolean,
+): Promise<{ enabled: boolean }> {
   if (!window.jkDesktop?.setAutoLaunch) {
-    throw new Error('Auto-launch is only available in the desktop app.');
+    throw new Error("Auto-launch is only available in the desktop app.");
   }
   return window.jkDesktop.setAutoLaunch(enabled);
 }
 
 export async function checkDesktopUpdates(): Promise<UpdateCheckResult> {
   if (!window.jkDesktop?.checkForUpdates) {
-    throw new Error('Update check is only available in the desktop app.');
+    throw new Error("Update check is only available in the desktop app.");
   }
   return window.jkDesktop.checkForUpdates();
 }
@@ -48,7 +55,7 @@ export async function pickDesktopDirectory(
   defaultPath?: string,
 ): Promise<{ canceled: boolean; path: string }> {
   if (!window.jkDesktop?.pickDirectory) {
-    return { canceled: true, path: '' };
+    return { canceled: true, path: "" };
   }
   return window.jkDesktop.pickDirectory(defaultPath);
 }
@@ -58,33 +65,34 @@ export async function openExternalUrl(url: string): Promise<void> {
     await window.jkDesktop.openExternal(url);
     return;
   }
-  window.open(url, '_blank', 'noopener,noreferrer');
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 export function bootstrapControlToken(): string {
-  if (typeof window === 'undefined' || isElectronBridge()) return '';
+  if (typeof window === "undefined" || isElectronBridge()) return "";
   try {
     const params = new URLSearchParams(window.location.search);
-    const urlTok = (params.get('token') || '').trim();
+    const urlTok = (params.get("token") || "").trim();
     if (urlTok) {
       window.sessionStorage.setItem(TOKEN_STORAGE_KEY, urlTok);
-      params.delete('token');
+      params.delete("token");
       const qs = params.toString();
-      const clean = window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash;
-      window.history.replaceState({}, '', clean);
+      const clean =
+        window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash;
+      window.history.replaceState({}, "", clean);
       return urlTok;
     }
-    return (window.sessionStorage.getItem(TOKEN_STORAGE_KEY) || '').trim();
+    return (window.sessionStorage.getItem(TOKEN_STORAGE_KEY) || "").trim();
   } catch {
-    return '';
+    return "";
   }
 }
 
 export function getStoredToken(): string {
   try {
-    return (window.sessionStorage.getItem(TOKEN_STORAGE_KEY) || '').trim();
+    return (window.sessionStorage.getItem(TOKEN_STORAGE_KEY) || "").trim();
   } catch {
-    return '';
+    return "";
   }
 }
 
@@ -103,25 +111,25 @@ export function setStoredToken(token: string): void {
 
 export async function apiRequest<T>(
   path: string,
-  options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown } = {},
+  options: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown } = {},
 ): Promise<T> {
-  const method = options.method ?? 'GET';
+  const method = options.method ?? "GET";
   const headers: Record<string, string> = {};
   if (options.body !== undefined) {
-    headers['content-type'] = 'application/json';
+    headers["content-type"] = "application/json";
   }
   // In Electron desktop mode, main-process webRequest.onBeforeSendHeaders injects X-JK-Token;
   // the renderer never stores or reads the token.
   if (!isElectronBridge()) {
     const token = getStoredToken();
     if (token) {
-      headers['x-jk-token'] = token;
+      headers["x-jk-token"] = token;
     }
   }
 
   const res = await fetch(path, {
     method,
-    cache: 'no-store',
+    cache: "no-store",
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
@@ -132,7 +140,7 @@ export async function apiRequest<T>(
   };
 
   if (res.status === 401) {
-    throw new AuthRequiredError(data.error || 'HTTP 401');
+    throw new AuthRequiredError(data.error || "HTTP 401");
   }
 
   if (!res.ok) {

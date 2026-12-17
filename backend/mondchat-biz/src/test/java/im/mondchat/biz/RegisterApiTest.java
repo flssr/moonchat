@@ -39,9 +39,11 @@ class RegisterApiTest extends ApiTestSupport {
                 .isEqualTo("human");
         assertThat(jdbc.queryForObject("select owner_account_id from account where id = ?", Long.class, accountId))
                 .isNull();
-        assertThat(jdbc.queryForObject("select display_name from account_info where account_id = ?", String.class, accountId))
+        assertThat(jdbc.queryForObject(
+                        "select display_name from account_info where account_id = ?", String.class, accountId))
                 .isEqualTo("小明");
-        assertThat(jdbc.queryForObject("select credential_hash from account_info where account_id = ?", String.class, accountId))
+        assertThat(jdbc.queryForObject(
+                        "select credential_hash from account_info where account_id = ?", String.class, accountId))
                 .startsWith("bcrypt$2a$10$");
 
         // 复用同一个验证码必须失败

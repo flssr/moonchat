@@ -18,8 +18,8 @@ import org.springframework.http.HttpStatus;
 class AliyunCaptchaVerifierTest {
 
     private static CaptchaProperties configuredProps() {
-        return new CaptchaProperties("pfx123", "", "scene456", "ak-test", "sk-test", "cn",
-                "captcha.cn-shanghai.aliyuncs.com");
+        return new CaptchaProperties(
+                "pfx123", "", "scene456", "ak-test", "sk-test", "cn", "captcha.cn-shanghai.aliyuncs.com");
     }
 
     @Test
@@ -60,8 +60,8 @@ class AliyunCaptchaVerifierTest {
 
     @Test
     void 校验不通过返回captcha_failed() {
-        AliyunCaptchaVerifier verifier = new AliyunCaptchaVerifier(configuredProps(),
-                req -> response(true, false, "F001"));
+        AliyunCaptchaVerifier verifier =
+                new AliyunCaptchaVerifier(configuredProps(), req -> response(true, false, "F001"));
 
         assertThatThrownBy(() -> verifier.verify("bad-param"))
                 .isInstanceOf(ApiException.class)

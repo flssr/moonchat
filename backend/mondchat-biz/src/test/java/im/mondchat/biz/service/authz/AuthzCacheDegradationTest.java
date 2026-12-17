@@ -47,8 +47,9 @@ class AuthzCacheDegradationTest {
 
         // PG 业务拒绝异常原样透传
         assertThatThrownBy(() -> cache.check(List.of(AuthzKeys.dm(1L, 2L)), () -> {
-            throw ApiException.blocked();
-        })).isInstanceOf(ApiException.class)
+                    throw ApiException.blocked();
+                }))
+                .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getCode())
                 .isEqualTo("blocked");
 
@@ -74,7 +75,12 @@ class AuthzCacheDegradationTest {
     }
 
     private static AuthzCacheProperties defaultProps(boolean enabled) {
-        return new AuthzCacheProperties(enabled, Duration.ofSeconds(30), Duration.ofSeconds(5),
-                3, Duration.ofMillis(15), Duration.ofMillis(15));
+        return new AuthzCacheProperties(
+                enabled,
+                Duration.ofSeconds(30),
+                Duration.ofSeconds(5),
+                3,
+                Duration.ofMillis(15),
+                Duration.ofMillis(15));
     }
 }

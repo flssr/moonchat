@@ -5,7 +5,7 @@ import {
   type MoodLevel,
   type MoodSnapshot,
   type MoodToneTag,
-} from '@jadekaninchen/core';
+} from "@jadekaninchen/core";
 
 export const MOOD_BASELINE = 60;
 export const MOOD_MIN = 5;
@@ -13,23 +13,77 @@ export const MOOD_MAX = 100;
 export const DEFAULT_HALF_LIFE_HOURS = 3;
 
 const UP_WORDS = [
-  '喜欢你', '爱你', '想你', '可爱', '好看', '漂亮', '聪明', '真棒', '厉害', '谢谢', '辛苦',
-  '晚安', '早安', '抱抱', '摸摸', '贴贴', '宝贝', '好棒', '好吃', '开心', '高兴',
-  'love you', 'love', 'like you', 'cute', 'thanks', 'thank you', 'great', 'awesome', 'hug', 'miss you',
+  "喜欢你",
+  "爱你",
+  "想你",
+  "可爱",
+  "好看",
+  "漂亮",
+  "聪明",
+  "真棒",
+  "厉害",
+  "谢谢",
+  "辛苦",
+  "晚安",
+  "早安",
+  "抱抱",
+  "摸摸",
+  "贴贴",
+  "宝贝",
+  "好棒",
+  "好吃",
+  "开心",
+  "高兴",
+  "love you",
+  "love",
+  "like you",
+  "cute",
+  "thanks",
+  "thank you",
+  "great",
+  "awesome",
+  "hug",
+  "miss you",
 ];
 
 const DOWN_WORDS = [
-  '讨厌', '滚', '烦死', '闭嘴', '笨', '蠢', '傻', '丑', '垃圾', '废物', '恶心', '无聊',
-  '走开', '别理我', '不理你', '别说话', '生气', '难过', '烦人',
-  'hate', 'stupid', 'idiot', 'shut up', 'annoying', 'ugly', 'boring', 'get lost', 'leave me',
+  "讨厌",
+  "滚",
+  "烦死",
+  "闭嘴",
+  "笨",
+  "蠢",
+  "傻",
+  "丑",
+  "垃圾",
+  "废物",
+  "恶心",
+  "无聊",
+  "走开",
+  "别理我",
+  "不理你",
+  "别说话",
+  "生气",
+  "难过",
+  "烦人",
+  "hate",
+  "stupid",
+  "idiot",
+  "shut up",
+  "annoying",
+  "ugly",
+  "boring",
+  "get lost",
+  "leave me",
 ];
 
 export const MOOD_STYLE: Record<MoodLevel, string> = {
-  bright: 'Chatty and upbeat: lively warmth, light humor, happy to expand on small details.',
-  good: 'Light and positive: warm, playful, responsive.',
-  normal: '',
-  low: 'Quieter and shorter: fewer words, slightly low energy; do not force enthusiasm.',
-  sad: 'Short and a little hurt: clipped answers, gentle vulnerability (never cruel); comfort helps.',
+  bright:
+    "Chatty and upbeat: lively warmth, light humor, happy to expand on small details.",
+  good: "Light and positive: warm, playful, responsive.",
+  normal: "",
+  low: "Quieter and shorter: fewer words, slightly low energy; do not force enthusiasm.",
+  sad: "Short and a little hurt: clipped answers, gentle vulnerability (never cruel); comfort helps.",
 };
 
 export function clampMood(value: number): number {
@@ -39,11 +93,11 @@ export function clampMood(value: number): number {
 
 export function moodLevelOf(value: number): MoodLevel {
   const v = clampMood(value);
-  if (v >= 85) return 'bright';
-  if (v >= 70) return 'good';
-  if (v >= 50) return 'normal';
-  if (v >= 35) return 'low';
-  return 'sad';
+  if (v >= 85) return "bright";
+  if (v >= 70) return "good";
+  if (v >= 50) return "normal";
+  if (v >= 35) return "low";
+  return "sad";
 }
 
 export function decayedMoodValue(
@@ -54,11 +108,16 @@ export function decayedMoodValue(
 ): number {
   const elapsedHours = Math.max(0, nowMs - atMs) / 3_600_000;
   const hl = Math.max(0.25, halfLifeHours);
-  return clampMood(MOOD_BASELINE + (value - MOOD_BASELINE) * Math.pow(0.5, elapsedHours / hl));
+  return clampMood(
+    MOOD_BASELINE + (value - MOOD_BASELINE) * Math.pow(0.5, elapsedHours / hl),
+  );
 }
 
-export function scoreMoodKeywords(text: string): { delta: number; toneTag: MoodToneTag } {
-  const lower = String(text ?? '').toLowerCase();
+export function scoreMoodKeywords(text: string): {
+  delta: number;
+  toneTag: MoodToneTag;
+} {
+  const lower = String(text ?? "").toLowerCase();
   let delta = 0;
   for (const w of UP_WORDS) {
     if (lower.includes(w)) delta += 6;
@@ -68,26 +127,26 @@ export function scoreMoodKeywords(text: string): { delta: number; toneTag: MoodT
   }
   const clamped = Math.max(-15, Math.min(15, delta));
   let toneTag: MoodToneTag = null;
-  if (clamped >= 10) toneTag = 'touched';
-  else if (clamped >= 4) toneTag = 'playful';
-  else if (clamped <= -10) toneTag = 'hurt';
-  else if (clamped <= -4) toneTag = 'annoyed';
+  if (clamped >= 10) toneTag = "touched";
+  else if (clamped >= 4) toneTag = "playful";
+  else if (clamped <= -10) toneTag = "hurt";
+  else if (clamped <= -4) toneTag = "annoyed";
   return { delta: clamped, toneTag };
 }
 
 export function formatMoodPromptBlock(snapshot: MoodSnapshot): string | null {
-  if (snapshot.level === 'normal') return null;
+  if (snapshot.level === "normal") return null;
   const style = MOOD_STYLE[snapshot.level];
   if (!style) return null;
   const parts = [`level=${snapshot.level}`];
   if (snapshot.toneTag) parts.push(`tone=${snapshot.toneTag}`);
   if (snapshot.reason) parts.push(`reason="${snapshot.reason}"`);
   return [
-    `<mood ${parts.join(' ')}>`,
+    `<mood ${parts.join(" ")}>`,
     style,
-    'Reflect this tone naturally in phrasing only; never mention or announce your numeric mood score.',
-    '</mood>',
-  ].join('\n');
+    "Reflect this tone naturally in phrasing only; never mention or announce your numeric mood score.",
+    "</mood>",
+  ].join("\n");
 }
 
 export interface PersistedMoodFile {
@@ -95,7 +154,13 @@ export interface PersistedMoodFile {
   at: number;
   toneTag: MoodToneTag;
   reason: string | null;
-  history: Array<{ at: number; delta: number; value: number; reason: string | null; source: string }>;
+  history: Array<{
+    at: number;
+    delta: number;
+    value: number;
+    reason: string | null;
+    source: string;
+  }>;
 }
 
 /**
@@ -107,7 +172,11 @@ export class MoodService {
   private readonly halfLifeHours: number;
   private readonly now: () => number;
 
-  constructor(options: { homeDir: string; halfLifeHours?: number; now?: () => number }) {
+  constructor(options: {
+    homeDir: string;
+    halfLifeHours?: number;
+    now?: () => number;
+  }) {
     this.homeDir = options.homeDir;
     this.halfLifeHours = options.halfLifeHours ?? DEFAULT_HALF_LIFE_HOURS;
     this.now = options.now ?? (() => Date.now());
@@ -118,8 +187,11 @@ export class MoodService {
   }
 
   private readState(accountId: string): PersistedMoodFile {
-    const loaded = readJsonSafe<PersistedMoodFile | null>(this.filePath(accountId), null);
-    if (!loaded || typeof loaded.value !== 'number') {
+    const loaded = readJsonSafe<PersistedMoodFile | null>(
+      this.filePath(accountId),
+      null,
+    );
+    if (!loaded || typeof loaded.value !== "number") {
       return {
         value: MOOD_BASELINE,
         at: this.now(),
@@ -134,10 +206,17 @@ export class MoodService {
   getSnapshot(accountId: string): MoodSnapshot {
     const state = this.readState(accountId);
     const currentMs = this.now();
-    const decayed = decayedMoodValue(state.value, state.at, this.halfLifeHours, currentMs);
+    const decayed = decayedMoodValue(
+      state.value,
+      state.at,
+      this.halfLifeHours,
+      currentMs,
+    );
     const level = moodLevelOf(decayed);
     // Transient toneTag & reason fade out once mood returns to normal.
-    const expired = level === 'normal' || currentMs - state.at > this.halfLifeHours * 2 * 3_600_000;
+    const expired =
+      level === "normal" ||
+      currentMs - state.at > this.halfLifeHours * 2 * 3_600_000;
     return {
       value: decayed,
       level,
@@ -168,8 +247,8 @@ export class MoodService {
     return this.applyDelta(accountId, {
       delta: weightedDelta,
       toneTag: scored.toneTag,
-      reason: weightedDelta > 0 ? 'warm interaction' : 'unpleasant interaction',
-      source: 'keyword',
+      reason: weightedDelta > 0 ? "warm interaction" : "unpleasant interaction",
+      source: "keyword",
     });
   }
 
@@ -179,35 +258,53 @@ export class MoodService {
    */
   applyJudgeDelta(
     accountId: string,
-    input: { delta: number; confidence?: number; reason?: string; toneTag?: string | null },
+    input: {
+      delta: number;
+      confidence?: number;
+      reason?: string;
+      toneTag?: string | null;
+    },
   ): MoodSnapshot | null {
     const confidence = Number(input.confidence ?? 0);
-    const delta = Math.max(-15, Math.min(15, Math.round(Number(input.delta) || 0)));
+    const delta = Math.max(
+      -15,
+      Math.min(15, Math.round(Number(input.delta) || 0)),
+    );
     if (confidence < 0.65 || Math.abs(delta) < 2) {
       return null;
     }
     const validTone: MoodToneTag =
-      input.toneTag === 'playful' ||
-      input.toneTag === 'touched' ||
-      input.toneTag === 'annoyed' ||
-      input.toneTag === 'hurt'
+      input.toneTag === "playful" ||
+      input.toneTag === "touched" ||
+      input.toneTag === "annoyed" ||
+      input.toneTag === "hurt"
         ? input.toneTag
         : null;
     return this.applyDelta(accountId, {
       delta,
       toneTag: validTone,
       reason: input.reason?.slice(0, 60) || null,
-      source: 'judge',
+      source: "judge",
     });
   }
 
   applyDelta(
     accountId: string,
-    input: { delta: number; toneTag?: MoodToneTag; reason?: string | null; source: string },
+    input: {
+      delta: number;
+      toneTag?: MoodToneTag;
+      reason?: string | null;
+      source: string;
+    },
   ): MoodSnapshot {
     const currentMs = this.now();
     const state = this.readState(accountId);
-    const base = decayedMoodValue(state.value, state.at, this.halfLifeHours, currentMs);
+    const base = decayedMoodValue(
+      state.value,
+      state.at,
+      this.halfLifeHours,
+      currentMs,
+    );
     const nextValue = clampMood(base + input.delta);
     const nextHistory = [
       ...state.history,
@@ -234,7 +331,11 @@ export class MoodService {
   /**
    * Manual set (for Control API / Desktop UI).
    */
-  setMood(accountId: string, value: number, reason = 'manual adjustment'): MoodSnapshot {
+  setMood(
+    accountId: string,
+    value: number,
+    reason = "manual adjustment",
+  ): MoodSnapshot {
     const currentMs = this.now();
     const state = this.readState(accountId);
     const nextValue = clampMood(value);
@@ -245,7 +346,13 @@ export class MoodService {
       reason,
       history: [
         ...state.history,
-        { at: currentMs, delta: nextValue - state.value, value: nextValue, reason, source: 'manual' },
+        {
+          at: currentMs,
+          delta: nextValue - state.value,
+          value: nextValue,
+          reason,
+          source: "manual",
+        },
       ].slice(-20),
     };
     writeJsonAtomic(this.filePath(accountId), nextState);
@@ -258,8 +365,8 @@ export class MoodService {
    */
   proactiveIntervalFactor(accountId: string): number {
     const level = this.getSnapshot(accountId).level;
-    if (level === 'bright' || level === 'good') return 0.8;
-    if (level === 'low' || level === 'sad') return 1.5;
+    if (level === "bright" || level === "good") return 0.8;
+    if (level === "low" || level === "sad") return 1.5;
     return 1.0;
   }
 }

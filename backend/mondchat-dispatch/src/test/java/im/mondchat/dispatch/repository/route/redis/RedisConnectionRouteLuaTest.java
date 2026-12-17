@@ -60,8 +60,8 @@ class RedisConnectionRouteLuaTest {
     @Test
     void registerWritesContractAndRejectsCollision() throws Exception {
         UUID id = UUID.randomUUID();
-        assertTrue(await(routes.register(new ConnectionRoute(id, "42", "node-a", "node-a:10511"), 60,
-                Duration.ofSeconds(1))));
+        assertTrue(await(
+                routes.register(new ConnectionRoute(id, "42", "node-a", "node-a:10511"), 60, Duration.ofSeconds(1))));
         String route = RedisConnectionRouteRepository.routeKey(id);
         assertEquals("42", redis.opsForHash().get(route, "account_id"));
         assertEquals("node-a", redis.opsForHash().get(route, "node_id"));
@@ -69,23 +69,23 @@ class RedisConnectionRouteLuaTest {
         assertTrue(redis.opsForSet().isMember(RedisConnectionRouteRepository.accountKey("42"), id.toString()));
         assertTrue(redis.getExpire(route, TimeUnit.SECONDS) > 0);
         assertTrue(redis.getExpire(RedisConnectionRouteRepository.accountKey("42"), TimeUnit.SECONDS) > 0);
-        assertFalse(await(routes.register(new ConnectionRoute(id, "99", "node-b", "node-b:10511"), 60,
-                Duration.ofSeconds(1))));
+        assertFalse(await(
+                routes.register(new ConnectionRoute(id, "99", "node-b", "node-b:10511"), 60, Duration.ofSeconds(1))));
         assertEquals("42", redis.opsForHash().get(route, "account_id"));
     }
 
     @Test
     void renewalNeverRecreatesMissingRouteOrIndex() throws Exception {
         UUID id = UUID.randomUUID();
-        assertTrue(await(routes.register(new ConnectionRoute(id, "42", "node-a", "node-a:10511"), 60,
-                Duration.ofSeconds(1))));
+        assertTrue(await(
+                routes.register(new ConnectionRoute(id, "42", "node-a", "node-a:10511"), 60, Duration.ofSeconds(1))));
         assertFalse(await(routes.renew(id, "43", 60, Duration.ofSeconds(1))));
         redis.delete(RedisConnectionRouteRepository.routeKey(id));
         assertFalse(await(routes.renew(id, "42", 60, Duration.ofSeconds(1))));
         assertFalse(redis.hasKey(RedisConnectionRouteRepository.routeKey(id)));
 
-        assertTrue(await(routes.register(new ConnectionRoute(id, "42", "node-a", "node-a:10511"), 60,
-                Duration.ofSeconds(1))));
+        assertTrue(await(
+                routes.register(new ConnectionRoute(id, "42", "node-a", "node-a:10511"), 60, Duration.ofSeconds(1))));
         redis.opsForSet().remove(RedisConnectionRouteRepository.accountKey("42"), id.toString());
         assertFalse(await(routes.renew(id, "42", 60, Duration.ofSeconds(1))));
         assertFalse(redis.hasKey(RedisConnectionRouteRepository.accountKey("42")));
@@ -96,10 +96,10 @@ class RedisConnectionRouteLuaTest {
         String account = UUID.randomUUID().toString();
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
-        assertTrue(await(routes.register(new ConnectionRoute(first, account, "node-a", "node-a:10511"), 60,
-                Duration.ofSeconds(1))));
-        assertTrue(await(routes.register(new ConnectionRoute(second, account, "node-a", "node-a:10511"), 60,
-                Duration.ofSeconds(1))));
+        assertTrue(await(routes.register(
+                new ConnectionRoute(first, account, "node-a", "node-a:10511"), 60, Duration.ofSeconds(1))));
+        assertTrue(await(routes.register(
+                new ConnectionRoute(second, account, "node-a", "node-a:10511"), 60, Duration.ofSeconds(1))));
         redis.delete(RedisConnectionRouteRepository.routeKey(first));
 
         assertTrue(await(routes.cleanup(first, account, Duration.ofSeconds(1))));
@@ -107,8 +107,8 @@ class RedisConnectionRouteLuaTest {
         assertTrue(redis.opsForSet().isMember(RedisConnectionRouteRepository.accountKey(account), second.toString()));
 
         UUID other = UUID.randomUUID();
-        assertTrue(await(routes.register(new ConnectionRoute(other, "other", "node-a", "node-a:10511"), 60,
-                Duration.ofSeconds(1))));
+        assertTrue(await(routes.register(
+                new ConnectionRoute(other, "other", "node-a", "node-a:10511"), 60, Duration.ofSeconds(1))));
         assertFalse(await(routes.cleanup(other, account, Duration.ofSeconds(1))));
         assertTrue(redis.hasKey(RedisConnectionRouteRepository.routeKey(other)));
         assertTrue(redis.opsForSet().isMember(RedisConnectionRouteRepository.accountKey("other"), other.toString()));

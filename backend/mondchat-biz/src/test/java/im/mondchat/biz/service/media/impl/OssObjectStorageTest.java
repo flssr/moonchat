@@ -15,8 +15,13 @@ import org.junit.jupiter.api.Test;
 class OssObjectStorageTest {
 
     private static OssProperties properties() {
-        return new OssProperties("test-access-key", "test-access-secret", "moonchat-flssr",
-                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false);
+        return new OssProperties(
+                "test-access-key",
+                "test-access-secret",
+                "moonchat-flssr",
+                "https://oss-cn-beijing.aliyuncs.com",
+                Duration.ofMinutes(10),
+                false);
     }
 
     @Test
@@ -39,13 +44,14 @@ class OssObjectStorageTest {
 
     @Test
     void 没配AKSK时签名直接回upstream_unavailable() {
-        OssObjectStorage storage = new OssObjectStorage(new OssProperties("", "", "bucket",
-                "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false));
+        OssObjectStorage storage = new OssObjectStorage(new OssProperties(
+                "", "", "bucket", "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false));
         try {
             assertThat(storage.isConfigured()).isFalse();
             assertThatThrownBy(() -> storage.presignPut("avatars/1/a.png", "image/png"))
                     .isInstanceOf(ApiException.class)
-                    .extracting("code").isEqualTo("upstream_unavailable");
+                    .extracting("code")
+                    .isEqualTo("upstream_unavailable");
         } finally {
             storage.shutdown();
         }
@@ -53,13 +59,14 @@ class OssObjectStorageTest {
 
     @Test
     void 不可达endpoint在三秒内返回upstream_unavailable() {
-        OssObjectStorage storage = new OssObjectStorage(new OssProperties("ak", "sk", "bucket",
-                "http://127.0.0.1:1", Duration.ofMinutes(10), false));
+        OssObjectStorage storage = new OssObjectStorage(
+                new OssProperties("ak", "sk", "bucket", "http://127.0.0.1:1", Duration.ofMinutes(10), false));
         long started = System.nanoTime();
         try {
             assertThatThrownBy(() -> storage.head("avatars/1/a.webp"))
                     .isInstanceOf(ApiException.class)
-                    .extracting("code").isEqualTo("upstream_unavailable");
+                    .extracting("code")
+                    .isEqualTo("upstream_unavailable");
         } finally {
             storage.shutdown();
         }

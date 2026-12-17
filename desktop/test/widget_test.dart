@@ -28,12 +28,12 @@ class _Recorder {
 }
 
 Widget _page(AppState state) => MaterialApp(
-      theme: buildMoonTheme(Brightness.light),
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const <Locale>[Locale('zh', 'CN')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: LoginScreen(state: state),
-    );
+  theme: buildMoonTheme(Brightness.light),
+  locale: const Locale('zh', 'CN'),
+  supportedLocales: const <Locale>[Locale('zh', 'CN')],
+  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  home: LoginScreen(state: state),
+);
 
 LoginQuote? _visibleQuote() {
   for (final LoginQuote quote in kLoginQuotes) {
@@ -44,8 +44,9 @@ LoginQuote? _visibleQuote() {
   return null;
 }
 
-AppState _stateOn(_Recorder recorder) =>
-    AppState(api: ApiClient(baseUrl: 'http://mock.local', client: recorder.client));
+AppState _stateOn(_Recorder recorder) => AppState(
+  api: ApiClient(baseUrl: 'http://mock.local', client: recorder.client),
+);
 
 class _InstantCaptcha implements CaptchaChallenge {
   _InstantCaptcha(this.token);
@@ -233,18 +234,26 @@ void main() {
     final MockClient client = MockClient((http.Request req) async {
       if (req.url.path == '/api/auth/captcha-config') {
         return http.Response(
-          jsonEncode(<String, Object?>{'prefix': 'p', 'scene_id': 's', 'region': 'cn'}),
+          jsonEncode(<String, Object?>{
+            'prefix': 'p',
+            'scene_id': 's',
+            'region': 'cn',
+          }),
           200,
           headers: <String, String>{'content-type': 'application/json'},
         );
       }
       if (req.url.path == '/api/auth/email-code') {
         emailCodeCalls++;
-        final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
+        final Map<String, dynamic> body =
+            jsonDecode(req.body) as Map<String, dynamic>;
         expect(body['email'], 'user@example.com');
         expect(body['captcha_verify_param'], 'stub-token');
         return http.Response(
-          jsonEncode(<String, Object?>{'ttl_seconds': 300, 'cooldown_seconds': 60}),
+          jsonEncode(<String, Object?>{
+            'ttl_seconds': 300,
+            'cooldown_seconds': 60,
+          }),
           200,
           headers: <String, String>{'content-type': 'application/json'},
         );
@@ -289,7 +298,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
     }
     expect(state.isReady, isTrue);
-    expect(find.byType(HomeShell), findsNothing, reason: '登录成功不能同帧换屏，否则登舱过渡永远看不到');
+    expect(
+      find.byType(HomeShell),
+      findsNothing,
+      reason: '登录成功不能同帧换屏，否则登舱过渡永远看不到',
+    );
     expect(find.text('MondChat'), findsOneWidget);
 
     await tester.pumpAndSettle();
@@ -353,17 +366,23 @@ class _SilentDispatch implements DispatchChannel {
 /// 只跑登录链路：登录 → 换 Dispatch 凭据 → 拉账号 / 好友 / 群。
 MockClient _loginBiz() {
   http.Response ok(Object? body, [int status = 200]) => http.Response(
-        jsonEncode(body),
-        status,
-        headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
-      );
+    jsonEncode(body),
+    status,
+    headers: <String, String>{
+      'content-type': 'application/json; charset=utf-8',
+    },
+  );
   return MockClient((http.Request req) async {
     switch (req.url.path) {
       case '/api/auth/login':
         return ok(<String, Object?>{
           'token': 'login-jwt',
           'expires_at': '2026-11-20T00:00:00Z',
-          'account': <String, Object?>{'account_id': 1, 'display_name': '阿月', 'type': 'human'},
+          'account': <String, Object?>{
+            'account_id': 1,
+            'display_name': '阿月',
+            'type': 'human',
+          },
         });
       case '/api/sessions':
         return ok(<String, Object?>{
@@ -381,7 +400,11 @@ MockClient _loginBiz() {
       case '/api/accounts/mine':
         return ok(<String, Object?>{
           'items': <Object?>[
-            <String, Object?>{'account_id': 1, 'display_name': '阿月', 'type': 'human'},
+            <String, Object?>{
+              'account_id': 1,
+              'display_name': '阿月',
+              'type': 'human',
+            },
           ],
         });
       case '/api/friendships':
@@ -389,7 +412,10 @@ MockClient _loginBiz() {
       case '/api/rooms':
         return ok(<String, Object?>{'items': <Object?>[]});
       default:
-        return ok(<String, Object?>{'code': 'not_found', 'message': 'no route'}, 404);
+        return ok(<String, Object?>{
+          'code': 'not_found',
+          'message': 'no route',
+        }, 404);
     }
   });
 }

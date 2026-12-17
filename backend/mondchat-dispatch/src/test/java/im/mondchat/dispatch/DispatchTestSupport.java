@@ -20,14 +20,31 @@ public final class DispatchTestSupport {
     public static final String ISSUER = "mondchat";
     public static final String AUDIENCE = "mondchat-client";
 
-    private DispatchTestSupport() {
-    }
+    private DispatchTestSupport() {}
 
     public static DispatchProperties properties(Duration heartbeat, Duration ttl, int maxPendingBytes) {
-        return new DispatchProperties(new DispatchProperties.Auth(SECRET, ISSUER, AUDIENCE),
-                "node-a", "127.0.0.1", 10510, 10511, "node-a:10511", heartbeat, ttl,
-                Duration.ofMillis(200), Duration.ofMillis(200), Duration.ofMillis(200),
-                Duration.ofSeconds(1), 1024, 1024, maxPendingBytes, 16, 32, 128, 64, 2_097_152, 1024);
+        return new DispatchProperties(
+                new DispatchProperties.Auth(SECRET, ISSUER, AUDIENCE),
+                "node-a",
+                "127.0.0.1",
+                10510,
+                10511,
+                "node-a:10511",
+                heartbeat,
+                ttl,
+                Duration.ofMillis(200),
+                Duration.ofMillis(200),
+                Duration.ofMillis(200),
+                Duration.ofSeconds(1),
+                1024,
+                1024,
+                maxPendingBytes,
+                16,
+                32,
+                128,
+                64,
+                2_097_152,
+                1024);
     }
 
     public static DispatchProperties properties() {
@@ -35,8 +52,15 @@ public final class DispatchTestSupport {
     }
 
     public static ConnectionPolicy connectionPolicy(Duration heartbeat, Duration ttl, int maxPendingBytes) {
-        return new ConnectionPolicy("node-a", "node-a:10511", heartbeat, ttl,
-                Duration.ofMillis(200), Duration.ofMillis(200), Duration.ofMillis(200), maxPendingBytes);
+        return new ConnectionPolicy(
+                "node-a",
+                "node-a:10511",
+                heartbeat,
+                ttl,
+                Duration.ofMillis(200),
+                Duration.ofMillis(200),
+                Duration.ofMillis(200),
+                maxPendingBytes);
     }
 
     public static ConnectionPolicy connectionPolicy() {

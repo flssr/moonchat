@@ -12,8 +12,7 @@ import java.util.Locale;
  */
 public final class MediaEtags {
 
-    private MediaEtags() {
-    }
+    private MediaEtags() {}
 
     /** 内容寻址 key 里已经带 SHA-256，直接用同一摘要生成强 ETag。 */
     public static String ofSha256(String sha256) {

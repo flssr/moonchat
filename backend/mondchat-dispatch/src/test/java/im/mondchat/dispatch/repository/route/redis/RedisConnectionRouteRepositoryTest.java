@@ -36,15 +36,16 @@ class RedisConnectionRouteRepositoryTest {
         });
         try {
             assertTrue(started.await(1, TimeUnit.SECONDS));
-            RedisConnectionRouteRepository routes = new RedisConnectionRouteRepository(null, executor,
-                    Duration.ofSeconds(1));
+            RedisConnectionRouteRepository routes =
+                    new RedisConnectionRouteRepository(null, executor, Duration.ofSeconds(1));
             UUID id = UUID.randomUUID();
-            ExecutionException registration = assertThrows(ExecutionException.class,
-                    () -> routes.register(new ConnectionRoute(id, "42", "node", "target"), 60,
-                                    Duration.ofMillis(20))
+            ExecutionException registration = assertThrows(
+                    ExecutionException.class,
+                    () -> routes.register(new ConnectionRoute(id, "42", "node", "target"), 60, Duration.ofMillis(20))
                             .get(1, TimeUnit.SECONDS));
             assertInstanceOf(TimeoutException.class, registration.getCause());
-            ExecutionException cleanup = assertThrows(ExecutionException.class,
+            ExecutionException cleanup = assertThrows(
+                    ExecutionException.class,
                     () -> routes.cleanup(id, "42", Duration.ofMillis(20)).get(1, TimeUnit.SECONDS));
             assertInstanceOf(TimeoutException.class, cleanup.getCause());
         } finally {
@@ -57,10 +58,13 @@ class RedisConnectionRouteRepositoryTest {
     void rejectedOffloadFailsInsteadOfBlocking() {
         Executor executor = mock(Executor.class);
         doThrow(new RejectedExecutionException("full")).when(executor).execute(any(Runnable.class));
-        RedisConnectionRouteRepository routes = new RedisConnectionRouteRepository(null, executor,
-                Duration.ofSeconds(1));
-        ExecutionException error = assertThrows(ExecutionException.class,
-                () -> routes.register(new ConnectionRoute(UUID.randomUUID(), "42", "node", "target"), 60,
+        RedisConnectionRouteRepository routes =
+                new RedisConnectionRouteRepository(null, executor, Duration.ofSeconds(1));
+        ExecutionException error = assertThrows(
+                ExecutionException.class,
+                () -> routes.register(
+                                new ConnectionRoute(UUID.randomUUID(), "42", "node", "target"),
+                                60,
                                 Duration.ofSeconds(1))
                         .get(1, TimeUnit.SECONDS));
         assertInstanceOf(RejectedExecutionException.class, error.getCause());

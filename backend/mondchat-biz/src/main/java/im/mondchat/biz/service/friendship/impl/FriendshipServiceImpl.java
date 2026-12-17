@@ -68,12 +68,14 @@ public class FriendshipServiceImpl implements FriendshipService {
         long meId = me.accountId();
         // 按我在规范序里的位置选表：我是较小的一方查主表，我是较大的一方查反向表。
         List<Row> rows = new ArrayList<>();
-        friendshipMapper.selectList(new LambdaQueryWrapper<Friendship>()
+        friendshipMapper
+                .selectList(new LambdaQueryWrapper<Friendship>()
                         .eq(Friendship::getAccountId, meId)
                         .eq(Friendship::getStatus, wanted)
                         .isNull(Friendship::getDeletedAt))
                 .forEach(row -> rows.add(new Row(row.getPeerAccountId(), row.getRequestedBy(), row.getCreatedAt())));
-        reverseMapper.selectList(new LambdaQueryWrapper<FriendshipReverse>()
+        reverseMapper
+                .selectList(new LambdaQueryWrapper<FriendshipReverse>()
                         .eq(FriendshipReverse::getAccountId, meId)
                         .eq(FriendshipReverse::getStatus, wanted)
                         .isNull(FriendshipReverse::getDeletedAt))
@@ -84,15 +86,19 @@ public class FriendshipServiceImpl implements FriendshipService {
             rows.removeIf(row -> row.requestedBy() == meId);
         }
 
-        Map<Long, AccountInfo> infos = infos(rows.stream().map(Row::peerAccountId).toList());
+        Map<Long, AccountInfo> infos =
+                infos(rows.stream().map(Row::peerAccountId).toList());
         Set<Long> onlinePeers = ACCEPTED.equals(wanted) ? onlinePeers(meId, rows, infos) : Set.of();
         List<FriendshipResponses.Item> items = rows.stream()
                 .map(row -> {
                     AccountInfo peer = infos.get(row.peerAccountId());
-                    return new FriendshipResponses.Item(row.peerAccountId(),
+                    return new FriendshipResponses.Item(
+                            row.peerAccountId(),
                             peer == null ? null : peer.getDisplayName(),
                             peer == null ? null : peer.getAvatar(),
-                            wanted, PENDING.equals(wanted), row.requestedAt().toInstant(),
+                            wanted,
+                            PENDING.equals(wanted),
+                            row.requestedAt().toInstant(),
                             onlinePeers.contains(row.peerAccountId()));
                 })
                 .toList();
@@ -162,20 +168,24 @@ public class FriendshipServiceImpl implements FriendshipService {
         } else {
             // 被拒绝过或删过：复用原行，不插入第二个同 pair 行
             friendshipId = existing.getId();
-            friendshipMapper.update(null, new LambdaUpdateWrapper<Friendship>()
-                    .eq(Friendship::getId, friendshipId)
-                    .set(Friendship::getStatus, PENDING)
-                    .set(Friendship::getRequestedBy, meId)
-                    .set(Friendship::getCreatedAt, now)
-                    .set(Friendship::getUpdatedAt, now)
-                    .set(Friendship::getDeletedAt, null));
-            reverseMapper.update(null, new LambdaUpdateWrapper<FriendshipReverse>()
-                    .eq(FriendshipReverse::getFriendshipId, friendshipId)
-                    .set(FriendshipReverse::getStatus, PENDING)
-                    .set(FriendshipReverse::getRequestedBy, meId)
-                    .set(FriendshipReverse::getCreatedAt, now)
-                    .set(FriendshipReverse::getUpdatedAt, now)
-                    .set(FriendshipReverse::getDeletedAt, null));
+            friendshipMapper.update(
+                    null,
+                    new LambdaUpdateWrapper<Friendship>()
+                            .eq(Friendship::getId, friendshipId)
+                            .set(Friendship::getStatus, PENDING)
+                            .set(Friendship::getRequestedBy, meId)
+                            .set(Friendship::getCreatedAt, now)
+                            .set(Friendship::getUpdatedAt, now)
+                            .set(Friendship::getDeletedAt, null));
+            reverseMapper.update(
+                    null,
+                    new LambdaUpdateWrapper<FriendshipReverse>()
+                            .eq(FriendshipReverse::getFriendshipId, friendshipId)
+                            .set(FriendshipReverse::getStatus, PENDING)
+                            .set(FriendshipReverse::getRequestedBy, meId)
+                            .set(FriendshipReverse::getCreatedAt, now)
+                            .set(FriendshipReverse::getUpdatedAt, now)
+                            .set(FriendshipReverse::getDeletedAt, null));
         }
 
         return new FriendshipResponses.RequestResponse(peerId, PENDING, false);
@@ -218,10 +228,11 @@ public class FriendshipServiceImpl implements FriendshipService {
         long lower = Math.min(one, another);
         long higher = Math.max(one, another);
         return friendshipMapper.selectCount(new LambdaQueryWrapper<Friendship>()
-                .eq(Friendship::getAccountId, lower)
-                .eq(Friendship::getPeerAccountId, higher)
-                .eq(Friendship::getStatus, ACCEPTED)
-                .isNull(Friendship::getDeletedAt)) > 0;
+                        .eq(Friendship::getAccountId, lower)
+                        .eq(Friendship::getPeerAccountId, higher)
+                        .eq(Friendship::getStatus, ACCEPTED)
+                        .isNull(Friendship::getDeletedAt))
+                > 0;
     }
 
     /**
@@ -272,16 +283,20 @@ public class FriendshipServiceImpl implements FriendshipService {
 
     /** 两张表同事务写同一个结果：一次写入使用同一个应用时间值。 */
     private void markRow(long friendshipId, String status, OffsetDateTime now, boolean tombstone) {
-        friendshipMapper.update(null, new LambdaUpdateWrapper<Friendship>()
-                .eq(Friendship::getId, friendshipId)
-                .set(Friendship::getStatus, status)
-                .set(Friendship::getUpdatedAt, now)
-                .set(Friendship::getDeletedAt, tombstone ? now : null));
-        reverseMapper.update(null, new LambdaUpdateWrapper<FriendshipReverse>()
-                .eq(FriendshipReverse::getFriendshipId, friendshipId)
-                .set(FriendshipReverse::getStatus, status)
-                .set(FriendshipReverse::getUpdatedAt, now)
-                .set(FriendshipReverse::getDeletedAt, tombstone ? now : null));
+        friendshipMapper.update(
+                null,
+                new LambdaUpdateWrapper<Friendship>()
+                        .eq(Friendship::getId, friendshipId)
+                        .set(Friendship::getStatus, status)
+                        .set(Friendship::getUpdatedAt, now)
+                        .set(Friendship::getDeletedAt, tombstone ? now : null));
+        reverseMapper.update(
+                null,
+                new LambdaUpdateWrapper<FriendshipReverse>()
+                        .eq(FriendshipReverse::getFriendshipId, friendshipId)
+                        .set(FriendshipReverse::getStatus, status)
+                        .set(FriendshipReverse::getUpdatedAt, now)
+                        .set(FriendshipReverse::getDeletedAt, tombstone ? now : null));
     }
 
     private Friendship findRow(long lower, long higher) {
@@ -300,8 +315,8 @@ public class FriendshipServiceImpl implements FriendshipService {
         if (accountIds.isEmpty()) {
             return Map.of();
         }
-        return accountInfoMapper.selectList(new LambdaQueryWrapper<AccountInfo>()
-                        .in(AccountInfo::getAccountId, accountIds))
+        return accountInfoMapper
+                .selectList(new LambdaQueryWrapper<AccountInfo>().in(AccountInfo::getAccountId, accountIds))
                 .stream()
                 .collect(Collectors.toMap(AccountInfo::getAccountId, info -> info));
     }
@@ -319,20 +334,22 @@ public class FriendshipServiceImpl implements FriendshipService {
             return Set.of();
         }
         Set<Long> blocked = new HashSet<>();
-        blocklistMapper.selectList(new LambdaQueryWrapper<Blocklist>()
-                        .and(w -> w.eq(Blocklist::getOwnerAccountId, meId)
-                                .in(Blocklist::getBlockedAccountId, activeIds))
-                        .or(w -> w.in(Blocklist::getOwnerAccountId, activeIds)
-                                .eq(Blocklist::getBlockedAccountId, meId)))
+        blocklistMapper
+                .selectList(new LambdaQueryWrapper<Blocklist>()
+                        .and(w ->
+                                w.eq(Blocklist::getOwnerAccountId, meId).in(Blocklist::getBlockedAccountId, activeIds))
+                        .or(w ->
+                                w.in(Blocklist::getOwnerAccountId, activeIds).eq(Blocklist::getBlockedAccountId, meId)))
                 .forEach(row -> blocked.add(
                         row.getOwnerAccountId() == meId ? row.getBlockedAccountId() : row.getOwnerAccountId()));
-        List<Long> visibleIds = activeIds.stream().filter(id -> !blocked.contains(id)).toList();
+        List<Long> visibleIds =
+                activeIds.stream().filter(id -> !blocked.contains(id)).toList();
         if (visibleIds.isEmpty()) {
             return Set.of();
         }
         try {
-            Map<Long, List<DispatchRouteStore.Route>> routes = routeStore.routes(
-                    visibleIds, DispatchRouteStore.Deadline.after(dispatchProperties.timeout()));
+            Map<Long, List<DispatchRouteStore.Route>> routes =
+                    routeStore.routes(visibleIds, DispatchRouteStore.Deadline.after(dispatchProperties.timeout()));
             Set<Long> online = new HashSet<>();
             routes.forEach((id, found) -> {
                 if (!found.isEmpty()) {
@@ -347,6 +364,5 @@ public class FriendshipServiceImpl implements FriendshipService {
     }
 
     /** 两侧表取出来后摊平成同一个形状：对端、谁发起的、什么时候。 */
-    private record Row(long peerAccountId, long requestedBy, OffsetDateTime requestedAt) {
-    }
+    private record Row(long peerAccountId, long requestedBy, OffsetDateTime requestedAt) {}
 }

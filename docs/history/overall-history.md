@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Phase 1A 引入全仓官方默认格式化器与 CI 格式门禁
+
+2026-12-18 00:20 CST   [2026-12-17 16:20 UTC]
+
+决策：新增根目录 `.editorconfig`（UTF-8、LF、末尾换行、默认 2 空格、`*.java` 4 空格、Markdown 保留行尾空白、`*.{bat,cmd}` 保留 CRLF、`*.{ps1,isl}` 保留 UTF-8 BOM）。Java 侧在 `backend/pom.xml` 接入 `spotless-maven-plugin` `3.12.0` + `palantir-java-format` `2.103.0`（仅作用于 `src/{main,test}/java/**/*.java`，启用 `removeUnusedImports`；`palantir-java-format` 自身负责行尾空白与末尾换行）；前端与脚本侧在 `apps/jadekaninchen/package.json` 锁定 `@biomejs/biome` `2.6.11`，于仓库根配置 `biome.json` 覆盖 `biome.json`、`apps/jadekaninchen/**`、`site/**` 与 `.github/scripts/**`，仅启用 `formatter` 并开启 `useEditorconfig: true`（复用根 `.editorconfig` 的 2 空格缩进，其余保持 Biome 官方默认；关闭 `linter` 与 `assist`，并显式排除 `docs/openapi.json`、锁文件、构建产物、`*.html`（保护 `site/index.html` 在 `site.yml` 中的 `sed` 指纹替换）以及 `*.md`/`*.markdown`/`*.yml`/`*.yaml`/`*.svg`（避免 Biome 2.6 默认格式化文档、人格 Markdown 或 YAML 配置））；Dart 侧新增跨平台脚本 `.github/scripts/check-dart-format.mjs`，枚举 `desktop/lib` 与 `desktop/test` 下非生成 `.dart` 文件（排除 `desktop/lib/dispatch/proto/` 与 `*.{pb,pbenum,pbjson,pbserver,g,freezed}.dart`），在 Windows 上直接解析 `dart.exe` 并按每批 40 个文件调用 `dart format --output=none --set-exit-if-changed`（避免 `shell: true` 拆参与命令行长度上限）。三端门禁分别接入 `.github/workflows/ci.yml` 的 `test`、`jadekaninchen` 与 `frontend` job（`frontend` job 显式安装 Node 22），不改变 `cd.yml` / `site.yml` 的 `workflow_run` 触发链条。提交严格拆分为「配置与门禁」「纯全仓自动格式化」「`.git-blame-ignore-revs`」三步，不混入任何业务逻辑或 lint 规则改动。
+
+原因：在进入 Phase 1B 架构边界与静态分析收紧前，先统一三端官方默认格式并把一次性机器格式化隔离在独立提交中记入 `.git-blame-ignore-revs`，避免后续规则与逻辑 diff 被格式噪声淹没。关闭 Biome 的 `linter`、`assist` 与 HTML 格式化，以及排除 `docs/openapi.json` 和 protobuf 生成文件，确保本次改动零语义风险且不破坏契约快照与官网发布流程。`.editorconfig` 为 `*.{ps1,isl}` 保留 UTF-8 BOM，是因仓库内现有 4 个脚本/语言文件均带 BOM，PowerShell 5.1 与 Inno Setup 依赖它正确识别中文内容。
+
 ## Phase 0 补齐 CI 校验并让 CD 与官网等待 CI 通过，移除旧 OneBot 桥
 
 2026-12-17 23:10 CST   [2026-12-17 15:10 UTC]

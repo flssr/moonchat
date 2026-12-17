@@ -14,11 +14,11 @@ import type {
   SyncState,
   TransportEvents,
   TransportPort,
-} from '../types.js';
-import { BizHttpError, BizRestClient } from './biz-client.js';
-import { DispatchWsClient } from './dispatch-client.js';
-import type { WsCodec } from './proto.js';
-import { SyncEngine } from './sync-engine.js';
+} from "../types.js";
+import { BizHttpError, BizRestClient } from "./biz-client.js";
+import { DispatchWsClient } from "./dispatch-client.js";
+import type { WsCodec } from "./proto.js";
+import { SyncEngine } from "./sync-engine.js";
 
 export interface MondChatTransportOptions {
   apiBase: string;
@@ -58,7 +58,7 @@ export class MondChatTransport implements TransportPort {
   }
 
   get state(): SyncState {
-    return this.syncEngine?.state ?? 'DISCONNECTED';
+    return this.syncEngine?.state ?? "DISCONNECTED";
   }
 
   get accountId(): string | null {
@@ -79,13 +79,14 @@ export class MondChatTransport implements TransportPort {
       dataSource: this.biz,
       backlogThresholdMs: this.options.backlogThresholdMs,
       periodicSnapshotMs: this.options.periodicSnapshotMs,
-      onStateChange: (state, detail) => this.events.onStateChange?.(state, detail),
+      onStateChange: (state, detail) =>
+        this.events.onStateChange?.(state, detail),
       onMessage: (msg) => this.events.onMessage?.(msg),
       onConversationRead: (st) => this.events.onConversationRead?.(st),
       onTyping: (evt) => this.events.onTyping?.(evt),
       onBufferOverflow: () => {
         this.wsClient?.stop();
-        this.scheduleReconnect(new Error('SYNC buffer overflow'));
+        this.scheduleReconnect(new Error("SYNC buffer overflow"));
       },
       onError: (err) => this.events.onError?.(err),
     });
@@ -96,7 +97,10 @@ export class MondChatTransport implements TransportPort {
       const error = err instanceof Error ? err : new Error(String(err));
       // S3: Hard auth/frozen failures (401/403) fail fast; transient startup failures
       // keep the transport active and enter exponential backoff reconnect!
-      if (error instanceof BizHttpError && (error.status === 401 || error.status === 403)) {
+      if (
+        error instanceof BizHttpError &&
+        (error.status === 401 || error.status === 403)
+      ) {
         this.syncEngine.handleDisconnected(error.message);
         throw error;
       }
@@ -119,7 +123,7 @@ export class MondChatTransport implements TransportPort {
     const ws = this.wsClient;
     this.wsClient = null;
     ws?.stop();
-    this.syncEngine?.handleDisconnected('stopped');
+    this.syncEngine?.handleDisconnected("stopped");
   }
 
   private async connectOnce(): Promise<void> {
@@ -139,7 +143,9 @@ export class MondChatTransport implements TransportPort {
         this.reconnectAttempt = 0;
         if (this.syncEngine) {
           this.syncEngine.handleReady().catch((err) => {
-            this.events.onError?.(err instanceof Error ? err : new Error(String(err)));
+            this.events.onError?.(
+              err instanceof Error ? err : new Error(String(err)),
+            );
           });
         }
       },
@@ -166,7 +172,10 @@ export class MondChatTransport implements TransportPort {
     if (!Number.isFinite(expMs)) return;
     const ttlMs = expMs - Date.now();
     // Refresh at 75% of TTL (minimum 30s, maximum 24h to fit Node setTimeout).
-    const delayMs = Math.min(24 * 60 * 60 * 1000, Math.max(30_000, Math.floor(ttlMs * 0.75)));
+    const delayMs = Math.min(
+      24 * 60 * 60 * 1000,
+      Math.max(30_000, Math.floor(ttlMs * 0.75)),
+    );
     this.refreshTimer = setTimeout(async () => {
       if (this.stopping) return;
       try {
@@ -174,7 +183,9 @@ export class MondChatTransport implements TransportPort {
         this.session = refreshed;
         this.scheduleSessionRefresh(refreshed);
       } catch (err) {
-        this.events.onError?.(err instanceof Error ? err : new Error(String(err)));
+        this.events.onError?.(
+          err instanceof Error ? err : new Error(String(err)),
+        );
       }
     }, delayMs);
     this.refreshTimer.unref?.();
@@ -183,7 +194,10 @@ export class MondChatTransport implements TransportPort {
   private scheduleReconnect(err: Error): void {
     if (this.stopping) return;
     // Do not spin reconnect on hard auth/frozen failures.
-    if (err instanceof BizHttpError && (err.status === 401 || err.status === 403)) {
+    if (
+      err instanceof BizHttpError &&
+      (err.status === 401 || err.status === 403)
+    ) {
       return;
     }
     if (this.reconnectTimer) return;
@@ -200,7 +214,10 @@ export class MondChatTransport implements TransportPort {
       try {
         await this.connectOnce();
       } catch (connectErr) {
-        const error = connectErr instanceof Error ? connectErr : new Error(String(connectErr));
+        const error =
+          connectErr instanceof Error
+            ? connectErr
+            : new Error(String(connectErr));
         this.syncEngine?.handleDisconnected(error.message);
         this.events.onError?.(error);
         this.scheduleReconnect(error);
@@ -240,7 +257,11 @@ export class MondChatTransport implements TransportPort {
     return state;
   }
 
-  getHistory(type: ConversationType, ref: string, query?: HistoryQuery): Promise<ChatMessage[]> {
+  getHistory(
+    type: ConversationType,
+    ref: string,
+    query?: HistoryQuery,
+  ): Promise<ChatMessage[]> {
     return this.biz.getHistory(type, ref, query);
   }
 
@@ -268,7 +289,11 @@ export class MondChatTransport implements TransportPort {
     return this.biz.getRoomInfo(roomId);
   }
 
-  getRoomMembers(roomId: string, page?: number, size?: number): Promise<RoomMemberItem[]> {
+  getRoomMembers(
+    roomId: string,
+    page?: number,
+    size?: number,
+  ): Promise<RoomMemberItem[]> {
     return this.biz.getRoomMembers(roomId, page, size);
   }
 

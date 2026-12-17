@@ -1,7 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { CompanionService } from '@jadekaninchen/companion';
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { CompanionService } from "@jadekaninchen/companion";
 import {
   AccountManager,
   ConfigStore,
@@ -15,10 +15,10 @@ import {
   type LogEntry,
   type RuntimeFactory,
   type TransportFactory,
-} from '@jadekaninchen/core';
-import { AcpAgentAdapter } from '@jadekaninchen/runtime-acp';
-import { DirectLlmAdapter } from '@jadekaninchen/runtime-direct-llm';
-import { ControlHttpServer } from './control-server.js';
+} from "@jadekaninchen/core";
+import { AcpAgentAdapter } from "@jadekaninchen/runtime-acp";
+import { DirectLlmAdapter } from "@jadekaninchen/runtime-direct-llm";
+import { ControlHttpServer } from "./control-server.js";
 
 export interface DaemonOptions {
   homeDir?: string;
@@ -46,31 +46,34 @@ export interface DaemonOptions {
  * Returns a disposer to detach listeners cleanly on shutdown or in tests.
  */
 export function installProcessErrorGuards(
-  onError: (kind: 'unhandledRejection' | 'uncaughtException', error: Error) => void,
-  target: Pick<NodeJS.Process, 'on' | 'off'> = process,
+  onError: (
+    kind: "unhandledRejection" | "uncaughtException",
+    error: Error,
+  ) => void,
+  target: Pick<NodeJS.Process, "on" | "off"> = process,
 ): () => void {
   const onUnhandledRejection = (reason: unknown) => {
     const err = reason instanceof Error ? reason : new Error(String(reason));
-    onError('unhandledRejection', err);
+    onError("unhandledRejection", err);
   };
   const onUncaughtException = (err: Error) => {
     const error = err instanceof Error ? err : new Error(String(err));
-    onError('uncaughtException', error);
+    onError("uncaughtException", error);
   };
-  target.on('unhandledRejection', onUnhandledRejection);
-  target.on('uncaughtException', onUncaughtException);
+  target.on("unhandledRejection", onUnhandledRejection);
+  target.on("uncaughtException", onUncaughtException);
   return () => {
-    target.off('unhandledRejection', onUnhandledRejection);
-    target.off('uncaughtException', onUncaughtException);
+    target.off("unhandledRejection", onUnhandledRejection);
+    target.off("uncaughtException", onUncaughtException);
   };
 }
 
 export function createRuntimeFromPreset(params: {
   preset: AgentPresetConfig;
   llmApiKey?: string;
-  onLog: (entry: Omit<LogEntry, 'ts'>) => void;
+  onLog: (entry: Omit<LogEntry, "ts">) => void;
 }): ConversationRuntime {
-  if (params.preset.type === 'acp') {
+  if (params.preset.type === "acp") {
     return new AcpAgentAdapter({
       preset: params.preset,
       onLog: params.onLog,
@@ -84,11 +87,18 @@ export function createRuntimeFromPreset(params: {
 
 export function readDaemonPackageVersion(): string {
   try {
-    const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../package.json');
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
-    return typeof pkg.version === 'string' && pkg.version.trim() ? pkg.version.trim() : '0.0.0';
+    const pkgPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../package.json",
+    );
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+      version?: string;
+    };
+    return typeof pkg.version === "string" && pkg.version.trim()
+      ? pkg.version.trim()
+      : "0.0.0";
   } catch {
-    return '0.0.0';
+    return "0.0.0";
   }
 }
 
@@ -119,8 +129,10 @@ export class JadekaninchenDaemon {
     const companionService = companionEnabled
       ? new CompanionService({
           homeDir: this.store.homeDir,
-          personaIdProvider: (accountId) => this.store.getAccount(accountId)?.persona || 'default',
-          backgroundLlmProvider: (accountId) => this.resolveBackgroundLlm(accountId),
+          personaIdProvider: (accountId) =>
+            this.store.getAccount(accountId)?.persona || "default",
+          backgroundLlmProvider: (accountId) =>
+            this.resolveBackgroundLlm(accountId),
         })
       : null;
     this.companion = companionService;
@@ -134,13 +146,14 @@ export class JadekaninchenDaemon {
       transportFactory: options.transportFactory,
       runtimeFactory:
         options.runtimeFactory ??
-        (({ preset, llmApiKey, onLog }) => createRuntimeFromPreset({ preset, llmApiKey, onLog })),
+        (({ preset, llmApiKey, onLog }) =>
+          createRuntimeFromPreset({ preset, llmApiKey, onLog })),
       onLogSink: (entry) => {
         try {
           fs.appendFileSync(
             globalPaths.logFile,
-            `[${entry.ts}] [${entry.level.toUpperCase()}] [${entry.scope}${entry.accountId ? `:${entry.accountId}` : ''}] ${entry.message}\n`,
-            'utf8',
+            `[${entry.ts}] [${entry.level.toUpperCase()}] [${entry.scope}${entry.accountId ? `:${entry.accountId}` : ""}] ${entry.message}\n`,
+            "utf8",
           );
         } catch {
           // ignore disk log errors
@@ -170,10 +183,10 @@ export class JadekaninchenDaemon {
     const acc = this.store.getAccount(accountId);
     const accPreset = acc ? this.store.getPreset(acc.presetId) : undefined;
     const llmPreset =
-      accPreset?.type === 'direct-llm'
+      accPreset?.type === "direct-llm"
         ? accPreset
-        : this.store.listPresets().find((p) => p.type === 'direct-llm');
-    if (!llmPreset || llmPreset.type !== 'direct-llm') return null;
+        : this.store.listPresets().find((p) => p.type === "direct-llm");
+    if (!llmPreset || llmPreset.type !== "direct-llm") return null;
 
     const apiKey =
       secrets?.llmApiKey ||
@@ -202,19 +215,26 @@ export class JadekaninchenDaemon {
           if (res.skippedBusy) continue;
           // S2: Record EVERY completed attempt (both sent and silent!) so reminders mark fired
           // and silent evaluations back off instead of re-running every 60s forever.
-          this.companion.proactive.recordProactiveAttempt(acc.id, t.conversationKey, {
-            sent: res.sentCount > 0,
-            reminderId: t.reminderId,
-          });
+          this.companion.proactive.recordProactiveAttempt(
+            acc.id,
+            t.conversationKey,
+            {
+              sent: res.sentCount > 0,
+              reminderId: t.reminderId,
+            },
+          );
           if (res.sentCount > 0) {
             triggeredCount += 1;
           }
         } catch (err) {
-          this.companion.proactive.recordProactiveFailure(acc.id, t.conversationKey);
+          this.companion.proactive.recordProactiveFailure(
+            acc.id,
+            t.conversationKey,
+          );
           this.accountManager.log({
-            level: 'warn',
+            level: "warn",
             accountId: acc.id,
-            scope: 'proactive',
+            scope: "proactive",
             message: `Proactive trigger failed (${t.conversationKey}): ${(err as Error).message}`,
           });
         }
@@ -223,7 +243,12 @@ export class JadekaninchenDaemon {
     return triggeredCount;
   }
 
-  async start(): Promise<{ host: string; port: number; url: string; token: string }> {
+  async start(): Promise<{
+    host: string;
+    port: number;
+    url: string;
+    token: string;
+  }> {
     this.stopped = false;
     const addr = await this.controlServer.start();
     if (this.writePidFile) {
@@ -233,7 +258,7 @@ export class JadekaninchenDaemon {
         host: addr.host,
         port: addr.port,
         version: this.version,
-        scriptMarker: 'jadekaninchen',
+        scriptMarker: "jadekaninchen",
         startedAt: new Date().toISOString(),
       };
       if (!this.omitTokenFromPidFile) {
@@ -243,8 +268,8 @@ export class JadekaninchenDaemon {
     }
 
     this.accountManager.log({
-      level: 'info',
-      scope: 'daemon',
+      level: "info",
+      scope: "daemon",
       message: this.omitTokenFromPidFile
         ? `Jadekaninchen background service started (v${this.version})`
         : `Jadekaninchen daemon started; control panel: ${addr.url}`,
@@ -258,8 +283,8 @@ export class JadekaninchenDaemon {
       this.proactiveTimer = setInterval(() => {
         void this.runProactiveTick().catch((err) => {
           this.accountManager.log({
-            level: 'error',
-            scope: 'proactive',
+            level: "error",
+            scope: "proactive",
             message: `Proactive engine background poll failed: ${(err as Error).message}`,
           });
         });

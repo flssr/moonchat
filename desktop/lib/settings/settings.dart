@@ -41,15 +41,19 @@ class MoonSettings {
   /// 本地偏好是信任边界：只接受三档字号、四门语言和三种主题，其他值回默认。
   factory MoonSettings.fromJson(Map<String, dynamic> json) {
     final Object? rawScaleValue = json['text_scale'];
-    final double rawScale = rawScaleValue is num ? rawScaleValue.toDouble() : 1.0;
+    final double rawScale = rawScaleValue is num
+        ? rawScaleValue.toDouble()
+        : 1.0;
     final double scale = canonicalTextScale(rawScale) ?? 1.0;
 
     final Object? rawLanguageValue = json['language'];
-    final String rawLanguage = rawLanguageValue is String ? rawLanguageValue : 'zh';
+    final String rawLanguage = rawLanguageValue is String
+        ? rawLanguageValue
+        : 'zh';
     final String language =
         kMoonLanguages.any(((String, String) item) => item.$1 == rawLanguage)
-            ? rawLanguage
-            : 'zh';
+        ? rawLanguage
+        : 'zh';
 
     final Object? rawTheme = json['theme'];
     final ThemeMode theme = switch (rawTheme) {
@@ -66,15 +70,15 @@ class MoonSettings {
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
-        'text_scale': textScale,
-        'language': languageCode,
-        'theme': switch (themeMode) {
-          ThemeMode.light => 'light',
-          ThemeMode.dark => 'dark',
-          ThemeMode.system => 'system',
-        },
-        'notify': notifyOnMessage,
-      };
+    'text_scale': textScale,
+    'language': languageCode,
+    'theme': switch (themeMode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    },
+    'notify': notifyOnMessage,
+  };
 }
 
 abstract interface class SettingsStore {

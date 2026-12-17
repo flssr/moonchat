@@ -41,7 +41,8 @@ public class AuthzCache {
      *   <li>仅含 {@code "1"} 与空键 → 原子将全部空键设为 {@code ARGV[1]}（{@code PX ARGV[2]}），返回 {@code "ACQ:i,j"}</li>
      * </ul>
      */
-    private static final DefaultRedisScript<String> TRY_GET_OR_ACQUIRE_LEASE = new DefaultRedisScript<>("""
+    private static final DefaultRedisScript<String> TRY_GET_OR_ACQUIRE_LEASE =
+            new DefaultRedisScript<>("""
             local missing = {}
             for i = 1, #KEYS do
                 local v = redis.call('GET', KEYS[i])
@@ -197,8 +198,11 @@ public class AuthzCache {
 
     private LeaseAttempt tryAcquire(List<String> keys, String leaseValue) {
         try {
-            String reply = redis.execute(TRY_GET_OR_ACQUIRE_LEASE, keys,
-                    leaseValue, Long.toString(properties.leaseTtl().toMillis()));
+            String reply = redis.execute(
+                    TRY_GET_OR_ACQUIRE_LEASE,
+                    keys,
+                    leaseValue,
+                    Long.toString(properties.leaseTtl().toMillis()));
             if (RESULT_HIT.equals(reply)) {
                 return LeaseAttempt.hitResult();
             }
@@ -295,7 +299,10 @@ public class AuthzCache {
     }
 
     private enum FastRead {
-        ALL_HIT, MISSING, CONTENDED, ERROR
+        ALL_HIT,
+        MISSING,
+        CONTENDED,
+        ERROR
     }
 
     private record LeaseAttempt(boolean hit, boolean contended, List<String> acquiredKeys) {

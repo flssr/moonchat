@@ -1,4 +1,4 @@
-import type { MoodLevel, MoodResponse } from '../types.js';
+import type { MoodLevel, MoodResponse } from "../types.js";
 
 /** Mirrors packages/companion/src/mood-service.ts. */
 export const MOOD_BASELINE = 60;
@@ -13,11 +13,11 @@ export function clampMood(value: number): number {
 
 export function moodLevelOf(value: number): MoodLevel {
   const clamped = clampMood(value);
-  if (clamped >= 85) return 'bright';
-  if (clamped >= 70) return 'good';
-  if (clamped >= 50) return 'normal';
-  if (clamped >= 35) return 'low';
-  return 'sad';
+  if (clamped >= 85) return "bright";
+  if (clamped >= 70) return "good";
+  if (clamped >= 50) return "normal";
+  if (clamped >= 35) return "low";
+  return "sad";
 }
 
 /** The chip's fallback until the account's first mood response arrives. */
@@ -25,7 +25,7 @@ export function defaultMoodResponse(now: number = Date.now()): MoodResponse {
   return {
     mood: {
       value: MOOD_BASELINE,
-      level: 'normal',
+      level: "normal",
       toneTag: null,
       reason: null,
       updatedAt: new Date(now).toISOString(),
@@ -51,7 +51,7 @@ export function buildOptimisticMood(
     delta: value - base.mood.value,
     value,
     reason,
-    source: 'manual',
+    source: "manual",
   };
   return {
     mood: {

@@ -1,6 +1,7 @@
-export type SyncState = 'DISCONNECTED' | 'CONNECTING' | 'READY' | 'SYNCING' | 'LIVE';
+export type SyncState =
+  "DISCONNECTED" | "CONNECTING" | "READY" | "SYNCING" | "LIVE";
 
-export type MoodLevel = 'bright' | 'good' | 'normal' | 'low' | 'sad';
+export type MoodLevel = "bright" | "good" | "normal" | "low" | "sad";
 
 export interface HumanError {
   category: string;
@@ -73,7 +74,7 @@ export interface StatusResponse {
 export interface AcpPresetItem {
   id: string;
   name: string;
-  type: 'acp';
+  type: "acp";
   description?: string;
   command: string;
   args: string[];
@@ -89,7 +90,7 @@ export interface AcpPresetItem {
 export interface DirectLlmPresetItem {
   id: string;
   name: string;
-  type: 'direct-llm';
+  type: "direct-llm";
   description?: string;
   baseUrl: string;
   model: string;
@@ -104,7 +105,7 @@ export type PresetItem = AcpPresetItem | DirectLlmPresetItem;
 
 export interface ConversationItem {
   conversationKey: string;
-  conversationType: 'dm' | 'room';
+  conversationType: "dm" | "room";
   conversationRef: string;
   unreadCount: number;
   pendingCount: number;
@@ -148,7 +149,7 @@ export interface MemoryFilesResponse {
 }
 
 export interface MemorySnippet {
-  source: 'summary' | 'memory' | 'topic' | 'raw';
+  source: "summary" | "memory" | "topic" | "raw";
   text: string;
   score?: number;
 }
@@ -165,7 +166,7 @@ export interface PersonasResponse {
 }
 
 export interface SamplePersonasResponse {
-  samples: Record<'zh' | 'en' | 'ja' | 'de', PersonaItem>;
+  samples: Record<"zh" | "en" | "ja" | "de", PersonaItem>;
 }
 
 export interface ProactiveConfig {
@@ -188,7 +189,12 @@ export interface ProactiveConvState {
   silentStreak: number;
   lastActivityAt: number;
   lastProactiveAt: number;
-  reminders: Array<{ id: string; text: string; dueAt: string; firedAt?: string }>;
+  reminders: Array<{
+    id: string;
+    text: string;
+    dueAt: string;
+    firedAt?: string;
+  }>;
 }
 
 export interface ProactiveResponse {
@@ -230,13 +236,13 @@ export interface DesktopAppMeta {
 
 export type UpdateCheckResult =
   | {
-      status: 'up-to-date';
+      status: "up-to-date";
       currentVersion: string;
       latestVersion: string;
       checkedAt: string;
     }
   | {
-      status: 'available';
+      status: "available";
       currentVersion: string;
       latestVersion: string;
       downloadUrl: string;
@@ -244,7 +250,7 @@ export type UpdateCheckResult =
       checkedAt: string;
     }
   | {
-      status: 'error';
+      status: "error";
       currentVersion: string;
       message: string;
       checkedAt: string;
@@ -252,7 +258,7 @@ export type UpdateCheckResult =
 
 export interface LogEntry {
   ts: string;
-  level: 'debug' | 'info' | 'warn' | 'error';
+  level: "debug" | "info" | "warn" | "error";
   accountId?: string;
   scope: string;
   message: string;

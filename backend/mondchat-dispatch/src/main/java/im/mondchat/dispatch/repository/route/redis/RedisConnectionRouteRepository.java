@@ -59,15 +59,30 @@ public final class RedisConnectionRouteRepository implements ConnectionRouteRepo
 
     @Override
     public CompletableFuture<Boolean> register(ConnectionRoute route, int ttlSeconds, Duration timeout) {
-        return execute(() -> Long.valueOf(1).equals(redis.execute(REGISTER, keys(route.connectionId(), route.accountId()),
-                route.accountId(), route.nodeId(), route.grpcTarget(), route.connectionId().toString(),
-                Integer.toString(ttlSeconds))), timeout);
+        return execute(
+                () -> Long.valueOf(1)
+                        .equals(redis.execute(
+                                REGISTER,
+                                keys(route.connectionId(), route.accountId()),
+                                route.accountId(),
+                                route.nodeId(),
+                                route.grpcTarget(),
+                                route.connectionId().toString(),
+                                Integer.toString(ttlSeconds))),
+                timeout);
     }
 
     @Override
     public CompletableFuture<Boolean> renew(UUID connectionId, String accountId, int ttlSeconds, Duration timeout) {
-        return execute(() -> Long.valueOf(1).equals(redis.execute(RENEW, keys(connectionId, accountId),
-                accountId, connectionId.toString(), Integer.toString(ttlSeconds))), timeout);
+        return execute(
+                () -> Long.valueOf(1)
+                        .equals(redis.execute(
+                                RENEW,
+                                keys(connectionId, accountId),
+                                accountId,
+                                connectionId.toString(),
+                                Integer.toString(ttlSeconds))),
+                timeout);
     }
 
     @Override
@@ -75,8 +90,11 @@ public final class RedisConnectionRouteRepository implements ConnectionRouteRepo
         if (accountId == null) {
             return CompletableFuture.completedFuture(false);
         }
-        return execute(() -> Long.valueOf(1).equals(redis.execute(CLEANUP, keys(connectionId, accountId),
-                connectionId.toString(), accountId)), timeout);
+        return execute(
+                () -> Long.valueOf(1)
+                        .equals(redis.execute(
+                                CLEANUP, keys(connectionId, accountId), connectionId.toString(), accountId)),
+                timeout);
     }
 
     static String routeKey(UUID connectionId) {

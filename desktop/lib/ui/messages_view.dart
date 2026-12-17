@@ -1400,10 +1400,8 @@ class _MessageListState extends State<_MessageList> {
       // 右键菜单全由 `_menu` 出。只有 controls 混了 `TextSelectionHandleControls`
       // 才会走 `contextMenuBuilder`；否则右键选中文字会再叠一层系统「复制」工具条。
       selectionControls: _noToolbarSelectionControls,
-      contextMenuBuilder: (
-        BuildContext context,
-        SelectableRegionState state,
-      ) => const SizedBox.shrink(),
+      contextMenuBuilder: (BuildContext context, SelectableRegionState state) =>
+          const SizedBox.shrink(),
       // 选中的正文只给右键「复制」与「全选」用，不需要重建。
       onSelectionChanged: (content) {
         final String text = content?.plainText ?? '';
@@ -1665,10 +1663,13 @@ class _RoomInfoState extends State<_RoomInfo> {
 
   Future<void> _openInvite() async {
     final RoomDetail? detail = widget.state.roomOf(widget.roomId);
-    final int count = widget.state.membersOf(widget.roomId)?.total ??
+    final int count =
+        widget.state.membersOf(widget.roomId)?.total ??
         detail?.memberCount ??
         0;
-    if (detail != null && detail.memberLimit > 0 && count >= detail.memberLimit) {
+    if (detail != null &&
+        detail.memberLimit > 0 &&
+        count >= detail.memberLimit) {
       setState(
         () => _memberError = trArgs(context, '群已满 {limit} 人', <String, String>{
           'limit': '${detail.memberLimit}',
@@ -1750,23 +1751,15 @@ class _RoomInfoState extends State<_RoomInfo> {
         const SizedBox(height: 4),
         MonoText(
           limit > 0
-              ? trArgs(
-                  context,
-                  '群号 {id} · {m}/{limit} 人',
-                  <String, String>{
-                    'id': groupNumberLabel(widget.roomId),
-                    'm': '$count',
-                    'limit': '$limit',
-                  },
-                )
-              : trArgs(
-                  context,
-                  '群号 {id} · {m} 人',
-                  <String, String>{
-                    'id': groupNumberLabel(widget.roomId),
-                    'm': '$count',
-                  },
-                ),
+              ? trArgs(context, '群号 {id} · {m}/{limit} 人', <String, String>{
+                  'id': groupNumberLabel(widget.roomId),
+                  'm': '$count',
+                  'limit': '$limit',
+                })
+              : trArgs(context, '群号 {id} · {m} 人', <String, String>{
+                  'id': groupNumberLabel(widget.roomId),
+                  'm': '$count',
+                }),
         ),
         if (detail?.description != null &&
             detail!.description!.trim().isNotEmpty) ...<Widget>[

@@ -1,8 +1,12 @@
-import type { ReactNode } from 'react';
-import { formatClockTime, type ViewKey } from '../lib/navigation.js';
-import type { AccountItem, SyncState } from '../types.js';
-import { SUPPORTED_LOCALES, type DictKey, type LocaleCode } from '../locale/index.js';
-import { ErrorBanner } from './ErrorBanner.js';
+import type { ReactNode } from "react";
+import { formatClockTime, type ViewKey } from "../lib/navigation.js";
+import type { AccountItem, SyncState } from "../types.js";
+import {
+  SUPPORTED_LOCALES,
+  type DictKey,
+  type LocaleCode,
+} from "../locale/index.js";
+import { ErrorBanner } from "./ErrorBanner.js";
 import {
   Btn,
   cx,
@@ -14,29 +18,29 @@ import {
   ToastHost,
   type ToastItem,
   type Translator,
-} from './ui.js';
+} from "./ui.js";
 
 const NAV_ITEMS: Array<{ view: ViewKey; labelKey: DictKey }> = [
-  { view: 'overview', labelKey: 'navOverview' },
-  { view: 'conversations', labelKey: 'navConversations' },
-  { view: 'presets', labelKey: 'navPresets' },
-  { view: 'settings', labelKey: 'navSettings' },
+  { view: "overview", labelKey: "navOverview" },
+  { view: "conversations", labelKey: "navConversations" },
+  { view: "presets", labelKey: "navPresets" },
+  { view: "settings", labelKey: "navSettings" },
 ];
 
-function NavIcon({ view }: { view: ViewKey | 'logs' }) {
+function NavIcon({ view }: { view: ViewKey | "logs" }) {
   const common = {
     width: 16,
     height: 16,
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
     strokeWidth: 1.7,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-    'aria-hidden': true,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
   };
   switch (view) {
-    case 'overview':
+    case "overview":
       return (
         <svg {...common}>
           <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
@@ -45,13 +49,13 @@ function NavIcon({ view }: { view: ViewKey | 'logs' }) {
           <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
         </svg>
       );
-    case 'conversations':
+    case "conversations":
       return (
         <svg {...common}>
           <path d="M4 5.5h16v10.5h-9.5L5 19.5v-3.5H4z" />
         </svg>
       );
-    case 'presets':
+    case "presets":
       return (
         <svg {...common}>
           <path d="M12 3.5l8.5 4.5L12 12.5 3.5 8z" />
@@ -59,7 +63,7 @@ function NavIcon({ view }: { view: ViewKey | 'logs' }) {
           <path d="M3.5 16.5L12 21l8.5-4.5" />
         </svg>
       );
-    case 'settings':
+    case "settings":
       return (
         <svg {...common}>
           <path d="M4 7h16M4 12h16M4 17h16" />
@@ -173,18 +177,18 @@ export function AppShell({
           <RabbitIcon size={18} />
         </div>
         <div className="jk-topbar-brand">
-          <span className="jk-topbar-title">{t('title')}</span>
+          <span className="jk-topbar-title">{t("title")}</span>
         </div>
 
         <select
           className="jk-select jk-topbar-account"
-          aria-label={t('accountPicker')}
+          aria-label={t("accountPicker")}
           value={selectedAccountId}
           disabled={accounts.length === 0}
           onChange={(event) => onSelectAccount(event.target.value)}
         >
           {accounts.length === 0 ? (
-            <option value="">{t('selectAccount')}</option>
+            <option value="">{t("selectAccount")}</option>
           ) : (
             accounts.map((account) => (
               <option key={account.id} value={account.id}>
@@ -198,8 +202,8 @@ export function AppShell({
           <button
             type="button"
             className="jk-topbar-badge"
-            title={t('connectionDetails')}
-            aria-label={t('connectionDetails')}
+            title={t("connectionDetails")}
+            aria-label={t("connectionDetails")}
             onClick={onOpenConnectionDrawer}
           >
             <StateBadge state={currentState} />
@@ -208,35 +212,35 @@ export function AppShell({
 
         <span className="jk-topbar-updated jk-num">
           {lastUpdatedAt
-            ? t('updatedAt', { time: formatClockTime(lastUpdatedAt) })
-            : t('updatedNever')}
+            ? t("updatedAt", { time: formatClockTime(lastUpdatedAt) })
+            : t("updatedNever")}
         </span>
 
         <div className="jk-topbar-spacer" />
 
         <Btn
           small
-          title={`${t('commandOpen')} (${shortcutLabel})`}
-          ariaLabel={t('commandOpen')}
+          title={`${t("commandOpen")} (${shortcutLabel})`}
+          ariaLabel={t("commandOpen")}
           onClick={onOpenCommandPalette}
         >
           <SearchIcon />
-          <span className="jk-topbar-command-label">{t('commandOpen')}</span>
+          <span className="jk-topbar-command-label">{t("commandOpen")}</span>
           <kbd className="jk-kbd">{shortcutLabel}</kbd>
         </Btn>
         <Btn small disabled={refreshing} onClick={onRefresh}>
           {refreshing ? (
             <>
-              <Spinner size={12} label={t('busy')} />
-              {t('refresh')}
+              <Spinner size={12} label={t("busy")} />
+              {t("refresh")}
             </>
           ) : (
-            t('refresh')
+            t("refresh")
           )}
         </Btn>
         <select
           className="jk-select jk-topbar-locale"
-          aria-label={t('languagePicker')}
+          aria-label={t("languagePicker")}
           value={locale}
           onChange={(event) => onSelectLocale(event.target.value as LocaleCode)}
         >
@@ -248,7 +252,7 @@ export function AppShell({
         </select>
         {showLock ? (
           <Btn small onClick={onLock}>
-            {t('authLogout')}
+            {t("authLogout")}
           </Btn>
         ) : null}
       </header>
@@ -266,19 +270,26 @@ export function AppShell({
       ) : null}
 
       <div className="jk-shell-body">
-        <aside className={cx('jk-rail', railCollapsed && 'is-collapsed')} aria-label={t('railAccounts')}>
+        <aside
+          className={cx("jk-rail", railCollapsed && "is-collapsed")}
+          aria-label={t("railAccounts")}
+        >
           <div className="jk-rail-inner">
             <div className="jk-rail-group">
-              <div className="jk-rail-section-label">{t('railAccounts')}</div>
+              <div className="jk-rail-section-label">{t("railAccounts")}</div>
               <div className="jk-rail-accounts">
                 {loading ? (
-                  <div className="jk-rail-skeleton" role="status" aria-label={t('loadingWorkspace')}>
+                  <div
+                    className="jk-rail-skeleton"
+                    role="status"
+                    aria-label={t("loadingWorkspace")}
+                  >
                     <Skeleton height={32} />
                     <Skeleton height={32} />
                     <Skeleton height={32} />
                   </div>
                 ) : accounts.length === 0 ? (
-                  <span className="jk-rail-empty">{t('noAccounts')}</span>
+                  <span className="jk-rail-empty">{t("noAccounts")}</span>
                 ) : (
                   accounts.map((account) => {
                     const isCurrent = account.id === selectedAccountId;
@@ -286,23 +297,33 @@ export function AppShell({
                     return (
                       <div
                         key={account.id}
-                        className={cx('jk-rail-account-row', isChecked && 'is-checked')}
+                        className={cx(
+                          "jk-rail-account-row",
+                          isChecked && "is-checked",
+                        )}
                       >
                         <input
                           type="checkbox"
                           className="jk-rail-select"
                           checked={isChecked}
-                          aria-label={t('batchSelectAccount', { label: account.label })}
+                          aria-label={t("batchSelectAccount", {
+                            label: account.label,
+                          })}
                           onChange={() => onToggleAccountChecked(account.id)}
                         />
                         <button
                           type="button"
                           className="jk-rail-account"
-                          aria-current={isCurrent ? 'true' : undefined}
+                          aria-current={isCurrent ? "true" : undefined}
                           title={account.label}
                           onClick={() => onSelectAccount(account.id)}
                         >
-                          <span className={cx('jk-dot', stateClass(account.runtime.syncState))} />
+                          <span
+                            className={cx(
+                              "jk-dot",
+                              stateClass(account.runtime.syncState),
+                            )}
+                          />
                           <span className="jk-rail-label">{account.label}</span>
                         </button>
                       </div>
@@ -313,26 +334,28 @@ export function AppShell({
               <button
                 type="button"
                 className="jk-rail-add"
-                title={t('railAddAccount')}
+                title={t("railAddAccount")}
                 onClick={onAddAccount}
               >
                 <span className="jk-rail-icon" aria-hidden="true">
                   +
                 </span>
-                <span className="jk-rail-label jk-rail-add-label">{t('railAddAccount')}</span>
+                <span className="jk-rail-label jk-rail-add-label">
+                  {t("railAddAccount")}
+                </span>
               </button>
             </div>
 
             <div className="jk-rail-divider" />
 
-            <nav className="jk-rail-nav" aria-label={t('railViews')}>
+            <nav className="jk-rail-nav" aria-label={t("railViews")}>
               {NAV_ITEMS.map((item) => {
                 const isCurrent = view === item.view;
                 return (
                   <button
                     key={item.view}
                     type="button"
-                    aria-current={isCurrent ? 'page' : undefined}
+                    aria-current={isCurrent ? "page" : undefined}
                     title={t(item.labelKey)}
                     onClick={() => onViewChange(item.view)}
                   >
@@ -350,14 +373,14 @@ export function AppShell({
             <button
               type="button"
               className="jk-rail-logs"
-              title={`${t('navLogs')} (${logsShortcutLabel})`}
-              aria-label={`${t('navLogs')} (${logsShortcutLabel})`}
+              title={`${t("navLogs")} (${logsShortcutLabel})`}
+              aria-label={`${t("navLogs")} (${logsShortcutLabel})`}
               onClick={onOpenLogs}
             >
               <span className="jk-rail-icon">
                 <NavIcon view="logs" />
               </span>
-              <span className="jk-rail-label">{t('navLogs')}</span>
+              <span className="jk-rail-label">{t("navLogs")}</span>
               <kbd className="jk-kbd jk-rail-kbd">{logsShortcutLabel}</kbd>
             </button>
 
@@ -366,14 +389,14 @@ export function AppShell({
                 type="button"
                 className="jk-rail-toggle"
                 aria-expanded={!railCollapsed}
-                title={railCollapsed ? t('railExpand') : t('railCollapse')}
+                title={railCollapsed ? t("railExpand") : t("railCollapse")}
                 onClick={onToggleRail}
               >
                 <span className="jk-rail-icon" aria-hidden="true">
-                  {railCollapsed ? '»' : '«'}
+                  {railCollapsed ? "»" : "«"}
                 </span>
                 <span className="jk-rail-label">
-                  {railCollapsed ? t('railExpand') : t('railCollapse')}
+                  {railCollapsed ? t("railExpand") : t("railCollapse")}
                 </span>
               </button>
             </div>
@@ -383,7 +406,11 @@ export function AppShell({
         <main className="jk-main">
           <div className="jk-main-inner">
             {loading ? (
-              <div className="jk-main-skeleton" role="status" aria-label={t('loadingWorkspace')}>
+              <div
+                className="jk-main-skeleton"
+                role="status"
+                aria-label={t("loadingWorkspace")}
+              >
                 <Skeleton height={20} width="38%" />
                 <Skeleton height={48} />
                 <Skeleton height={48} />
@@ -395,7 +422,12 @@ export function AppShell({
           </div>
         </main>
         {batchBar ? (
-          <div className={cx('jk-batch-dock', railCollapsed && 'is-rail-collapsed')}>
+          <div
+            className={cx(
+              "jk-batch-dock",
+              railCollapsed && "is-rail-collapsed",
+            )}
+          >
             {batchBar}
           </div>
         ) : null}
@@ -404,8 +436,8 @@ export function AppShell({
       <ToastHost
         toasts={toasts}
         onDismiss={onDismissToast}
-        regionLabel={t('notifications')}
-        dismissLabel={t('dismiss')}
+        regionLabel={t("notifications")}
+        dismissLabel={t("dismiss")}
       />
     </div>
   );

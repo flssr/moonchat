@@ -33,7 +33,8 @@ class _MemoryCacheStore implements MessageCacheStore {
   Map<String, dynamic>? load(int accountId) => saved[accountId];
 
   @override
-  void save(int accountId, Map<String, dynamic> data) => saved[accountId] = data;
+  void save(int accountId, Map<String, dynamic> data) =>
+      saved[accountId] = data;
 
   @override
   void clear(int accountId) => saved.remove(accountId);
@@ -90,7 +91,8 @@ void main() {
   test('注销成功：DELETE 带密码，清本机会话、缓存与头像', () async {
     final _MemorySessionStore session = _MemorySessionStore()
       ..save(const StoredSession(token: 'login-jwt', accountId: 1));
-    final _MemoryCacheStore cache = _MemoryCacheStore()..saved[1] = <String, dynamic>{'active': 'dm:2'};
+    final _MemoryCacheStore cache = _MemoryCacheStore()
+      ..saved[1] = <String, dynamic>{'active': 'dm:2'};
     final _MemorySettingsStore store = _MemorySettingsStore()
       ..avatars = <int, String>{
         1: 'avatars/builtin/human-4.webp',
@@ -142,7 +144,13 @@ void main() {
 
     await expectLater(
       state.deleteAccount(password: 'wrong'),
-      throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'invalid_password')),
+      throwsA(
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'invalid_password',
+        ),
+      ),
     );
     expect(state.phase, AuthPhase.ready);
     expect(state.loginToken, 'login-jwt');

@@ -7,20 +7,23 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
-} from 'react';
+} from "react";
 import {
   formatDateTime,
   formatList,
   formatShortClock,
   type DictKey,
   type LocaleCode,
-} from '../locale/index.js';
-import type { HumanError, MoodLevel, SyncState } from '../types.js';
+} from "../locale/index.js";
+import type { HumanError, MoodLevel, SyncState } from "../types.js";
 
-export type Translator = (key: DictKey, values?: Record<string, string | number>) => string;
+export type Translator = (
+  key: DictKey,
+  values?: Record<string, string | number>,
+) => string;
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
-  return parts.filter(Boolean).join(' ');
+  return parts.filter(Boolean).join(" ");
 }
 
 export function RabbitIcon({ size = 28 }: { size?: number }) {
@@ -64,7 +67,10 @@ export function Card({
   children?: ReactNode;
 }) {
   return (
-    <section id={id} className={cx('jk-card', highlight && 'highlight', className)}>
+    <section
+      id={id}
+      className={cx("jk-card", highlight && "highlight", className)}
+    >
       {title ? (
         <div className="jk-card-head">
           <h2>{title}</h2>
@@ -90,7 +96,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className={cx('jk-field', wide && 'wide')}>
+    <label className={cx("jk-field", wide && "wide")}>
       <span className="jk-field-label">{label}</span>
       {children}
       {hint ? <span className="jk-field-hint">{hint}</span> : null}
@@ -112,7 +118,7 @@ export function Switch({
   return (
     <button
       type="button"
-      className={cx('jk-switch', on && 'on')}
+      className={cx("jk-switch", on && "on")}
       role="switch"
       aria-checked={on}
       aria-label={label}
@@ -125,16 +131,16 @@ export function Switch({
 export function Btn({
   kind,
   small,
-  type = 'button',
+  type = "button",
   disabled,
   title,
   ariaLabel,
   onClick,
   children,
 }: {
-  kind?: 'primary' | 'danger';
+  kind?: "primary" | "danger";
   small?: boolean;
-  type?: 'button' | 'submit';
+  type?: "button" | "submit";
   disabled?: boolean;
   title?: string;
   ariaLabel?: string;
@@ -147,7 +153,7 @@ export function Btn({
       title={title}
       aria-label={ariaLabel}
       disabled={disabled}
-      className={cx('jk-btn', kind, small && 'sm')}
+      className={cx("jk-btn", kind, small && "sm")}
       onClick={onClick}
     >
       {children}
@@ -157,43 +163,49 @@ export function Btn({
 
 export function stateClass(state: SyncState): string {
   switch (state) {
-    case 'LIVE':
-      return 'live';
-    case 'SYNCING':
-      return 'syncing';
-    case 'READY':
-      return 'ready';
-    case 'CONNECTING':
-      return 'connecting';
+    case "LIVE":
+      return "live";
+    case "SYNCING":
+      return "syncing";
+    case "READY":
+      return "ready";
+    case "CONNECTING":
+      return "connecting";
     default:
-      return 'disconnected';
+      return "disconnected";
   }
 }
 
 export function StateBadge({ state }: { state: SyncState }) {
   const cls = stateClass(state);
   return (
-    <span className={cx('jk-badge', cls)}>
-      <span className={cx('jk-dot', cls)} />
+    <span className={cx("jk-badge", cls)}>
+      <span className={cx("jk-dot", cls)} />
       {state}
     </span>
   );
 }
 
 const PIPELINE: Array<{ state: SyncState; cls: string }> = [
-  { state: 'CONNECTING', cls: 'connecting' },
-  { state: 'READY', cls: 'ready' },
-  { state: 'SYNCING', cls: 'syncing' },
-  { state: 'LIVE', cls: 'live' },
+  { state: "CONNECTING", cls: "connecting" },
+  { state: "READY", cls: "ready" },
+  { state: "SYNCING", cls: "syncing" },
+  { state: "LIVE", cls: "live" },
 ];
 
-export function StateMachineBar({ state, t }: { state: SyncState; t?: Translator }) {
+export function StateMachineBar({
+  state,
+  t,
+}: {
+  state: SyncState;
+  t?: Translator;
+}) {
   const currentIdx = PIPELINE.findIndex((s) => s.state === state);
   return (
     <div
       className="jk-sm"
       role="status"
-      aria-label={t ? t('stateSyncLabel', { state }) : `Sync state: ${state}`}
+      aria-label={t ? t("stateSyncLabel", { state }) : `Sync state: ${state}`}
     >
       {PIPELINE.map((step, idx) => {
         const active = idx === currentIdx;
@@ -201,9 +213,14 @@ export function StateMachineBar({ state, t }: { state: SyncState; t?: Translator
         return (
           <div
             key={step.state}
-            className={cx('jk-sm-step', active && 'active', active && step.cls, done && 'done')}
+            className={cx(
+              "jk-sm-step",
+              active && "active",
+              active && step.cls,
+              done && "done",
+            )}
           >
-            {done ? '✓ ' : ''}
+            {done ? "✓ " : ""}
             {step.state}
           </div>
         );
@@ -213,49 +230,49 @@ export function StateMachineBar({ state, t }: { state: SyncState; t?: Translator
 }
 
 const MOOD_ICON: Record<MoodLevel, string> = {
-  bright: '😄',
-  good: '🙂',
-  normal: '😐',
-  low: '😔',
-  sad: '😞',
+  bright: "😄",
+  good: "🙂",
+  normal: "😐",
+  low: "😔",
+  sad: "😞",
 };
 
 export function moodIcon(level?: MoodLevel | string): string {
-  return MOOD_ICON[(level as MoodLevel) ?? 'normal'] ?? MOOD_ICON.normal;
+  return MOOD_ICON[(level as MoodLevel) ?? "normal"] ?? MOOD_ICON.normal;
 }
 
 export function moodLabelKey(level?: MoodLevel | string): DictKey {
   switch (level) {
-    case 'bright':
-      return 'moodBright';
-    case 'good':
-      return 'moodGood';
-    case 'low':
-      return 'moodLow';
-    case 'sad':
-      return 'moodSad';
+    case "bright":
+      return "moodBright";
+    case "good":
+      return "moodGood";
+    case "low":
+      return "moodLow";
+    case "sad":
+      return "moodSad";
     default:
-      return 'moodNormal';
+      return "moodNormal";
   }
 }
 
 export function formatTime(
   ts?: string | number | null,
-  locale: LocaleCode = 'en',
+  locale: LocaleCode = "en",
 ): string {
   return formatDateTime(ts, locale);
 }
 
 export function formatClock(
   ts?: string | number | null,
-  locale: LocaleCode = 'en',
+  locale: LocaleCode = "en",
 ): string {
   return formatShortClock(ts, locale);
 }
 
 export function formatGroupNumberList(
   numbers: string[],
-  locale: LocaleCode = 'en',
+  locale: LocaleCode = "en",
 ): string {
   const shown = formatList(
     numbers.slice(0, 12).map((n) => `G${n}`),
@@ -271,42 +288,42 @@ export function localizeHumanError(
   if (!human) return null;
   const code = human.code ?? human.category;
   switch (code) {
-    case 'rate_limit':
+    case "rate_limit":
       return {
         ...human,
-        title: t('humanErrorRateLimitTitle'),
-        suggestion: t('humanErrorRateLimitSuggestion'),
+        title: t("humanErrorRateLimitTitle"),
+        suggestion: t("humanErrorRateLimitSuggestion"),
       };
-    case 'acp_timeout':
+    case "acp_timeout":
       return {
         ...human,
-        title: t('humanErrorAcpTimeoutTitle'),
-        suggestion: t('humanErrorAcpTimeoutSuggestion'),
+        title: t("humanErrorAcpTimeoutTitle"),
+        suggestion: t("humanErrorAcpTimeoutSuggestion"),
       };
-    case 'acp_failed':
-    case 'acp':
+    case "acp_failed":
+    case "acp":
       return {
         ...human,
-        title: t('humanErrorAcpFailedTitle'),
-        suggestion: t('humanErrorAcpFailedSuggestion'),
+        title: t("humanErrorAcpFailedTitle"),
+        suggestion: t("humanErrorAcpFailedSuggestion"),
       };
-    case 'auth':
+    case "auth":
       return {
         ...human,
-        title: t('humanErrorAuthTitle'),
-        suggestion: t('humanErrorAuthSuggestion'),
+        title: t("humanErrorAuthTitle"),
+        suggestion: t("humanErrorAuthSuggestion"),
       };
-    case 'connection':
+    case "connection":
       return {
         ...human,
-        title: t('humanErrorConnectionTitle'),
-        suggestion: t('humanErrorConnectionSuggestion'),
+        title: t("humanErrorConnectionTitle"),
+        suggestion: t("humanErrorConnectionSuggestion"),
       };
-    case 'unknown':
+    case "unknown":
       return {
         ...human,
-        title: t('humanErrorUnknownTitle'),
-        suggestion: t('humanErrorUnknownSuggestion'),
+        title: t("humanErrorUnknownTitle"),
+        suggestion: t("humanErrorUnknownSuggestion"),
       };
     default:
       return human;
@@ -315,7 +332,13 @@ export function localizeHumanError(
 
 /* ── S1 primitives shared by the next slices ─────────────────────────────── */
 
-export function Spinner({ size = 14, label = 'Loading' }: { size?: number; label?: string }) {
+export function Spinner({
+  size = 14,
+  label = "Loading",
+}: {
+  size?: number;
+  label?: string;
+}) {
   return (
     <span
       className="jk-spinner"
@@ -327,7 +350,7 @@ export function Spinner({ size = 14, label = 'Loading' }: { size?: number; label
 }
 
 export function Skeleton({
-  width = '100%',
+  width = "100%",
   height = 12,
   className,
   style,
@@ -339,7 +362,7 @@ export function Skeleton({
 }) {
   return (
     <span
-      className={cx('jk-skeleton', className)}
+      className={cx("jk-skeleton", className)}
       style={{ width, height, ...style }}
       aria-hidden="true"
     />
@@ -350,7 +373,7 @@ export function InlineConfirm({
   message,
   confirmLabel,
   cancelLabel,
-  tone = 'danger',
+  tone = "danger",
   busy,
   focusCancel,
   onConfirm,
@@ -359,7 +382,7 @@ export function InlineConfirm({
   message: ReactNode;
   confirmLabel: string;
   cancelLabel: string;
-  tone?: 'danger' | 'primary';
+  tone?: "danger" | "primary";
   busy?: boolean;
   /** Land focus on Cancel so a stray Enter cannot confirm a destructive action. */
   focusCancel?: boolean;
@@ -373,12 +396,16 @@ export function InlineConfirm({
   }, [focusCancel]);
 
   return (
-    <div className="jk-confirm-bar" role="alertdialog" aria-label={typeof message === 'string' ? message : undefined}>
+    <div
+      className="jk-confirm-bar"
+      role="alertdialog"
+      aria-label={typeof message === "string" ? message : undefined}
+    >
       <span className="jk-confirm-msg">{message}</span>
       <div className="jk-actions">
         <Btn
           small
-          kind={tone === 'danger' ? 'danger' : 'primary'}
+          kind={tone === "danger" ? "danger" : "primary"}
           disabled={busy}
           onClick={onConfirm}
         >
@@ -404,18 +431,18 @@ const FOCUSABLE =
 export function Drawer({
   open,
   title,
-  side = 'right',
+  side = "right",
   width,
   height,
   onClose,
-  closeLabel = 'Close',
+  closeLabel = "Close",
   footer,
   initialFocusRef,
   children,
 }: {
   open: boolean;
   title: string;
-  side?: 'right' | 'bottom';
+  side?: "right" | "bottom";
   width?: number | string;
   height?: number | string;
   onClose: () => void;
@@ -433,7 +460,8 @@ export function Drawer({
     triggerRef.current = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
     const target = initialFocusRef?.current;
-    const firstFocusable = target ?? panel?.querySelector<HTMLElement>(FOCUSABLE);
+    const firstFocusable =
+      target ?? panel?.querySelector<HTMLElement>(FOCUSABLE);
     (firstFocusable ?? panel)?.focus();
     return () => {
       triggerRef.current?.focus?.();
@@ -443,17 +471,17 @@ export function Drawer({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) {
+      if (event.key === "Escape" && !event.isComposing) {
         event.stopPropagation();
         onClose();
       }
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
   const trapFocus = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Tab') return;
+    if (event.key !== "Tab") return;
     const root = panelRef.current;
     if (!root) return;
     const nodes = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
@@ -485,8 +513,11 @@ export function Drawer({
       />
       <div
         ref={panelRef}
-        className={cx('jk-drawer', side === 'bottom' && 'bottom')}
-        style={{ width: side === 'bottom' ? undefined : width, height: side === 'bottom' ? height : undefined }}
+        className={cx("jk-drawer", side === "bottom" && "bottom")}
+        style={{
+          width: side === "bottom" ? undefined : width,
+          height: side === "bottom" ? height : undefined,
+        }}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -495,7 +526,12 @@ export function Drawer({
       >
         <div className="jk-drawer-head">
           <h2>{title}</h2>
-          <button type="button" className="jk-drawer-close" aria-label={closeLabel} onClick={onClose}>
+          <button
+            type="button"
+            className="jk-drawer-close"
+            aria-label={closeLabel}
+            onClick={onClose}
+          >
             ×
           </button>
         </div>
@@ -510,7 +546,7 @@ export function Popover({
   open,
   anchorRef,
   onClose,
-  align = 'start',
+  align = "start",
   width = 280,
   ariaLabel,
   trapFocus,
@@ -519,7 +555,7 @@ export function Popover({
   open: boolean;
   anchorRef: RefObject<HTMLElement | null>;
   onClose: () => void;
-  align?: 'start' | 'end';
+  align?: "start" | "end";
   width?: number;
   ariaLabel?: string;
   /** Keep Tab inside the dialog until Esc/outside-click closes it. */
@@ -541,7 +577,7 @@ export function Popover({
       const rect = anchor.getBoundingClientRect();
       const panelWidth = Math.min(width, window.innerWidth - 16);
       const panelHeight = panel?.offsetHeight ?? 240;
-      let left = align === 'end' ? rect.right - panelWidth : rect.left;
+      let left = align === "end" ? rect.right - panelWidth : rect.left;
       left = Math.max(8, Math.min(left, window.innerWidth - panelWidth - 8));
       let top = rect.bottom + 6;
       if (top + panelHeight > window.innerHeight - 8) {
@@ -550,11 +586,11 @@ export function Popover({
       setPos({ top, left });
     };
     place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
     return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
     };
   }, [open, anchorRef, align, width]);
 
@@ -569,7 +605,7 @@ export function Popover({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) {
+      if (event.key === "Escape" && !event.isComposing) {
         event.stopPropagation();
         onClose();
       }
@@ -581,18 +617,18 @@ export function Popover({
       if (anchorRef.current?.contains(target)) return;
       onClose();
     };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
     };
   }, [open, onClose, anchorRef]);
 
   if (!open) return null;
 
   const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!trapFocus || event.key !== 'Tab') return;
+    if (!trapFocus || event.key !== "Tab") return;
     const root = panelRef.current;
     if (!root) return;
     const nodes = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
@@ -635,15 +671,15 @@ export interface ToastAction {
 export interface ToastItem {
   id: number;
   message: string;
-  tone?: 'info' | 'error';
+  tone?: "info" | "error";
   action?: ToastAction;
 }
 
 export function ToastHost({
   toasts,
   onDismiss,
-  regionLabel = 'Notifications',
-  dismissLabel = 'Dismiss',
+  regionLabel = "Notifications",
+  dismissLabel = "Dismiss",
 }: {
   toasts: ToastItem[];
   onDismiss: (id: number) => void;
@@ -656,8 +692,8 @@ export function ToastHost({
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className={cx('jk-toast', toast.tone === 'error' && 'error')}
-          role={toast.tone === 'error' ? 'alert' : 'status'}
+          className={cx("jk-toast", toast.tone === "error" && "error")}
+          role={toast.tone === "error" ? "alert" : "status"}
         >
           <span className="jk-toast-msg">{toast.message}</span>
           {toast.action ? (

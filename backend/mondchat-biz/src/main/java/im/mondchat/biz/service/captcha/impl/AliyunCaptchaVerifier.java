@@ -73,14 +73,14 @@ public class AliyunCaptchaVerifier implements CaptchaVerifier {
         }
         VerifyIntelligentCaptchaResponseBody body = response == null ? null : response.getBody();
         if (body == null || !Boolean.TRUE.equals(body.getSuccess()) || body.getResult() == null) {
-            log.warn("阿里云人机验证响应异常：code={} message={}",
+            log.warn(
+                    "阿里云人机验证响应异常：code={} message={}",
                     body == null ? null : body.getCode(),
                     body == null ? null : body.getMessage());
             throw ApiException.captchaUnavailable();
         }
         if (!Boolean.TRUE.equals(body.getResult().getVerifyResult())) {
-            log.warn("阿里云人机验证未通过：verifyCode={} sceneId={}",
-                    body.getResult().getVerifyCode(), properties.sceneId());
+            log.warn("阿里云人机验证未通过：verifyCode={} sceneId={}", body.getResult().getVerifyCode(), properties.sceneId());
             throw ApiException.captchaFailed();
         }
     }

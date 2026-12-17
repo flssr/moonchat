@@ -4,9 +4,9 @@ import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/widgets.dart';
 
 Widget _host(Widget child) => MaterialApp(
-      theme: buildMoonTheme(Brightness.light),
-      home: Center(child: child),
-    );
+  theme: buildMoonTheme(Brightness.light),
+  home: Center(child: child),
+);
 
 void main() {
   testWidgets('加载动画放着 logo 图标与环绕弧', (WidgetTester tester) async {

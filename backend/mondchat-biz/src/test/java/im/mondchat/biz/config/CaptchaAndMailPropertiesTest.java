@@ -16,8 +16,13 @@ class CaptchaAndMailPropertiesTest {
         assertThat(empty.endpoint()).isEqualTo("captcha.cn-shanghai.aliyuncs.com");
 
         CaptchaProperties full = new CaptchaProperties(
-                "pfx1", "secret-ekey", "scene1", "ak-id-val", "ak-secret-val",
-                "cn", "https://captcha.cn-shanghai.aliyuncs.com/");
+                "pfx1",
+                "secret-ekey",
+                "scene1",
+                "ak-id-val",
+                "ak-secret-val",
+                "cn",
+                "https://captcha.cn-shanghai.aliyuncs.com/");
         assertThat(full.configured()).isTrue();
         assertThat(full.endpoint()).isEqualTo("captcha.cn-shanghai.aliyuncs.com");
         assertThat(full.toString())
@@ -36,8 +41,14 @@ class CaptchaAndMailPropertiesTest {
         assertThat(defaults.smtpConfigured()).isFalse();
 
         MailProperties smtp = new MailProperties(
-                "DirectMail", "smtpdm.aliyun.com", 465, "noreply@example.com", "smtp-secret-pass",
-                "noreply@example.com", Duration.ofMinutes(5), 5);
+                "DirectMail",
+                "smtpdm.aliyun.com",
+                465,
+                "noreply@example.com",
+                "smtp-secret-pass",
+                "noreply@example.com",
+                Duration.ofMinutes(5),
+                5);
         assertThat(smtp.mode()).isEqualTo(MailProperties.MODE_DIRECTMAIL);
         assertThat(smtp.smtpConfigured()).isTrue();
         assertThat(smtp.toString()).doesNotContain("smtp-secret-pass");

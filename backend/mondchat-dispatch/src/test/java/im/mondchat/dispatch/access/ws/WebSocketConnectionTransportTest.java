@@ -19,9 +19,9 @@ class WebSocketConnectionTransportTest {
     void writesOpaqueFrameAndReadyOnTheNettyChannel() throws Exception {
         EmbeddedChannel channel = new EmbeddedChannel();
         try {
-            WebSocketConnectionTransport transport = new WebSocketConnectionTransport(channel,
-                    new WebSocketFrameCodec(1024));
-            byte[] opaque = new byte[]{0, (byte) 0xff, 7};
+            WebSocketConnectionTransport transport =
+                    new WebSocketConnectionTransport(channel, new WebSocketFrameCodec(1024));
+            byte[] opaque = new byte[] {0, (byte) 0xff, 7};
             assertTrue(transport.sendServerFrame(opaque).get(1, TimeUnit.SECONDS));
             assertArrayEquals(DispatchTestSupport.encode(opaque), readBytes(channel));
 
@@ -30,8 +30,11 @@ class WebSocketConnectionTransportTest {
 
             String connectionId = UUID.randomUUID().toString();
             assertTrue(transport.sendReady(connectionId, 100).get(1, TimeUnit.SECONDS));
-            assertEquals(connectionId,
-                    DispatchTestSupport.serverFrame(readBytes(channel)).getReady().getConnectionId());
+            assertEquals(
+                    connectionId,
+                    DispatchTestSupport.serverFrame(readBytes(channel))
+                            .getReady()
+                            .getConnectionId());
             assertEquals(0, transport.pendingWriteBytes());
 
             transport.close();
@@ -44,8 +47,8 @@ class WebSocketConnectionTransportTest {
     void doesNotWriteFramesLargerThanTheConfiguredMaximum() throws Exception {
         EmbeddedChannel channel = new EmbeddedChannel();
         try {
-            WebSocketConnectionTransport transport = new WebSocketConnectionTransport(channel,
-                    new WebSocketFrameCodec(4));
+            WebSocketConnectionTransport transport =
+                    new WebSocketConnectionTransport(channel, new WebSocketFrameCodec(4));
             assertFalse(transport.sendServerFrame(new byte[10]).get(1, TimeUnit.SECONDS));
             assertNull(channel.readOutbound());
         } finally {

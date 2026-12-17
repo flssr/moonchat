@@ -19,9 +19,11 @@ public interface MessageMapper extends BaseMapper<ChatMessage> {
              order by conv_seq desc
              limit #{limit}
             """)
-    List<ChatMessage> historyBefore(@Param("conversationId") long conversationId,
+    List<ChatMessage> historyBefore(
+            @Param("conversationId") long conversationId,
             @Param("visibilityStartSeq") long visibilityStartSeq,
-            @Param("beforeSeq") Long beforeSeq, @Param("limit") int limit);
+            @Param("beforeSeq") Long beforeSeq,
+            @Param("limit") int limit);
 
     @Select("""
             select * from message
@@ -31,9 +33,11 @@ public interface MessageMapper extends BaseMapper<ChatMessage> {
              order by conv_seq asc
              limit #{limit}
             """)
-    List<ChatMessage> historyAfter(@Param("conversationId") long conversationId,
+    List<ChatMessage> historyAfter(
+            @Param("conversationId") long conversationId,
             @Param("visibilityStartSeq") long visibilityStartSeq,
-            @Param("afterSeq") long afterSeq, @Param("limit") int limit);
+            @Param("afterSeq") long afterSeq,
+            @Param("limit") int limit);
 
     @Select("""
             <script>

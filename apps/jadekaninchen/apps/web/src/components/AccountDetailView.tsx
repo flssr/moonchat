@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest } from '../api.js';
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiRequest } from "../api.js";
 import {
   accountDetailDirty,
   accountDetailErrors,
@@ -20,18 +20,22 @@ import {
   type DetailAnchor,
   type DetailField,
   type SecretDraft,
-} from '../lib/account-detail-model.js';
-import { matchesShortcut, type PlatformKind } from '../lib/shortcuts.js';
-import { formatNumber, type DictKey, type LocaleCode } from '../locale/index.js';
+} from "../lib/account-detail-model.js";
+import { matchesShortcut, type PlatformKind } from "../lib/shortcuts.js";
+import {
+  formatNumber,
+  type DictKey,
+  type LocaleCode,
+} from "../locale/index.js";
 import type {
   AccountItem,
   PersonaItem,
   PersonasResponse,
   PresetItem,
   ProactiveResponse,
-} from '../types.js';
-import { runConnectionAction } from './ConnectionDrawer.js';
-import { PersonaSection } from './PersonaSection.js';
+} from "../types.js";
+import { runConnectionAction } from "./ConnectionDrawer.js";
+import { PersonaSection } from "./PersonaSection.js";
 import {
   Btn,
   CopyBtn,
@@ -44,13 +48,13 @@ import {
   Switch,
   type ToastAction,
   type Translator,
-} from './ui.js';
+} from "./ui.js";
 
 const ANCHOR_LABEL: Record<DetailAnchor, DictKey> = {
-  base: 'detailAnchorBase',
-  persona: 'detailAnchorPersona',
-  policy: 'detailAnchorPolicy',
-  credentials: 'detailAnchorCredentials',
+  base: "detailAnchorBase",
+  persona: "detailAnchorPersona",
+  policy: "detailAnchorPolicy",
+  credentials: "detailAnchorCredentials",
 };
 
 function SecretRow({
@@ -79,13 +83,13 @@ function SecretRow({
     <div className="jk-secret-row">
       <div className="jk-secret-head">
         <span className="jk-secret-name">{name}</span>
-        <span className={cx('jk-badge', hasKey && 'ok')}>
-          {hasKey ? t('secretStored') : t('secretMissing')}
+        <span className={cx("jk-badge", hasKey && "ok")}>
+          {hasKey ? t("secretStored") : t("secretMissing")}
         </span>
         <div className="jk-spacer" />
         {secret.replacing ? (
           <button type="button" className="jk-btn sm" onClick={cancel}>
-            {t('secretCancelReplace')}
+            {t("secretCancelReplace")}
           </button>
         ) : (
           <button
@@ -94,7 +98,7 @@ function SecretRow({
             className="jk-btn sm"
             onClick={() => onChange(beginSecretReplace())}
           >
-            {t('secretReplace')}
+            {t("secretReplace")}
           </button>
         )}
       </div>
@@ -104,12 +108,16 @@ function SecretRow({
           type="password"
           autoFocus
           aria-label={name}
-          placeholder={t('secretNewPlaceholder')}
+          placeholder={t("secretNewPlaceholder")}
           value={secret.value}
-          onChange={(event) => onChange(updateSecretValue(secret, event.target.value))}
+          onChange={(event) =>
+            onChange(updateSecretValue(secret, event.target.value))
+          }
         />
       ) : (
-        <span className="jk-note">{hasKey ? hint : t('secretNoValueHint')}</span>
+        <span className="jk-note">
+          {hasKey ? hint : t("secretNoValueHint")}
+        </span>
       )}
     </div>
   );
@@ -152,7 +160,11 @@ export function AccountDetailView({
   onBack: () => void;
   onChanged: (nextSelectedId?: string) => Promise<void>;
   onRemoved: () => Promise<void>;
-  onToast: (message: string, tone?: 'info' | 'error', action?: ToastAction) => void;
+  onToast: (
+    message: string,
+    tone?: "info" | "error",
+    action?: ToastAction,
+  ) => void;
   onSaveError: (message: string) => void;
 }) {
   const proactiveConfig = proactiveData?.config ?? null;
@@ -168,11 +180,11 @@ export function AccountDetailView({
 
   const [saving, setSaving] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [removeConfirm, setRemoveConfirm] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState('');
+  const [removeError, setRemoveError] = useState("");
 
   const errorFor = (field: DetailField) =>
     showErrors ? errors.find((entry) => entry.field === field) : undefined;
@@ -191,8 +203,8 @@ export function AccountDetailView({
     account.apiBase,
     JSON.stringify(account.groupPolicy),
     account.updatedAt,
-  ].join('\u0000');
-  const proactiveKey = proactiveConfig ? JSON.stringify(proactiveConfig) : '';
+  ].join("\u0000");
+  const proactiveKey = proactiveConfig ? JSON.stringify(proactiveConfig) : "";
   useEffect(() => {
     const current = draftRef.current;
     if (current.accountKey.replacing || current.llmApiKey.replacing) return;
@@ -202,7 +214,10 @@ export function AccountDetailView({
     if (proactiveConfig && !proactiveLoadedRef.current) {
       proactiveLoadedRef.current = true;
       if (isDefaultProactiveDraft(current.proactive)) {
-        setDrafts((prev) => ({ ...prev, proactive: proactiveDraftFrom(proactiveConfig) }));
+        setDrafts((prev) => ({
+          ...prev,
+          proactive: proactiveDraftFrom(proactiveConfig),
+        }));
         return;
       }
     }
@@ -214,11 +229,11 @@ export function AccountDetailView({
 
   // Entering from a policy summary jumps straight to that section.
   useEffect(() => {
-    if (anchor === 'base') return;
+    if (anchor === "base") return;
     const frame = window.requestAnimationFrame(() => {
       document
         .getElementById(DETAIL_ANCHOR_IDS[anchor])
-        ?.scrollIntoView({ block: 'start' });
+        ?.scrollIntoView({ block: "start" });
     });
     return () => window.cancelAnimationFrame(frame);
     // Only the entry anchor matters; later clicks scroll directly.
@@ -227,25 +242,27 @@ export function AccountDetailView({
   const scrollToAnchor = (next: DetailAnchor) => {
     document
       .getElementById(DETAIL_ANCHOR_IDS[next])
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const focusField = (field: DetailField) => {
-    const node = document.querySelector<HTMLElement>(`[data-detail-field="${field}"]`);
+    const node = document.querySelector<HTMLElement>(
+      `[data-detail-field="${field}"]`,
+    );
     node?.focus();
   };
 
   const updateDraft = (patch: Partial<AccountDetailDrafts>) => {
     setDrafts((prev) => ({ ...prev, ...patch }));
-    setNotice('');
+    setNotice("");
   };
 
   const discardDraft = () => {
     setDrafts(draftsFromAccount(account, proactiveConfig));
     setShowErrors(false);
-    setError('');
-    setNotice('');
-    setRemoveError('');
+    setError("");
+    setNotice("");
+    setRemoveError("");
   };
 
   const handleSave = useCallback(async () => {
@@ -261,8 +278,8 @@ export function AccountDetailView({
     }
 
     setSaving(true);
-    setError('');
-    setNotice('');
+    setError("");
+    setNotice("");
 
     const patch = buildAccountPatch(current, account);
     const proactivePatch = buildProactivePatch(current, proactiveConfig);
@@ -272,30 +289,34 @@ export function AccountDetailView({
     if (Object.keys(patch).length > 0) {
       try {
         await apiRequest(`/api/accounts/${encodeURIComponent(account.id)}`, {
-          method: 'PUT',
+          method: "PUT",
           body: patch,
         });
-        secretsChanged = patch.accountKey !== undefined || patch.llmApiKey !== undefined;
+        secretsChanged =
+          patch.accountKey !== undefined || patch.llmApiKey !== undefined;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        failures.push(t('detailSaveBaseFailed', { message }));
+        failures.push(t("detailSaveBaseFailed", { message }));
       }
     }
 
     if (proactivePatch) {
       try {
-        await apiRequest(`/api/accounts/${encodeURIComponent(account.id)}/proactive`, {
-          method: 'PUT',
-          body: proactivePatch,
-        });
+        await apiRequest(
+          `/api/accounts/${encodeURIComponent(account.id)}/proactive`,
+          {
+            method: "PUT",
+            body: proactivePatch,
+          },
+        );
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        failures.push(t('detailSaveProactiveFailed', { message }));
+        failures.push(t("detailSaveProactiveFailed", { message }));
       }
     }
 
     if (failures.length > 0) {
-      const message = failures.join(' ');
+      const message = failures.join(" ");
       setError(message);
       onSaveError(message);
       setSaving(false);
@@ -308,16 +329,17 @@ export function AccountDetailView({
       llmApiKey: emptySecret(),
     }));
     setShowErrors(false);
-    setNotice(t('accountDetailSaved', { label: account.label }));
+    setNotice(t("accountDetailSaved", { label: account.label }));
     await onChanged();
 
     const restartNeeded =
-      account.runtime.running && (secretsChanged || patch.groupPolicy !== undefined);
+      account.runtime.running &&
+      (secretsChanged || patch.groupPolicy !== undefined);
     if (restartNeeded) {
-      onToast(t('accountDetailSavedRestart'), 'info', {
-        label: t('restartNow'),
+      onToast(t("accountDetailSavedRestart"), "info", {
+        label: t("restartNow"),
         onClick: () => {
-          void runConnectionAction(account.id, true, 'restart')
+          void runConnectionAction(account.id, true, "restart")
             .then(() => onChanged())
             .catch((err: unknown) =>
               onSaveError(err instanceof Error ? err.message : String(err)),
@@ -325,35 +347,30 @@ export function AccountDetailView({
         },
       });
     } else {
-      onToast(t('accountDetailSaved', { label: account.label }));
+      onToast(t("accountDetailSaved", { label: account.label }));
     }
     setSaving(false);
-  }, [
-    account,
-    onChanged,
-    onSaveError,
-    onToast,
-    proactiveConfig,
-    saving,
-    t,
-  ]);
+  }, [account, onChanged, onSaveError, onToast, proactiveConfig, saving, t]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
-      if (!matchesShortcut(event, { key: 's', primary: true }, platform)) return;
+      if (!matchesShortcut(event, { key: "s", primary: true }, platform))
+        return;
       event.preventDefault();
       void handleSave();
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [handleSave, platform]);
 
   const handleRemove = async () => {
     setRemoving(true);
-    setRemoveError('');
+    setRemoveError("");
     try {
-      await apiRequest(`/api/accounts/${encodeURIComponent(account.id)}`, { method: 'DELETE' });
+      await apiRequest(`/api/accounts/${encodeURIComponent(account.id)}`, {
+        method: "DELETE",
+      });
       await onRemoved();
     } catch (err) {
       setRemoveError(err instanceof Error ? err.message : String(err));
@@ -365,37 +382,46 @@ export function AccountDetailView({
   const parsedSenders = parseSenderIds(drafts.policy.ignoreSendersText);
   const whitelistPreview =
     parsedRooms.numbers.length === 0
-      ? t('chatWhitelistAll')
-      : t('chatWhitelistList', {
+      ? t("chatWhitelistAll")
+      : t("chatWhitelistList", {
           count: formatNumber(parsedRooms.numbers.length, locale),
           list: formatGroupNumberList(parsedRooms.numbers, locale),
         });
 
-  const tracked = Object.keys(proactiveData?.proactive?.conversations ?? {}).length;
-  const reminders = Object.values(proactiveData?.proactive?.conversations ?? {}).reduce(
-    (sum, conv) => sum + (conv.reminders ?? []).filter((reminder) => !reminder.firedAt).length,
+  const tracked = Object.keys(
+    proactiveData?.proactive?.conversations ?? {},
+  ).length;
+  const reminders = Object.values(
+    proactiveData?.proactive?.conversations ?? {},
+  ).reduce(
+    (sum, conv) =>
+      sum +
+      (conv.reminders ?? []).filter((reminder) => !reminder.firedAt).length,
     0,
   );
 
   const platformId = account.runtime.platformAccountId;
 
   return (
-    <div className="jk-account-detail" aria-label={t('detailPageLabel', { label: account.label })}>
+    <div
+      className="jk-account-detail"
+      aria-label={t("detailPageLabel", { label: account.label })}
+    >
       <header className="jk-detail-head">
         <div className="jk-detail-head-row">
           <Btn small onClick={onBack}>
-            ← {t('overviewBack')}
+            ← {t("overviewBack")}
           </Btn>
           <div className="jk-spacer" />
           {dirty.any ? (
             <span className="jk-badge warn">
               <span className="jk-dot warn" aria-hidden="true" />
-              {t('settingsUnsaved')}
+              {t("settingsUnsaved")}
             </span>
           ) : null}
         </div>
         <h1>{account.label}</h1>
-        <nav className="jk-detail-anchors" aria-label={t('detailAnchorsLabel')}>
+        <nav className="jk-detail-anchors" aria-label={t("detailAnchorsLabel")}>
           {DETAIL_ANCHORS.map((key) => (
             <button
               key={key}
@@ -412,9 +438,9 @@ export function AccountDetailView({
       {pendingLeave && dirty.any ? (
         <InlineConfirm
           tone="primary"
-          message={t('detailLeaveConfirm')}
-          confirmLabel={t('detailLeaveDiscard')}
-          cancelLabel={t('detailLeaveStay')}
+          message={t("detailLeaveConfirm")}
+          confirmLabel={t("detailLeaveDiscard")}
+          cancelLabel={t("detailLeaveStay")}
           focusCancel
           onConfirm={onDiscardLeave}
           onCancel={onStay}
@@ -423,32 +449,40 @@ export function AccountDetailView({
 
       <section className="jk-detail-section" id={DETAIL_ANCHOR_IDS.base}>
         <header className="jk-detail-section-head">
-          <h2>{t('detailSectionBase')}</h2>
+          <h2>{t("detailSectionBase")}</h2>
           <div className="jk-spacer" />
           <StateBadge state={account.runtime.syncState} />
         </header>
-        <p className="jk-desc">{t('detailSectionBaseDesc')}</p>
+        <p className="jk-desc">{t("detailSectionBaseDesc")}</p>
         <div className="jk-form">
-          <Field label={t('accountName')}>
+          <Field label={t("accountName")}>
             <input
               className="jk-input"
               type="text"
               value={drafts.base.label}
               data-detail-field="label"
-              aria-invalid={Boolean(errorFor('label'))}
-              onChange={(event) => updateDraft({ base: { ...drafts.base, label: event.target.value } })}
+              aria-invalid={Boolean(errorFor("label"))}
+              onChange={(event) =>
+                updateDraft({
+                  base: { ...drafts.base, label: event.target.value },
+                })
+              }
             />
-            {errorFor('label') ? (
-              <span className="jk-field-error">{t(errorFor('label')!.messageKey)}</span>
+            {errorFor("label") ? (
+              <span className="jk-field-error">
+                {t(errorFor("label")!.messageKey)}
+              </span>
             ) : null}
           </Field>
 
-          <Field label={t('accountPreset')} hint={t('detailPresetHint')}>
+          <Field label={t("accountPreset")} hint={t("detailPresetHint")}>
             <select
               className="jk-select"
               value={drafts.base.presetId}
               onChange={(event) =>
-                updateDraft({ base: { ...drafts.base, presetId: event.target.value } })
+                updateDraft({
+                  base: { ...drafts.base, presetId: event.target.value },
+                })
               }
             >
               {presets.map((preset) => (
@@ -458,59 +492,67 @@ export function AccountDetailView({
               ))}
               {!presets.some((preset) => preset.id === drafts.base.presetId) &&
               drafts.base.presetId ? (
-                <option value={drafts.base.presetId}>{drafts.base.presetId}</option>
+                <option value={drafts.base.presetId}>
+                  {drafts.base.presetId}
+                </option>
               ) : null}
             </select>
           </Field>
 
-          <Field label={t('accountApiBase')}>
+          <Field label={t("accountApiBase")}>
             <div className="jk-input-row">
               <input
                 className="jk-input"
                 type="text"
                 value={drafts.base.apiBase}
                 data-detail-field="apiBase"
-                aria-invalid={Boolean(errorFor('apiBase'))}
+                aria-invalid={Boolean(errorFor("apiBase"))}
                 onChange={(event) =>
-                  updateDraft({ base: { ...drafts.base, apiBase: event.target.value } })
+                  updateDraft({
+                    base: { ...drafts.base, apiBase: event.target.value },
+                  })
                 }
               />
               <CopyBtn
                 text={drafts.base.apiBase}
-                label={t('copy')}
-                copiedLabel={t('copied')}
-                title={t('detailCopyApiBase')}
+                label={t("copy")}
+                copiedLabel={t("copied")}
+                title={t("detailCopyApiBase")}
               />
             </div>
-            {errorFor('apiBase') ? (
-              <span className="jk-field-error">{t(errorFor('apiBase')!.messageKey)}</span>
+            {errorFor("apiBase") ? (
+              <span className="jk-field-error">
+                {t(errorFor("apiBase")!.messageKey)}
+              </span>
             ) : null}
           </Field>
 
-          <Field label={t('platformId')}>
+          <Field label={t("platformId")}>
             <div className="jk-input-row">
               <code className="jk-mono jk-readonly-value">
-                {platformId || t('detailPlatformMissing')}
+                {platformId || t("detailPlatformMissing")}
               </code>
               {platformId ? (
                 <CopyBtn
                   text={platformId}
-                  label={t('copy')}
-                  copiedLabel={t('copied')}
-                  title={t('detailCopyPlatformId')}
+                  label={t("copy")}
+                  copiedLabel={t("copied")}
+                  title={t("detailCopyPlatformId")}
                 />
               ) : null}
             </div>
           </Field>
 
-          <Field label={t('detailPresetId')}>
+          <Field label={t("detailPresetId")}>
             <div className="jk-input-row">
-              <code className="jk-mono jk-readonly-value">{account.presetId}</code>
+              <code className="jk-mono jk-readonly-value">
+                {account.presetId}
+              </code>
               <CopyBtn
                 text={account.presetId}
-                label={t('copy')}
-                copiedLabel={t('copied')}
-                title={t('detailCopyPresetId')}
+                label={t("copy")}
+                copiedLabel={t("copied")}
+                title={t("detailCopyPresetId")}
               />
             </div>
           </Field>
@@ -528,105 +570,135 @@ export function AccountDetailView({
 
       <section className="jk-detail-section" id={DETAIL_ANCHOR_IDS.policy}>
         <header className="jk-detail-section-head">
-          <h2>{t('detailSectionPolicy')}</h2>
+          <h2>{t("detailSectionPolicy")}</h2>
         </header>
 
         <div className="jk-detail-block">
-          <h3>{t('chatTitle')}</h3>
-          <p className="jk-desc">{t('chatDesc')}</p>
+          <h3>{t("chatTitle")}</h3>
+          <p className="jk-desc">{t("chatDesc")}</p>
           <div className="jk-form">
-            <Field label={t('chatRequireMention')} hint={t('chatRequireMentionHint')} wide>
+            <Field
+              label={t("chatRequireMention")}
+              hint={t("chatRequireMentionHint")}
+              wide
+            >
               <div className="jk-switch-row">
                 <Switch
                   on={drafts.policy.requireMention}
-                  label={t('chatRequireMention')}
+                  label={t("chatRequireMention")}
                   onChange={(requireMention) =>
-                    updateDraft({ policy: { ...drafts.policy, requireMention } })
+                    updateDraft({
+                      policy: { ...drafts.policy, requireMention },
+                    })
                   }
                 />
                 <span className="jk-note">
-                  {drafts.policy.requireMention ? t('on') : t('off')}
+                  {drafts.policy.requireMention ? t("on") : t("off")}
                 </span>
               </div>
             </Field>
 
-            <Field label={t('groupWhitelist')} hint={t('groupWhitelistHint')} wide>
+            <Field
+              label={t("groupWhitelist")}
+              hint={t("groupWhitelistHint")}
+              wide
+            >
               <input
                 className="jk-input"
                 type="text"
                 value={drafts.policy.whitelistText}
                 placeholder="G1, G3"
                 data-detail-field="whitelist"
-                aria-invalid={Boolean(errorFor('whitelist'))}
+                aria-invalid={Boolean(errorFor("whitelist"))}
                 onChange={(event) =>
-                  updateDraft({ policy: { ...drafts.policy, whitelistText: event.target.value } })
+                  updateDraft({
+                    policy: {
+                      ...drafts.policy,
+                      whitelistText: event.target.value,
+                    },
+                  })
                 }
               />
               {parsedRooms.invalid.length > 0 ? (
                 <span className="jk-field-error">
-                  {t('detailInvalidGroups', {
+                  {t("detailInvalidGroups", {
                     count: parsedRooms.invalid.length,
-                    list: parsedRooms.invalid.join(', '),
+                    list: parsedRooms.invalid.join(", "),
                   })}
                 </span>
               ) : null}
             </Field>
 
-            <Field label={t('chatIgnoreSenders')} hint={t('chatIgnoreSendersHint')} wide>
+            <Field
+              label={t("chatIgnoreSenders")}
+              hint={t("chatIgnoreSendersHint")}
+              wide
+            >
               <input
                 className="jk-input"
                 type="text"
                 value={drafts.policy.ignoreSendersText}
                 placeholder="100000010, 100000011"
                 data-detail-field="ignoreSenders"
-                aria-invalid={Boolean(errorFor('ignoreSenders'))}
+                aria-invalid={Boolean(errorFor("ignoreSenders"))}
                 onChange={(event) =>
                   updateDraft({
-                    policy: { ...drafts.policy, ignoreSendersText: event.target.value },
+                    policy: {
+                      ...drafts.policy,
+                      ignoreSendersText: event.target.value,
+                    },
                   })
                 }
               />
               {parsedSenders.invalid.length > 0 ? (
                 <span className="jk-field-error">
-                  {t('detailInvalidSenders', {
+                  {t("detailInvalidSenders", {
                     count: parsedSenders.invalid.length,
-                    list: parsedSenders.invalid.join(', '),
+                    list: parsedSenders.invalid.join(", "),
                   })}
                 </span>
               ) : null}
             </Field>
 
-            <Field label={t('chatMaxReplies')}>
+            <Field label={t("chatMaxReplies")}>
               <input
                 className="jk-input"
                 type="number"
                 min={1}
                 value={drafts.policy.maxReplies}
                 data-detail-field="numbers"
-                aria-invalid={Boolean(errorFor('numbers'))}
+                aria-invalid={Boolean(errorFor("numbers"))}
                 onChange={(event) =>
                   updateDraft({
-                    policy: { ...drafts.policy, maxReplies: Number(event.target.value) },
+                    policy: {
+                      ...drafts.policy,
+                      maxReplies: Number(event.target.value),
+                    },
                   })
                 }
               />
             </Field>
 
-            <Field label={t('chatCooldownMin')}>
+            <Field label={t("chatCooldownMin")}>
               <input
                 className="jk-input"
                 type="number"
                 min={1}
                 value={drafts.policy.cooldownMin}
-                aria-invalid={Boolean(errorFor('numbers'))}
+                aria-invalid={Boolean(errorFor("numbers"))}
                 onChange={(event) =>
                   updateDraft({
-                    policy: { ...drafts.policy, cooldownMin: Number(event.target.value) },
+                    policy: {
+                      ...drafts.policy,
+                      cooldownMin: Number(event.target.value),
+                    },
                   })
                 }
               />
-              {errorFor('numbers') ? (
-                <span className="jk-field-error">{t(errorFor('numbers')!.messageKey)}</span>
+              {errorFor("numbers") ? (
+                <span className="jk-field-error">
+                  {t(errorFor("numbers")!.messageKey)}
+                </span>
               ) : null}
             </Field>
           </div>
@@ -638,42 +710,49 @@ export function AccountDetailView({
         </div>
 
         <div className="jk-detail-block">
-          <h3>{t('proactiveTitle')}</h3>
-          <p className="jk-desc">{t('proactiveDesc')}</p>
+          <h3>{t("proactiveTitle")}</h3>
+          <p className="jk-desc">{t("proactiveDesc")}</p>
           <div className="jk-form">
-            <Field label={t('proactiveEnabled')} wide>
+            <Field label={t("proactiveEnabled")} wide>
               <div className="jk-switch-row">
                 <Switch
                   on={drafts.proactive.enabled}
-                  label={t('proactiveEnabled')}
+                  label={t("proactiveEnabled")}
                   onChange={(enabled) =>
                     updateDraft({ proactive: { ...drafts.proactive, enabled } })
                   }
                 />
-                <span className="jk-note">{drafts.proactive.enabled ? t('on') : t('off')}</span>
+                <span className="jk-note">
+                  {drafts.proactive.enabled ? t("on") : t("off")}
+                </span>
               </div>
             </Field>
 
-            <Field label={t('quiet')} hint={t('quietHint')}>
+            <Field label={t("quiet")} hint={t("quietHint")}>
               <input
                 className="jk-input"
                 type="text"
                 value={drafts.proactive.quietHours}
                 placeholder="23:00-08:00"
                 data-detail-field="quietHours"
-                aria-invalid={Boolean(errorFor('quietHours'))}
+                aria-invalid={Boolean(errorFor("quietHours"))}
                 onChange={(event) =>
                   updateDraft({
-                    proactive: { ...drafts.proactive, quietHours: event.target.value },
+                    proactive: {
+                      ...drafts.proactive,
+                      quietHours: event.target.value,
+                    },
                   })
                 }
               />
-              {errorFor('quietHours') ? (
-                <span className="jk-field-error">{t(errorFor('quietHours')!.messageKey)}</span>
+              {errorFor("quietHours") ? (
+                <span className="jk-field-error">
+                  {t(errorFor("quietHours")!.messageKey)}
+                </span>
               ) : null}
             </Field>
 
-            <Field label={t('idle')}>
+            <Field label={t("idle")}>
               <input
                 className="jk-input"
                 type="number"
@@ -681,13 +760,16 @@ export function AccountDetailView({
                 value={drafts.proactive.idleMinutes}
                 onChange={(event) =>
                   updateDraft({
-                    proactive: { ...drafts.proactive, idleMinutes: Number(event.target.value) },
+                    proactive: {
+                      ...drafts.proactive,
+                      idleMinutes: Number(event.target.value),
+                    },
                   })
                 }
               />
             </Field>
 
-            <Field label={t('perHourConv')}>
+            <Field label={t("perHourConv")}>
               <input
                 className="jk-input"
                 type="number"
@@ -704,7 +786,7 @@ export function AccountDetailView({
               />
             </Field>
 
-            <Field label={t('perDayConv')}>
+            <Field label={t("perDayConv")}>
               <input
                 className="jk-input"
                 type="number"
@@ -721,7 +803,7 @@ export function AccountDetailView({
               />
             </Field>
 
-            <Field label={t('perHourAcc')}>
+            <Field label={t("perHourAcc")}>
               <input
                 className="jk-input"
                 type="number"
@@ -738,48 +820,52 @@ export function AccountDetailView({
               />
             </Field>
 
-            <Field label={t('allowGroupSilence')}>
+            <Field label={t("allowGroupSilence")}>
               <div className="jk-switch-row">
                 <Switch
                   on={drafts.proactive.allowGroupSilence}
-                  label={t('allowGroupSilence')}
+                  label={t("allowGroupSilence")}
                   onChange={(allowGroupSilence) =>
-                    updateDraft({ proactive: { ...drafts.proactive, allowGroupSilence } })
+                    updateDraft({
+                      proactive: { ...drafts.proactive, allowGroupSilence },
+                    })
                   }
                 />
                 <span className="jk-note">
-                  {drafts.proactive.allowGroupSilence ? t('on') : t('off')}
+                  {drafts.proactive.allowGroupSilence ? t("on") : t("off")}
                 </span>
               </div>
             </Field>
 
-            <Field label={t('allowGroupProactive')}>
+            <Field label={t("allowGroupProactive")}>
               <div className="jk-switch-row">
                 <Switch
                   on={drafts.proactive.allowGroupProactive}
-                  label={t('allowGroupProactive')}
+                  label={t("allowGroupProactive")}
                   onChange={(allowGroupProactive) =>
-                    updateDraft({ proactive: { ...drafts.proactive, allowGroupProactive } })
+                    updateDraft({
+                      proactive: { ...drafts.proactive, allowGroupProactive },
+                    })
                   }
                 />
                 <span className="jk-note">
-                  {drafts.proactive.allowGroupProactive ? t('on') : t('off')}
+                  {drafts.proactive.allowGroupProactive ? t("on") : t("off")}
                 </span>
               </div>
             </Field>
           </div>
 
           <div className="jk-callout">
-            <div style={{ display: 'grid', gap: 2 }}>
+            <div style={{ display: "grid", gap: 2 }}>
               <span>
-                {t('proactiveSummary', {
+                {t("proactiveSummary", {
                   idle: drafts.proactive.idleMinutes,
                   max: drafts.proactive.maxPerHourPerConv,
-                  quiet: drafts.proactive.quietHours || '—',
+                  quiet: drafts.proactive.quietHours || "—",
                 })}
               </span>
               <span className="jk-note">
-                {t('proactiveTracked', { count: tracked, reminders })}
+                {t("proactiveTracked", { count: tracked, reminders })}
               </span>
             </div>
           </div>
@@ -788,14 +874,14 @@ export function AccountDetailView({
 
       <section className="jk-detail-section" id={DETAIL_ANCHOR_IDS.credentials}>
         <header className="jk-detail-section-head">
-          <h2>{t('detailSectionCredentials')}</h2>
+          <h2>{t("detailSectionCredentials")}</h2>
         </header>
-        <p className="jk-desc">{t('detailCredentialsDesc')}</p>
+        <p className="jk-desc">{t("detailCredentialsDesc")}</p>
 
         <SecretRow
           t={t}
-          name={t('accountKey')}
-          hint={t('accountKeyHint')}
+          name={t("accountKey")}
+          hint={t("accountKeyHint")}
           hasKey={account.hasAccountKey}
           secret={drafts.accountKey}
           onChange={(accountKey) => {
@@ -804,8 +890,8 @@ export function AccountDetailView({
         />
         <SecretRow
           t={t}
-          name={t('llmApiKey')}
-          hint={t('llmApiKeyHint')}
+          name={t("llmApiKey")}
+          hint={t("llmApiKeyHint")}
           hasKey={account.hasLlmApiKey}
           secret={drafts.llmApiKey}
           onChange={(llmApiKey) => {
@@ -814,25 +900,25 @@ export function AccountDetailView({
         />
 
         <div className="jk-danger-zone">
-          <h3>{t('dangerZoneTitle')}</h3>
-          <p className="jk-note">{t('dangerZoneDesc')}</p>
+          <h3>{t("dangerZoneTitle")}</h3>
+          <p className="jk-note">{t("dangerZoneDesc")}</p>
           {removeConfirm ? (
             <InlineConfirm
-              message={t('dangerRemoveConfirm', { label: account.label })}
-              confirmLabel={removing ? t('busy') : t('dangerConfirmRemove')}
-              cancelLabel={t('cancel')}
+              message={t("dangerRemoveConfirm", { label: account.label })}
+              confirmLabel={removing ? t("busy") : t("dangerConfirmRemove")}
+              cancelLabel={t("cancel")}
               busy={removing}
               focusCancel
               onConfirm={() => void handleRemove()}
               onCancel={() => {
                 setRemoveConfirm(false);
-                setRemoveError('');
+                setRemoveError("");
               }}
             />
           ) : (
             <div className="jk-actions">
               <Btn kind="danger" small onClick={() => setRemoveConfirm(true)}>
-                {t('dangerRemove')}
+                {t("dangerRemove")}
               </Btn>
             </div>
           )}
@@ -841,19 +927,27 @@ export function AccountDetailView({
       </section>
 
       {dirty.any || saving ? (
-        <div className="jk-sticky-bar" role="region" aria-label={t('settingsUnsaved')}>
+        <div
+          className="jk-sticky-bar"
+          role="region"
+          aria-label={t("settingsUnsaved")}
+        >
           <div className="jk-sticky-status">
             <span className="jk-dot warn" aria-hidden="true" />
-            <span>{t('settingsUnsaved')}</span>
+            <span>{t("settingsUnsaved")}</span>
             {notice ? <span className="jk-notice">{notice}</span> : null}
           </div>
           <div className="jk-sticky-actions">
             <Btn disabled={saving} onClick={discardDraft}>
-              {t('settingsDiscard')}
+              {t("settingsDiscard")}
             </Btn>
-            <Btn kind="primary" disabled={saving} onClick={() => void handleSave()}>
-              {saving ? <Spinner size={12} label={t('busy')} /> : null}
-              {saving ? t('busy') : t('save')}
+            <Btn
+              kind="primary"
+              disabled={saving}
+              onClick={() => void handleSave()}
+            >
+              {saving ? <Spinner size={12} label={t("busy")} /> : null}
+              {saving ? t("busy") : t("save")}
             </Btn>
           </div>
         </div>

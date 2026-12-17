@@ -68,8 +68,10 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
             """;
 
     @Select(STATE_SQL + " and c.type = #{type} and c.id = #{conversationId}")
-    ConversationStateRow state(@Param("accountId") long accountId,
-            @Param("type") String type, @Param("conversationId") long conversationId);
+    ConversationStateRow state(
+            @Param("accountId") long accountId,
+            @Param("type") String type,
+            @Param("conversationId") long conversationId);
 
     @Select(STATE_SQL + " order by c.id")
     List<ConversationStateRow> states(@Param("accountId") long accountId);
@@ -86,8 +88,11 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
                               and status = 'accepted'
                               and deleted_at is null) as friends
             """)
-    DmSendAuthzRow dmSendAuthz(@Param("senderId") long senderId, @Param("peerId") long peerId,
-            @Param("lowerId") long lowerId, @Param("higherId") long higherId);
+    DmSendAuthzRow dmSendAuthz(
+            @Param("senderId") long senderId,
+            @Param("peerId") long peerId,
+            @Param("lowerId") long lowerId,
+            @Param("higherId") long higherId);
 
     @Select("""
             select (select status from account_info where account_id = #{senderId}) as sender_status,
@@ -129,7 +134,9 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
             values (#{accountId}, #{conversationId}, 0, #{visibilityStartSeq})
             on conflict (account_id, conversation_id) do nothing
             """)
-    int ensureState(@Param("accountId") long accountId, @Param("conversationId") long conversationId,
+    int ensureState(
+            @Param("accountId") long accountId,
+            @Param("conversationId") long conversationId,
             @Param("visibilityStartSeq") long visibilityStartSeq);
 
     @Insert("""
@@ -143,7 +150,8 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
             on conflict (account_id, conversation_id) do nothing
             </script>
             """)
-    int ensureStates(@Param("accountIds") List<Long> accountIds,
+    int ensureStates(
+            @Param("accountIds") List<Long> accountIds,
             @Param("conversationId") long conversationId,
             @Param("visibilityStartSeq") long visibilityStartSeq);
 
@@ -168,6 +176,6 @@ public interface ConversationMapper extends BaseMapper<Conversation> {
                </foreach>
             </script>
             """)
-    List<AccountConversationState> visibilityStarts(@Param("conversationId") long conversationId,
-            @Param("accountIds") List<Long> accountIds);
+    List<AccountConversationState> visibilityStarts(
+            @Param("conversationId") long conversationId, @Param("accountIds") List<Long> accountIds);
 }

@@ -30,8 +30,15 @@ public final class DispatchGrpcEndpoint extends DispatchGrpc.DispatchImplBase {
     private final int maxBatchBytes;
     private final int maxBatchTargets;
 
-    public DispatchGrpcEndpoint(NodeState nodeState, LocalPushService localPush, ConnectionRegistry registry,
-            int maxTargets, int maxPushBytes, int maxBatchRequests, int maxBatchBytes, int maxBatchTargets) {
+    public DispatchGrpcEndpoint(
+            NodeState nodeState,
+            LocalPushService localPush,
+            ConnectionRegistry registry,
+            int maxTargets,
+            int maxPushBytes,
+            int maxBatchRequests,
+            int maxBatchBytes,
+            int maxBatchTargets) {
         this.nodeState = nodeState;
         this.localPush = localPush;
         this.registry = registry;
@@ -45,7 +52,8 @@ public final class DispatchGrpcEndpoint extends DispatchGrpc.DispatchImplBase {
     @Override
     public void push(PushRequest request, StreamObserver<PushResponse> responseObserver) {
         if (nodeState.draining()) {
-            responseObserver.onError(Status.UNAVAILABLE.withDescription("node is draining").asRuntimeException());
+            responseObserver.onError(
+                    Status.UNAVAILABLE.withDescription("node is draining").asRuntimeException());
             return;
         }
         LocalPushCommand command;
@@ -63,13 +71,14 @@ public final class DispatchGrpcEndpoint extends DispatchGrpc.DispatchImplBase {
     @Override
     public void pushBatch(PushBatchRequest request, StreamObserver<PushBatchResponse> responseObserver) {
         if (nodeState.draining()) {
-            responseObserver.onError(Status.UNAVAILABLE.withDescription("node is draining").asRuntimeException());
+            responseObserver.onError(
+                    Status.UNAVAILABLE.withDescription("node is draining").asRuntimeException());
             return;
         }
         List<LocalPushCommand> commands;
         try {
-            commands = GrpcDispatchMapper.toCommands(request, maxBatchRequests, maxBatchBytes,
-                    maxBatchTargets, maxTargets, maxPushBytes);
+            commands = GrpcDispatchMapper.toCommands(
+                    request, maxBatchRequests, maxBatchBytes, maxBatchTargets, maxTargets, maxPushBytes);
         } catch (RuntimeException e) {
             responseObserver.onError(e);
             return;
@@ -83,17 +92,17 @@ public final class DispatchGrpcEndpoint extends DispatchGrpc.DispatchImplBase {
     }
 
     @Override
-    public void getConnectionState(ConnectionStateRequest request,
-            StreamObserver<ConnectionStateResponse> responseObserver) {
+    public void getConnectionState(
+            ConnectionStateRequest request, StreamObserver<ConnectionStateResponse> responseObserver) {
         Optional<ConnectionSnapshot> snapshot;
         try {
-            snapshot = registry.snapshot(UUID.fromString(request.getConnectionId()),
-                    request.getExpectedAccountId());
+            snapshot = registry.snapshot(UUID.fromString(request.getConnectionId()), request.getExpectedAccountId());
         } catch (IllegalArgumentException e) {
             snapshot = Optional.empty();
         }
         if (snapshot.isEmpty()) {
-            responseObserver.onError(Status.NOT_FOUND.withDescription("connection not found").asRuntimeException());
+            responseObserver.onError(
+                    Status.NOT_FOUND.withDescription("connection not found").asRuntimeException());
             return;
         }
         ConnectionSnapshot state = snapshot.get();

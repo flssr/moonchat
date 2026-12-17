@@ -23,7 +23,9 @@ AppState _state(MockClient client) {
     type: 'human',
     displayName: '阿月',
   );
-  return AppState(api: ApiClient(baseUrl: 'http://mock.local', client: client))
+  return AppState(
+      api: ApiClient(baseUrl: 'http://mock.local', client: client),
+    )
     ..loginToken = 'login-jwt'
     ..identityToken = 'login-jwt'
     ..phase = AuthPhase.ready
@@ -35,40 +37,39 @@ AppState _state(MockClient client) {
     ..activeConversationKey = 'room:7';
 }
 
-MockClient _room({required int memberCount}) => MockClient((
-  http.Request req,
-) async {
-  switch (req.url.path) {
-    case '/api/rooms/7':
-      return _json(<String, Object?>{
-        'room_id': 7,
-        'name': '满员群',
-        'description': null,
-        'owner_account_id': 2,
-        'member_count': memberCount,
-        'member_limit': 200,
-        'created_at': '2026-12-09T00:00:00Z',
-      });
-    case '/api/rooms/7/members':
-      return _json(<String, Object?>{
-        'items': <Object?>[
-          <String, Object?>{
-            'account_id': 2,
-            'display_name': '群主',
-            'is_friend': false,
-            'joined_at': '2026-12-09T00:00:00Z',
-          },
-        ],
-        'page': 1,
-        'size': 50,
-        'total': memberCount,
-      });
-    case '/api/rooms/7/member-count':
-      return _json(<String, Object?>{'member_count': memberCount});
-    default:
-      return http.Response('{}', 404);
-  }
-});
+MockClient _room({required int memberCount}) =>
+    MockClient((http.Request req) async {
+      switch (req.url.path) {
+        case '/api/rooms/7':
+          return _json(<String, Object?>{
+            'room_id': 7,
+            'name': '满员群',
+            'description': null,
+            'owner_account_id': 2,
+            'member_count': memberCount,
+            'member_limit': 200,
+            'created_at': '2026-12-09T00:00:00Z',
+          });
+        case '/api/rooms/7/members':
+          return _json(<String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{
+                'account_id': 2,
+                'display_name': '群主',
+                'is_friend': false,
+                'joined_at': '2026-12-09T00:00:00Z',
+              },
+            ],
+            'page': 1,
+            'size': 50,
+            'total': memberCount,
+          });
+        case '/api/rooms/7/member-count':
+          return _json(<String, Object?>{'member_count': memberCount});
+        default:
+          return http.Response('{}', 404);
+      }
+    });
 
 Future<void> _pump(WidgetTester tester, AppState state) async {
   await tester.pumpWidget(

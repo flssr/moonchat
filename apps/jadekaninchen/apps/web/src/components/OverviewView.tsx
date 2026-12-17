@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import type { DetailAnchor } from '../lib/account-detail-model.js';
-import { formatNumber, type LocaleCode } from '../locale/index.js';
+import { useState } from "react";
+import type { DetailAnchor } from "../lib/account-detail-model.js";
+import { formatNumber, type LocaleCode } from "../locale/index.js";
 import type {
   AccountItem,
   ConversationItem,
@@ -9,10 +9,13 @@ import type {
   PersonasResponse,
   PresetItem,
   ProactiveResponse,
-} from '../types.js';
-import { ActivationChecklist } from './ActivationChecklist.js';
-import { runConnectionAction, type ConnectionAction } from './ConnectionDrawer.js';
-import { MoodPopover } from './MoodPopover.js';
+} from "../types.js";
+import { ActivationChecklist } from "./ActivationChecklist.js";
+import {
+  runConnectionAction,
+  type ConnectionAction,
+} from "./ConnectionDrawer.js";
+import { MoodPopover } from "./MoodPopover.js";
 import {
   Btn,
   Card,
@@ -23,10 +26,12 @@ import {
   StateBadge,
   StateMachineBar,
   type Translator,
-} from './ui.js';
+} from "./ui.js";
 
 function activityMs(item: ConversationItem): number {
-  const parsed = item.lastActivityAt ? Date.parse(item.lastActivityAt) : Number.NaN;
+  const parsed = item.lastActivityAt
+    ? Date.parse(item.lastActivityAt)
+    : Number.NaN;
   if (!Number.isNaN(parsed)) return parsed;
   const seq = Number(item.latestSeq);
   return Number.isNaN(seq) ? 0 : seq;
@@ -79,21 +84,23 @@ export function OverviewView({
   onRefresh: () => void;
   onActionError: (message: string) => void;
 }) {
-  const [busy, setBusy] = useState<ConnectionAction | ''>('');
-  const [error, setError] = useState('');
+  const [busy, setBusy] = useState<ConnectionAction | "">("");
+  const [error, setError] = useState("");
 
   const runtime = account.runtime;
   const stats = runtime.stats;
   const preset = presets.find((item) => item.id === account.presetId) ?? null;
   const workMode =
-    preset?.type === 'direct-llm' ? t('overviewModeLlm') : t('overviewModeAcp');
-  const personaId = account.persona || 'default';
-  const activePersona = personasData?.personas.find((item) => item.id === personaId);
+    preset?.type === "direct-llm" ? t("overviewModeLlm") : t("overviewModeAcp");
+  const personaId = account.persona || "default";
+  const activePersona = personasData?.personas.find(
+    (item) => item.id === personaId,
+  );
   const persona = activePersona?.name || personaId;
 
   const run = async (action: ConnectionAction) => {
     setBusy(action);
-    setError('');
+    setError("");
     try {
       await runConnectionAction(account.id, runtime.running, action);
       await onChanged();
@@ -102,7 +109,7 @@ export function OverviewView({
       setError(message);
       onActionError(message);
     } finally {
-      setBusy('');
+      setBusy("");
     }
   };
 
@@ -113,13 +120,21 @@ export function OverviewView({
   const cooldownMin = Math.round((policy?.cooldownMs ?? 300_000) / 60_000);
 
   const proactive = proactiveData?.config ?? null;
-  const tracked = Object.keys(proactiveData?.proactive?.conversations ?? {}).length;
-  const reminders = Object.values(proactiveData?.proactive?.conversations ?? {}).reduce(
-    (sum, conv) => sum + (conv.reminders ?? []).filter((reminder) => !reminder.firedAt).length,
+  const tracked = Object.keys(
+    proactiveData?.proactive?.conversations ?? {},
+  ).length;
+  const reminders = Object.values(
+    proactiveData?.proactive?.conversations ?? {},
+  ).reduce(
+    (sum, conv) =>
+      sum +
+      (conv.reminders ?? []).filter((reminder) => !reminder.firedAt).length,
     0,
   );
 
-  const recent = [...conversations].sort((a, b) => activityMs(b) - activityMs(a)).slice(0, 5);
+  const recent = [...conversations]
+    .sort((a, b) => activityMs(b) - activityMs(a))
+    .slice(0, 5);
 
   return (
     <div className="jk-overview">
@@ -128,10 +143,16 @@ export function OverviewView({
           <h1>{account.label}</h1>
           <div className="jk-config-chips">
             <span className="jk-badge" title={account.presetId}>
-              {t('overviewChipPreset', { name: preset?.name ?? account.presetId })}
+              {t("overviewChipPreset", {
+                name: preset?.name ?? account.presetId,
+              })}
             </span>
-            <span className="jk-badge">{t('overviewChipMode', { name: workMode })}</span>
-            <span className="jk-badge">{t('overviewChipPersona', { name: persona })}</span>
+            <span className="jk-badge">
+              {t("overviewChipMode", { name: workMode })}
+            </span>
+            <span className="jk-badge">
+              {t("overviewChipPersona", { name: persona })}
+            </span>
           </div>
         </div>
         <div className="jk-spacer" />
@@ -143,7 +164,7 @@ export function OverviewView({
           onSaveMood={onSaveMood}
         />
         <Btn small kind="primary" onClick={() => onOpenDetail()}>
-          {t('overviewManage')}
+          {t("overviewManage")}
         </Btn>
       </header>
 
@@ -163,11 +184,11 @@ export function OverviewView({
       <div className="jk-stats">
         <div className="jk-stat">
           <b className="jk-num">{formatNumber(conversations.length, locale)}</b>
-          <span>{t('statsConversations')}</span>
+          <span>{t("statsConversations")}</span>
         </div>
         <div className="jk-stat">
           <b className="jk-num">{formatNumber(totalUnread, locale)}</b>
-          <span>{t('statsUnread')}</span>
+          <span>{t("statsUnread")}</span>
         </div>
         <div className="jk-stat">
           <b className="jk-num">
@@ -175,7 +196,7 @@ export function OverviewView({
               ? `${formatNumber(stats.inboundReceived, locale)} / ${formatNumber(stats.outboundSent, locale)}`
               : `${formatNumber(0, locale)} / ${formatNumber(0, locale)}`}
           </b>
-          <span>{t('statsMessages')}</span>
+          <span>{t("statsMessages")}</span>
         </div>
         <div className="jk-stat">
           <b className="jk-num">
@@ -183,48 +204,50 @@ export function OverviewView({
               ? `${formatNumber(cost.calls, locale)} / ${formatNumber(cost.dailyCallCap, locale)}`
               : formatNumber(0, locale)}
           </b>
-          <span>{t('statsCost')}</span>
+          <span>{t("statsCost")}</span>
         </div>
       </div>
 
       <Card
-        title={t('overviewConnectionTitle')}
+        title={t("overviewConnectionTitle")}
         right={<StateBadge state={runtime.syncState} />}
         className="jk-connection-summary"
       >
         <StateMachineBar state={runtime.syncState} t={t} />
         <div className="jk-kv">
-          <span>{t('apiAddress')}</span>
+          <span>{t("apiAddress")}</span>
           <code className="jk-mono">{account.apiBase}</code>
         </div>
         <div className="jk-actions">
           <Btn
             kind="primary"
             small
-            disabled={busy !== '' || batchRunning || runtime.running}
-            onClick={() => void run('start')}
+            disabled={busy !== "" || batchRunning || runtime.running}
+            onClick={() => void run("start")}
           >
-            {busy === 'start' ? <Spinner size={11} label={t('busy')} /> : null}
-            {t('start')}
+            {busy === "start" ? <Spinner size={11} label={t("busy")} /> : null}
+            {t("start")}
           </Btn>
           <Btn
             small
-            disabled={busy !== '' || batchRunning || !runtime.running}
-            onClick={() => void run('stop')}
+            disabled={busy !== "" || batchRunning || !runtime.running}
+            onClick={() => void run("stop")}
           >
-            {busy === 'stop' ? <Spinner size={11} label={t('busy')} /> : null}
-            {t('stop')}
+            {busy === "stop" ? <Spinner size={11} label={t("busy")} /> : null}
+            {t("stop")}
           </Btn>
           <Btn
             small
-            disabled={busy !== '' || batchRunning || !runtime.running}
-            onClick={() => void run('restart')}
+            disabled={busy !== "" || batchRunning || !runtime.running}
+            onClick={() => void run("restart")}
           >
-            {busy === 'restart' ? <Spinner size={11} label={t('busy')} /> : null}
-            {t('restart')}
+            {busy === "restart" ? (
+              <Spinner size={11} label={t("busy")} />
+            ) : null}
+            {t("restart")}
           </Btn>
           <Btn small onClick={onOpenConnectionDrawer}>
-            {t('connectionDetails')}
+            {t("connectionDetails")}
           </Btn>
         </div>
         {error ? <p className="jk-error">{error}</p> : null}
@@ -233,22 +256,26 @@ export function OverviewView({
       <div className="jk-overview-grid">
         <section className="jk-card jk-summary-card">
           <div className="jk-card-head">
-            <h2>{t('chatTitle')}</h2>
+            <h2>{t("chatTitle")}</h2>
             <div className="jk-spacer" />
-            <Btn small onClick={() => onOpenDetail('policy')}>
-              {t('overviewConfigure')}
+            <Btn small onClick={() => onOpenDetail("policy")}>
+              {t("overviewConfigure")}
             </Btn>
           </div>
           <p className="jk-summary-line">
-            {requireMention ? t('overviewPolicyMentionOn') : t('overviewPolicyMentionOff')}
+            {requireMention
+              ? t("overviewPolicyMentionOn")
+              : t("overviewPolicyMentionOff")}
           </p>
           <p className="jk-summary-line">
             {whitelist.length > 0
-              ? t('overviewPolicyRooms', { count: formatNumber(whitelist.length, locale) })
-              : t('overviewPolicyAllRooms')}
+              ? t("overviewPolicyRooms", {
+                  count: formatNumber(whitelist.length, locale),
+                })
+              : t("overviewPolicyAllRooms")}
           </p>
           <p className="jk-summary-line jk-num">
-            {t('overviewPolicyBreaker', {
+            {t("overviewPolicyBreaker", {
               max: formatNumber(maxReplies, locale),
               minutes: formatNumber(cooldownMin, locale),
             })}
@@ -257,25 +284,25 @@ export function OverviewView({
 
         <section className="jk-card jk-summary-card">
           <div className="jk-card-head">
-            <h2>{t('proactiveTitle')}</h2>
+            <h2>{t("proactiveTitle")}</h2>
             <div className="jk-spacer" />
-            <Btn small onClick={() => onOpenDetail('policy')}>
-              {t('overviewConfigure')}
+            <Btn small onClick={() => onOpenDetail("policy")}>
+              {t("overviewConfigure")}
             </Btn>
           </div>
           <p className="jk-summary-line">
             {proactive?.enabled === false
-              ? t('overviewProactiveOff')
-              : t('overviewProactiveOn', {
+              ? t("overviewProactiveOff")
+              : t("overviewProactiveOn", {
                   idle:
                     proactive?.idleMinutes !== undefined
                       ? formatNumber(proactive.idleMinutes, locale)
-                      : '—',
-                  quiet: proactive?.quietHours || '—',
+                      : "—",
+                  quiet: proactive?.quietHours || "—",
                 })}
           </p>
           <p className="jk-summary-line jk-num">
-            {t('overviewProactiveTracked', {
+            {t("overviewProactiveTracked", {
               count: formatNumber(tracked, locale),
               reminders: formatNumber(reminders, locale),
             })}
@@ -284,15 +311,19 @@ export function OverviewView({
       </div>
 
       <Card
-        title={t('recentConversationsTitle')}
-        right={<span className="jk-badge jk-num">{formatNumber(conversations.length, locale)}</span>}
+        title={t("recentConversationsTitle")}
+        right={
+          <span className="jk-badge jk-num">
+            {formatNumber(conversations.length, locale)}
+          </span>
+        }
         className="jk-recent-convs"
       >
         {recent.length === 0 ? (
           <div className="jk-recent-empty">
-            <span>{t('recentConversationsEmpty')}</span>
+            <span>{t("recentConversationsEmpty")}</span>
             <Btn small onClick={onRefresh}>
-              {t('refresh')}
+              {t("refresh")}
             </Btn>
           </div>
         ) : (
@@ -305,10 +336,19 @@ export function OverviewView({
                 title={item.conversationKey}
                 onClick={() => onOpenConversation(item.conversationKey)}
               >
-                <span className={cx('jk-badge', item.conversationType === 'room' && 'ready')}>
-                  {item.conversationType === 'room' ? t('convTypeRoom') : t('convTypeDm')}
+                <span
+                  className={cx(
+                    "jk-badge",
+                    item.conversationType === "room" && "ready",
+                  )}
+                >
+                  {item.conversationType === "room"
+                    ? t("convTypeRoom")
+                    : t("convTypeDm")}
                 </span>
-                <span className="jk-recent-key jk-mono">{item.conversationKey}</span>
+                <span className="jk-recent-key jk-mono">
+                  {item.conversationKey}
+                </span>
                 <time
                   className="jk-note jk-num"
                   title={formatTime(item.lastActivityAt, locale)}
@@ -318,12 +358,14 @@ export function OverviewView({
                 </time>
                 {item.unreadCount > 0 ? (
                   <span className="jk-badge ready jk-num">
-                    {t('convUnread', { count: formatNumber(item.unreadCount, locale) })}
+                    {t("convUnread", {
+                      count: formatNumber(item.unreadCount, locale),
+                    })}
                   </span>
                 ) : (
                   <span />
                 )}
-                <span className="jk-recent-open">{t('recentOpen')}</span>
+                <span className="jk-recent-open">{t("recentOpen")}</span>
               </button>
             ))}
           </div>

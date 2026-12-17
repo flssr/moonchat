@@ -58,6 +58,5 @@ public class BuiltinAvatarInitializer implements ApplicationRunner {
         return new SyncResult(uploaded, skipped);
     }
 
-    public record SyncResult(int uploaded, int skipped) {
-    }
+    public record SyncResult(int uploaded, int skipped) {}
 }

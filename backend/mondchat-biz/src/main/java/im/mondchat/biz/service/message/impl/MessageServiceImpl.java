@@ -25,7 +25,6 @@ import im.mondchat.biz.service.limiter.AccountRateLimiter;
 import im.mondchat.biz.service.limiter.ConversationRateLimiter;
 import im.mondchat.biz.service.message.MessageService;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -62,11 +61,18 @@ public class MessageServiceImpl implements MessageService {
     private final DispatchPublisher dispatch;
     private final AuthzCache authzCache;
 
-    public MessageServiceImpl(RoomMemberMapper roomMemberMapper, AccountInfoMapper accountInfoMapper,
-            AccountRateLimiter accountRateLimiter, ConversationRateLimiter conversationRateLimiter,
-            PlatformTransactionManager transactionManager, ConversationMapper conversationMapper,
-            MessageMapper messageMapper, AccountConversationStateMapper stateMapper,
-            StringRedisTemplate redis, MessageProperties properties, DispatchPublisher dispatch,
+    public MessageServiceImpl(
+            RoomMemberMapper roomMemberMapper,
+            AccountInfoMapper accountInfoMapper,
+            AccountRateLimiter accountRateLimiter,
+            ConversationRateLimiter conversationRateLimiter,
+            PlatformTransactionManager transactionManager,
+            ConversationMapper conversationMapper,
+            MessageMapper messageMapper,
+            AccountConversationStateMapper stateMapper,
+            StringRedisTemplate redis,
+            MessageProperties properties,
+            DispatchPublisher dispatch,
             AuthzCache authzCache) {
         this.roomMemberMapper = roomMemberMapper;
         this.accountInfoMapper = accountInfoMapper;
@@ -83,15 +89,16 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public MessageResponses.SendResponse send(CurrentAccount me, String conversationType, long conversationId,
-            MessageRequests.SendRequest request) {
+    public MessageResponses.SendResponse send(
+            CurrentAccount me, String conversationType, long conversationId, MessageRequests.SendRequest request) {
         boolean group = type(conversationType).equals(ROOM);
         authorize(me, group, conversationId);
         if (me.source() == CurrentAccount.Source.AGENT) {
             accountRateLimiter.check(me.accountId());
             conversationRateLimiter.check(me.accountId(), conversationType, conversationId);
         }
-        String dedupeKey = request.clientMessageId() == null ? null
+        String dedupeKey = request.clientMessageId() == null
+                ? null
                 : DEDUPE_PREFIX + me.accountId() + ":" + conversationType + ":" + conversationId + ":"
                         + request.clientMessageId();
         boolean reserved = reserve(dedupeKey);
@@ -123,10 +130,10 @@ public class MessageServiceImpl implements MessageService {
                 String type = conversation.getType();
                 long ref = group ? conversation.getRoomId() : conversationId;
                 MessageResponses.Message message = dto(row, type, Long.toString(ref), reply);
-                dispatch.message(message, type, ref, recipients,
-                        replyVisibleAccounts(recipients, conversation.getId(), reply));
-                return MessageResponses.SendResponse.from(message,
-                        new MessageResponses.Conversation(type, Long.toString(ref)));
+                dispatch.message(
+                        message, type, ref, recipients, replyVisibleAccounts(recipients, conversation.getId(), reply));
+                return MessageResponses.SendResponse.from(
+                        message, new MessageResponses.Conversation(type, Long.toString(ref)));
             });
         } catch (RuntimeException e) {
             release(dedupeKey);
@@ -135,8 +142,8 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public MessageResponses.ConversationState markRead(CurrentAccount me, String conversationType,
-            long conversationId, MessageRequests.ReadRequest request) {
+    public MessageResponses.ConversationState markRead(
+            CurrentAccount me, String conversationType, long conversationId, MessageRequests.ReadRequest request) {
         String type = type(conversationType);
         if (type.equals(ROOM)) {
             authorizeRoomMember(me.accountId(), conversationId);
@@ -158,8 +165,10 @@ public class MessageServiceImpl implements MessageService {
                 candidate = parsePositive(request.readSeq(), "read_seq", true);
                 messageId = parsePositive(request.readMessageId(), "read_message_id", false);
                 ChatMessage message = messageMapper.selectById(messageId);
-                if (message == null || !message.getConversationId().equals(conversation.getId())
-                        || !message.getConvSeq().equals(candidate) || candidate < visibility
+                if (message == null
+                        || !message.getConversationId().equals(conversation.getId())
+                        || !message.getConvSeq().equals(candidate)
+                        || candidate < visibility
                         || candidate > latest) {
                     throw ApiException.validationFailed("read_message_id", "已读消息不属于会话或不在可见范围");
                 }
@@ -174,8 +183,8 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public MessageResponses.HistoryResponse history(CurrentAccount me, String conversationType,
-            long conversationId, Long beforeSeq, Long afterSeq, int limit) {
+    public MessageResponses.HistoryResponse history(
+            CurrentAccount me, String conversationType, long conversationId, Long beforeSeq, Long afterSeq, int limit) {
         if (beforeSeq != null && afterSeq != null) {
             throw ApiException.validationFailed("before_seq", "before_seq 与 after_seq 只能给一个");
         }
@@ -199,17 +208,24 @@ public class MessageServiceImpl implements MessageService {
                     ? messageMapper.historyBefore(conversation.getId(), visibility, beforeSeq, limit)
                     : messageMapper.historyAfter(conversation.getId(), visibility, afterSeq, limit);
             Map<Long, ChatMessage> replies = replyTargets(rows, conversation.getId(), visibility);
-            String ref = type.equals(ROOM) ? Long.toString(conversation.getRoomId())
+            String ref = type.equals(ROOM)
+                    ? Long.toString(conversation.getRoomId())
                     : dmRef(conversation.getDmKey(), me.accountId());
             return new MessageResponses.HistoryResponse(rows.stream()
-                    .map(row -> dto(row, type, ref, row.getReplyToMessageId() == null ? null
-                            : replies.get(row.getReplyToMessageId()))).toList());
+                    .map(row -> dto(
+                            row,
+                            type,
+                            ref,
+                            row.getReplyToMessageId() == null ? null : replies.get(row.getReplyToMessageId())))
+                    .toList());
         });
     }
 
     @Override
     public List<MessageResponses.ConversationState> unreadSnapshot(CurrentAccount me) {
-        return conversationMapper.states(me.accountId()).stream().map(row -> state(me.accountId(), row)).toList();
+        return conversationMapper.states(me.accountId()).stream()
+                .map(row -> state(me.accountId(), row))
+                .toList();
     }
 
     private void authorize(CurrentAccount me, boolean group, long id) {
@@ -223,8 +239,8 @@ public class MessageServiceImpl implements MessageService {
         }
         List<String> keys = List.of(AuthzKeys.accountActive(id), AuthzKeys.dm(senderId, id));
         authzCache.check(keys, () -> {
-            DmSendAuthzRow authz = conversationMapper.dmSendAuthz(
-                    senderId, id, Math.min(senderId, id), Math.max(senderId, id));
+            DmSendAuthzRow authz =
+                    conversationMapper.dmSendAuthz(senderId, id, Math.min(senderId, id), Math.max(senderId, id));
             requireActiveSender(authz.getSenderStatus());
             if (authz.getPeerStatus() == null) {
                 throw ApiException.notFound("账号不存在");
@@ -269,12 +285,14 @@ public class MessageServiceImpl implements MessageService {
         if (group) {
             conversationMapper.ensureRoom(externalId);
             conversation = conversationMapper.selectOne(new LambdaQueryWrapper<Conversation>()
-                    .eq(Conversation::getType, ROOM).eq(Conversation::getRoomId, externalId));
+                    .eq(Conversation::getType, ROOM)
+                    .eq(Conversation::getRoomId, externalId));
         } else {
             String dmKey = dmKey(accountId, externalId);
             conversationMapper.ensureDm(dmKey);
             conversation = conversationMapper.selectOne(new LambdaQueryWrapper<Conversation>()
-                    .eq(Conversation::getType, DM).eq(Conversation::getDmKey, dmKey));
+                    .eq(Conversation::getType, DM)
+                    .eq(Conversation::getDmKey, dmKey));
         }
         if (conversation == null) {
             throw ApiException.notFound("会话不存在");
@@ -294,7 +312,8 @@ public class MessageServiceImpl implements MessageService {
         }
         String dmKey = dmKey(accountId, externalId);
         Conversation conversation = conversationMapper.selectOne(new LambdaQueryWrapper<Conversation>()
-                .eq(Conversation::getType, DM).eq(Conversation::getDmKey, dmKey));
+                .eq(Conversation::getType, DM)
+                .eq(Conversation::getDmKey, dmKey));
         if (conversation == null) {
             if (accountInfoMapper.selectById(externalId) == null) {
                 throw ApiException.notFound("会话不存在");
@@ -312,7 +331,8 @@ public class MessageServiceImpl implements MessageService {
         Set<Long> ids = new LinkedHashSet<>();
         ids.add(senderId);
         if (group) {
-            roomMemberMapper.selectList(new LambdaQueryWrapper<RoomMember>()
+            roomMemberMapper
+                    .selectList(new LambdaQueryWrapper<RoomMember>()
                             .eq(RoomMember::getRoomId, conversation.getRoomId())
                             .isNull(RoomMember::getDeletedAt))
                     .forEach(member -> ids.add(member.getAccountId()));
@@ -345,30 +365,55 @@ public class MessageServiceImpl implements MessageService {
     }
 
     private MessageResponses.ConversationState state(long accountId, ConversationStateRow row) {
-        String ref = row.getType().equals(ROOM) ? Long.toString(row.getRoomId())
-                : dmRef(row.getDmKey(), accountId);
-        MessageResponses.Reply latestReply = row.getLatestReplyMessageId() == null ? null
-                : new MessageResponses.Reply(Long.toString(row.getLatestReplyMessageId()),
-                        Long.toString(row.getLatestReplySenderId()), excerpt(row.getLatestReplyText()));
-        MessageResponses.Message latest = row.getLatestMessageId() == null ? null
-                : new MessageResponses.Message(Long.toString(row.getLatestMessageId()),
-                        Long.toString(row.getLatestConversationId()), Long.toString(row.getLatestConvSeq()),
-                        Long.toString(row.getLatestSenderId()), row.getLatestClientMessageId(),
-                        row.getLatestText(), row.getLatestSentAt().toInstant(), row.getType(), ref, latestReply);
+        String ref = row.getType().equals(ROOM) ? Long.toString(row.getRoomId()) : dmRef(row.getDmKey(), accountId);
+        MessageResponses.Reply latestReply = row.getLatestReplyMessageId() == null
+                ? null
+                : new MessageResponses.Reply(
+                        Long.toString(row.getLatestReplyMessageId()),
+                        Long.toString(row.getLatestReplySenderId()),
+                        excerpt(row.getLatestReplyText()));
+        MessageResponses.Message latest = row.getLatestMessageId() == null
+                ? null
+                : new MessageResponses.Message(
+                        Long.toString(row.getLatestMessageId()),
+                        Long.toString(row.getLatestConversationId()),
+                        Long.toString(row.getLatestConvSeq()),
+                        Long.toString(row.getLatestSenderId()),
+                        row.getLatestClientMessageId(),
+                        row.getLatestText(),
+                        row.getLatestSentAt().toInstant(),
+                        row.getType(),
+                        ref,
+                        latestReply);
         long read = row.getReadSeq() == null ? 0 : row.getReadSeq();
         long latestSeq = row.getLatestSeq() == null ? 0 : row.getLatestSeq();
-        return new MessageResponses.ConversationState(Long.toString(row.getConversationId()),
-                Long.toString(Math.min(read, latestSeq)), Long.toString(latestSeq),
-                row.getUnreadCount() == null ? 0 : row.getUnreadCount(), latest, row.getType(), ref);
+        return new MessageResponses.ConversationState(
+                Long.toString(row.getConversationId()),
+                Long.toString(Math.min(read, latestSeq)),
+                Long.toString(latestSeq),
+                row.getUnreadCount() == null ? 0 : row.getUnreadCount(),
+                latest,
+                row.getType(),
+                ref);
     }
 
     private MessageResponses.Message dto(ChatMessage row, String type, String ref, ChatMessage reply) {
-        return new MessageResponses.Message(Long.toString(row.getMessageId()),
-                Long.toString(row.getConversationId()), Long.toString(row.getConvSeq()),
-                Long.toString(row.getSenderId()), row.getClientMessageId(), row.getContent(),
-                row.getSentAt().toInstant(), type, ref, reply == null ? null
-                        : new MessageResponses.Reply(Long.toString(reply.getMessageId()),
-                                Long.toString(reply.getSenderId()), excerpt(reply.getContent())));
+        return new MessageResponses.Message(
+                Long.toString(row.getMessageId()),
+                Long.toString(row.getConversationId()),
+                Long.toString(row.getConvSeq()),
+                Long.toString(row.getSenderId()),
+                row.getClientMessageId(),
+                row.getContent(),
+                row.getSentAt().toInstant(),
+                type,
+                ref,
+                reply == null
+                        ? null
+                        : new MessageResponses.Reply(
+                                Long.toString(reply.getMessageId()),
+                                Long.toString(reply.getSenderId()),
+                                excerpt(reply.getContent())));
     }
 
     /** 引用目标必须是本会话、当前账号可见；摘要只在可见范围内现算，不复制正文。 */
@@ -387,8 +432,10 @@ public class MessageServiceImpl implements MessageService {
         }
         ChatMessage reply = messageMapper.selectById(messageId);
         Long visibility = stateMapper.visibilityStart(accountId, conversation.getId());
-        if (reply == null || !reply.getConversationId().equals(conversation.getId())
-                || visibility == null || reply.getConvSeq() < visibility) {
+        if (reply == null
+                || !reply.getConversationId().equals(conversation.getId())
+                || visibility == null
+                || reply.getConvSeq() < visibility) {
             throw ApiException.invalidReply();
         }
         return reply;

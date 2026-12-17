@@ -22,8 +22,7 @@ class RateLimitApiTest extends ApiTestSupport {
         Agent agent = newAgent(owner, "刷屏的");
 
         for (int i = 0; i < LIMIT; i++) {
-            requestFriend(agent.accountKey(), newCaller().accountId())
-                    .andExpect(status().isCreated());
+            requestFriend(agent.accountKey(), newCaller().accountId()).andExpect(status().isCreated());
         }
 
         requestFriend(agent.accountKey(), newCaller().accountId())
@@ -36,8 +35,7 @@ class RateLimitApiTest extends ApiTestSupport {
         Caller me = newCaller();
 
         for (int i = 0; i <= LIMIT; i++) {
-            requestFriend(me.token(), newCaller().accountId())
-                    .andExpect(status().isCreated());
+            requestFriend(me.token(), newCaller().accountId()).andExpect(status().isCreated());
         }
     }
 
@@ -47,8 +45,7 @@ class RateLimitApiTest extends ApiTestSupport {
         Agent agent = newAgent(owner, "刷屏的");
 
         for (int i = 0; i < LIMIT; i++) {
-            requestFriend(agent.accountKey(), newCaller().accountId())
-                    .andExpect(status().isCreated());
+            requestFriend(agent.accountKey(), newCaller().accountId()).andExpect(status().isCreated());
         }
 
         requestFriend(agent.accountKey(), 99999999)

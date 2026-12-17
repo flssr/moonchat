@@ -53,6 +53,15 @@ flutter test test/real_backend_e2e_test.dart
 
 `MONDCHAT_E2E_API_BASE` 指向 Biz，Dispatch 网关由 `/api/sessions` 返回。普通 `flutter test` 与 `apps/jadekaninchen` 的 `pnpm test` 仍只跑无外部依赖的测试。
 
+## 代码格式与 CI 门禁
+
+全仓通过根目录 `.editorconfig` 统一 UTF-8、LF、末尾换行与缩进基线（默认 2 空格，Java 4 空格，Markdown 保留行尾空白，`*.bat`/`*.cmd` 保留 CRLF，`*.ps1`/`*.isl` 保留 UTF-8 BOM 以兼容 Windows PowerShell 5.1 与 Inno Setup）。三端均采用官方默认格式化器，CI 在 PR 与 `main` 上强制校验，不阻断 `cd.yml` / `site.yml` 的 `workflow_run` 链条：
+
+- **Java（`backend/`）**：`backend/pom.xml` 配置 `spotless-maven-plugin` `3.12.0` 与 `palantir-java-format` `2.103.0`（4 空格），仅扫描 `src/main/java/**/*.java` 与 `src/test/java/**/*.java`（不触碰 `target/**` 生成源码，无 Java 源码的 `mondchat-common` 正常通过）。本地运行 `.\mvnw.cmd -B spotless:apply` / `.\mvnw.cmd -B spotless:check`；CI `test` job 在 `./mvnw -B test` 前执行 `./mvnw -B spotless:check`。
+- **TS / React / JS / CSS / JSON（`apps/jadekaninchen/`、`site/`、`.github/scripts/`）**：`apps/jadekaninchen/package.json` 锁定 `@biomejs/biome` `2.6.11`，由根目录 `biome.json` 仅开启 `formatter` 并启用 `useEditorconfig: true`（复用根 `.editorconfig` 的 2 空格缩进、LF 与末尾换行，其余保持 Biome 官方默认；`linter`、`assist` 与 HTML 格式化关闭），覆盖 `biome.json` 及上述三个目录下的 JS/TS/TSX/CTS/MJS/CSS/JSON，排除 `node_modules`、`dist`、`dist_electron`、`build`、`release`、`coverage`、`staged-resources`、`docs/openapi.json`、`*.lock`、`pnpm-lock.yaml`、`*.html`（避免改动 `site/index.html` 影响 `site.yml` 的 `sed` 指纹替换）、`*.md`/`*.markdown`、`*.yml`/`*.yaml` 与 `*.svg`。本地在 `apps/jadekaninchen` 下运行 `pnpm run format` / `pnpm run format:check`；CI `jadekaninchen` job 在 `pnpm install --frozen-lockfile` 后复用同一次安装执行 `pnpm run format:check`（`ci.yml` 无 `paths` 过滤，改动 `site/` 或 `.github/scripts/` 同样触发）。
+- **Flutter / Dart（`desktop/`）**：`.github/scripts/check-dart-format.mjs` 枚举 `desktop/lib` 与 `desktop/test` 下的手写 `.dart` 文件，排除 `desktop/lib/dispatch/proto/` 与 `*.{pb,pbenum,pbjson,pbserver,g,freezed}.dart`，调用官方 `dart format --output=none --set-exit-if-changed`（传入 `--write` 可本地格式化）。CI `frontend` job 在 `flutter pub get` 之后执行 `node ../.github/scripts/check-dart-format.mjs`。
+- **Blame 噪声隔离**：仓库根目录 `.git-blame-ignore-revs` 记录纯全仓自动格式化提交 SHA，避免掩盖历史业务修改归属。
+
 ## OpenAPI 与前端
 
 `/v3/api-docs` 由 controller 与 DTO 生成；`docs/openapi.json` 由 `OpenApiDocTest` 生成并逐字节校验，不手改。

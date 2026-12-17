@@ -87,13 +87,20 @@ Map<String, Object?> _account(int id, String name, {String type = 'human'}) =>
     <String, Object?>{'account_id': id, 'display_name': name, 'type': type};
 
 http.Response _json(Object? body, int status) => http.Response(
-      jsonEncode(body),
-      status,
-      headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
-    );
+  jsonEncode(body),
+  status,
+  headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+);
 
 class _M {
-  _M(this.seq, this.sender, this.text, {required this.id, this.clientId, this.replyTo});
+  _M(
+    this.seq,
+    this.sender,
+    this.text, {
+    required this.id,
+    this.clientId,
+    this.replyTo,
+  });
 
   final int seq;
   final int sender;
@@ -103,17 +110,17 @@ class _M {
   final Map<String, Object?>? replyTo;
 
   Map<String, Object?> json(String type, String ref) => <String, Object?>{
-        'message_id': id,
-        'conversation_id': 'c-$type-$ref',
-        'conv_seq': '$seq',
-        'sender_id': '$sender',
-        'client_message_id': clientId,
-        'text': text,
-        'sent_at': '2026-11-10T09:00:00Z',
-        'conversation_type': type,
-        'conversation_ref': ref,
-        if (replyTo != null) 'reply_to': replyTo,
-      };
+    'message_id': id,
+    'conversation_id': 'c-$type-$ref',
+    'conv_seq': '$seq',
+    'sender_id': '$sender',
+    'client_message_id': clientId,
+    'text': text,
+    'sent_at': '2026-11-10T09:00:00Z',
+    'conversation_type': type,
+    'conversation_ref': ref,
+    if (replyTo != null) 'reply_to': replyTo,
+  };
 }
 
 /// 有状态的假 Biz：好友/群真的增删，消息、快照与已读按 Dispatch 契约回。
@@ -147,8 +154,19 @@ class _FakeBiz {
   final List<int> memberCountCalls = <int>[];
   final Set<int> onlinePeers = <int>{};
   int acceptedFriendListCalls = 0;
-  final List<({String type, String ref, String text, String clientId, String? replyTo})> sent =
-      <({String type, String ref, String text, String clientId, String? replyTo})>[];
+  final List<
+    ({String type, String ref, String text, String clientId, String? replyTo})
+  >
+  sent =
+      <
+        ({
+          String type,
+          String ref,
+          String text,
+          String clientId,
+          String? replyTo,
+        })
+      >[];
   final List<int> readMarks = <int>[];
   int _nextMessageId = 9001;
   String? lastSentMessageId;
@@ -157,10 +175,16 @@ class _FakeBiz {
   String? failNextSendCode;
   bool markReadFails = false;
 
-  int _nextSeq(String key) => (threads[key]?.isEmpty ?? true) ? 1 : threads[key]!.last.seq + 1;
+  int _nextSeq(String key) =>
+      (threads[key]?.isEmpty ?? true) ? 1 : threads[key]!.last.seq + 1;
 
-  String seedMessage(String type, String ref, {required int sender, required String text,
-      Map<String, Object?>? replyTo}) {
+  String seedMessage(
+    String type,
+    String ref, {
+    required int sender,
+    required String text,
+    Map<String, Object?>? replyTo,
+  }) {
     final String key = '$type:$ref';
     final List<_M> thread = threads.putIfAbsent(key, () => <_M>[]);
     final String id = 'srv${_nextMessageId++}';
@@ -179,7 +203,9 @@ class _FakeBiz {
       'conversation_id': 'c-$type-$ref',
       'read_seq': '$readSeq',
       'latest_seq': '${thread.isEmpty ? 0 : thread.last.seq}',
-      'unread_count': thread.where((_M m) => m.seq > readSeq && m.sender != me).length,
+      'unread_count': thread
+          .where((_M m) => m.seq > readSeq && m.sender != me)
+          .length,
       'latest_message': thread.isEmpty ? null : thread.last.json(type, ref),
       'conversation_type': type,
       'conversation_ref': ref,
@@ -190,7 +216,10 @@ class _FakeBiz {
 
   Future<http.Response> _handle(http.Request req) async {
     if (unauthorized) {
-      return _json(<String, Object?>{'code': 'unauthenticated', 'message': 'expired'}, 401);
+      return _json(<String, Object?>{
+        'code': 'unauthenticated',
+        'message': 'expired',
+      }, 401);
     }
     final String path = req.url.path;
     final String method = req.method;
@@ -198,15 +227,20 @@ class _FakeBiz {
         ? <String, dynamic>{}
         : jsonDecode(req.body) as Map<String, dynamic>;
 
-    final bool needsAuth = path != '/api/auth/login' &&
+    final bool needsAuth =
+        path != '/api/auth/login' &&
         path != '/api/auth/register' &&
         path != '/api/auth/captcha-config' &&
         path != '/api/auth/email-code' &&
         !(path == '/api/sessions' && body.containsKey('account_key'));
     if (needsAuth) {
-      final String? auth = req.headers['authorization'] ?? req.headers['Authorization'];
+      final String? auth =
+          req.headers['authorization'] ?? req.headers['Authorization'];
       if (auth == null || !auth.startsWith('Bearer ') || auth.length <= 7) {
-        return _json(<String, Object?>{'code': 'unauthenticated', 'message': 'no token'}, 401);
+        return _json(<String, Object?>{
+          'code': 'unauthenticated',
+          'message': 'no token',
+        }, 401);
       }
     }
 
@@ -229,11 +263,15 @@ class _FakeBiz {
       if (method == 'GET' && action == 'messages') {
         final String? before = req.url.queryParameters['before_seq'];
         final String? after = req.url.queryParameters['after_seq'];
-        final int limit = int.tryParse(req.url.queryParameters['limit'] ?? '') ?? 50;
+        final int limit =
+            int.tryParse(req.url.queryParameters['limit'] ?? '') ?? 50;
         historyCalls.add('$key:$before:$after');
         List<_M> page;
         if (after != null) {
-          page = thread.where((_M m) => m.seq > int.parse(after)).take(limit).toList();
+          page = thread
+              .where((_M m) => m.seq > int.parse(after))
+              .take(limit)
+              .toList();
         } else {
           final int? beforeSeq = before == null ? null : int.parse(before);
           page = thread
@@ -251,11 +289,20 @@ class _FakeBiz {
         final String text = (body['text'] as String).trim();
         final String clientId = (body['client_message_id'] as String?) ?? '';
         final String? replyToId = body['reply_to_message_id'] as String?;
-        sent.add((type: type, ref: ref, text: text, clientId: clientId, replyTo: replyToId));
+        sent.add((
+          type: type,
+          ref: ref,
+          text: text,
+          clientId: clientId,
+          replyTo: replyToId,
+        ));
         final String? failure = failNextSendCode;
         if (failure != null) {
           failNextSendCode = null;
-          return _json(<String, Object?>{'code': failure, 'message': failure}, failure == 'rate_limited' ? 429 : 403);
+          return _json(<String, Object?>{
+            'code': failure,
+            'message': failure,
+          }, failure == 'rate_limited' ? 429 : 403);
         }
         Map<String, Object?>? reply;
         if (replyToId != null) {
@@ -272,7 +319,14 @@ class _FakeBiz {
         }
         final int seq = _nextSeq(key);
         final String id = 'srv${_nextMessageId++}';
-        final _M stored = _M(seq, 1, text, id: id, clientId: clientId, replyTo: reply);
+        final _M stored = _M(
+          seq,
+          1,
+          text,
+          id: id,
+          clientId: clientId,
+          replyTo: reply,
+        );
         thread.add(stored);
         lastSentMessageId = id;
         final Completer<void>? gate = sendGate;
@@ -286,7 +340,10 @@ class _FakeBiz {
       }
       if (method == 'POST' && action == 'read') {
         if (markReadFails) {
-          return _json(<String, Object?>{'code': 'upstream_unavailable', 'message': 'read failed'}, 500);
+          return _json(<String, Object?>{
+            'code': 'upstream_unavailable',
+            'message': 'read failed',
+          }, 500);
         }
         final Completer<void>? gate = markReadGate;
         if (gate != null) {
@@ -340,9 +397,13 @@ class _FakeBiz {
     }
     if (method == 'POST' && path == '/api/sessions') {
       final int id = (body['account_id'] as num?)?.toInt() ?? 1;
-      final String auth = req.headers['authorization'] ?? req.headers['Authorization'] ?? '';
+      final String auth =
+          req.headers['authorization'] ?? req.headers['Authorization'] ?? '';
       if (auth == 'Bearer login-jwt-2' && id != 2) {
-        return _json(<String, Object?>{'code': 'forbidden', 'message': '这个账号不在你名下'}, 403);
+        return _json(<String, Object?>{
+          'code': 'forbidden',
+          'message': '这个账号不在你名下',
+        }, 403);
       }
       return _json(<String, Object?>{
         'account_id': id,
@@ -358,7 +419,8 @@ class _FakeBiz {
       }, 200);
     }
     if (method == 'GET' && path == '/api/accounts/mine') {
-      final String auth = req.headers['authorization'] ?? req.headers['Authorization'] ?? '';
+      final String auth =
+          req.headers['authorization'] ?? req.headers['Authorization'] ?? '';
       final bool asAgent = auth == 'Bearer login-jwt-2';
       return _json(<String, Object?>{
         'items': asAgent
@@ -374,11 +436,15 @@ class _FakeBiz {
       final List<Map<String, Object?>> list = wantPending
           ? pending
           : friends
-              .map((Map<String, Object?> f) => <String, Object?>{
+                .map(
+                  (Map<String, Object?> f) => <String, Object?>{
                     ...f,
-                    'online': onlinePeers.contains((f['peer_account_id'] as num).toInt()),
-                  })
-              .toList();
+                    'online': onlinePeers.contains(
+                      (f['peer_account_id'] as num).toInt(),
+                    ),
+                  },
+                )
+                .toList();
       return _json(<String, Object?>{'items': list}, 200);
     }
     if (method == 'POST' && path == '/api/friendships') {
@@ -399,7 +465,9 @@ class _FakeBiz {
     if (method == 'POST' && path.startsWith('/api/friendships/')) {
       final int peer = int.parse(path.split('/').last);
       if (body['action'] == 'accept') {
-        pending.removeWhere((Map<String, Object?> f) => f['peer_account_id'] == peer);
+        pending.removeWhere(
+          (Map<String, Object?> f) => f['peer_account_id'] == peer,
+        );
         friends.add(<String, Object?>{
           'peer_account_id': peer,
           'display_name': '阿星',
@@ -407,14 +475,21 @@ class _FakeBiz {
           'incoming': false,
           'requested_at': '2026-11-10T09:00:00Z',
         });
-        return _json(<String, Object?>{'peer_account_id': peer, 'status': 'accepted'}, 200);
+        return _json(<String, Object?>{
+          'peer_account_id': peer,
+          'status': 'accepted',
+        }, 200);
       }
-      pending.removeWhere((Map<String, Object?> f) => f['peer_account_id'] == peer);
+      pending.removeWhere(
+        (Map<String, Object?> f) => f['peer_account_id'] == peer,
+      );
       return http.Response('', 204);
     }
     if (method == 'DELETE' && path.startsWith('/api/friendships/')) {
       final int peer = int.parse(path.split('/').last);
-      friends.removeWhere((Map<String, Object?> f) => f['peer_account_id'] == peer);
+      friends.removeWhere(
+        (Map<String, Object?> f) => f['peer_account_id'] == peer,
+      );
       return http.Response('', 204);
     }
     if (method == 'GET' && path == '/api/rooms') {
@@ -448,13 +523,22 @@ class _FakeBiz {
     }
     if (method == 'GET' && path == '/api/rooms/search') {
       final int no = int.parse(req.url.queryParameters['group_no']!);
-      final bool joined = rooms.any((Map<String, Object?> r) => r['room_id'] == no);
+      final bool joined = rooms.any(
+        (Map<String, Object?> r) => r['room_id'] == no,
+      );
       if (no != 9 && !joined) {
-        return _json(<String, Object?>{'code': 'not_found', 'message': '群不存在'}, 404);
+        return _json(<String, Object?>{
+          'code': 'not_found',
+          'message': '群不存在',
+        }, 404);
       }
       return _json(<String, Object?>{
         'room_id': no,
-        'name': joined ? rooms.firstWhere((Map<String, Object?> r) => r['room_id'] == no)['name'] : '新群',
+        'name': joined
+            ? rooms.firstWhere(
+                (Map<String, Object?> r) => r['room_id'] == no,
+              )['name']
+            : '新群',
         'description': null,
         'owner_account_id': 3,
         'member_count': 1,
@@ -498,7 +582,10 @@ class _FakeBiz {
         'is_friend': id == 2,
       }, 200);
     }
-    return _json(<String, Object?>{'code': 'not_found', 'message': 'no route'}, 404);
+    return _json(<String, Object?>{
+      'code': 'not_found',
+      'message': 'no route',
+    }, 404);
   }
 }
 
@@ -509,7 +596,8 @@ class _FakeCache implements MessageCacheStore {
   Map<String, dynamic>? load(int accountId) => saved[accountId];
 
   @override
-  void save(int accountId, Map<String, dynamic> data) => saved[accountId] = data;
+  void save(int accountId, Map<String, dynamic> data) =>
+      saved[accountId] = data;
 
   @override
   void clear(int accountId) => saved.remove(accountId);
@@ -526,30 +614,33 @@ MessageRecord _record({
   MessageReply? replyTo,
   int? unreadDelta,
   DateTime? sentAt,
-}) =>
-    MessageRecord(
-      messageId: id ?? '$type-$ref-$seq',
-      conversationId: 'c-$type-$ref',
-      convSeq: seq,
-      senderId: sender,
-      text: text,
-      sentAt: sentAt ?? DateTime.now().toUtc(),
-      conversationType: type,
-      conversationRef: ref,
-      clientMessageId: clientId,
-      replyTo: replyTo,
-      unreadDelta: unreadDelta ?? (sender == 1 ? 0 : 1),
-    );
+}) => MessageRecord(
+  messageId: id ?? '$type-$ref-$seq',
+  conversationId: 'c-$type-$ref',
+  convSeq: seq,
+  senderId: sender,
+  text: text,
+  sentAt: sentAt ?? DateTime.now().toUtc(),
+  conversationType: type,
+  conversationRef: ref,
+  clientMessageId: clientId,
+  replyTo: replyTo,
+  unreadDelta: unreadDelta ?? (sender == 1 ? 0 : 1),
+);
 
-AppState _stateOn(_FakeBiz biz, {_FakeDispatch? dispatch, SessionStore? session, MessageCacheStore? cache,
-    DateTime Function()? now}) =>
-    AppState(
-      api: ApiClient(baseUrl: 'http://mock.local', client: biz.client),
-      dispatch: dispatch ?? _FakeDispatch(),
-      session: session,
-      cache: cache,
-      now: now,
-    );
+AppState _stateOn(
+  _FakeBiz biz, {
+  _FakeDispatch? dispatch,
+  SessionStore? session,
+  MessageCacheStore? cache,
+  DateTime Function()? now,
+}) => AppState(
+  api: ApiClient(baseUrl: 'http://mock.local', client: biz.client),
+  dispatch: dispatch ?? _FakeDispatch(),
+  session: session,
+  cache: cache,
+  now: now,
+);
 
 /// 等 READY 后的快照请求与缓冲归并跑完。
 Future<void> _settle(AppState state) async {
@@ -581,10 +672,10 @@ void main() {
     expect(state.friends.single.peerAccountId, 2);
     expect(state.pending.single.displayName, '阿星');
     expect(state.rooms.single.name, '月球基地');
-    expect(
-      state.conversations.map((Conversation c) => c.key),
-      <String>['dm:2', 'room:7'],
-    );
+    expect(state.conversations.map((Conversation c) => c.key), <String>[
+      'dm:2',
+      'room:7',
+    ]);
   });
 
   test('登录后接上 Dispatch 通道并进入 LIVE', () async {
@@ -623,7 +714,8 @@ void main() {
   });
 
   test('引用回复把 reply_to_message_id 发给 Biz，并把服务端摘要留在气泡上', () async {
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '被引用的原文');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '被引用的原文');
     final AppState state = _stateOn(biz);
     addTearDown(state.dispose);
     await state.login(email: 'a@b.c', password: 'password1');
@@ -652,12 +744,18 @@ void main() {
     final Conversation dm = state.conversations.first;
     state.selectConversation(dm.key);
 
-    dispatch.emitMessage(_record(
-      seq: 1,
-      sender: 2,
-      text: '回复正文',
-      replyTo: const MessageReply(messageId: '9000', senderId: 2, text: '原消息'),
-    ));
+    dispatch.emitMessage(
+      _record(
+        seq: 1,
+        sender: 2,
+        text: '回复正文',
+        replyTo: const MessageReply(
+          messageId: '9000',
+          senderId: 2,
+          text: '原消息',
+        ),
+      ),
+    );
     await _settle(state);
 
     final ChatMessage message = state.messagesOf(dm.key).single;
@@ -668,7 +766,12 @@ void main() {
 
   testWidgets('消息气泡显示引用块：原发送者与原文摘要', (WidgetTester tester) async {
     final _FakeBiz biz = _FakeBiz();
-    final String originalId = biz.seedMessage('dm', '2', sender: 2, text: '原始正文');
+    final String originalId = biz.seedMessage(
+      'dm',
+      '2',
+      sender: 2,
+      text: '原始正文',
+    );
     biz.seedMessage(
       'dm',
       '2',
@@ -705,7 +808,13 @@ void main() {
     final Conversation dm = state.conversations.first;
     await expectLater(
       state.sendMessage(dm, '再说一句'),
-      throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'rate_limited')),
+      throwsA(
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'rate_limited',
+        ),
+      ),
     );
 
     final ChatMessage msg = state.messagesOf(dm.key).single;
@@ -747,7 +856,8 @@ void main() {
   });
 
   test('消息发送者显示名：群聊用成员昵称，私聊用会话标题，自己用账号名', () async {
-    final _FakeBiz biz = _FakeBiz()..seedMessage('room', '7', sender: 2, text: '你好');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('room', '7', sender: 2, text: '你好');
     final AppState state = _stateOn(biz);
     addTearDown(state.dispose);
     await state.login(email: 'a@b.c', password: 'password1');
@@ -789,11 +899,15 @@ void main() {
     await state.login(email: 'a@b.c', password: 'password1');
     await _settle(state);
 
-    dispatch.emitMessage(_record(type: 'room', ref: '7', seq: 1, sender: 2, text: '群里说的'));
+    dispatch.emitMessage(
+      _record(type: 'room', ref: '7', seq: 1, sender: 2, text: '群里说的'),
+    );
     await _settle(state);
     expect(state.unreadFor('room:7'), 1);
 
-    final Conversation room = state.conversations.firstWhere((Conversation c) => c.isRoom);
+    final Conversation room = state.conversations.firstWhere(
+      (Conversation c) => c.isRoom,
+    );
     await state.loadHistory(room);
     expect(biz.historyCalls.last, startsWith('room:7:'));
   });
@@ -827,9 +941,13 @@ void main() {
     await state.respondFriend(4, 'accept');
 
     expect(state.pending, isEmpty);
-    expect(biz.friends.map((Map<String, Object?> f) => f['peer_account_id']), contains(4));
-    final ChatMessage greeting =
-        state.messagesOf('dm:4').firstWhere((ChatMessage m) => m.text == '我们已经是好友啦，一起来聊天吧OWO');
+    expect(
+      biz.friends.map((Map<String, Object?> f) => f['peer_account_id']),
+      contains(4),
+    );
+    final ChatMessage greeting = state
+        .messagesOf('dm:4')
+        .firstWhere((ChatMessage m) => m.text == '我们已经是好友啦，一起来聊天吧OWO');
     expect(greeting.mine, isTrue);
   });
 
@@ -850,7 +968,11 @@ void main() {
     expect(state.lastMessage('dm:4')?.state, MessageState.failed);
 
     await Future<void>.delayed(const Duration(milliseconds: 2300));
-    expect(state.lastMessage('dm:4')?.state, MessageState.sent, reason: '2 秒后补发成功');
+    expect(
+      state.lastMessage('dm:4')?.state,
+      MessageState.sent,
+      reason: '2 秒后补发成功',
+    );
     expect(biz.sent.length, 2);
   });
 
@@ -864,7 +986,10 @@ void main() {
 
     await state.deleteFriend(4);
 
-    expect(state.friends.map((Friendship f) => f.peerAccountId), isNot(contains(4)));
+    expect(
+      state.friends.map((Friendship f) => f.peerAccountId),
+      isNot(contains(4)),
+    );
   });
 
   test('建群：创建后群列表立刻包含它', () async {
@@ -878,7 +1003,10 @@ void main() {
 
     expect(room.name, '新群');
     expect(state.rooms.map((Room r) => r.roomId), contains(room.roomId));
-    expect(state.conversations.map((Conversation c) => c.key), contains('room:${room.roomId}'));
+    expect(
+      state.conversations.map((Conversation c) => c.key),
+      contains('room:${room.roomId}'),
+    );
   });
 
   test('退群：群列表移除，当前群会话也清掉', () async {
@@ -891,7 +1019,10 @@ void main() {
     await state.leaveRoom(7);
 
     expect(state.rooms, isEmpty);
-    expect(state.conversations.map((Conversation c) => c.key), isNot(contains('room:7')));
+    expect(
+      state.conversations.map((Conversation c) => c.key),
+      isNot(contains('room:7')),
+    );
     expect(state.activeConversationKey, isNull);
   });
 
@@ -906,7 +1037,13 @@ void main() {
     biz.unauthorized = true;
     await expectLater(
       state.refreshAll(),
-      throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'unauthenticated')),
+      throwsA(
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'unauthenticated',
+        ),
+      ),
     );
 
     expect(state.isReady, isFalse);
@@ -985,7 +1122,11 @@ void main() {
     expect(find.text('对方正在输入…'), findsNothing);
 
     dispatch.emitTyping(
-      TypingEvent(senderId: 2, sentAt: DateTime.now().toUtc(), expiresInMs: 5000),
+      TypingEvent(
+        senderId: 2,
+        sentAt: DateTime.now().toUtc(),
+        expiresInMs: 5000,
+      ),
     );
     await tester.pump();
     expect(find.text('对方正在输入…'), findsOneWidget);
@@ -1088,7 +1229,9 @@ void main() {
     await tester.tap(find.text('月球基地'));
     await tester.pumpAndSettle();
 
-    final TextField composer = tester.widget<TextField>(find.byType(TextField).last);
+    final TextField composer = tester.widget<TextField>(
+      find.byType(TextField).last,
+    );
     expect(composer.controller?.text, isEmpty);
     expect(state.messagesOf('room:7'), isEmpty);
     state.dispose();
@@ -1147,7 +1290,10 @@ void main() {
     await _settle(state);
     final Conversation dm = state.conversations.first;
 
-    await expectLater(state.sendMessage(dm, '重试我'), throwsA(isA<ApiException>()));
+    await expectLater(
+      state.sendMessage(dm, '重试我'),
+      throwsA(isA<ApiException>()),
+    );
     final ChatMessage bubble = state.messagesOf(dm.key).single;
     expect(bubble.state, MessageState.failed);
 
@@ -1155,7 +1301,11 @@ void main() {
     expect(state.messagesOf(dm.key).single.state, MessageState.sent);
     expect(state.messagesOf(dm.key).single.serverIdText, isNotNull);
     expect(biz.sent, hasLength(2), reason: '重试只补发同一句，不新建气泡');
-    expect(biz.sent[0].clientId, biz.sent[1].clientId, reason: '重试复用 client_message_id');
+    expect(
+      biz.sent[0].clientId,
+      biz.sent[1].clientId,
+      reason: '重试复用 client_message_id',
+    );
   });
 
   test('发送回执回来前，自己的推送回声按 client_message_id 认领气泡', () async {
@@ -1175,13 +1325,15 @@ void main() {
     expect(bubble.state, MessageState.sending);
     expect(biz.lastSentMessageId, isNotNull);
 
-    dispatch.emitMessage(_record(
-      seq: 1,
-      sender: 1,
-      text: '回声',
-      id: biz.lastSentMessageId,
-      clientId: bubble.clientMessageId,
-    ));
+    dispatch.emitMessage(
+      _record(
+        seq: 1,
+        sender: 1,
+        text: '回声',
+        id: biz.lastSentMessageId,
+        clientId: bubble.clientMessageId,
+      ),
+    );
     await _settle(state);
     expect(state.messagesOf(dm.key), hasLength(1), reason: '同一条消息不能一真一假两条');
     expect(state.messagesOf(dm.key).single.serverIdText, biz.lastSentMessageId);
@@ -1214,7 +1366,8 @@ void main() {
   });
 
   test('登录快照直接给未读与预览，不需要逐会话补拉', () async {
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '离线来的');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '离线来的');
     final AppState state = _stateOn(biz);
     addTearDown(state.dispose);
     await state.login(email: 'a@b.c', password: 'password1');
@@ -1226,7 +1379,8 @@ void main() {
   });
 
   test('历史回填不改变未读', () async {
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '历史');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '历史');
     final AppState state = _stateOn(biz);
     addTearDown(state.dispose);
     await state.login(email: 'a@b.c', password: 'password1');
@@ -1239,13 +1393,16 @@ void main() {
   });
 
   test('删好友后非好友的历史私聊仍保留在会话列表', () async {
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '99', sender: 99, text: '旧消息');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '99', sender: 99, text: '旧消息');
     final AppState state = _stateOn(biz);
     addTearDown(state.dispose);
     await state.login(email: 'a@b.c', password: 'password1');
     await _settle(state);
 
-    final Conversation orphan = state.conversations.firstWhere((Conversation c) => c.key == 'dm:99');
+    final Conversation orphan = state.conversations.firstWhere(
+      (Conversation c) => c.key == 'dm:99',
+    );
     expect(orphan.title, isNotEmpty);
     expect(state.lastMessage(orphan.key)?.text, '旧消息');
   });
@@ -1265,7 +1422,8 @@ void main() {
   });
 
   test('后台收到消息累计未读；打开会话渲染后上报已读并清零', () async {
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '在吗');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '在吗');
     final AppState state = _stateOn(biz);
     addTearDown(state.dispose);
     await state.login(email: 'a@b.c', password: 'password1');
@@ -1302,7 +1460,8 @@ void main() {
 
   test('重登后打开会话：缓存尾部之后的离线消息会补齐并清角标', () async {
     final _FakeCache cache = _FakeCache();
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '离线前');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '离线前');
     final AppState first = _stateOn(biz, cache: cache);
     await first.login(email: 'a@b.c', password: 'password1');
     await _settle(first);
@@ -1339,7 +1498,8 @@ void main() {
   });
 
   test('本地已是最新时打开会话不再发 after_seq 补拉', () async {
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '已读');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '已读');
     final AppState state = _stateOn(biz);
     addTearDown(state.dispose);
     await state.login(email: 'a@b.c', password: 'password1');
@@ -1386,7 +1546,8 @@ void main() {
   });
 
   test('序号跳档：不先应用增量，用快照与 after_seq 收敛', () async {
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '第 1 条');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '第 1 条');
     final _FakeDispatch dispatch = _FakeDispatch();
     final AppState state = _stateOn(biz, dispatch: dispatch);
     addTearDown(state.dispose);
@@ -1406,7 +1567,8 @@ void main() {
   });
 
   test('ConversationRead 整体替换状态；后退的版本被丢弃', () async {
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '在吗');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '在吗');
     final _FakeDispatch dispatch = _FakeDispatch();
     final AppState state = _stateOn(biz, dispatch: dispatch);
     addTearDown(state.dispose);
@@ -1414,31 +1576,36 @@ void main() {
     await _settle(state);
     expect(state.unreadFor('dm:2'), 1);
 
-    dispatch.emitRead(const ConversationState(
-      conversationId: 'c-dm-2',
-      readSeq: 1,
-      latestSeq: 1,
-      unreadCount: 0,
-      conversationType: 'dm',
-      conversationRef: '2',
-    ));
+    dispatch.emitRead(
+      const ConversationState(
+        conversationId: 'c-dm-2',
+        readSeq: 1,
+        latestSeq: 1,
+        unreadCount: 0,
+        conversationType: 'dm',
+        conversationRef: '2',
+      ),
+    );
     expect(state.unreadFor('dm:2'), 0);
 
     // 版本后退不能把已读打回去。
-    dispatch.emitRead(const ConversationState(
-      conversationId: 'c-dm-2',
-      readSeq: 0,
-      latestSeq: 1,
-      unreadCount: 1,
-      conversationType: 'dm',
-      conversationRef: '2',
-    ));
+    dispatch.emitRead(
+      const ConversationState(
+        conversationId: 'c-dm-2',
+        readSeq: 0,
+        latestSeq: 1,
+        unreadCount: 1,
+        conversationType: 'dm',
+        conversationRef: '2',
+      ),
+    );
     expect(state.unreadFor('dm:2'), 0);
   });
 
   test('打开输入框就发输入状态，1 秒内连续输入只发一帧，之后仍可重新发', () async {
     DateTime now = DateTime.utc(2026, 12, 6, 12);
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '在吗');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '在吗');
     final _FakeDispatch dispatch = _FakeDispatch();
     final AppState state = _stateOn(biz, dispatch: dispatch, now: () => now);
     addTearDown(state.dispose);
@@ -1470,7 +1637,8 @@ void main() {
 
   test('窗口失焦收到当前私聊消息时不静默已读，切回前台后照常上报并发送输入状态', () async {
     DateTime now = DateTime.utc(2026, 12, 6, 12);
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '先来一句');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '先来一句');
     final _FakeDispatch dispatch = _FakeDispatch();
     final AppState state = _stateOn(biz, dispatch: dispatch, now: () => now);
     addTearDown(state.dispose);
@@ -1507,7 +1675,8 @@ void main() {
 
   test('已读上报还在途时，输入状态照常立即发出', () async {
     DateTime now = DateTime.utc(2026, 12, 6, 12);
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '第一句');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '第一句');
     final _FakeDispatch dispatch = _FakeDispatch();
     final AppState state = _stateOn(biz, dispatch: dispatch, now: () => now);
     addTearDown(state.dispose);
@@ -1546,14 +1715,17 @@ void main() {
   test('输入状态按 TTL 过期，消息到达后立即清除，迟到的旧事件被忽略', () async {
     final DateTime base = DateTime.utc(2026, 12, 6, 12);
     DateTime now = base;
-    final _FakeBiz biz = _FakeBiz()..seedMessage('dm', '2', sender: 2, text: '在吗');
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '在吗');
     final _FakeDispatch dispatch = _FakeDispatch();
     final AppState state = _stateOn(biz, dispatch: dispatch, now: () => now);
     addTearDown(state.dispose);
     await state.login(email: 'a@b.c', password: 'password1');
     await _settle(state);
 
-    dispatch.emitTyping(TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000));
+    dispatch.emitTyping(
+      TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000),
+    );
     expect(state.isTyping('dm:2'), isTrue);
 
     // 服务端给 5 秒，显示端仍最多 2 秒。
@@ -1563,15 +1735,24 @@ void main() {
     expect(state.isTyping('dm:2'), isFalse, reason: '超过 2 秒不再显示');
 
     now = base;
-    dispatch.emitTyping(TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000));
+    dispatch.emitTyping(
+      TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000),
+    );
     expect(state.isTyping('dm:2'), isTrue);
 
     dispatch.emitMessage(
-      _record(seq: 2, sender: 2, text: '新消息', sentAt: base.add(const Duration(seconds: 1))),
+      _record(
+        seq: 2,
+        sender: 2,
+        text: '新消息',
+        sentAt: base.add(const Duration(seconds: 1)),
+      ),
     );
     expect(state.isTyping('dm:2'), isFalse, reason: '消息到达立即清除');
 
-    dispatch.emitTyping(TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000));
+    dispatch.emitTyping(
+      TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000),
+    );
     expect(state.isTyping('dm:2'), isFalse, reason: '消息之后迟到的旧输入事件');
   });
 
@@ -1683,7 +1864,11 @@ void main() {
 
   testWidgets('刷新后登录页显示记住的账号，点登录恢复会话', (WidgetTester tester) async {
     final _MemorySessionStore session = _MemorySessionStore()
-      ..session = const StoredSession(token: 'login-jwt', accountId: 1, displayName: '阿星');
+      ..session = const StoredSession(
+        token: 'login-jwt',
+        accountId: 1,
+        displayName: '阿星',
+      );
     final AppState state = _stateOn(_FakeBiz(), session: session);
     addTearDown(state.dispose);
 
@@ -1708,7 +1893,10 @@ void main() {
   test('本机记住的令牌失效：清掉副本并回登录页', () async {
     final _MemorySessionStore session = _MemorySessionStore()
       ..session = const StoredSession(token: 'stale', accountId: 1);
-    final AppState state = _stateOn(_FakeBiz()..unauthorized = true, session: session);
+    final AppState state = _stateOn(
+      _FakeBiz()..unauthorized = true,
+      session: session,
+    );
     addTearDown(state.dispose);
 
     await state.restore();
@@ -1746,7 +1934,10 @@ void main() {
 
     expect(notified, 1);
     expect(state.pending.single.peerAccountId, 3);
-    expect(state.conversations.map((Conversation c) => c.key), contains('room:9'));
+    expect(
+      state.conversations.map((Conversation c) => c.key),
+      contains('room:9'),
+    );
   });
 
   test('问候语按时间分五档', () {
@@ -1765,7 +1956,9 @@ void main() {
     await state.login(email: 'a@b.c', password: 'password1');
     await _settle(state);
 
-    dispatch.emitMessage(_record(type: 'room', ref: '7', seq: 1, sender: 2, text: '@阿月 早'));
+    dispatch.emitMessage(
+      _record(type: 'room', ref: '7', seq: 1, sender: 2, text: '@阿月 早'),
+    );
     await _settle(state);
     expect(state.isMentioned('room:7'), isTrue);
 
@@ -1783,7 +1976,9 @@ void main() {
     await tester.pump();
     expect(find.text('月球基地'), findsOneWidget);
 
-    dispatch.emitMessage(_record(type: 'room', ref: '7', seq: 1, sender: 2, text: '@阿月 早'));
+    dispatch.emitMessage(
+      _record(type: 'room', ref: '7', seq: 1, sender: 2, text: '@阿月 早'),
+    );
     await tester.pump();
     expect(
       find.byWidgetPredicate(
@@ -1913,7 +2108,9 @@ void main() {
       isFalse,
     );
 
-    dispatch.emitMessage(_record(type: 'dm', ref: '3', seq: 1, sender: 3, text: '来了'));
+    dispatch.emitMessage(
+      _record(type: 'dm', ref: '3', seq: 1, sender: 3, text: '来了'),
+    );
     await _pumpFrames(tester, 10);
     expect(find.text('阿星'), findsOneWidget);
     expect(state.unreadFor('dm:3'), 1);
@@ -2151,7 +2348,9 @@ void main() {
     state.dispose();
   });
 
-  testWidgets('私聊标题显示好友在线呼吸灯与离线灰灯，复用好友列表刷新，非好友不显示', (WidgetTester tester) async {
+  testWidgets('私聊标题显示好友在线呼吸灯与离线灰灯，复用好友列表刷新，非好友不显示', (
+    WidgetTester tester,
+  ) async {
     final _FakeBiz biz = _FakeBiz()..onlinePeers.add(2);
     final AppState state = _stateOn(biz);
     await state.login(email: 'a@b.c', password: 'password1');
@@ -2215,21 +2414,21 @@ Future<AppState> _loggedIn() async {
 }
 
 Widget _shell(AppState state) => MaterialApp(
-      theme: buildMoonTheme(Brightness.light),
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const <Locale>[Locale('zh', 'CN')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: HomeShell(
-        state: state,
-        onToggleTheme: (Brightness _) {},
-        brightness: Brightness.light,
-        textScale: 1.0,
-        themeMode: ThemeMode.system,
-        onThemeModeChanged: (ThemeMode _) {},
-        onLanguageChanged: (String _) {},
-        onTextScaleChanged: (double _) {},
-      ),
-    );
+  theme: buildMoonTheme(Brightness.light),
+  locale: const Locale('zh', 'CN'),
+  supportedLocales: const <Locale>[Locale('zh', 'CN')],
+  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  home: HomeShell(
+    state: state,
+    onToggleTheme: (Brightness _) {},
+    brightness: Brightness.light,
+    textScale: 1.0,
+    themeMode: ThemeMode.system,
+    onThemeModeChanged: (ThemeMode _) {},
+    onLanguageChanged: (String _) {},
+    onTextScaleChanged: (double _) {},
+  ),
+);
 
 /// 假的会话存储：只在本测试进程里记住一份。
 class _MemorySessionStore implements SessionStore {
@@ -2244,4 +2443,3 @@ class _MemorySessionStore implements SessionStore {
   @override
   void clear() => session = null;
 }
-

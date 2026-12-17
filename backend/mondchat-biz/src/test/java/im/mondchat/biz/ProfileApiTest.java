@@ -15,8 +15,7 @@ class ProfileApiTest extends ApiTestSupport {
         Caller me = newCaller();
         Caller peer = newCaller();
 
-        mockMvc.perform(get("/api/accounts/" + peer.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/" + peer.accountId()).header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.account_id").value(peer.accountId()))
                 .andExpect(jsonPath("$.display_name").value("路人"))
@@ -37,8 +36,7 @@ class ProfileApiTest extends ApiTestSupport {
                 values (?, ?, 'accepted', ?)
                 """, lower, higher, me.accountId());
 
-        mockMvc.perform(get("/api/accounts/" + peer.accountId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/" + peer.accountId()).header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.is_friend").value(true));
     }
@@ -47,8 +45,7 @@ class ProfileApiTest extends ApiTestSupport {
     void 账号不存在返回未找到() throws Exception {
         Caller me = newCaller();
 
-        mockMvc.perform(get("/api/accounts/99999999")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+        mockMvc.perform(get("/api/accounts/99999999").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("not_found"));
     }

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { apiRequest } from '../api.js';
-import { DETAIL_ANCHOR_IDS } from '../lib/account-detail-model.js';
+import { useEffect, useState } from "react";
+import { apiRequest } from "../api.js";
+import { DETAIL_ANCHOR_IDS } from "../lib/account-detail-model.js";
 import {
   parsePersonaContent,
   parsePersonaTags,
@@ -8,10 +8,10 @@ import {
   serializePersonaContent,
   validatePersonaDraft,
   type PersonaField,
-} from '../lib/persona-model.js';
-import type { LocaleCode } from '../locale/index.js';
-import type { PersonaItem, PersonasResponse } from '../types.js';
-import { Btn, Field, InlineConfirm, type Translator } from './ui.js';
+} from "../lib/persona-model.js";
+import type { LocaleCode } from "../locale/index.js";
+import type { PersonaItem, PersonasResponse } from "../types.js";
+import { Btn, Field, InlineConfirm, type Translator } from "./ui.js";
 
 const FALLBACK_PERSONA_TEMPLATE = `---
 name: Jadekaninchen
@@ -54,7 +54,7 @@ export function PersonaSection({
   onChanged: () => Promise<void>;
 }) {
   const personas = personasData?.personas ?? [];
-  const currentId = personasData?.current ?? 'default';
+  const currentId = personasData?.current ?? "default";
   const activeTemplate =
     samplePersonas?.[locale]?.content ??
     samplePersonas?.en?.content ??
@@ -62,22 +62,24 @@ export function PersonaSection({
 
   const [creating, setCreating] = useState(false);
   const [draftId, setDraftId] = useState(currentId);
-  const [draftName, setDraftName] = useState('');
-  const [draftDescription, setDraftDescription] = useState('');
-  const [draftTags, setDraftTags] = useState('');
-  const [draftBody, setDraftBody] = useState('');
+  const [draftName, setDraftName] = useState("");
+  const [draftDescription, setDraftDescription] = useState("");
+  const [draftTags, setDraftTags] = useState("");
+  const [draftBody, setDraftBody] = useState("");
   const [extraLines, setExtraLines] = useState<string[]>([]);
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<PersonaField, string>>>({});
-  const [busy, setBusy] = useState('');
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<PersonaField, string>>
+  >({});
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const applyPersonaContent = (content: string) => {
     const parsed = parsePersonaContent(content);
     setDraftName(parsed.name);
     setDraftDescription(parsed.description);
-    setDraftTags(parsed.tags.join(', '));
+    setDraftTags(parsed.tags.join(", "));
     setDraftBody(parsed.body);
     setExtraLines(parsed.extraLines);
   };
@@ -93,7 +95,8 @@ export function PersonaSection({
 
   useEffect(() => {
     if (creating) return;
-    const active = personas.find((persona) => persona.id === currentId) ?? personas[0];
+    const active =
+      personas.find((persona) => persona.id === currentId) ?? personas[0];
     if (active) {
       setDraftId(active.id);
       applyPersonaContent(active.content);
@@ -103,16 +106,16 @@ export function PersonaSection({
 
   const selectPersona = (id: string) => {
     setConfirmingDelete(false);
-    setNotice('');
-    setError('');
+    setNotice("");
+    setError("");
     setFieldErrors({});
     if (!id) {
       setCreating(true);
-      setDraftId('');
+      setDraftId("");
       applyPersonaContent(activeTemplate);
-      setDraftName('');
-      setDraftDescription('');
-      setDraftTags('');
+      setDraftName("");
+      setDraftDescription("");
+      setDraftTags("");
       setExtraLines([]);
       return;
     }
@@ -127,7 +130,7 @@ export function PersonaSection({
   const fillTemplate = () => {
     applyPersonaContent(activeTemplate);
     setFieldErrors({});
-    setError('');
+    setError("");
   };
 
   const handleSave = async (activate: boolean) => {
@@ -148,8 +151,8 @@ export function PersonaSection({
         }
       }
       setFieldErrors(nextErrors);
-      setError('');
-      setNotice('');
+      setError("");
+      setNotice("");
       return;
     }
     const content = serializePersonaContent({
@@ -159,43 +162,43 @@ export function PersonaSection({
       body: draftBody,
       extraLines,
     });
-    setBusy(activate ? 'activate' : 'save');
-    setNotice('');
-    setError('');
+    setBusy(activate ? "activate" : "save");
+    setNotice("");
+    setError("");
     setFieldErrors({});
     try {
       await apiRequest(
         `/api/accounts/${encodeURIComponent(accountId)}/personas/${encodeURIComponent(cleanId)}`,
-        { method: 'PUT', body: { content, activate } },
+        { method: "PUT", body: { content, activate } },
       );
       setCreating(false);
-      setNotice(t('personaSaved'));
+      setNotice(t("personaSaved"));
       await onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy('');
+      setBusy("");
     }
   };
 
   const handleDelete = async () => {
-    if (!draftId || draftId === 'default' || draftId === currentId) return;
-    setBusy('delete');
-    setNotice('');
-    setError('');
+    if (!draftId || draftId === "default" || draftId === currentId) return;
+    setBusy("delete");
+    setNotice("");
+    setError("");
     try {
       await apiRequest(
         `/api/accounts/${encodeURIComponent(accountId)}/personas/${encodeURIComponent(draftId)}`,
-        { method: 'DELETE' },
+        { method: "DELETE" },
       );
       setConfirmingDelete(false);
-      setNotice(t('personaDeleted'));
+      setNotice(t("personaDeleted"));
       setCreating(false);
       await onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy('');
+      setBusy("");
     }
   };
 
@@ -204,27 +207,27 @@ export function PersonaSection({
     Boolean(busy) ||
     creating ||
     !draftId ||
-    draftId === 'default' ||
+    draftId === "default" ||
     draftId === currentId;
 
   return (
     <section className="jk-detail-section" id={DETAIL_ANCHOR_IDS.persona}>
       <header className="jk-detail-section-head">
-        <h2>{t('detailSectionPersona')}</h2>
+        <h2>{t("detailSectionPersona")}</h2>
         <span className="jk-badge">
-          {t('personaCurrent')}: {currentObj?.name || currentId}
+          {t("personaCurrent")}: {currentObj?.name || currentId}
         </span>
       </header>
-      <p className="jk-desc">{t('personaFormat')}</p>
+      <p className="jk-desc">{t("personaFormat")}</p>
 
       <div className="jk-form">
-        <Field label={t('personaTitle')}>
+        <Field label={t("personaTitle")}>
           <select
             className="jk-select"
-            value={creating ? '' : draftId}
+            value={creating ? "" : draftId}
             onChange={(event) => selectPersona(event.target.value)}
           >
-            <option value="">{t('personaNew')}</option>
+            <option value="">{t("personaNew")}</option>
             {personas.map((persona) => (
               <option key={persona.id} value={persona.id}>
                 {persona.name || persona.id} ({persona.id})
@@ -232,7 +235,7 @@ export function PersonaSection({
             ))}
           </select>
         </Field>
-        <Field label={t('personaId')}>
+        <Field label={t("personaId")}>
           <input
             className="jk-input"
             type="text"
@@ -241,12 +244,14 @@ export function PersonaSection({
             disabled={!creating || Boolean(busy)}
             onChange={(event) => {
               setDraftId(event.target.value);
-              clearFieldError('id');
+              clearFieldError("id");
             }}
           />
-          {fieldErrors.id ? <span className="jk-error">{fieldErrors.id}</span> : null}
+          {fieldErrors.id ? (
+            <span className="jk-error">{fieldErrors.id}</span>
+          ) : null}
         </Field>
-        <Field label={t('personaName')}>
+        <Field label={t("personaName")}>
           <input
             className="jk-input"
             type="text"
@@ -254,12 +259,19 @@ export function PersonaSection({
             disabled={Boolean(busy)}
             onChange={(event) => {
               setDraftName(event.target.value);
-              clearFieldError('name');
+              clearFieldError("name");
             }}
           />
-          {fieldErrors.name ? <span className="jk-error">{fieldErrors.name}</span> : null}
+          {fieldErrors.name ? (
+            <span className="jk-error">{fieldErrors.name}</span>
+          ) : null}
         </Field>
-        <Field label={t('personaDescription')} hint={t('personaDescriptionHint', { max: PERSONA_LIMITS.description })}>
+        <Field
+          label={t("personaDescription")}
+          hint={t("personaDescriptionHint", {
+            max: PERSONA_LIMITS.description,
+          })}
+        >
           <input
             className="jk-input"
             type="text"
@@ -267,7 +279,7 @@ export function PersonaSection({
             disabled={Boolean(busy)}
             onChange={(event) => {
               setDraftDescription(event.target.value);
-              clearFieldError('description');
+              clearFieldError("description");
             }}
           />
           {fieldErrors.description ? (
@@ -275,43 +287,50 @@ export function PersonaSection({
           ) : null}
         </Field>
         <Field
-          label={t('personaTags')}
+          label={t("personaTags")}
           wide
-          hint={t('personaTagsHint', { count: PERSONA_LIMITS.tags, max: PERSONA_LIMITS.tag })}
+          hint={t("personaTagsHint", {
+            count: PERSONA_LIMITS.tags,
+            max: PERSONA_LIMITS.tag,
+          })}
         >
           <input
             className="jk-input"
             type="text"
             value={draftTags}
-            placeholder={t('personaTagsPlaceholder')}
+            placeholder={t("personaTagsPlaceholder")}
             disabled={Boolean(busy)}
             onChange={(event) => {
               setDraftTags(event.target.value);
-              clearFieldError('tags');
+              clearFieldError("tags");
             }}
           />
-          {fieldErrors.tags ? <span className="jk-error">{fieldErrors.tags}</span> : null}
+          {fieldErrors.tags ? (
+            <span className="jk-error">{fieldErrors.tags}</span>
+          ) : null}
         </Field>
-        <Field label={t('personaBody')} wide hint={t('personaFormat')}>
+        <Field label={t("personaBody")} wide hint={t("personaFormat")}>
           <textarea
             className="jk-textarea"
             value={draftBody}
             disabled={Boolean(busy)}
             onChange={(event) => {
               setDraftBody(event.target.value);
-              clearFieldError('body');
+              clearFieldError("body");
             }}
           />
-          {fieldErrors.body ? <span className="jk-error">{fieldErrors.body}</span> : null}
+          {fieldErrors.body ? (
+            <span className="jk-error">{fieldErrors.body}</span>
+          ) : null}
         </Field>
       </div>
 
       {confirmingDelete ? (
         <InlineConfirm
-          message={t('personaConfirmDelete', { id: draftId })}
-          confirmLabel={t('delete')}
-          cancelLabel={t('cancel')}
-          busy={busy === 'delete'}
+          message={t("personaConfirmDelete", { id: draftId })}
+          confirmLabel={t("delete")}
+          cancelLabel={t("cancel")}
+          busy={busy === "delete"}
           focusCancel
           onConfirm={() => void handleDelete()}
           onCancel={() => setConfirmingDelete(false)}
@@ -319,21 +338,25 @@ export function PersonaSection({
       ) : null}
 
       <div className="jk-actions">
-        <Btn kind="primary" disabled={Boolean(busy)} onClick={() => void handleSave(false)}>
-          {busy === 'save' ? t('busy') : t('personaSave')}
+        <Btn
+          kind="primary"
+          disabled={Boolean(busy)}
+          onClick={() => void handleSave(false)}
+        >
+          {busy === "save" ? t("busy") : t("personaSave")}
         </Btn>
         <Btn disabled={Boolean(busy)} onClick={() => void handleSave(true)}>
-          {busy === 'activate' ? t('busy') : t('personaSaveAndUse')}
+          {busy === "activate" ? t("busy") : t("personaSaveAndUse")}
         </Btn>
         <Btn disabled={Boolean(busy)} onClick={fillTemplate}>
-          {t('personaTemplate')}
+          {t("personaTemplate")}
         </Btn>
         <Btn
           kind="danger"
           disabled={deleteDisabled}
           onClick={() => setConfirmingDelete(true)}
         >
-          {t('delete')}
+          {t("delete")}
         </Btn>
         {notice ? <span className="jk-notice">{notice}</span> : null}
       </div>

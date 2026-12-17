@@ -35,8 +35,7 @@ class _FakeImageCache implements LocalImageCache {
     ImageCacheKey key,
     Uint8List data, {
     int? maxEntryBytes,
-  }) async =>
-      null;
+  }) async => null;
 
   @override
   Future<void> evict(ImageCacheKey key) async {}
@@ -279,30 +278,30 @@ void main() {
   testWidgets('设置页展示图片缓存大小并支持一键清理', (WidgetTester tester) async {
     final _FakeImageCache fakeCache = _FakeImageCache(2 * 1024 * 1024);
 
-    final AppState state = AppState(
-      api: ApiClient(
-        baseUrl: 'http://mock.local',
-        client: MockClient(
-          (_) async => throw StateError('no request expected'),
-        ),
-      ),
-      imageCache: fakeCache,
-    )
-      ..loginToken = 'login-jwt'
-      ..identityToken = 'login-jwt'
-      ..phase = AuthPhase.ready
-      ..account = const Account(accountId: 1, type: 'human', displayName: '阿月')
-      ..accounts = const <Account>[
-        Account(accountId: 1, type: 'human', displayName: '阿月'),
-      ];
+    final AppState state =
+        AppState(
+            api: ApiClient(
+              baseUrl: 'http://mock.local',
+              client: MockClient(
+                (_) async => throw StateError('no request expected'),
+              ),
+            ),
+            imageCache: fakeCache,
+          )
+          ..loginToken = 'login-jwt'
+          ..identityToken = 'login-jwt'
+          ..phase = AuthPhase.ready
+          ..account = const Account(
+            accountId: 1,
+            type: 'human',
+            displayName: '阿月',
+          )
+          ..accounts = const <Account>[
+            Account(accountId: 1, type: 'human', displayName: '阿月'),
+          ];
     addTearDown(state.dispose);
 
-    await _pumpShell(
-      tester,
-      state,
-      onTextScale: (_) {},
-      onLanguage: (_) {},
-    );
+    await _pumpShell(tester, state, onTextScale: (_) {}, onLanguage: (_) {});
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
 
@@ -325,22 +324,27 @@ void main() {
   testWidgets('图片缓存大小加载中显示占位，完成后显示实际大小', (WidgetTester tester) async {
     final _FakeImageCache fakeCache = _FakeImageCache(0)
       ..totalBytesGate = Completer<int>();
-    final AppState state = AppState(
-      api: ApiClient(
-        baseUrl: 'http://mock.local',
-        client: MockClient(
-          (_) async => throw StateError('no request expected'),
-        ),
-      ),
-      imageCache: fakeCache,
-    )
-      ..loginToken = 'login-jwt'
-      ..identityToken = 'login-jwt'
-      ..phase = AuthPhase.ready
-      ..account = const Account(accountId: 1, type: 'human', displayName: '阿月')
-      ..accounts = const <Account>[
-        Account(accountId: 1, type: 'human', displayName: '阿月'),
-      ];
+    final AppState state =
+        AppState(
+            api: ApiClient(
+              baseUrl: 'http://mock.local',
+              client: MockClient(
+                (_) async => throw StateError('no request expected'),
+              ),
+            ),
+            imageCache: fakeCache,
+          )
+          ..loginToken = 'login-jwt'
+          ..identityToken = 'login-jwt'
+          ..phase = AuthPhase.ready
+          ..account = const Account(
+            accountId: 1,
+            type: 'human',
+            displayName: '阿月',
+          )
+          ..accounts = const <Account>[
+            Account(accountId: 1, type: 'human', displayName: '阿月'),
+          ];
     addTearDown(state.dispose);
 
     await _pumpShell(tester, state, onTextScale: (_) {}, onLanguage: (_) {});
@@ -356,26 +360,30 @@ void main() {
     expect(find.text('1.0 KB'), findsOneWidget);
   });
 
-  testWidgets('图片缓存大小读取失败显示未知，清理失败提示并恢复按钮',
-      (WidgetTester tester) async {
+  testWidgets('图片缓存大小读取失败显示未知，清理失败提示并恢复按钮', (WidgetTester tester) async {
     final _FakeImageCache fakeCache = _FakeImageCache(1024)
       ..totalBytesError = StateError('io');
-    final AppState state = AppState(
-      api: ApiClient(
-        baseUrl: 'http://mock.local',
-        client: MockClient(
-          (_) async => throw StateError('no request expected'),
-        ),
-      ),
-      imageCache: fakeCache,
-    )
-      ..loginToken = 'login-jwt'
-      ..identityToken = 'login-jwt'
-      ..phase = AuthPhase.ready
-      ..account = const Account(accountId: 1, type: 'human', displayName: '阿月')
-      ..accounts = const <Account>[
-        Account(accountId: 1, type: 'human', displayName: '阿月'),
-      ];
+    final AppState state =
+        AppState(
+            api: ApiClient(
+              baseUrl: 'http://mock.local',
+              client: MockClient(
+                (_) async => throw StateError('no request expected'),
+              ),
+            ),
+            imageCache: fakeCache,
+          )
+          ..loginToken = 'login-jwt'
+          ..identityToken = 'login-jwt'
+          ..phase = AuthPhase.ready
+          ..account = const Account(
+            accountId: 1,
+            type: 'human',
+            displayName: '阿月',
+          )
+          ..accounts = const <Account>[
+            Account(accountId: 1, type: 'human', displayName: '阿月'),
+          ];
     addTearDown(state.dispose);
 
     await _pumpShell(tester, state, onTextScale: (_) {}, onLanguage: (_) {});

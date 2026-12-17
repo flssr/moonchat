@@ -10,14 +10,19 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 只有真正需要对象存储的接口返回 `upstream_unavailable`，本地开发不配 OSS 也能用其它功能。
  */
 @ConfigurationProperties("mondchat.oss")
-public record OssProperties(String accessKeyId, String accessKeySecret, String bucket, String endpoint,
-        Duration uploadTtl, Boolean initBuiltinAvatars) {
+public record OssProperties(
+        String accessKeyId,
+        String accessKeySecret,
+        String bucket,
+        String endpoint,
+        Duration uploadTtl,
+        Boolean initBuiltinAvatars) {
 
     public OssProperties {
         bucket = isBlank(bucket) ? "moonchat-flssr" : bucket;
         endpoint = normalizeEndpoint(endpoint);
-        uploadTtl = uploadTtl == null || uploadTtl.isNegative() || uploadTtl.isZero()
-                ? Duration.ofMinutes(10) : uploadTtl;
+        uploadTtl =
+                uploadTtl == null || uploadTtl.isNegative() || uploadTtl.isZero() ? Duration.ofMinutes(10) : uploadTtl;
         initBuiltinAvatars = initBuiltinAvatars == null ? Boolean.TRUE : initBuiltinAvatars;
     }
 

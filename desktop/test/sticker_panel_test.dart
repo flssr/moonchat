@@ -128,7 +128,11 @@ MockClient _packs({bool withSticker = true, String etag = '"sp-v1"'}) =>
     MockClient((http.Request req) async {
       if (req.method == 'GET' && req.url.path == '/api/sticker-packs') {
         if (req.headers['If-None-Match'] == etag) {
-          return http.Response('', 304, headers: <String, String>{'etag': etag});
+          return http.Response(
+            '',
+            304,
+            headers: <String, String>{'etag': etag},
+          );
         }
         return _json(<String, Object?>{
           'items': <Object?>[
@@ -184,7 +188,10 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey<String>('sticker-$_stickerId')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('sticker-$_stickerId')),
+      findsOneWidget,
+    );
     await tester.tap(find.text('表情包'));
     await tester.pumpAndSettle();
     expect(find.text('日常'), findsNWidgets(2));
@@ -224,8 +231,9 @@ void main() {
 
   testWidgets('离线先渲染本地副本；版本未变（304）不重绘；点刷新按钮强制拉取', (WidgetTester tester) async {
     final _MemoryStickerCache cache = _MemoryStickerCache();
-    final Directory tempDir =
-        Directory.systemTemp.createTempSync('mondchat-sticker-panel-test-');
+    final Directory tempDir = Directory.systemTemp.createTempSync(
+      'mondchat-sticker-panel-test-',
+    );
     addTearDown(() {
       if (tempDir.existsSync()) {
         try {
@@ -315,7 +323,10 @@ void main() {
     await tester.tap(find.text('表情包'));
     await tester.pumpAndSettle();
     expect(find.text('离线本地包'), findsNWidgets(2));
-    expect(find.byKey(const ValueKey<String>('sticker-$_stickerId')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('sticker-$_stickerId')),
+      findsOneWidget,
+    );
     expect(getCalls, 1);
     expect(lastIfNoneMatch, '"sp-v1"');
     expect(notifyCount, 0);
@@ -399,8 +410,13 @@ void main() {
           }, etag: '"sp-v1"');
         }
         if (req.method == 'PATCH' && req.url.path == '/api/sticker-packs/7') {
-          patchedName = (jsonDecode(req.body) as Map<String, dynamic>)['name'] as String?;
-          return http.Response('', 204, headers: <String, String>{'etag': '"sp-v2"'});
+          patchedName =
+              (jsonDecode(req.body) as Map<String, dynamic>)['name'] as String?;
+          return http.Response(
+            '',
+            204,
+            headers: <String, String>{'etag': '"sp-v2"'},
+          );
         }
         return http.Response('{}', 404);
       }),
@@ -442,12 +458,16 @@ void main() {
     final AppState state = _state(
       MockClient((http.Request req) async {
         if (req.method == 'POST' && req.url.path == '/api/sticker-packs') {
-          return _json(<String, Object?>{
-            'pack_id': 9,
-            'name': '新包',
-            'created_at': '2026-12-09T00:00:00Z',
-            'stickers': <Object?>[],
-          }, etag: '"sp-new"', status: 201);
+          return _json(
+            <String, Object?>{
+              'pack_id': 9,
+              'name': '新包',
+              'created_at': '2026-12-09T00:00:00Z',
+              'stickers': <Object?>[],
+            },
+            etag: '"sp-new"',
+            status: 201,
+          );
         }
         if (req.method == 'GET' && req.url.path == '/api/sticker-packs') {
           getCalls++;
@@ -491,8 +511,9 @@ void main() {
 
   test('增删表情与退登：增量更新不重拉、上传去重跳过 PUT、退出登录清元数据保留图片缓存', () async {
     final _MemoryStickerCache cache = _MemoryStickerCache();
-    final Directory tempDir =
-        Directory.systemTemp.createTempSync('mondchat-sticker-crud-test-');
+    final Directory tempDir = Directory.systemTemp.createTempSync(
+      'mondchat-sticker-crud-test-',
+    );
     final DiskImageCache images = DiskImageCache(
       rootDir: tempDir,
       indexPersistDelay: Duration.zero,
@@ -504,7 +525,10 @@ void main() {
       }
     });
     final Uint8List rawPng = _samplePng();
-    final PreparedImage prepared = prepareSticker(rawPng, contentType: 'image/png');
+    final PreparedImage prepared = prepareSticker(
+      rawPng,
+      contentType: 'image/png',
+    );
     final String key = 'stickers/7/${prepared.sha256}.webp';
     final List<String> calls = <String>[];
     bool alreadyUploaded = false;
@@ -513,12 +537,16 @@ void main() {
       MockClient((http.Request req) async {
         calls.add('${req.method} ${req.url.path}');
         if (req.method == 'POST' && req.url.path == '/api/sticker-packs') {
-          return _json(<String, Object?>{
-            'pack_id': 7,
-            'name': '增量包',
-            'created_at': '2026-12-09T00:00:00Z',
-            'stickers': <Object?>[],
-          }, etag: '"sp-1"', status: 201);
+          return _json(
+            <String, Object?>{
+              'pack_id': 7,
+              'name': '增量包',
+              'created_at': '2026-12-09T00:00:00Z',
+              'stickers': <Object?>[],
+            },
+            etag: '"sp-1"',
+            status: 201,
+          );
         }
         if (req.method == 'POST' &&
             req.url.path == '/api/sticker-packs/7/stickers/upload-ticket') {
@@ -544,19 +572,31 @@ void main() {
             req.url.path == '/api/sticker-packs/7/stickers') {
           final Map<String, dynamic> body =
               jsonDecode(req.body) as Map<String, dynamic>;
-          return _json(<String, Object?>{
-            'sticker_id': body['sticker_id'],
-            'content_type': 'image/webp',
-            'size_bytes': prepared.bytes.length,
-            'created_at': '2026-12-09T00:00:00Z',
-          }, etag: '"sp-2"', status: 201);
+          return _json(
+            <String, Object?>{
+              'sticker_id': body['sticker_id'],
+              'content_type': 'image/webp',
+              'size_bytes': prepared.bytes.length,
+              'created_at': '2026-12-09T00:00:00Z',
+            },
+            etag: '"sp-2"',
+            status: 201,
+          );
         }
         if (req.method == 'DELETE' &&
             req.url.path == '/api/sticker-packs/7/stickers/$_stickerId') {
-          return http.Response('', 204, headers: <String, String>{'etag': '"sp-3"'});
+          return http.Response(
+            '',
+            204,
+            headers: <String, String>{'etag': '"sp-3"'},
+          );
         }
         if (req.method == 'DELETE' && req.url.path == '/api/sticker-packs/7') {
-          return http.Response('', 204, headers: <String, String>{'etag': '"sp-4"'});
+          return http.Response(
+            '',
+            204,
+            headers: <String, String>{'etag': '"sp-4"'},
+          );
         }
         return http.Response('{}', 404);
       }),
@@ -566,15 +606,24 @@ void main() {
     addTearDown(state.dispose);
 
     await state.createStickerPack('增量包');
-    await state.uploadSticker(packId: 7, bytes: rawPng, contentType: 'image/png');
-    final File? cachedFile =
-        await images.getFile(ImageCacheKey.sticker(_stickerId));
+    await state.uploadSticker(
+      packId: 7,
+      bytes: rawPng,
+      contentType: 'image/png',
+    );
+    final File? cachedFile = await images.getFile(
+      ImageCacheKey.sticker(_stickerId),
+    );
     expect(cachedFile, isNotNull);
     expect(await cachedFile!.readAsBytes(), orderedEquals(prepared.bytes));
     expect(state.stickerPacks.single.stickers.length, 1);
 
     // 同图再传一次：命中去重跳过 PUT，本地立即多一条表情。
-    await state.uploadSticker(packId: 7, bytes: rawPng, contentType: 'image/png');
+    await state.uploadSticker(
+      packId: 7,
+      bytes: rawPng,
+      contentType: 'image/png',
+    );
     expect(calls.where((String c) => c == 'PUT /oss/$key').length, 1);
     expect(state.stickerPacks.single.stickers.length, 2);
 
@@ -783,10 +832,7 @@ void main() {
     expect(ticketIds, hasLength(2));
     // 关键：第二次 ticket 签了新 uuid，但确认步仍带首次的 id——不会插第二行。
     expect(addStickerIds, <String>[ticketIds.first, ticketIds.first]);
-    expect(
-      state.stickerPacks.first.stickers.single.stickerId,
-      ticketIds.first,
-    );
+    expect(state.stickerPacks.first.stickers.single.stickerId, ticketIds.first);
     // 两轮流程用的是同一份已压缩字节：没有重新选图。
     expect(ticketShas, <String>[prepared.sha256, prepared.sha256]);
     expect(putSizes, <int>[prepared.bytes.length, prepared.bytes.length]);

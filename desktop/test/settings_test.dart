@@ -46,10 +46,12 @@ void main() {
 
   testWidgets('启动时恢复上次语言与字号', (WidgetTester tester) async {
     final AppState state = AppState();
-    await tester.pumpWidget(MondChatApp(
-      state: state,
-      settings: const MoonSettings(languageCode: 'en', textScale: 1.12),
-    ));
+    await tester.pumpWidget(
+      MondChatApp(
+        state: state,
+        settings: const MoonSettings(languageCode: 'en', textScale: 1.12),
+      ),
+    );
     await tester.pump();
 
     expect(find.text('Sign in'), findsOneWidget);
@@ -63,10 +65,12 @@ void main() {
 
   testWidgets('启动时恢复上次主题', (WidgetTester tester) async {
     final AppState state = AppState();
-    await tester.pumpWidget(MondChatApp(
-      state: state,
-      settings: const MoonSettings(themeMode: ThemeMode.dark),
-    ));
+    await tester.pumpWidget(
+      MondChatApp(
+        state: state,
+        settings: const MoonSettings(themeMode: ThemeMode.dark),
+      ),
+    );
     await tester.pump();
 
     final BuildContext context = tester.element(find.text('登录'));

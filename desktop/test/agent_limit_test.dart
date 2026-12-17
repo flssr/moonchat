@@ -36,14 +36,18 @@ class _MemoryStore implements SettingsStore {
 }
 
 AppState _state(int agentCount) {
-  const Account human = Account(accountId: 1, type: 'human', displayName: 'Regen');
+  const Account human = Account(
+    accountId: 1,
+    type: 'human',
+    displayName: 'Regen',
+  );
   return AppState(
-    api: ApiClient(
-      baseUrl: 'http://mock.local',
-      client: MockClient((_) async => http.Response('{}', 404)),
-    ),
-    store: _MemoryStore(),
-  )
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient((_) async => http.Response('{}', 404)),
+      ),
+      store: _MemoryStore(),
+    )
     ..loginToken = 'jwt'
     ..account = human
     ..accounts = <Account>[
@@ -54,12 +58,12 @@ AppState _state(int agentCount) {
 }
 
 Widget _page(AppState state) => MaterialApp(
-      theme: buildMoonTheme(Brightness.light),
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const <Locale>[Locale('zh', 'CN')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: Scaffold(body: AccountView(state: state, narrow: false)),
-    );
+  theme: buildMoonTheme(Brightness.light),
+  locale: const Locale('zh', 'CN'),
+  supportedLocales: const <Locale>[Locale('zh', 'CN')],
+  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  home: Scaffold(body: AccountView(state: state, narrow: false)),
+);
 
 MoonButton _createButton(WidgetTester tester) =>
     tester.widget<MoonButton>(find.widgetWithText(MoonButton, '创建'));

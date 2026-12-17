@@ -2,17 +2,21 @@
 ///
 /// 桌面端由 `DesktopSessionStore` 覆盖；测试与未注入场景只在本次进程内记住。
 class StoredSession {
-  const StoredSession({required this.token, required this.accountId, this.displayName});
+  const StoredSession({
+    required this.token,
+    required this.accountId,
+    this.displayName,
+  });
 
   final String token;
   final int accountId;
   final String? displayName;
 
   Map<String, Object?> toJson() => <String, Object?>{
-        'token': token,
-        'account_id': accountId,
-        if (displayName != null) 'display_name': displayName,
-      };
+    'token': token,
+    'account_id': accountId,
+    if (displayName != null) 'display_name': displayName,
+  };
 
   /// 本地数据是信任边界：字段缺失或类型不对就当没存过。
   static StoredSession? fromJson(Map<String, dynamic> json) {

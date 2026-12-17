@@ -1,7 +1,11 @@
-import { memo } from 'react';
-import { formatLogLine, formatLogTime, redactSecrets } from '../lib/log-filter.js';
-import type { LogEntry } from '../types.js';
-import { Btn, cx, type Translator } from './ui.js';
+import { memo } from "react";
+import {
+  formatLogLine,
+  formatLogTime,
+  redactSecrets,
+} from "../lib/log-filter.js";
+import type { LogEntry } from "../types.js";
+import { Btn, cx, type Translator } from "./ui.js";
 
 /**
  * One 28px log row. The entry object is rebuilt from JSON on every 4s poll, so
@@ -25,7 +29,13 @@ function LogRowBase({
 }) {
   const line = formatLogLine(entry);
   return (
-    <div className={cx('jk-log-row', `is-${entry.level}`, expanded && 'is-expanded')}>
+    <div
+      className={cx(
+        "jk-log-row",
+        `is-${entry.level}`,
+        expanded && "is-expanded",
+      )}
+    >
       <button
         type="button"
         className="jk-log-line"
@@ -44,7 +54,7 @@ function LogRowBase({
         <div className="jk-log-raw">
           <pre>{line}</pre>
           <Btn small onClick={() => onCopy(line)}>
-            {t('logCopyLine')}
+            {t("logCopyLine")}
           </Btn>
         </div>
       ) : null}

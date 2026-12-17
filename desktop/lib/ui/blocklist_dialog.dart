@@ -69,7 +69,9 @@ class _BlocklistDialogState extends State<_BlocklistDialog> {
         return;
       }
       setState(() {
-        _items = _items?.where((BlocklistItem i) => i.accountId != item.accountId).toList();
+        _items = _items
+            ?.where((BlocklistItem i) => i.accountId != item.accountId)
+            .toList();
         _busyAccountId = null;
       });
     } on ApiException catch (e) {
@@ -100,7 +102,10 @@ class _BlocklistDialogState extends State<_BlocklistDialog> {
         side: BorderSide(color: p.line),
       ),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 440, maxHeight: MediaQuery.sizeOf(context).height * 0.86),
+        constraints: BoxConstraints(
+          maxWidth: 440,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+        ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
           child: Column(
@@ -111,7 +116,11 @@ class _BlocklistDialogState extends State<_BlocklistDialog> {
                 children: <Widget>[
                   Text(
                     context.tr('黑名单管理'),
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.ink),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: p.ink,
+                    ),
                   ),
                   const Spacer(),
                   IconButton(
@@ -138,7 +147,10 @@ class _BlocklistDialogState extends State<_BlocklistDialog> {
       if (_error != null) {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 24),
-          child: Text(_error!, style: TextStyle(fontSize: 11.5, color: p.accent)),
+          child: Text(
+            _error!,
+            style: TextStyle(fontSize: 11.5, color: p.accent),
+          ),
         );
       }
       return Padding(
@@ -159,7 +171,10 @@ class _BlocklistDialogState extends State<_BlocklistDialog> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(_error!, style: TextStyle(fontSize: 11.5, color: p.accent)),
+            child: Text(
+              _error!,
+              style: TextStyle(fontSize: 11.5, color: p.accent),
+            ),
           ),
         if (items.isEmpty)
           MoonEmpty(
@@ -207,7 +222,11 @@ class _BlocklistDialogState extends State<_BlocklistDialog> {
                 ),
                 Text(
                   '#${shortAccountId(item.accountId)}',
-                  style: TextStyle(fontSize: 11, color: p.ink3, fontFamilyFallback: kMonoFallback),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: p.ink3,
+                    fontFamilyFallback: kMonoFallback,
+                  ),
                 ),
               ],
             ),

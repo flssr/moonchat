@@ -18,9 +18,8 @@ public class AccountLockService {
     private final AccountMapper accounts;
 
     public Account lock(long accountId) {
-        return accounts.selectOne(new LambdaQueryWrapper<Account>()
-                .eq(Account::getId, accountId)
-                .last("for update"));
+        return accounts.selectOne(
+                new LambdaQueryWrapper<Account>().eq(Account::getId, accountId).last("for update"));
     }
 
     public Account require(long accountId) {

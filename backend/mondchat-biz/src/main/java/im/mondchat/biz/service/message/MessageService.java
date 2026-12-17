@@ -8,14 +8,14 @@ import java.util.List;
 /** PG 消息主链路。 */
 public interface MessageService {
 
-    MessageResponses.SendResponse send(CurrentAccount me, String conversationType, long conversationId,
-            MessageRequests.SendRequest request);
+    MessageResponses.SendResponse send(
+            CurrentAccount me, String conversationType, long conversationId, MessageRequests.SendRequest request);
 
-    MessageResponses.ConversationState markRead(CurrentAccount me, String conversationType, long conversationId,
-            MessageRequests.ReadRequest request);
+    MessageResponses.ConversationState markRead(
+            CurrentAccount me, String conversationType, long conversationId, MessageRequests.ReadRequest request);
 
-    MessageResponses.HistoryResponse history(CurrentAccount me, String conversationType, long conversationId,
-            Long beforeSeq, Long afterSeq, int limit);
+    MessageResponses.HistoryResponse history(
+            CurrentAccount me, String conversationType, long conversationId, Long beforeSeq, Long afterSeq, int limit);
 
     List<MessageResponses.ConversationState> unreadSnapshot(CurrentAccount me);
 }

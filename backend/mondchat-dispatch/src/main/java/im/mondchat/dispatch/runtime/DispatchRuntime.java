@@ -25,9 +25,13 @@ public final class DispatchRuntime implements NodeState {
     private final AtomicBoolean draining = new AtomicBoolean();
     private final AtomicBoolean running = new AtomicBoolean();
 
-    public DispatchRuntime(ConnectionRegistry registry, DispatchGrpcServer grpcServer,
-            DispatchWebSocketServer webSocketServer, RedisConnectionRouteRepository routes,
-            RedisConnectionFactory redisConnectionFactory, Duration cleanupTimeout) {
+    public DispatchRuntime(
+            ConnectionRegistry registry,
+            DispatchGrpcServer grpcServer,
+            DispatchWebSocketServer webSocketServer,
+            RedisConnectionRouteRepository routes,
+            RedisConnectionFactory redisConnectionFactory,
+            Duration cleanupTimeout) {
         this.registry = registry;
         this.grpcServer = grpcServer;
         this.webSocketServer = webSocketServer;

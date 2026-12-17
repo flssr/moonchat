@@ -41,7 +41,8 @@ abstract class DispatchChannel {
 }
 
 class DispatchClient implements DispatchChannel {
-  DispatchClient({DispatchTransport? transport}) : _transport = transport ?? createDispatchTransport();
+  DispatchClient({DispatchTransport? transport})
+    : _transport = transport ?? createDispatchTransport();
 
   final DispatchTransport _transport;
   DispatchHandlers? _handlers;
@@ -77,7 +78,9 @@ class DispatchClient implements DispatchChannel {
       _terminate();
       rethrow;
     }
-    _send(pb.ClientFrame(authenticate: pb.Authenticate(jwt: credential.credential)));
+    _send(
+      pb.ClientFrame(authenticate: pb.Authenticate(jwt: credential.credential)),
+    );
   }
 
   @override
@@ -85,7 +88,9 @@ class DispatchClient implements DispatchChannel {
     if (_terminated || !_ready || peerAccountId.isEmpty) {
       return;
     }
-    _send(pb.ClientFrame(typing: pb.TypingSignal(peerAccountId: peerAccountId)));
+    _send(
+      pb.ClientFrame(typing: pb.TypingSignal(peerAccountId: peerAccountId)),
+    );
   }
 
   @override
@@ -122,7 +127,9 @@ class DispatchClient implements DispatchChannel {
       _authTimer?.cancel();
       _authTimer = null;
       final int interval = frame.ready.heartbeatIntervalMs;
-      _heartbeatInterval = Duration(milliseconds: interval > 0 ? interval : 10000);
+      _heartbeatInterval = Duration(
+        milliseconds: interval > 0 ? interval : 10000,
+      );
       _heartbeat = Timer.periodic(_heartbeatInterval, (_) => _beat());
       _handlers?.onReady(interval > 0 ? interval : 10000);
       return;
@@ -184,40 +191,40 @@ class DispatchClient implements DispatchChannel {
   }
 
   static MessageRecord _record(pb.MessageCreated m) => MessageRecord(
-        messageId: m.messageId,
-        conversationId: m.conversationId,
-        convSeq: _seq(m.convSeq),
-        senderId: _id(m.senderId),
-        text: m.text,
-        sentAt: DateTime.tryParse(m.createdAt)?.toUtc(),
-        conversationType: m.conversationType,
-        conversationRef: m.conversationRef,
-        clientMessageId: m.hasClientMessageId() ? m.clientMessageId : null,
-        replyTo: m.hasReplyTo()
-            ? MessageReply(
-                messageId: m.replyTo.messageId,
-                senderId: _id(m.replyTo.senderId),
-                text: m.replyTo.text,
-              )
-            : null,
-        unreadDelta: m.unreadDelta,
-      );
+    messageId: m.messageId,
+    conversationId: m.conversationId,
+    convSeq: _seq(m.convSeq),
+    senderId: _id(m.senderId),
+    text: m.text,
+    sentAt: DateTime.tryParse(m.createdAt)?.toUtc(),
+    conversationType: m.conversationType,
+    conversationRef: m.conversationRef,
+    clientMessageId: m.hasClientMessageId() ? m.clientMessageId : null,
+    replyTo: m.hasReplyTo()
+        ? MessageReply(
+            messageId: m.replyTo.messageId,
+            senderId: _id(m.replyTo.senderId),
+            text: m.replyTo.text,
+          )
+        : null,
+    unreadDelta: m.unreadDelta,
+  );
 
   static ConversationState _state(pb.ConversationState s) => ConversationState(
-        conversationId: s.conversationId,
-        readSeq: _seq(s.readSeq),
-        latestSeq: _seq(s.latestSeq),
-        unreadCount: s.unreadCount.toInt(),
-        conversationType: s.conversationType,
-        conversationRef: s.conversationRef,
-        latestMessage: s.hasLatestMessage() ? _record(s.latestMessage) : null,
-      );
+    conversationId: s.conversationId,
+    readSeq: _seq(s.readSeq),
+    latestSeq: _seq(s.latestSeq),
+    unreadCount: s.unreadCount.toInt(),
+    conversationType: s.conversationType,
+    conversationRef: s.conversationRef,
+    latestMessage: s.hasLatestMessage() ? _record(s.latestMessage) : null,
+  );
 
   static TypingEvent _typing(pb.Typing t) => TypingEvent(
-        senderId: _id(t.senderId),
-        sentAt: DateTime.tryParse(t.sentAt)?.toUtc(),
-        expiresInMs: t.expiresInMs,
-      );
+    senderId: _id(t.senderId),
+    sentAt: DateTime.tryParse(t.sentAt)?.toUtc(),
+    expiresInMs: t.expiresInMs,
+  );
 
   static int _seq(String value) => int.tryParse(value) ?? 0;
 

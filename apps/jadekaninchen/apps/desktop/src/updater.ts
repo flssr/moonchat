@@ -1,5 +1,5 @@
 export const DEFAULT_UPDATE_FEED_URL =
-  'https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json';
+  "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json";
 
 export interface UpdateFeedManifest {
   version?: string;
@@ -12,13 +12,13 @@ export interface UpdateFeedManifest {
 
 export type UpdateCheckResult =
   | {
-      status: 'up-to-date';
+      status: "up-to-date";
       currentVersion: string;
       latestVersion: string;
       checkedAt: string;
     }
   | {
-      status: 'available';
+      status: "available";
       currentVersion: string;
       latestVersion: string;
       downloadUrl: string;
@@ -26,15 +26,15 @@ export type UpdateCheckResult =
       checkedAt: string;
     }
   | {
-      status: 'error';
+      status: "error";
       currentVersion: string;
       message: string;
       checkedAt: string;
     };
 
 function parseVersionParts(version: string): [number, number, number] {
-  const cleaned = version.trim().replace(/^v/i, '').split(/[-+]/)[0] ?? '';
-  const parts = cleaned.split('.').map((n) => Number.parseInt(n, 10));
+  const cleaned = version.trim().replace(/^v/i, "").split(/[-+]/)[0] ?? "";
+  const parts = cleaned.split(".").map((n) => Number.parseInt(n, 10));
   return [
     Number.isFinite(parts[0]) ? parts[0] : 0,
     Number.isFinite(parts[1]) ? parts[1] : 0,
@@ -58,7 +58,7 @@ export async function checkForUpdates(options: {
   fetchImpl?: typeof fetch;
 }): Promise<UpdateCheckResult> {
   const checkedAt = new Date().toISOString();
-  const currentVersion = options.currentVersion.trim() || '0.0.0';
+  const currentVersion = options.currentVersion.trim() || "0.0.0";
   const feedUrl = (
     options.feedUrl?.trim() ||
     process.env.JK_UPDATE_FEED_URL?.trim() ||
@@ -67,31 +67,32 @@ export async function checkForUpdates(options: {
   const fetchImpl = options.fetchImpl ?? fetch;
 
   try {
-    const sep = feedUrl.includes('?') ? '&' : '?';
+    const sep = feedUrl.includes("?") ? "&" : "?";
     const res = await fetchImpl(`${feedUrl}${sep}t=${Date.now()}`, {
-      method: 'GET',
-      redirect: 'follow',
+      method: "GET",
+      redirect: "follow",
       signal: AbortSignal.timeout(10_000),
       headers: {
-        accept: 'application/json',
-        'user-agent': `Jadekaninchen/${currentVersion}`,
+        accept: "application/json",
+        "user-agent": `Jadekaninchen/${currentVersion}`,
       },
     });
     if (!res.ok) {
       return {
-        status: 'error',
+        status: "error",
         currentVersion,
         message: `HTTP ${res.status}`,
         checkedAt,
       };
     }
     const manifest = (await res.json()) as UpdateFeedManifest;
-    const latestVersion = typeof manifest.version === 'string' ? manifest.version.trim() : '';
+    const latestVersion =
+      typeof manifest.version === "string" ? manifest.version.trim() : "";
     if (!latestVersion) {
       return {
-        status: 'error',
+        status: "error",
         currentVersion,
-        message: 'Update manifest is missing the version field',
+        message: "Update manifest is missing the version field",
         checkedAt,
       };
     }
@@ -99,34 +100,37 @@ export async function checkForUpdates(options: {
     const cmp = compareSemver(latestVersion, currentVersion);
     const hasNewerBuild =
       cmp === 0 &&
-      typeof manifest.build === 'number' &&
-      typeof options.currentBuild === 'number' &&
+      typeof manifest.build === "number" &&
+      typeof options.currentBuild === "number" &&
       manifest.build > options.currentBuild;
 
     if (cmp > 0 || hasNewerBuild) {
       const downloadUrl =
-        typeof manifest.url === 'string' && manifest.url.startsWith('https://')
+        typeof manifest.url === "string" && manifest.url.startsWith("https://")
           ? manifest.url
-          : 'https://github.com/flssr/moonchat/releases';
+          : "https://github.com/flssr/moonchat/releases";
       return {
-        status: 'available',
+        status: "available",
         currentVersion,
         latestVersion,
         downloadUrl,
-        releaseNotes: typeof manifest.releaseNotes === 'string' ? manifest.releaseNotes : undefined,
+        releaseNotes:
+          typeof manifest.releaseNotes === "string"
+            ? manifest.releaseNotes
+            : undefined,
         checkedAt,
       };
     }
 
     return {
-      status: 'up-to-date',
+      status: "up-to-date",
       currentVersion,
       latestVersion,
       checkedAt,
     };
   } catch (err) {
     return {
-      status: 'error',
+      status: "error",
       currentVersion,
       message: err instanceof Error ? err.message : String(err),
       checkedAt,

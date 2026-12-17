@@ -28,13 +28,14 @@ class OpenApiDocTest extends ApiTestSupport {
     void 仓库里的openapi文件与代码一致() throws Exception {
         String body = mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
 
         ObjectMapper mapper = new ObjectMapper();
         // 行尾固定成 LF：仓库里统一 LF，Windows 上生成的也要一样，否则漂移校验跨平台就假红
         // （数组保持默认的紧凑写法，只换缩进符的换行）
-        DefaultPrettyPrinter printer = new DefaultPrettyPrinter()
-                .withObjectIndenter(new DefaultIndenter("  ", "\n"));
+        DefaultPrettyPrinter printer = new DefaultPrettyPrinter().withObjectIndenter(new DefaultIndenter("  ", "\n"));
         String rendered = mapper.writer(printer).writeValueAsString(mapper.readTree(body)) + "\n";
 
         Path file = repoRoot().resolve("docs").resolve("openapi.json");

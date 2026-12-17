@@ -171,7 +171,9 @@ extension MoonColorsX on BuildContext {
   /// 取不到扩展时按亮度回退，而不是让整个子树在 build 里崩。
   MoonPalette get moon =>
       Theme.of(this).extension<MoonPalette>() ??
-      (Theme.of(this).brightness == Brightness.dark ? MoonPalette.dark : MoonPalette.light);
+      (Theme.of(this).brightness == Brightness.dark
+          ? MoonPalette.dark
+          : MoonPalette.light);
 }
 
 /// 字体：系统字体栈，不加载网络字体（docs/truth/frontend/design.md）。
@@ -201,20 +203,23 @@ class MoonBreakpoints {
 }
 
 ThemeData buildMoonTheme(Brightness brightness) {
-  final MoonPalette p = brightness == Brightness.light ? MoonPalette.light : MoonPalette.dark;
-  final ColorScheme scheme = ColorScheme.fromSeed(
-    seedColor: p.accent,
-    brightness: brightness,
-  ).copyWith(
-    surface: p.surface,
-    onSurface: p.ink,
-    primary: p.ink,
-    onPrimary: p.bg,
-    error: p.accent,
-    onError: p.accentInk,
-    outline: p.lineStrong,
-    outlineVariant: p.line,
-  );
+  final MoonPalette p = brightness == Brightness.light
+      ? MoonPalette.light
+      : MoonPalette.dark;
+  final ColorScheme scheme =
+      ColorScheme.fromSeed(
+        seedColor: p.accent,
+        brightness: brightness,
+      ).copyWith(
+        surface: p.surface,
+        onSurface: p.ink,
+        primary: p.ink,
+        onPrimary: p.bg,
+        error: p.accent,
+        onError: p.accentInk,
+        outline: p.lineStrong,
+        outlineVariant: p.line,
+      );
 
   return ThemeData(
     useMaterial3: true,
@@ -227,11 +232,36 @@ ThemeData buildMoonTheme(Brightness brightness) {
     splashFactory: NoSplash.splashFactory,
     extensions: <ThemeExtension<dynamic>>[p],
     textTheme: TextTheme(
-      bodyMedium: TextStyle(fontSize: 15, height: 1.68, color: p.ink, fontFamilyFallback: kSansFallback),
-      bodySmall: TextStyle(fontSize: 12, height: 1.65, color: p.ink3, fontFamilyFallback: kSansFallback),
-      titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.ink, fontFamilyFallback: kSansFallback),
-      titleSmall: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.ink, fontFamilyFallback: kSansFallback),
-      labelSmall: TextStyle(fontSize: 10, color: p.ink3, letterSpacing: 1.0, fontFamilyFallback: kMonoFallback),
+      bodyMedium: TextStyle(
+        fontSize: 15,
+        height: 1.68,
+        color: p.ink,
+        fontFamilyFallback: kSansFallback,
+      ),
+      bodySmall: TextStyle(
+        fontSize: 12,
+        height: 1.65,
+        color: p.ink3,
+        fontFamilyFallback: kSansFallback,
+      ),
+      titleMedium: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: p.ink,
+        fontFamilyFallback: kSansFallback,
+      ),
+      titleSmall: TextStyle(
+        fontSize: 14.5,
+        fontWeight: FontWeight.w600,
+        color: p.ink,
+        fontFamilyFallback: kSansFallback,
+      ),
+      labelSmall: TextStyle(
+        fontSize: 10,
+        color: p.ink3,
+        letterSpacing: 1.0,
+        fontFamilyFallback: kMonoFallback,
+      ),
     ),
     dividerTheme: DividerThemeData(color: p.line, thickness: 1, space: 1),
   );

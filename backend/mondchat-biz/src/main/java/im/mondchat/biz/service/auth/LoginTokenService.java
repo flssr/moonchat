@@ -12,9 +12,7 @@ public interface LoginTokenService {
     /** 验签、issuer/audience、未过期，取出账号与来源；任何一处不合格都只回 unauthenticated。 */
     Verified verify(String token);
 
-    record Issued(String token, Instant expiresAt) {
-    }
+    record Issued(String token, Instant expiresAt) {}
 
-    record Verified(long accountId, boolean agent) {
-    }
+    record Verified(long accountId, boolean agent) {}
 }

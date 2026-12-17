@@ -206,7 +206,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       _updateReady = kind == UpdateKind.available;
       _updateText = switch (kind) {
         UpdateKind.upToDate => _t('已是最新版本'),
-        UpdateKind.available => _t('发现新版本 {version}').replaceAll('{version}', latest ?? ''),
+        UpdateKind.available => _t(
+          '发现新版本 {version}',
+        ).replaceAll('{version}', latest ?? ''),
         UpdateKind.unavailable => _t('暂时无法检查更新'),
       };
     });
@@ -308,11 +310,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 spacing: 8,
                 runSpacing: 8,
                 children: <Widget>[
-                  for (final (ThemeMode mode, String label) in <(ThemeMode, String)>[
-                    (ThemeMode.light, '浅色'),
-                    (ThemeMode.dark, '深色'),
-                    (ThemeMode.system, '跟随系统'),
-                  ])
+                  for (final (ThemeMode mode, String label)
+                      in <(ThemeMode, String)>[
+                        (ThemeMode.light, '浅色'),
+                        (ThemeMode.dark, '深色'),
+                        (ThemeMode.system, '跟随系统'),
+                      ])
                     MoonChoicePill(
                       label: _t(label),
                       selected: _themeMode == mode,
@@ -371,7 +374,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       ),
                       const SizedBox(width: 8),
                       TextButton(
-                        key: const ValueKey<String>('settings-clear-image-cache'),
+                        key: const ValueKey<String>(
+                          'settings-clear-image-cache',
+                        ),
                         onPressed: _clearingCache ? null : _clearImageCache,
                         style: TextButton.styleFrom(
                           foregroundColor: p.accent,
@@ -422,7 +427,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   ],
                 ),
                 if (_updateText != null)
-                  Text(_updateText!, style: TextStyle(fontSize: 12, color: p.ink3)),
+                  Text(
+                    _updateText!,
+                    style: TextStyle(fontSize: 12, color: p.ink3),
+                  ),
                 if (_updateReady)
                   Align(
                     alignment: Alignment.centerRight,
@@ -474,7 +482,10 @@ class _PrivacyRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: TextStyle(fontSize: 13, color: danger ? p.accent : p.ink),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: danger ? p.accent : p.ink,
+                ),
               ),
             ),
             trailing,

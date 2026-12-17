@@ -96,12 +96,14 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   }
 
   void _persist() {
-    _store.save(MoonSettings(
-      textScale: _textScale,
-      languageCode: _locale.languageCode,
-      themeMode: _mode,
-      notifyOnMessage: _notify,
-    ));
+    _store.save(
+      MoonSettings(
+        textScale: _textScale,
+        languageCode: _locale.languageCode,
+        themeMode: _mode,
+        notifyOnMessage: _notify,
+      ),
+    );
   }
 
   void _setNotify(bool value) {
@@ -111,7 +113,10 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   }
 
   void _toggleTheme(Brightness current) {
-    setState(() => _mode = current == Brightness.dark ? ThemeMode.light : ThemeMode.dark);
+    setState(
+      () =>
+          _mode = current == Brightness.dark ? ThemeMode.light : ThemeMode.dark,
+    );
     _persist();
   }
 
@@ -160,18 +165,23 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
       darkTheme: buildMoonTheme(Brightness.dark),
       themeMode: _mode,
       locale: _locale,
-      supportedLocales:
-          kMoonLanguages.map(((String, String) item) => _localeFor(item.$1)).toList(growable: false),
+      supportedLocales: kMoonLanguages
+          .map(((String, String) item) => _localeFor(item.$1))
+          .toList(growable: false),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       builder: (BuildContext context, Widget? child) {
         final MediaQueryData data = MediaQuery.of(context);
         // 保留系统字号档位，再叠应用内的小/中/大。
         final double systemScale = data.textScaler.scale(1);
         final Widget content = MediaQuery(
-          data: data.copyWith(textScaler: TextScaler.linear(systemScale * _textScale)),
+          data: data.copyWith(
+            textScaler: TextScaler.linear(systemScale * _textScale),
+          ),
           child: child!,
         );
-        return widget.chrome == null ? content : widget.chrome!(context, content);
+        return widget.chrome == null
+            ? content
+            : widget.chrome!(context, content);
       },
       home: ListenableBuilder(
         listenable: _state,
@@ -187,7 +197,9 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
             // 登出时设置/黑名单/资料编辑这些弹窗还挂在根路由上，
             // 不 pop 就会盖在登录页上露出上个账号的数据。
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              _navigatorKey.currentState?.popUntil((Route<dynamic> r) => r.isFirst);
+              _navigatorKey.currentState?.popUntil(
+                (Route<dynamic> r) => r.isFirst,
+              );
             });
           }
           _wasHome = showHome;
@@ -225,9 +237,12 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
                     onLanguageChanged: _setLanguage,
                   );
           }
-          final bool reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+          final bool reduceMotion =
+              MediaQuery.maybeOf(context)?.disableAnimations ?? false;
           return AnimatedSwitcher(
-            duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 200),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeOutCubic,
             child: KeyedSubtree(key: ValueKey<bool>(showHome), child: _gate!),
