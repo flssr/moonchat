@@ -1,12 +1,16 @@
 package im.mondchat.dispatch;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @AnalyzeClasses(packages = "im.mondchat.dispatch", importOptions = ImportOption.DoNotIncludeTests.class)
 class DispatchArchitectureTest {
@@ -111,4 +115,27 @@ class DispatchArchitectureTest {
             .mayOnlyBeAccessedByLayers("Runtime", "Config")
             .whereLayer("Runtime")
             .mayOnlyBeAccessedByLayers("Config");
+
+    @ArchTest
+    static final ArchRule dispatch_has_no_database_dependencies = noClasses()
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage(
+                    "java.sql..",
+                    "javax.sql..",
+                    "org.postgresql..",
+                    "org.apache.ibatis..",
+                    "com.baomidou..",
+                    "com.mongodb..")
+            .because("Dispatch must never access PostgreSQL, MyBatis, JDBC, or MongoDB; Biz owns all persistence.");
+
+    @ArchTest
+    static final ArchRule no_autowired_field_injection = noFields()
+            .should()
+            .beAnnotatedWith(Autowired.class)
+            .because("Use constructor injection instead of @Autowired field injection.");
+
+    @ArchTest
+    static final ArchRule no_standard_streams = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS.because(
+            "Use SLF4J loggers instead of System.out, System.err, or Throwable.printStackTrace().");
 }

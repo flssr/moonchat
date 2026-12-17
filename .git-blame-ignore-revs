@@ -1,6 +1,5 @@
 # Bulk formatting commits excluded from git blame history.
 # Configure locally with: git config blame.ignoreRevsFile .git-blame-ignore-revs
 
-# Phase 1A: mechanical repository-wide formatting (Spotless, Biome, dart format).
-# Note: append the final squash-merge SHA in Phase 1B once merged into main.
-2fa64578e6d3dc2763d0e0b5b9c53066386c8f48
+# Phase 1A: mechanical repository-wide formatting (PR #171 squash merge on main).
+bdc94e3d46ce7d689f46750400e3c4731fa8facf
