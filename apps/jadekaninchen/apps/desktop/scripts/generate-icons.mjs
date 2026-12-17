@@ -5,8 +5,7 @@ import zlib from 'node:zlib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESKTOP_DIR = path.resolve(__dirname, '..');
-const REPO_ROOT = path.resolve(DESKTOP_DIR, '../../../..');
-const SOURCE_SVG = path.join(REPO_ROOT, 'integrations', 'jadekaninchen', 'icon.svg');
+const SOURCE_SVG = path.join(DESKTOP_DIR, 'assets', 'icon.svg');
 const OUT_DIR = path.join(DESKTOP_DIR, 'build');
 
 // CRC32 table for PNG chunks
@@ -89,7 +88,7 @@ function distSegment(px, py, ax, ay, bx, by) {
 }
 
 /**
- * Renders `integrations/jadekaninchen/icon.svg` (24x24 viewBox) with 4x supersampling
+ * Renders `apps/desktop/assets/icon.svg` (24x24 viewBox) with 4x supersampling
  * onto a sleek dark rounded app badge (#0f1318).
  */
 function renderIconRgba(size, accentRgb) {
@@ -127,7 +126,7 @@ function renderIconRgba(size, accentRgb) {
             pb = borderRgb[2];
           }
 
-          // Geometry directly from integrations/jadekaninchen/icon.svg:
+          // Geometry directly from apps/desktop/assets/icon.svg:
           // <rect x="2.5" y="4.5" width="19" height="13" rx="3.5" stroke="#4a7dff" stroke-width="1.6"/>
           // <path d="M7 20.2l3.4-2.7" stroke="#4a7dff" stroke-width="1.6" stroke-linecap="round"/>
           // <circle cx="8.2" cy="11" r="1.35"/> <circle cx="12" cy="11" r="1.35"/> <circle cx="15.8" cy="11" r="1.35"/>

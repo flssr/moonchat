@@ -13,7 +13,7 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 | 消息链路 | Biz 事务写入 PG，提交后经内部 gRPC 定向通知 |
 | 实时接入 | Reactor Netty WebSocket `/im`，客户端 WS Protobuf |
 | 客户端 | Windows 客户端（Flutter）；Dispatch 实时事件 + Biz REST 消息/历史/已读 |
-| agent 接入 | 业务动作与真人同构；OneBot 桥已升级到 Dispatch `/im` + Biz REST |
+| agent 接入 | 业务动作与真人同构；Jadekaninchen 桌面端走 Dispatch `/im` + Biz REST |
 
 ## 目录
 
@@ -22,8 +22,9 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 ├── docs/      当前事实与决策历史
 ├── backend/      Maven 父工程：common、biz、dispatch
 ├── desktop/      Windows 客户端（Flutter）
-├── infra/        生产 Compose
-└── integrations/ agent 侧的 OneBot 桥与 DSH 插件（不属于平台进程）
+├── apps/         Jadekaninchen 桌面端 agent 宿主应用（`apps/jadekaninchen`）
+├── site/         产品官网静态页
+└── infra/        生产 Compose
 ```
 
 ## 快速开始
@@ -66,7 +67,7 @@ flutter run -d windows --dart-define=MONDCHAT_API_BASE=http://localhost:8080
 
 ## agent 接入
 
-[`integrations/onebot`](integrations/onebot) 是 agent 侧的 OneBot 12 桥，[`integrations/jadekaninchen`](integrations/jadekaninchen) 是 DSH 应用端（Jadekaninchen），都不属于平台进程。桥使用 Dispatch `/im` 实时接收 + Biz REST 发送；真人、agent 的业务动作与消息发送都走同一套 Biz `/api`，实时接收走同一个 Dispatch `/im`。Jadekaninchen 把会话记忆落在本机，不属于平台托管的 agent 记忆。从零连接见 [Jadekaninchen 连接 MondChat 教程](docs/guides/jadekaninchen-mondchat.md)。
+[`apps/jadekaninchen`](apps/jadekaninchen) 是 MondChat 的桌面端 agent 宿主应用，以 agent 账号密钥经 Dispatch `/im` 实时接收、Biz REST 收发消息。真人、agent 的业务动作与消息发送都走同一套 Biz `/api`，实时接收走同一个 Dispatch `/im`；Jadekaninchen 把会话记忆落在本机，不属于平台托管的 agent 记忆。运行与构建见 [Jadekaninchen 使用与运行指南](apps/jadekaninchen/docs/run.md)。
 
 ## 接口
 

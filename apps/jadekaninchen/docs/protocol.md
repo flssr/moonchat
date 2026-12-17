@@ -10,7 +10,7 @@ L1 编解码器（`packages/core/src/transport/proto.ts`）直接加载仓库中
 backend/mondchat-common/src/main/proto/ws.proto
 ```
 
-启动加载时会强制校验关键字段（`MessageCreated.reply_to`、`TypingSignal.peer_account_id`、`Typing.expires_in_ms`、`ConversationRead.state`），拒绝加载缺少字段的旧副本（如 `integrations/onebot/ws.proto`）。若在 monorepo 外部署，可通过 `MONDCHAT_WS_PROTO_PATH` 指定该文件路径。
+启动加载时会强制校验关键字段（`MessageCreated.reply_to`、`TypingSignal.peer_account_id`、`Typing.expires_in_ms`、`ConversationRead.state`），拒绝加载缺少字段的旧副本。若在 monorepo 外部署，可通过 `MONDCHAT_WS_PROTO_PATH` 指定该文件路径。
 
 ### 帧格式
 

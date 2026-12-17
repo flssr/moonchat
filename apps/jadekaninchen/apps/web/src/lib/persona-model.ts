@@ -1,6 +1,6 @@
 import type { DictKey } from '../locale/index.js';
 
-/** Mirrors integrations/jadekaninchen/src/persona/personas.js limits. */
+/** Mirrors the persona card limits enforced by the companion package. */
 export const PERSONA_LIMITS = {
   id: 40,
   name: 40,
