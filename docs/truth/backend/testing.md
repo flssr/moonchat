@@ -14,7 +14,7 @@
 - 批量推送：`PushBatch` 保持每个条目单账号、单 payload；整批超限或任一条非法整批拒绝，超时只关闭未完成的连接。
 - 慢连接：无无界出站增长、无 `.sync()`，超限关闭。
 - 安全与关闭：非法 JWT、超大帧、重复认证按协议关闭；draining 全过程有超时界。
-- 依赖约束：ArchUnit（`DispatchArchitectureTest`）约束主源码分层，`service` 不依赖 access/runtime/config、Netty/gRPC/Reactor/Protobuf/Spring Data Redis 或生成 proto；生成类型只在 `access..`；Runtime 不被下层注入；整个 Dispatch 生产代码禁止引入 `java.sql..`、`javax.sql..`、`org.postgresql..`、`org.apache.ibatis..`、`com.baomidou..`、`com.mongodb..`、禁止 `@Autowired` 字段注入与 `System.out`/`System.err`/`printStackTrace()`。
+- 依赖约束：ArchUnit（`DispatchArchitectureTest`）约束主源码分层，`service` 不依赖 access/runtime/config、Netty/gRPC/Reactor/Protobuf/Spring Data Redis 或生成 proto；生成类型只在 `access..`；Runtime 不被下层注入；整个 Dispatch 生产代码禁止引入 `java.sql..`、`javax.sql..`、`org.postgresql..`、`org.apache.ibatis..`、`com.baomidou..`、`com.mongodb..`、`org.springframework.jdbc..`、`org.springframework.data.mongodb..`、`jakarta.persistence..`、`org.hibernate..`、`com.zaxxer.hikari..`、`org.flywaydb..`，禁止 `@Autowired` 字段注入与 `System.out`/`System.err`/`printStackTrace()`。
 
 ## Biz 数据与一致性
 
@@ -66,8 +66,8 @@ flutter test test/real_backend_e2e_test.dart
 
 不依赖 Docker 的架构与静态护栏在 PR 与 `main` 上强制执行：
 
-- **Biz 架构与配置守护（`mondchat-biz`）**：`BizArchitectureTest`（ArchUnit `1.5.1`）校验 `controller..` 不依赖 `mapper..`/`entity..`、禁止 `@Autowired` 字段注入、禁止 `System.out`/`System.err`/`printStackTrace()`、`entity..` 顶层类必须标注 `@TableName`，以及 `im.mondchat.biz.(*)..` 顶层包不新增循环依赖（仅显式豁免两条既有跨包边：`CurrentAccountArgumentResolver -> service..` 与 `dto.. -> ImageRules`，留待后续包收口移除）。`BizConfigGuardTest` 静态校验 `application*.yml` 与 `@Value` 不得为密钥/凭据键设置明文非空默认值，且 `application*.yml` 与 `logback*.xml` 不得开启 MyBatis 明文 SQL 参数日志。
-- **跨端边界与反逃逸（`.github/scripts/check-boundaries.mjs`）**：补充校验 `apps/jadekaninchen/apps/web/src/**`（排除测试）不得经相对路径或 `node:module` 全部内置模块名越权引入 `electron` / Node / `apps/desktop`；禁止非测试源码注释中出现 `@ts-ignore`、`@ts-nocheck`、无理由 `biome-ignore`（须带规则名与具体原因）以及无注释空 `catch {}`。
+- **Biz / Dispatch 架构与配置守护**：`BizArchitectureTest`（ArchUnit `1.5.1`）校验 `controller..` 不依赖 `mapper..`/`entity..`、禁止 `@Autowired` 字段注入、禁止 `System.out`/`System.err`/`printStackTrace()`、`entity..` 顶层类必须标注 `@TableName`，以及 `im.mondchat.biz.(*)..` 顶层包不新增循环依赖（显式豁免两条既有跨包边：`CurrentAccountArgumentResolver -> service..` 与 `AccountRequests`/`StickerRequests`（含嵌套 record）`-> ImageRules`）。`BizConfigGuardTest` 与 `DispatchConfigGuardTest` 按多文档独立扁平化静态校验 `application*.yml` 与生产 `@Value` 不得为密钥/凭据键设置明文非空默认值，且 `BizConfigGuardTest` 同时校验 `application*.yml`（含 `log-impl`/`logImpl` 与嵌套默认值）与 `logback*.xml`（含 `${VAR:-DEBUG}`）不得开启 MyBatis 明文 SQL 参数日志。
+- **共享 JS/TS 词法器与跨端边界（`.github/scripts/js-lexer.mjs`、`.github/scripts/check-boundaries.mjs`）**：由共享词法器统一处理注释、单/双引号字符串、嵌套模板插值与正则字面量并输出等长偏移 `code` 与 token 流；`check-boundaries.mjs` 基于真实语法 token 校验 `apps/jadekaninchen/apps/web/src/**`（排除测试）不得经静态/动态 `import`（含无插值模板字面量）、`export ... from`、`require()` 或相对路径越权引入 `electron` / Node 全量 `builtinModules` / `apps/desktop`；禁止非测试源码注释中出现 `@ts-ignore`、`@ts-nocheck`、无理由 `biome-ignore`（须带规则名与具体原因）以及无注释空 `catch {}`。
 - **协议单真相源（`.github/scripts/check-proto-sync.mjs`）**：断言仓库仅存在 `backend/mondchat-common/src/main/proto/ws.proto`，并核验 Flutter `desktop/lib/dispatch/proto/ws.pb*.dart`（message/enum/field/tag 双向一致）与 Jadekaninchen `apps/jadekaninchen/packages/core/src/transport/proto.ts` + `dispatch-client.ts` 覆盖全部协议字段与枚举值。
 - **反杂草棘轮（`.github/scripts/check-ratchet.mjs` + `.github/guardrails/baseline.json`）**：对非测试、非生成源码的 10 项指标（`jadekaninchen.useEffect`、`jadekaninchen.setTimeout`、`desktop.dynamic`、`desktop.timer`、`backend.emptyCatch`、`todosAndWorkarounds`、分语言 `cjkCommentLines.{java,dart,ts}`、`dartIgnoreDirectives`）以及单文件 `800` 行上限（既有超长文件按当前行数锁定白名单）执行只降不升检查；超标时以退出码 `1` 失败并输出 `file:line` 与修复指引。
 - **CI `guardrails` job**：在 `ubuntu-latest`（Node 22）运行 `check-boundaries.mjs`、`check-proto-sync.mjs`、`check-ratchet.mjs` 及自测 `node --test .github/scripts/guardrails.test.mjs`，与现有 `test`/`frontend`/`jadekaninchen`/`site`/`docs` job 并列，不改动 `cd.yml` / `site.yml` 的 `workflow_run` 触发链条。

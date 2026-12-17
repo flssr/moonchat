@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { scanJsSource } from "./js-lexer.mjs";
 
 const CANONICAL_PROTO = "backend/mondchat-common/src/main/proto/ws.proto";
 const DART_PROTO_DIR = "desktop/lib/dispatch/proto";
@@ -237,30 +238,39 @@ export function compareDartWithProto(proto, dart) {
 
 /**
  * Jadekaninchen loads ws.proto directly via protobufjs, so verify it still resolves
- * the canonical proto path and references every proto field and enum value in its
- * transport normalization / dispatch layer.
+ * the canonical proto path (in string literals, not comments) and references every
+ * proto field and enum value in its comment-stripped transport layer.
  */
 export function compareJadekaninchenWithProto(proto, protoTs, dispatchTs) {
   const errors = [];
+  const protoLex = scanJsSource(protoTs);
+  const dispatchLex = scanJsSource(dispatchTs);
+  const protoStrings = protoLex.stringTokens.map((t) => t.value);
+  const hasProtoString = (needle) =>
+    protoStrings.some((s) => s.includes(needle));
 
   if (
-    !protoTs.includes("mondchat-common") ||
-    !protoTs.includes("ws.proto") ||
-    !protoTs.includes("mondchat.ws.ClientFrame") ||
-    !protoTs.includes("mondchat.ws.ServerFrame")
+    !hasProtoString("mondchat-common") ||
+    !hasProtoString("ws.proto") ||
+    !hasProtoString("mondchat.ws.ClientFrame") ||
+    !hasProtoString("mondchat.ws.ServerFrame")
   ) {
     errors.push(
       `Jadekaninchen (${JK_PROTO_TS}): must load ${CANONICAL_PROTO} via protobufjs and look up ClientFrame/ServerFrame.`,
     );
   }
 
-  const combined = `${protoTs}\n${dispatchTs}`;
+  const combinedCode = `${protoLex.code}\n${dispatchLex.code}`;
+  const combinedStrings = [
+    ...protoLex.stringTokens.map((t) => t.value),
+    ...dispatchLex.stringTokens.map((t) => t.value),
+  ];
   for (const [msgName, protoFields] of proto.messages) {
     for (const [snake, tag] of protoFields) {
       const camel = snakeToCamel(snake);
       const camelRe = new RegExp(`\\b${camel}\\b`);
       const snakeRe = new RegExp(`\\b${snake}\\b`);
-      if (!camelRe.test(combined) && !snakeRe.test(combined)) {
+      if (!camelRe.test(combinedCode) && !snakeRe.test(combinedCode)) {
         errors.push(
           `Jadekaninchen (${JK_PROTO_TS} / ${JK_DISPATCH_TS}): field ${msgName}.${snake} (camelCase '${camel}', tag ${tag}) is not referenced. Update proto.ts or dispatch-client.ts to handle it.`,
         );
@@ -271,7 +281,7 @@ export function compareJadekaninchenWithProto(proto, protoTs, dispatchTs) {
   for (const [enumName, protoValues] of proto.enums) {
     for (const [valName, num] of protoValues) {
       const valRe = new RegExp(`\\b${valName}\\b`);
-      if (!valRe.test(combined)) {
+      if (!valRe.test(combinedCode) && !combinedStrings.includes(valName)) {
         errors.push(
           `Jadekaninchen (${JK_PROTO_TS} / ${JK_DISPATCH_TS}): enum value ${enumName}.${valName}=${num} is not referenced.`,
         );

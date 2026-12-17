@@ -1,7 +1,8 @@
-import { builtinModules } from "node:module";
 import fs from "node:fs";
+import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { scanJsSource } from "./js-lexer.mjs";
 
 const SKIPPED_DIRS = new Set([
   ".git",
@@ -22,13 +23,10 @@ const NODE_BUILTINS = new Set(
 const RENDERER_HINT =
   "Expose a narrow API via apps/desktop/src/preload.cts and share types via packages/core.";
 
-const IMPORT_RE =
-  /(?:(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?|(?:import|require)\s*\(\s*)(["'])([^"'`]+)\1/g;
-
 const EMPTY_CATCH_RE = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g;
 
 function toPosix(p) {
-  return p.split(path.sep).join("/");
+  return p.replaceAll("\\", "/");
 }
 
 function isTestFile(relPosix) {
@@ -36,96 +34,6 @@ function isTestFile(relPosix) {
     /(?:^|\/)(?:test|tests|__tests__)\//.test(relPosix) ||
     /\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/.test(relPosix)
   );
-}
-
-/**
- * Splits JS/TS source into comment spans and a code-only string that preserves
- * newlines so character offsets map 1:1 back to original line numbers.
- */
-export function scanJsTokens(source) {
-  let code = "";
-  const comments = [];
-  let i = 0;
-  let line = 1;
-  const n = source.length;
-
-  const pushBlank = (ch) => {
-    code += ch === "\n" ? "\n" : " ";
-    if (ch === "\n") line += 1;
-  };
-
-  while (i < n) {
-    const ch = source[i];
-    const next = source[i + 1];
-
-    if (ch === "/" && next === "/") {
-      const startLine = line;
-      const start = i;
-      let text = "";
-      while (i < n && source[i] !== "\n") {
-        text += source[i];
-        pushBlank(source[i]);
-        i += 1;
-      }
-      comments.push({ line: startLine, start, end: i, text });
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      const startLine = line;
-      const start = i;
-      let text = "/*";
-      pushBlank(source[i]);
-      pushBlank(source[i + 1]);
-      i += 2;
-      while (i < n && !(source[i] === "*" && source[i + 1] === "/")) {
-        text += source[i];
-        pushBlank(source[i]);
-        i += 1;
-      }
-      if (i < n) {
-        text += "*/";
-        pushBlank(source[i]);
-        pushBlank(source[i + 1]);
-        i += 2;
-      }
-      comments.push({ line: startLine, start, end: i, text });
-      continue;
-    }
-
-    if (ch === '"' || ch === "'" || ch === "`") {
-      const quote = ch;
-      code += ch;
-      i += 1;
-      while (i < n && source[i] !== quote) {
-        if (source[i] === "\\") {
-          code += source[i];
-          if (source[i] === "\n") line += 1;
-          i += 1;
-          if (i < n) {
-            code += source[i];
-            if (source[i] === "\n") line += 1;
-            i += 1;
-          }
-          continue;
-        }
-        code += source[i];
-        if (source[i] === "\n") line += 1;
-        i += 1;
-      }
-      if (i < n) {
-        code += source[i];
-        i += 1;
-      }
-      continue;
-    }
-
-    code += ch;
-    if (ch === "\n") line += 1;
-    i += 1;
-  }
-
-  return { code, comments };
 }
 
 function lineNumberAt(text, index) {
@@ -136,7 +44,122 @@ function lineNumberAt(text, index) {
   return line;
 }
 
-export function isForbiddenRendererSpecifier(spec, fileRelPosix) {
+function isMemberAccess(tokens, idx) {
+  const prev = tokens[idx - 1];
+  return prev?.kind === "punct" && (prev.value === "." || prev.value === "?.");
+}
+
+function isPunct(tok, value) {
+  return tok?.kind === "punct" && tok.value === value;
+}
+
+function isIdent(tok, value) {
+  return tok?.kind === "ident" && tok.value === value;
+}
+
+/**
+ * Extracts static module specifier tokens from real JS/TS import, re-export,
+ * dynamic import(), and require() syntax positions without crossing `;` or
+ * matching specifiers embedded inside string/comment/regex literals.
+ */
+export function extractModuleSpecifiers(tokens) {
+  const specs = [];
+  const n = tokens.length;
+
+  for (let i = 0; i < n; i += 1) {
+    const tok = tokens[i];
+    if (tok.kind !== "ident") continue;
+
+    if (tok.value === "import" && !isMemberAccess(tokens, i)) {
+      const next = tokens[i + 1];
+      if (!next) continue;
+      if (isPunct(next, "(")) {
+        const arg = tokens[i + 2];
+        const after = tokens[i + 3];
+        if (
+          arg?.kind === "string" &&
+          (isPunct(after, ")") || isPunct(after, ","))
+        ) {
+          specs.push(arg);
+        }
+        continue;
+      }
+      if (isPunct(next, ".")) continue;
+      if (next.kind === "string") {
+        specs.push(next);
+        continue;
+      }
+
+      let braceDepth = 0;
+      for (let j = i + 1; j < n; j += 1) {
+        const t = tokens[j];
+        if (isPunct(t, ";")) break;
+        if (isPunct(t, "{")) {
+          braceDepth += 1;
+          continue;
+        }
+        if (isPunct(t, "}")) {
+          if (braceDepth === 0) break;
+          braceDepth -= 1;
+          continue;
+        }
+        if (braceDepth === 0 && isIdent(t, "from")) {
+          const target = tokens[j + 1];
+          if (target?.kind === "string") {
+            specs.push(target);
+          }
+          break;
+        }
+      }
+      continue;
+    }
+
+    if (tok.value === "export" && !isMemberAccess(tokens, i)) {
+      let j = i + 1;
+      if (isIdent(tokens[j], "type")) j += 1;
+
+      if (isPunct(tokens[j], "*")) {
+        j += 1;
+        if (isIdent(tokens[j], "as")) j += 2;
+        if (isIdent(tokens[j], "from") && tokens[j + 1]?.kind === "string") {
+          specs.push(tokens[j + 1]);
+        }
+        continue;
+      }
+
+      if (isPunct(tokens[j], "{")) {
+        j += 1;
+        while (j < n && !isPunct(tokens[j], "}") && !isPunct(tokens[j], ";")) {
+          j += 1;
+        }
+        if (isPunct(tokens[j], "}")) {
+          j += 1;
+          if (isIdent(tokens[j], "from") && tokens[j + 1]?.kind === "string") {
+            specs.push(tokens[j + 1]);
+          }
+        }
+      }
+      continue;
+    }
+
+    if (tok.value === "require" && !isMemberAccess(tokens, i)) {
+      const prev = tokens[i - 1];
+      if (isIdent(prev, "function") || isIdent(prev, "async")) continue;
+      if (
+        isPunct(tokens[i + 1], "(") &&
+        tokens[i + 2]?.kind === "string" &&
+        isPunct(tokens[i + 3], ")")
+      ) {
+        specs.push(tokens[i + 2]);
+      }
+    }
+  }
+
+  return specs;
+}
+
+export function isForbiddenRendererSpecifier(spec, rawFileRel) {
+  const fileRelPosix = toPosix(rawFileRel);
   const bare = spec.startsWith("node:") ? spec.slice(5) : spec;
   const rootPkg = bare.split("/")[0];
 
@@ -158,10 +181,8 @@ export function isForbiddenRendererSpecifier(spec, fileRelPosix) {
     return true;
   }
   if (spec.startsWith(".")) {
-    const resolved = toPosix(
-      path.posix.normalize(
-        path.posix.join(path.posix.dirname(fileRelPosix), spec),
-      ),
+    const resolved = path.posix.normalize(
+      path.posix.join(path.posix.dirname(fileRelPosix), spec),
     );
     if (
       resolved === "apps/jadekaninchen/apps/desktop" ||
@@ -173,21 +194,21 @@ export function isForbiddenRendererSpecifier(spec, fileRelPosix) {
   return false;
 }
 
-export function checkSourceBoundaries(source, relPosix) {
+export function checkSourceBoundaries(source, rawRelPath) {
+  const relPosix = toPosix(rawRelPath);
   const violations = [];
-  const { code, comments } = scanJsTokens(source);
+  const isJsx = /\.[jt]sx$/.test(relPosix);
+  const { code, comments, tokens } = scanJsSource(source, { isJsx });
   const inRenderer =
     relPosix.startsWith("apps/jadekaninchen/apps/web/src/") &&
     !isTestFile(relPosix);
 
   if (inRenderer) {
-    IMPORT_RE.lastIndex = 0;
-    for (const match of code.matchAll(IMPORT_RE)) {
-      const spec = match[2].trim();
+    for (const specTok of extractModuleSpecifiers(tokens)) {
+      const spec = specTok.value.trim();
       if (isForbiddenRendererSpecifier(spec, relPosix)) {
-        const ln = lineNumberAt(code, match.index);
         violations.push(
-          `${relPosix}:${ln}: renderer must not import "${spec}". ${RENDERER_HINT}`,
+          `${relPosix}:${specTok.line}: renderer must not import "${spec}". ${RENDERER_HINT}`,
         );
       }
     }
@@ -256,13 +277,15 @@ export function runBoundaryCheck(root) {
   }
   files.sort();
 
+  let checkedFiles = 0;
   const violations = [];
   for (const rel of files) {
     if (isTestFile(rel)) continue;
+    checkedFiles += 1;
     const source = fs.readFileSync(path.join(root, rel), "utf8");
     violations.push(...checkSourceBoundaries(source, rel));
   }
-  return { checkedFiles: files.length, violations };
+  return { checkedFiles, violations };
 }
 
 const isMain =
@@ -280,5 +303,7 @@ if (isMain) {
     console.error(`boundary check failed (${violations.length} violation(s))`);
     process.exit(1);
   }
-  console.log(`boundary check passed (${checkedFiles} files scanned)`);
+  console.log(
+    `boundary check passed (${checkedFiles} production files scanned)`,
+  );
 }

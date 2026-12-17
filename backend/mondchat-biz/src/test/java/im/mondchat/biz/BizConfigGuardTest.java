@@ -92,15 +92,22 @@ class BizConfigGuardTest {
 
             Yaml yaml = new Yaml();
             for (Path file : ymlFiles) {
-                Map<String, String> flat = new LinkedHashMap<>();
                 try (InputStream in = Files.newInputStream(file)) {
+                    int docIndex = 0;
                     for (Object doc : yaml.loadAll(in)) {
                         if (doc instanceof Map<?, ?> map) {
+                            // Validate each YAML document independently so a later document cannot mask an earlier
+                            // secret.
+                            Map<String, String> flat = new LinkedHashMap<>();
                             flatten("", map, flat);
+                            String label = docIndex == 0
+                                    ? file.getFileName().toString()
+                                    : file.getFileName() + "[doc " + docIndex + "]";
+                            checkFlattenedConfig(label, flat, violations);
                         }
+                        docIndex++;
                     }
                 }
-                checkFlattenedConfig(file.getFileName().toString(), flat, violations);
             }
         }
 
@@ -127,7 +134,7 @@ class BizConfigGuardTest {
                 for (int i = 0; i < roots.getLength(); i++) {
                     Element el = (Element) roots.item(i);
                     String level = el.getAttribute("level").trim();
-                    if (isVerboseLevel(level)) {
+                    if (isVerboseLevel(level, true)) {
                         violations.add(file.getFileName()
                                 + ": <root level=\""
                                 + level
@@ -139,7 +146,7 @@ class BizConfigGuardTest {
                     Element el = (Element) loggers.item(i);
                     String name = el.getAttribute("name").trim();
                     String level = el.getAttribute("level").trim();
-                    if (isSqlLogger(name) && isVerboseLevel(level)) {
+                    if (isSqlLogger(name) && isVerboseLevel(level, true)) {
                         violations.add(file.getFileName()
                                 + ": <logger name=\""
                                 + name
@@ -191,6 +198,45 @@ class BizConfigGuardTest {
         assertTrue(hasNonEmptyDefaultOrLiteral("${MONDCHAT_AUTH_JWT_SECRET:dev-only}"));
         assertTrue(hasNonEmptyDefaultOrLiteral("${MONDCHAT_OSS_ACCESS_KEY_SECRET:${OSS_ACCESS_KEY_SECRET:fallback}}"));
         assertTrue(hasNonEmptyDefaultOrLiteral("prefix-${MONDCHAT_AUTH_JWT_SECRET}"));
+
+        assertFalse(isSecretKey("JWT_SECRET_TTL"));
+        assertFalse(isSecretKey("TOKEN_TIMEOUT_SECONDS"));
+        assertFalse(isSecretKey("AUTH_PASSWORD_LIMIT"));
+        assertTrue(isSecretKey("JWT_SECRET"));
+
+        assertTrue(isVerboseLevel("${LOG_LEVEL:-DEBUG}", true));
+        assertTrue(isVerboseLevel("${LOG_LEVEL:-trace}", true));
+        assertFalse(isVerboseLevel("${LOG_LEVEL:-INFO}", true));
+        assertTrue(isVerboseLevel("${LOG_LEVEL:DEBUG}", false));
+    }
+
+    @Test
+    void config_checks_catch_multi_doc_shadowing_and_camel_case_log_impl() {
+        String multiDoc =
+                "mondchat:\n  auth:\n    jwt-secret: leaked\n---\nmondchat:\n  auth:\n    jwt-secret: ${JWT_SECRET}\n";
+        List<String> violations = new ArrayList<>();
+        Yaml yaml = new Yaml();
+        int idx = 0;
+        for (Object doc : yaml.loadAll(multiDoc)) {
+            if (doc instanceof Map<?, ?> map) {
+                Map<String, String> flat = new LinkedHashMap<>();
+                flatten("", map, flat);
+                checkFlattenedConfig("application.yml[doc " + idx + "]", flat, violations);
+            }
+            idx++;
+        }
+        assertTrue(violations.stream().anyMatch(v -> v.contains("doc 0") && v.contains("jwt-secret")));
+
+        List<String> logViolations = new ArrayList<>();
+        checkFlattenedConfig(
+                "application.yml",
+                Map.of(
+                        "mybatis-plus.configuration.logImpl",
+                        "${LOG_IMPL:org.apache.ibatis.logging.stdout.StdOutImpl}",
+                        "mybatis.configuration.log-impl",
+                        "${LOG_IMPL:}"),
+                logViolations);
+        assertTrue(logViolations.size() == 1 && logViolations.getFirst().contains("logImpl"));
     }
 
     private static void checkFlattenedConfig(String fileName, Map<String, String> flat, List<String> violations) {
@@ -203,19 +249,22 @@ class BizConfigGuardTest {
                         + key
                         + "' must not define a plaintext or non-empty default; pass it via environment variable.");
             }
-            if ((key.equals("mybatis-plus.configuration.log-impl") || key.equals("mybatis.configuration.log-impl"))
-                    && !value.isBlank()
-                    && !value.endsWith("NoLoggingImpl")) {
-                violations.add(fileName
-                        + ": '"
-                        + key
-                        + "' must not enable MyBatis SQL logging ("
-                        + value
-                        + "); remove it or use NoLoggingImpl.");
+            String normalizedKey = key.replace("-", "").replace("_", "").toLowerCase(Locale.ROOT);
+            if (normalizedKey.equals("mybatisplus.configuration.logimpl")
+                    || normalizedKey.equals("mybatis.configuration.logimpl")) {
+                String resolved = extractDefaultLiteral(value, false).trim();
+                if (!resolved.isBlank() && !resolved.endsWith("NoLoggingImpl")) {
+                    violations.add(fileName
+                            + ": '"
+                            + key
+                            + "' must not enable MyBatis SQL logging ("
+                            + value
+                            + "); remove it or use NoLoggingImpl.");
+                }
             }
             if (key.startsWith("logging.level.")) {
                 String logger = key.substring("logging.level.".length());
-                if (isSqlLogger(logger) && isVerboseLevel(value)) {
+                if (isSqlLogger(logger) && isVerboseLevel(value, false)) {
                     violations.add(fileName
                             + ": '"
                             + key
@@ -241,8 +290,9 @@ class BizConfigGuardTest {
 
     private static boolean isSecretKey(String fullKey) {
         String lower = fullKey.toLowerCase(Locale.ROOT);
+        String hyphenated = lower.replace('_', '-');
         for (String suffix : SAFE_KEY_SUFFIXES) {
-            if (lower.endsWith(suffix)) {
+            if (hyphenated.endsWith(suffix)) {
                 return false;
             }
         }
@@ -266,22 +316,29 @@ class BizConfigGuardTest {
         return false;
     }
 
-    private static boolean isVerboseLevel(String raw) {
+    private static boolean isVerboseLevel(String raw, boolean allowLogbackDashDefault) {
         String trimmed = raw.trim();
         if (trimmed.isEmpty()) {
             return false;
         }
-        String resolved = extractDefaultLiteral(trimmed);
+        String resolved = extractDefaultLiteral(trimmed, allowLogbackDashDefault);
         return VERBOSE_LEVELS.contains(resolved.toLowerCase(Locale.ROOT));
     }
 
-    private static String extractDefaultLiteral(String raw) {
+    private static String extractDefaultLiteral(String raw, boolean allowLogbackDashDefault) {
         if (!isSinglePlaceholder(raw)) {
             return raw;
         }
         String inner = raw.substring(2, raw.length() - 1);
         int colon = indexOfTopLevelColon(inner);
-        return colon < 0 ? "" : extractDefaultLiteral(inner.substring(colon + 1).trim());
+        if (colon < 0) {
+            return "";
+        }
+        String fallback = inner.substring(colon + 1);
+        if (allowLogbackDashDefault && fallback.startsWith("-")) {
+            fallback = fallback.substring(1);
+        }
+        return extractDefaultLiteral(fallback.trim(), allowLogbackDashDefault);
     }
 
     private static boolean hasNonEmptyDefaultOrLiteral(String raw) {

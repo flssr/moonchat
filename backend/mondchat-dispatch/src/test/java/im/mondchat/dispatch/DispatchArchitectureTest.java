@@ -126,7 +126,13 @@ class DispatchArchitectureTest {
                     "org.postgresql..",
                     "org.apache.ibatis..",
                     "com.baomidou..",
-                    "com.mongodb..")
+                    "com.mongodb..",
+                    "org.springframework.jdbc..",
+                    "org.springframework.data.mongodb..",
+                    "jakarta.persistence..",
+                    "org.hibernate..",
+                    "com.zaxxer.hikari..",
+                    "org.flywaydb..")
             .because("Dispatch must never access PostgreSQL, MyBatis, JDBC, or MongoDB; Biz owns all persistence.");
 
     @ArchTest

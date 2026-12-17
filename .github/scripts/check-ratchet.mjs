@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { scanJsSource } from "./js-lexer.mjs";
 
 const BASELINE_REL = ".github/guardrails/baseline.json";
 
@@ -59,9 +60,9 @@ function isJsTestFile(relPosix) {
   );
 }
 
-function countLines(source) {
+export function countLines(source) {
   if (source.length === 0) return 0;
-  const trimmed = source.endsWith("\n") ? source.slice(0, -1) : source;
+  const trimmed = source.replace(/\r?\n$/, "");
   return trimmed.split(/\r?\n/).length;
 }
 
@@ -369,7 +370,8 @@ export function scanMetrics(root, godFileLimit = 800) {
     const lines = countLines(src);
     if (lines > godFileLimit) largeFiles[rel] = lines;
 
-    const { code, commentLines } = scanCStyleTokens(src);
+    const isJsx = /\.[jt]sx$/.test(rel);
+    const { code, commentLines } = scanJsSource(src, { isJsx });
     if (rel.startsWith("apps/jadekaninchen/apps/web/src/")) {
       pushMatches(
         code,
