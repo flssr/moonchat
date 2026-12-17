@@ -85,7 +85,7 @@ function loadAppIcon(iconPath: string) {
     const img = nativeImage.createFromPath(iconPath);
     if (!img.isEmpty()) return img;
   }
-  // Inline SVG fallback (matches integrations/jadekaninchen/icon.svg)
+  // Inline SVG fallback (matches apps/desktop/assets/icon.svg)
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="none">' +
     '<rect width="24" height="24" rx="5" fill="#0f1318"/>' +

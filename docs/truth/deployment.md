@@ -90,16 +90,20 @@ location /im {
 
 ## 持续交付
 
-`push` 到 `main` 触发 [`cd.yml`](../../.github/workflows/cd.yml)：
+[`ci.yml`](../../.github/workflows/ci.yml) 在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`、`site` 与 `docs` 校验；`desktop` 只在 `main` 或手动触发构建。`push` 到 `main` 的 CI 成功后，[`cd.yml`](../../.github/workflows/cd.yml) 由 `workflow_run` 监听 `CI` 的 `completed` 触发部署：仅当结论为 `success`、事件为 `push` 且 `head_branch` 为 `main` 时执行，PR 的 CI 通过不会触发生产部署；`workflow_dispatch` 保留手动应急触发，直接部署当前 ref。
+
+部署 checkout 与镜像构建、上机 `MONDCHAT_BIZ_TAG` 统一使用 CI 的 `workflow_run.head_sha`（手动触发用 `github.sha`），不混用可能指向默认分支最新提交的 `GITHUB_SHA`。
 
 1. 构建并推送 Biz、Dispatch 两个镜像的 `latest` 与提交 sha tag；部署时显式把 `MONDCHAT_BIZ_TAG` 设为本次提交的 sha，使两个容器使用同一版本，不靠 `latest` 隐式对齐。
 2. 从 GitHub secrets 读取 OSS、MAIL 与 CAPTCHA 配置，SSH 把 `.env` 中缺失的 `MONDCHAT_OSS_*`、`MONDCHAT_MAIL_*`、`MONDCHAT_CAPTCHA_*` 追加进去：已有 key 不覆盖、其它行不动；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不进日志。MAIL 与 CAPTCHA 某个 secret 缺失时只跳过那个键，全部缺失时整步跳过。
 3. 将最新 `compose.yaml` 复制到 `/opt/mondchat/compose.yaml`。
 4. SSH 上机 `docker compose pull` 与 `docker compose up -d --wait --wait-timeout 300 --remove-orphans`。
 5. 宿主轮询 Biz `/actuator/health` 与 Dispatch `/health`；`10511` 不发布宿主端口，也不需要宿主探测。两分钟内失败则部署失败。
-6. 独立 prune job 清理两个 GHCR 包，仅保留 `latest` 与最近 3 个 sha。
+6. 独立 prune job 在 `deploy` 成功后清理两个 GHCR 包，仅保留 `latest` 与最近 3 个 sha。
 
 部署串行，不取消进行中的任务。回滚把 `MONDCHAT_BIZ_TAG` 改成目标 sha，再执行 `docker compose up -d`。
+
+[`site.yml`](../../.github/workflows/site.yml) 同样由 `workflow_run` 等待 `CI` 在 `main` push 上成功，并 checkout 同一个 `head_sha`；仅当该提交相对父提交改动 `site/` 时才上传静态文件与冒烟，未改动时干净跳过；`workflow_dispatch` 强制部署当前 ref。
 
 ## 客户端更新通道
 

@@ -49,6 +49,52 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+  jadekaninchen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Typecheck/build/test only; skip the Electron binary download in headless CI.
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    defaults:
+      run:
+        working-directory: apps/jadekaninchen
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: apps/jadekaninchen/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Offline deterministic gate for JS syntax, local asset references and key site files.
+      - run: node .github/scripts/check-site.mjs
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Catch broken relative links and forbidden legacy/draft paths before merge.
+      - run: node .github/scripts/check-docs.mjs
+
   # Windows 构建与绿色包发布：PR 不构建，避免每次 push 都烧一台 windows-latest。
   desktop:
     # PR 不构建 Windows：这里只是发布桌面包，不是合并门槛；PR 每次 push 会烧一台 windows-latest。

@@ -37,7 +37,7 @@ pnpm run package:dir
 
 打包流程由 `apps/desktop/scripts/prepare-resources.mjs` 与 `apps/desktop/scripts/pack-win.mjs` 驱动：
 1. 校验 workspace 各包版本号与根 `package.json` 严格一致。
-2. 从 `integrations/jadekaninchen/icon.svg` 自动生成 `apps/desktop/build/icon.png`（256×256）与多分辨率 `apps/desktop/build/icon.ico`。
+2. 从 `apps/desktop/assets/icon.svg` 自动生成 `apps/desktop/build/icon.png`（256×256）与多分辨率 `apps/desktop/build/icon.ico`。
 3. 将 `apps/web/dist`、`apps/daemon/dist`、`packages/*/dist`、解引用后的运行期 `node_modules` 与 `ws.proto` 一并装入 `resources/`，运行环境完全自包含。`pnpm run build` 会把 `packages/companion/personas/*.md` 复制到 `packages/companion/dist/personas/`，保证打包后的示例人格仍能按语言读取。
 4. 调用 `electron-builder`（复用本地 `node_modules/electron/dist`）输出产物到 `apps/jadekaninchen/release/`（已加入 `.gitignore`，不进仓库）；若环境网络受限导致 `nsis` / `winCodeSign` 下载失败，脚本会自动回退产出可双击运行的 `release/win-unpacked/` 与 `Start Jadekaninchen.cmd`。
 
