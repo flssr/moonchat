@@ -1,0 +1,47 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "biome.json",
+      "apps/jadekaninchen/**",
+      "site/**",
+      ".github/scripts/**",
+      "!!**/node_modules",
+      "!!**/dist",
+      "!!**/dist_electron",
+      "!!**/build",
+      "!!**/release",
+      "!!**/coverage",
+      "!!**/staged-resources",
+      "!!docs/openapi.json",
+      "!!**/*.lock",
+      "!!**/pnpm-lock.yaml",
+      "!!**/*.html",
+      "!!**/*.md",
+      "!!**/*.markdown",
+      "!!**/*.yml",
+      "!!**/*.yaml",
+      "!!**/*.svg"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "useEditorconfig": true
+  },
+  "linter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "html": {
+    "formatter": {
+      "enabled": false
+    }
+  }
+}
