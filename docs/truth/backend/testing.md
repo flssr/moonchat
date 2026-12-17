@@ -33,7 +33,7 @@
 
 客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标、`conv_seq` 跳档收敛，以及重登后打开会话补到缓存尾部之后的离线消息；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
 
-Jadekaninchen 桌面端的自动化测试位于 `apps/jadekaninchen`，由 `pnpm typecheck`、`pnpm test` 与 `pnpm build` 覆盖 headless daemon、ACP/Direct-LLM、Web 面板与桌面壳隔离；CI 的 `jadekaninchen` job 在无 GUI 的 `ubuntu-latest` 上执行这些命令，运行说明见 [`apps/jadekaninchen/docs/run.md`](../../../apps/jadekaninchen/docs/run.md)。
+Jadekaninchen 桌面端的自动化测试位于 `apps/jadekaninchen`，由 `pnpm typecheck`、`pnpm build` 与 `pnpm test` 覆盖 headless daemon、ACP/Direct-LLM、Web 面板与桌面壳隔离；CI 的 `jadekaninchen` job 在无 GUI 的 `ubuntu-latest` 上执行这些命令，运行说明见 [`apps/jadekaninchen/docs/run.md`](../../../apps/jadekaninchen/docs/run.md)。
 
 头像与表情的客户端冒烟在 `desktop/test/avatar_test.dart`、`desktop/test/stickers_test.dart` 与 `desktop/test/sticker_panel_test.dart`：上传三步链路、对象 key 本机缓存、表情标记解析、面板列表/发送回调与管理面板新建包。
 
