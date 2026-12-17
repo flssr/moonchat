@@ -33,6 +33,8 @@
 
 客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标、`conv_seq` 跳档收敛，以及重登后打开会话补到缓存尾部之后的离线消息；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
 
+Jadekaninchen 桌面端的自动化测试位于 `apps/jadekaninchen`，由 `pnpm typecheck`、`pnpm test` 与 `pnpm build` 覆盖 headless daemon、ACP/Direct-LLM、Web 面板与桌面壳隔离；CI 的 `jadekaninchen` job 在无 GUI 的 `ubuntu-latest` 上执行这些命令，运行说明见 [`apps/jadekaninchen/docs/run.md`](../../../apps/jadekaninchen/docs/run.md)。
+
 头像与表情的客户端冒烟在 `desktop/test/avatar_test.dart`、`desktop/test/stickers_test.dart` 与 `desktop/test/sticker_panel_test.dart`：上传三步链路、对象 key 本机缓存、表情标记解析、面板列表/发送回调与管理面板新建包。
 
 ## 真实后端联调（opt-in）
@@ -40,7 +42,6 @@
 默认测试不依赖外部后端。以下联调测试只在显式设置 `MONDCHAT_E2E_API_BASE` 后执行；普通 CI 不设置，因此不会依赖外部环境。前置是真实 Biz + Dispatch + PostgreSQL + Redis，建议使用可丢弃的联调库。
 
 - Windows 客户端：`desktop/test/real_backend_e2e_test.dart`，使用真实 `ApiClient` 与 `DispatchClient` 覆盖登录、好友、REST 发送、结构化引用回复（响应、WS `reply_to`、历史与非法引用拒绝）、WS READY/`MessageCreated`、未读快照、历史与已读，以及 agent 创建/删除、删除后旧密钥失效与消息历史保留。未设置变量时测试显示 skip。
-- Jadekaninchen 插件：`integrations/jadekaninchen/real-backend.test.mjs`，从插件 OneBot 客户端连真实桥，再经 Biz/Dispatch 验证入站事件与 `send_message` 出站。通过 `npm run test:real` 执行；未设置变量时直接跳过。
 
 ```powershell
 $env:MONDCHAT_E2E_API_BASE = 'http://127.0.0.1:28080'
@@ -48,13 +49,9 @@ $env:MONDCHAT_E2E_API_BASE = 'http://127.0.0.1:28080'
 # Flutter
 cd desktop
 flutter test test/real_backend_e2e_test.dart
-
-# Jadekaninchen
-cd integrations/jadekaninchen
-npm run test:real
 ```
 
-`MONDCHAT_E2E_API_BASE` 指向 Biz，Dispatch 网关由 `/api/sessions` 返回。普通 `flutter test` 与 `npm test` 仍只跑无外部依赖的测试。
+`MONDCHAT_E2E_API_BASE` 指向 Biz，Dispatch 网关由 `/api/sessions` 返回。普通 `flutter test` 与 `apps/jadekaninchen` 的 `pnpm test` 仍只跑无外部依赖的测试。
 
 ## OpenAPI 与前端
 
