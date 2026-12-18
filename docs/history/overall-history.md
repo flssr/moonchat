@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Phase 2 P2-14 新增 Feature Map、SyncEngine 属性测试与接入 selftest CI
+
+2026-12-19 03:55 CST   [2026-12-18 19:55 UTC]
+
+决策：新增精简用户视角总表 `docs/truth/feature-map.md`（14 条 `FM-01..FM-14`，固定 5 列，覆盖账号与认证、社交与群、消息与实时同步、媒体与 Jadekaninchen 四组链路，并在 `docs/truth/README.md` 建立索引）。在 `apps/jadekaninchen/packages/core/package.json` 的 `devDependencies` 引入 `fast-check@^3.23.0`（走 npmmirror 更新 `pnpm-lock.yaml`，保留全部 17 处 Linux `libc` 字段、零无关升级），新增 `apps/jadekaninchen/packages/core/src/test/sync-engine.property.test.ts`，用 `node:test` + `fc.asyncProperty` + `fc.commands` 在零生产改动前提下验证 `SyncEngine` 核心不变量（合法状态迁移、单调无重无跳 `conv_seq`、`read_seq` 只前进、断连缓冲清零与首次 `disconnectedAt` 保留、输入态绕过缓冲与陈旧丢弃、有界缓冲溢出）。在 `.github/workflows/ci.yml` 的 `jadekaninchen` job（`pnpm test` 之后）接入既有无头 `pnpm run selftest`，不改动 `cd.yml` / `site.yml` 的 `workflow_run` 链条，并同步更新 `docs/truth/backend/testing.md`。
+
+原因：此前缺少按用户可见能力串联入口、核心不变量与自动化验收锚点的单页总表，`SyncEngine` 状态机仅靠手工用例覆盖，且已实现的 Jadekaninchen `selftest` 端到端 Mock 闭环未进入 PR CI。补齐上述三项可在不改动生产逻辑的前提下，用机器门禁持续守住同步契约与守护进程闭环。
+
 ## Phase 2 P2-1 清理 Biz 两条既有环边豁免，实现顶层包 0 豁免严格无环
 
 2026-12-19 02:52 CST   [2026-12-18 18:52 UTC]

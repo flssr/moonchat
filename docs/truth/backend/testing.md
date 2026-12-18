@@ -31,9 +31,9 @@
 - 头像上传：预签名参数、内容类型参与签名、类型/大小校验、对象 key 归属、上传确认、读取代理与旧对象清理；测试用内存对象存储替代真实 OSS。
 - 表情包：建包/列表/上传确认/读取/软删与跨账号拒绝；`ImageRules` 单测锁住 key 形状与上限。
 
-客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标、`conv_seq` 跳档收敛，以及重登后打开会话补到缓存尾部之后的离线消息；随机乱序、重复与 READY/快照/HTTP 边界注入仍属于参考客户端验收项。
+客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标、`conv_seq` 跳档收敛，以及重登后打开会话补到缓存尾部之后的离线消息。TS 侧 `apps/jadekaninchen/packages/core/src/test/sync-engine.property.test.ts` 基于 `fast-check` 对 `SyncEngine` 执行随机命令序列属性测试，校验合法状态迁移、单调无重无跳 `conv_seq`、`read_seq` 只前进、断连缓冲清零与 `disconnectedAt` 保留、输入态绕过缓冲与陈旧丢弃以及有界缓冲溢出回调。用户视角能力与验收锚点汇总见[Feature Map](../feature-map.md)。
 
-Jadekaninchen 桌面端的自动化测试位于 `apps/jadekaninchen`，由 `pnpm typecheck`、`pnpm build` 与 `pnpm test` 覆盖 headless daemon、ACP/Direct-LLM、Web 面板与桌面壳隔离；CI 的 `jadekaninchen` job 在无 GUI 的 `ubuntu-latest` 上执行这些命令，运行说明见 [`apps/jadekaninchen/docs/run.md`](../../../apps/jadekaninchen/docs/run.md)。
+Jadekaninchen 桌面端的自动化测试位于 `apps/jadekaninchen`，由 `pnpm typecheck`、`pnpm build`、`pnpm test` 与 `pnpm run selftest` 覆盖 headless daemon、ACP/Direct-LLM、Web 面板、桌面壳隔离与端到端 Mock MondChat 闭环；CI 的 `jadekaninchen` job 在无 GUI 的 `ubuntu-latest` 上执行这些命令，运行说明见 [`apps/jadekaninchen/docs/run.md`](../../../apps/jadekaninchen/docs/run.md)。
 
 头像与表情的客户端冒烟在 `desktop/test/avatar_test.dart`、`desktop/test/stickers_test.dart` 与 `desktop/test/sticker_panel_test.dart`：上传三步链路、对象 key 本机缓存、表情标记解析、面板列表/发送回调与管理面板新建包。
 
