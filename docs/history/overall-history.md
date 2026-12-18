@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Phase 1B 引入架构红线、品味静态护栏与反杂草棘轮
+
+2026-12-18 02:25 CST   [2026-12-17 18:25 UTC]
+
+决策：基于 Phase 1A squash 合并提交 `bdc94e3d46ce7d689f46750400e3c4731fa8facf` 更新 `.git-blame-ignore-revs`（替换分支内临时 SHA）。Java 侧在 `mondchat-biz` 接入 `archunit-junit5` `1.5.1`，新增纯 JUnit 5（无 Docker）的 `BizArchitectureTest`（禁止 `controller..` 访问 `mapper..`/`entity..`、禁止 `@Autowired` 字段注入、禁止 `System.out`/`System.err`/`printStackTrace()`、要求 `entity..` 顶层类带 `@TableName`、禁止顶层包新增循环依赖，仅豁免两条既有跨包边 `CurrentAccountArgumentResolver -> service..` 与 `dto.. -> ImageRules`）与 `BizConfigGuardTest`（禁止 `application*.yml` 与 `@Value` 为密钥/凭据键设置明文非空默认值，禁止 `application*.yml` 与 `logback*.xml` 开启 MyBatis 明文 SQL 参数日志）；同步加固 `DispatchArchitectureTest`，新增禁止数据库依赖（`java.sql..`、`javax.sql..`、`org.postgresql..`、`org.apache.ibatis..`、`com.baomidou..`、`com.mongodb..`）、禁止 `@Autowired` 字段注入与标准流访问。TS/JS 侧在根目录 `biome.json` 开启 `linter`（`preset: "none"`，仅启 0 报错的客观正确性/安全规则，并新增 `.github/guardrails/**` 纳入格式化；通过 `overrides` 的 `style.noRestrictedImports` 阻断 `apps/jadekaninchen/apps/web/src/**` 非测试代码引入 `electron`、`node:*`、Node 内置裸模块与 `apps/desktop`），同时在 `apps/jadekaninchen/package.json` 增加 `lint` 脚本；因存量 28 处 `useExhaustiveDependencies` 告警与 36 处 `noEmptyBlockStatements`（均为合法空 stub 或 `.catch(() => {})` 清理），本阶段不开启这两条规则以免盲改依赖引入竞态/死循环，空 `catch {}` 由独立脚本按 0 容忍拦截。Dart 侧在 `desktop/analysis_options.yaml` 排除生成物后同时开启 `strict-casts`、`strict-inference`、`strict-raw-types` 与 12 条正确性 lint（移除已废弃的 `unnecessary_await_in_return`），仅对 `desktop/lib/dispatch/transport_io.dart` 做等价 1 处局部别名消除以清零 `close_sinks` 误报。新增三个确定性脚本与 `node --test` 自测（`guardrails.test.mjs`）：`check-boundaries.mjs`（补齐相对路径越权到 `apps/desktop`、全量 `builtinModules`、`@ts-ignore`/`@ts-nocheck`、无理由 `biome-ignore` 与空 `catch {}`）、`check-proto-sync.mjs`（唯一 `ws.proto` 校验 + Flutter `ws.pb*.dart` 与 Jadekaninchen `proto.ts`/`dispatch-client.ts` 覆盖核验）、`check-ratchet.mjs` + `.github/guardrails/baseline.json`（按当前实扫精确锁定 10 项指标及 15 个超 800 行既有大文件的只降不升基线）。接入 `.github/workflows/ci.yml`（`jadekaninchen` job 增加 `pnpm run lint`，新增轻量 `guardrails` job），精简更新 `AGENTS.md` 写入编码品味宪法核心原则与机器门禁命令，并同步 `docs/truth/backend/testing.md`。
+
+原因：在不重构业务逻辑、不破坏 REST 契约与 `docs/openapi.json` 的前提下，把架构红线、密钥安全、进程隔离、协议单真相源与代码退化上限全部下沉到确定性静态门禁，避免后续人工与 AI 迭代重新引入跨层耦合、上帝文件或中文/TODO 杂草；对既有跨包边、超长文件与存量中文注释采用显式豁免或棘轮基线（只降不升），避免 Phase 1B 硬翻旧账并把重构安全留给 Phase 2。
+
 ## Phase 1A 引入全仓官方默认格式化器与 CI 格式门禁
 
 2026-12-18 00:20 CST   [2026-12-17 16:20 UTC]

@@ -11,6 +11,7 @@
       "apps/jadekaninchen/**",
       "site/**",
       ".github/scripts/**",
+      ".github/guardrails/**",
       "!!**/node_modules",
       "!!**/dist",
       "!!**/dist_electron",
@@ -34,8 +35,111 @@
     "useEditorconfig": true
   },
   "linter": {
-    "enabled": false
+    "enabled": true,
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "noConstAssign": "error",
+        "noConstructorReturn": "error",
+        "noGlobalObjectCalls": "error",
+        "noInvalidUseBeforeDeclaration": "error",
+        "noSetterReturn": "error",
+        "noSwitchDeclarations": "error",
+        "noUnreachable": "error",
+        "noUnreachableSuper": "error",
+        "noUnsafeFinally": "error",
+        "noUnsafeOptionalChaining": "error",
+        "useHookAtTopLevel": "error",
+        "useIsNan": "error",
+        "useValidForDirection": "error",
+        "useValidTypeof": "error",
+        "useYield": "error"
+      },
+      "suspicious": {
+        "noAsyncPromiseExecutor": "error",
+        "noCompareNegZero": "error",
+        "noDebugger": "error",
+        "noDoubleEquals": "error",
+        "noDuplicateCase": "error",
+        "noDuplicateClassMembers": "error",
+        "noDuplicateObjectKeys": "error",
+        "noDuplicateParameters": "error",
+        "noExplicitAny": "error",
+        "noFallthroughSwitchClause": "error",
+        "noFunctionAssign": "error",
+        "noImportAssign": "error",
+        "noRedeclare": "error",
+        "noSelfCompare": "error",
+        "noShadowRestrictedNames": "error",
+        "noWith": "error",
+        "useGetterReturn": "error"
+      },
+      "security": {
+        "noDangerouslySetInnerHtml": "error",
+        "noGlobalEval": "error"
+      }
+    }
   },
+  "overrides": [
+    {
+      "includes": [
+        "apps/jadekaninchen/apps/web/src/**",
+        "!apps/jadekaninchen/apps/web/src/test/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "electron",
+                      "electron/*",
+                      "node:*",
+                      "assert",
+                      "buffer",
+                      "child_process",
+                      "cluster",
+                      "crypto",
+                      "dgram",
+                      "dns",
+                      "events",
+                      "fs",
+                      "fs/*",
+                      "http",
+                      "http2",
+                      "https",
+                      "module",
+                      "net",
+                      "os",
+                      "path",
+                      "path/*",
+                      "process",
+                      "readline",
+                      "stream",
+                      "stream/*",
+                      "tls",
+                      "url",
+                      "util",
+                      "vm",
+                      "worker_threads",
+                      "zlib",
+                      "**/apps/desktop/**",
+                      "@jadekaninchen/desktop",
+                      "@jadekaninchen/desktop/*"
+                    ],
+                    "message": "Renderer code cannot import Electron, Node built-ins, or apps/desktop. Expose a narrow API via apps/desktop/src/preload.cts and share types via packages/core."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "assist": {
     "enabled": false
   },

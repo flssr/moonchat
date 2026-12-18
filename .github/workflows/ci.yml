@@ -76,8 +76,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: apps/jadekaninchen/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      # Reuses the single pnpm install to format-check apps/jadekaninchen, site, and .github/scripts.
+      # Reuses the single pnpm install to format-check apps/jadekaninchen, site, .github/scripts, and .github/guardrails.
       - run: pnpm run format:check
+      - run: pnpm run lint
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
@@ -103,6 +104,20 @@ jobs:
           node-version: '22'
       # Catch broken relative links and forbidden legacy/draft paths before merge.
       - run: node .github/scripts/check-docs.mjs
+
+  guardrails:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Enforce renderer isolation, ws.proto single source of truth, anti-weed ratchets, and script self-tests.
+      - run: node .github/scripts/check-boundaries.mjs
+      - run: node .github/scripts/check-proto-sync.mjs
+      - run: node .github/scripts/check-ratchet.mjs
+      - run: node --test .github/scripts/guardrails.test.mjs
 
   # Windows 构建与绿色包发布：PR 不构建，避免每次 push 都烧一台 windows-latest。
   desktop:

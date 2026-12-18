@@ -55,6 +55,22 @@ V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。�
 | 配置 | 自有配置使用 `mondchat.*`；密钥无默认值 |
 | 测试 | 后端 Testcontainers 真 PG/Redis；不依赖 Turms 或外部消息服务 |
 
+## 编码品味宪法（v1.0 核心原则）
+
+- **结构与控制流**：坚持经典分层与早返回（guard clause），避免深层嵌套与隐式副作用。
+- **错误模型**：后端抛语义异常（保持既有 REST 错误信封契约不变，不静默吞错）；客户端优先使用显式 Result / 状态枚举表达加载、成功与失败。
+- **注释约定**：全仓新增或改写的源码注释统一使用**英文 + 极简 Why-only**（只写为什么，不复述代码在做什么）；禁止遗留 `TODO`/`FIXME`/`HACK`/`workaround`。
+- **客户端状态方向（Phase 2）**：React / Jadekaninchen 朝 Zustand（客户端 UI 状态）+ TanStack Query（服务端状态）收敛，减少裸 `useEffect` 与 `setTimeout`；Flutter 朝 Cubit / Bloc 与 typed model 收敛，不新增 `dynamic`。
+
+## 机器门禁（已下沉到 CI）
+
+客观格式、架构边界与反杂草水位由机器校验，无需人工复核：
+
+- 后端格式与架构：`.\backend\mvnw.cmd -f backend\pom.xml -B spotless:check`、`.\backend\mvnw.cmd -f backend\pom.xml -B -pl mondchat-biz -Dtest="BizArchitectureTest,BizConfigGuardTest" test`、`.\backend\mvnw.cmd -f backend\pom.xml -B -pl mondchat-dispatch -Dtest="DispatchArchitectureTest,DispatchConfigGuardTest" test`
+- TS / React / 脚本 / 官网：`pnpm --dir apps/jadekaninchen run format:check`、`pnpm --dir apps/jadekaninchen run lint`（Biome lint + Electron 边界）
+- Flutter / Dart：`node .github/scripts/check-dart-format.mjs`、`flutter analyze`（工作目录 `desktop/`，启用 `strict-casts`/`strict-inference`/`strict-raw-types`）
+- 跨端护栏：`node .github/scripts/check-boundaries.mjs`、`node .github/scripts/check-proto-sync.mjs`、`node .github/scripts/check-ratchet.mjs`、`node --test .github/scripts/guardrails.test.mjs`、`node .github/scripts/check-docs.mjs`、`node .github/scripts/check-site.mjs`
+
 ## 提交与自检
 
 - 提交主题用中文陈述句，一次提交只做一件事。

@@ -17,9 +17,8 @@ class IoDispatchTransport implements DispatchTransport {
     required void Function() onClosed,
     required void Function(Object error) onError,
   }) async {
-    final WebSocket socket = await WebSocket.connect(url.toString());
-    _socket = socket;
-    socket.listen(
+    _socket = await WebSocket.connect(url.toString());
+    _socket!.listen(
       (Object? data) {
         if (data is List<int>) {
           onData(Uint8List.fromList(data));
