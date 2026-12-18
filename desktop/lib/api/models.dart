@@ -2,6 +2,8 @@
 /// 字段名保持契约里的 snake_case，转换只在这一层做，UI 不碰 Map。
 library;
 
+import 'json.dart';
+
 /// 契约里的整数可能是 Jackson 的 `long` 或 `double`（如 `1.0`），两种都接受；
 /// 解析不出来就让异常冒出去，由 `ApiClient` 统一转成 `upstream_unavailable`。
 int _int(Object? v) => v is num ? v.toInt() : int.parse(v.toString());
@@ -36,7 +38,7 @@ class CaptchaConfig {
     required this.region,
   });
 
-  factory CaptchaConfig.fromJson(Map<String, dynamic> j) => CaptchaConfig(
+  factory CaptchaConfig.fromJson(JsonMap j) => CaptchaConfig(
     prefix: _str(j['prefix']),
     sceneId: _str(j['scene_id']),
     region: _str(j['region']).isEmpty ? 'cn' : _str(j['region']),
@@ -54,7 +56,7 @@ class EmailCodeResult {
     required this.cooldownSeconds,
   });
 
-  factory EmailCodeResult.fromJson(Map<String, dynamic> j) => EmailCodeResult(
+  factory EmailCodeResult.fromJson(JsonMap j) => EmailCodeResult(
     ttlSeconds: _int(j['ttl_seconds']),
     cooldownSeconds: _int(j['cooldown_seconds']),
   );
@@ -71,12 +73,11 @@ class RegisteredAccount {
     required this.type,
   });
 
-  factory RegisteredAccount.fromJson(Map<String, dynamic> j) =>
-      RegisteredAccount(
-        accountId: _int(j['account_id']),
-        displayName: _str(j['display_name']),
-        type: _str(j['type']),
-      );
+  factory RegisteredAccount.fromJson(JsonMap j) => RegisteredAccount(
+    accountId: _int(j['account_id']),
+    displayName: _str(j['display_name']),
+    type: _str(j['type']),
+  );
 
   final int accountId;
   final String displayName;
@@ -93,7 +94,7 @@ class Account {
     this.birthday,
   });
 
-  factory Account.fromJson(Map<String, dynamic> j) => Account(
+  factory Account.fromJson(JsonMap j) => Account(
     accountId: _int(j['account_id']),
     type: _str(j['type']),
     displayName: _str(j['display_name']),
@@ -128,7 +129,7 @@ class MyProfile {
     this.avatar,
   });
 
-  factory MyProfile.fromJson(Map<String, dynamic> j) => MyProfile(
+  factory MyProfile.fromJson(JsonMap j) => MyProfile(
     accountId: j.containsKey('account_id') ? _int(j['account_id']) : 0,
     displayName: j['display_name'] is String ? j['display_name'] as String : '',
     gender: j['gender'] is String ? j['gender'] as String : null,
@@ -151,10 +152,10 @@ class LoginResult {
     required this.account,
   });
 
-  factory LoginResult.fromJson(Map<String, dynamic> j) => LoginResult(
+  factory LoginResult.fromJson(JsonMap j) => LoginResult(
     token: _str(j['token']),
     expiresAt: _date(j['expires_at']),
-    account: Account.fromJson(j['account'] as Map<String, dynamic>),
+    account: Account.fromJson(j['account'] as JsonMap),
   );
 
   final String token;
@@ -171,9 +172,8 @@ class AccountSession {
     required this.dispatch,
   });
 
-  factory AccountSession.fromJson(Map<String, dynamic> j) {
-    final Map<String, dynamic>? dispatch =
-        j['dispatch'] as Map<String, dynamic>?;
+  factory AccountSession.fromJson(JsonMap j) {
+    final JsonMap? dispatch = j['dispatch'] as JsonMap?;
     return AccountSession(
       account: Account.fromJson(j),
       loginToken: _strOrNull(j['login_token']),
@@ -215,13 +215,13 @@ class MessageReply {
     required this.text,
   });
 
-  factory MessageReply.fromJson(Map<String, dynamic> j) => MessageReply(
+  factory MessageReply.fromJson(JsonMap j) => MessageReply(
     messageId: _str(j['message_id']),
     senderId: _int(j['sender_id']),
     text: _str(j['text']),
   );
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  JsonMap toJson() => <String, Object?>{
     'message_id': messageId,
     'sender_id': senderId,
     'text': text,
@@ -248,8 +248,8 @@ class MessageRecord {
     this.unreadDelta = 0,
   });
 
-  factory MessageRecord.fromJson(Map<String, dynamic> j) {
-    final Object? rawReply = j['reply_to'];
+  factory MessageRecord.fromJson(JsonMap j) {
+    final JsonMap? rawReply = asJsonMap(j['reply_to']);
     return MessageRecord(
       messageId: _str(j['message_id']),
       conversationId: _str(j['conversation_id']),
@@ -260,9 +260,7 @@ class MessageRecord {
       conversationType: _str(j['conversation_type']),
       conversationRef: _str(j['conversation_ref']),
       clientMessageId: _strOrNull(j['client_message_id']),
-      replyTo: rawReply is Map<String, dynamic>
-          ? MessageReply.fromJson(rawReply)
-          : null,
+      replyTo: rawReply == null ? null : MessageReply.fromJson(rawReply),
       unreadDelta: _intOrNull(j['unread_delta']) ?? 0,
     );
   }
@@ -298,8 +296,8 @@ class ConversationState {
     this.latestMessage,
   });
 
-  factory ConversationState.fromJson(Map<String, dynamic> j) {
-    final Object? rawLatest = j['latest_message'];
+  factory ConversationState.fromJson(JsonMap j) {
+    final JsonMap? rawLatest = asJsonMap(j['latest_message']);
     return ConversationState(
       conversationId: _str(j['conversation_id']),
       readSeq: _seq(j['read_seq']),
@@ -307,9 +305,9 @@ class ConversationState {
       unreadCount: _intOrNull(j['unread_count']) ?? 0,
       conversationType: _str(j['conversation_type']),
       conversationRef: _str(j['conversation_ref']),
-      latestMessage: rawLatest is Map<String, dynamic>
-          ? MessageRecord.fromJson(rawLatest)
-          : null,
+      latestMessage: rawLatest == null
+          ? null
+          : MessageRecord.fromJson(rawLatest),
     );
   }
 
@@ -347,7 +345,7 @@ class CreatedAgent {
     required this.accountKey,
   });
 
-  factory CreatedAgent.fromJson(Map<String, dynamic> j) => CreatedAgent(
+  factory CreatedAgent.fromJson(JsonMap j) => CreatedAgent(
     accountId: _int(j['account_id']),
     displayName: _str(j['display_name']),
     accountKey: _str(j['account_key']),
@@ -367,7 +365,7 @@ class Profile {
     this.avatar,
   });
 
-  factory Profile.fromJson(Map<String, dynamic> j) => Profile(
+  factory Profile.fromJson(JsonMap j) => Profile(
     accountId: _int(j['account_id']),
     displayName: _str(j['display_name']),
     isFriend: _bool(j['is_friend']),
@@ -391,7 +389,7 @@ class Friendship {
     this.online = false,
   });
 
-  factory Friendship.fromJson(Map<String, dynamic> j) => Friendship(
+  factory Friendship.fromJson(JsonMap j) => Friendship(
     peerAccountId: _int(j['peer_account_id']),
     displayName: _str(j['display_name']),
     status: _str(j['status']),
@@ -420,7 +418,7 @@ class Room {
 
   /// 列表返回带 `joined_at`；`POST /api/rooms` 的返回只有 `created_at`（自己刚建的群，
   /// 加入时间就是创建时间），缺哪个用另一个顶上，而不是留空。
-  factory Room.fromJson(Map<String, dynamic> j) => Room(
+  factory Room.fromJson(JsonMap j) => Room(
     roomId: _int(j['room_id']),
     name: _str(j['name']),
     ownerAccountId: _int(j['owner_account_id']),
@@ -443,7 +441,7 @@ class RoomDetail {
     this.description,
   });
 
-  factory RoomDetail.fromJson(Map<String, dynamic> j) => RoomDetail(
+  factory RoomDetail.fromJson(JsonMap j) => RoomDetail(
     name: _str(j['name']),
     ownerAccountId: _int(j['owner_account_id']),
     memberCount: _intOrNull(j['member_count']) ?? 0,
@@ -475,7 +473,7 @@ class RoomSearchResult {
     this.description,
   });
 
-  factory RoomSearchResult.fromJson(Map<String, dynamic> j) => RoomSearchResult(
+  factory RoomSearchResult.fromJson(JsonMap j) => RoomSearchResult(
     roomId: _int(j['room_id']),
     name: _str(j['name']),
     ownerAccountId: _int(j['owner_account_id']),
@@ -501,7 +499,7 @@ class RoomMember {
     this.avatar,
   });
 
-  factory RoomMember.fromJson(Map<String, dynamic> j) => RoomMember(
+  factory RoomMember.fromJson(JsonMap j) => RoomMember(
     accountId: _int(j['account_id']),
     displayName: _str(j['display_name']),
     isFriend: _bool(j['is_friend']),
@@ -539,7 +537,7 @@ class BlocklistItem {
     this.createdAt,
   });
 
-  factory BlocklistItem.fromJson(Map<String, dynamic> j) => BlocklistItem(
+  factory BlocklistItem.fromJson(JsonMap j) => BlocklistItem(
     accountId: _int(j['account_id']),
     displayName: _str(j['display_name']),
     createdAt: _date(j['created_at']),
@@ -553,16 +551,12 @@ class BlocklistItem {
 class BlocklistPage {
   const BlocklistPage({required this.items, required this.total});
 
-  factory BlocklistPage.fromJson(Map<String, dynamic> j) {
-    final List<dynamic> raw =
-        (j['items'] as List<dynamic>?) ?? const <dynamic>[];
-    return BlocklistPage(
-      items: raw
-          .map((dynamic e) => BlocklistItem.fromJson(e as Map<String, dynamic>))
-          .toList(growable: false),
-      total: _intOrNull(j['total']) ?? 0,
-    );
-  }
+  factory BlocklistPage.fromJson(JsonMap j) => BlocklistPage(
+    items: jsonMapList(j['items'])
+        .map(BlocklistItem.fromJson)
+        .toList(growable: false),
+    total: _intOrNull(j['total']) ?? 0,
+  );
 
   final List<BlocklistItem> items;
   final int total;
@@ -579,7 +573,7 @@ class UploadTicket {
     this.alreadyExists = false,
   });
 
-  factory UploadTicket.fromJson(Map<String, dynamic> j) => UploadTicket(
+  factory UploadTicket.fromJson(JsonMap j) => UploadTicket(
     uploadUrl: _strOrNull(j['upload_url']),
     objectKey: _str(j['object_key']),
     expiresAt: _date(j['expires_at']),
@@ -606,14 +600,14 @@ class Sticker {
     required this.createdAt,
   });
 
-  factory Sticker.fromJson(Map<String, dynamic> j) => Sticker(
+  factory Sticker.fromJson(JsonMap j) => Sticker(
     stickerId: _str(j['sticker_id']),
     contentType: _str(j['content_type']),
     sizeBytes: _intOrNull(j['size_bytes']) ?? 0,
     createdAt: _date(j['created_at']),
   );
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  JsonMap toJson() => <String, Object?>{
     'sticker_id': stickerId,
     'content_type': contentType,
     'size_bytes': sizeBytes,
@@ -634,17 +628,16 @@ class StickerPack {
     required this.stickers,
   });
 
-  factory StickerPack.fromJson(Map<String, dynamic> j) => StickerPack(
+  factory StickerPack.fromJson(JsonMap j) => StickerPack(
     packId: _int(j['pack_id']),
     name: _str(j['name']),
     createdAt: _date(j['created_at']),
-    stickers: ((j['stickers'] as List<dynamic>?) ?? const <dynamic>[])
-        .cast<Map<String, dynamic>>()
+    stickers: jsonMapList(j['stickers'])
         .map(Sticker.fromJson)
         .toList(growable: false),
   );
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  JsonMap toJson() => <String, Object?>{
     'pack_id': packId,
     'name': name,
     'created_at': createdAt?.toUtc().toIso8601String(),

@@ -44,11 +44,11 @@ void main() {
 
   test('会话缓存写入本机文件后重新读取', () {
     final DesktopMessageCacheStore store = DesktopMessageCacheStore(dir: dir);
-    store.save(1, <String, dynamic>{
+    store.save(1, <String, Object?>{
       'active': 'dm:2',
-      'messages': <String, dynamic>{
-        'dm:2': <Map<String, dynamic>>[
-          <String, dynamic>{'text': '缓存这条', 'sent_at': '2026-11-16T20:00:00Z'},
+      'messages': <String, Object?>{
+        'dm:2': <Map<String, Object?>>[
+          <String, Object?>{'text': '缓存这条', 'sent_at': '2026-11-16T20:00:00Z'},
         ],
       },
     });
@@ -56,9 +56,9 @@ void main() {
     final DesktopMessageCacheStore reopened = DesktopMessageCacheStore(
       dir: dir,
     );
-    final Map<String, dynamic>? data = reopened.load(1);
+    final Map<String, Object?>? data = reopened.load(1);
     expect(data?['active'], 'dm:2');
-    expect((data?['messages'] as Map<String, dynamic>)['dm:2'], hasLength(1));
+    expect((data?['messages'] as Map<String, Object?>)['dm:2'], hasLength(1));
 
     reopened.clear(1);
     expect(DesktopMessageCacheStore(dir: dir).load(1), isNull);

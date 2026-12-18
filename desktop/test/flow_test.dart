@@ -590,13 +590,13 @@ class _FakeBiz {
 }
 
 class _FakeCache implements MessageCacheStore {
-  final Map<int, Map<String, dynamic>> saved = <int, Map<String, dynamic>>{};
+  final Map<int, Map<String, Object?>> saved = <int, Map<String, Object?>>{};
 
   @override
-  Map<String, dynamic>? load(int accountId) => saved[accountId];
+  Map<String, Object?>? load(int accountId) => saved[accountId];
 
   @override
-  void save(int accountId, Map<String, dynamic> data) =>
+  void save(int accountId, Map<String, Object?> data) =>
       saved[accountId] = data;
 
   @override

@@ -28,10 +28,10 @@ class _MemorySessionStore implements SessionStore {
 
 class _MemoryCacheStore implements MessageCacheStore {
   @override
-  Map<String, dynamic>? load(int accountId) => null;
+  Map<String, Object?>? load(int accountId) => null;
 
   @override
-  void save(int accountId, Map<String, dynamic> data) {}
+  void save(int accountId, Map<String, Object?> data) {}
 
   @override
   void clear(int accountId) {}

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../api/json.dart';
 import '../i18n/moon_strings.dart';
 
 /// 设置页的三档字号，UI 与持久化校验共用。
@@ -39,7 +40,7 @@ class MoonSettings {
   final bool notifyOnMessage;
 
   /// 本地偏好是信任边界：只接受三档字号、四门语言和三种主题，其他值回默认。
-  factory MoonSettings.fromJson(Map<String, dynamic> json) {
+  factory MoonSettings.fromJson(JsonMap json) {
     final Object? rawScaleValue = json['text_scale'];
     final double rawScale = rawScaleValue is num
         ? rawScaleValue.toDouble()

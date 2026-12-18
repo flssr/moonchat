@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'json.dart';
 import 'models.dart';
 
 String _formatDate(DateTime d) =>
@@ -144,17 +145,15 @@ class ApiClient {
 
   /// 响应不是 JSON 信封（反代 502 HTML、GBK 错误页）时按上游不可用处理，
   /// 别让 `FormatException`/`TypeError` 逃出 `ApiException` 这套分类。
-  Future<Map<String, dynamic>> _json(http.Response res) async {
+  Future<JsonMap> _json(http.Response res) async {
     if (res.body.isEmpty) {
-      return const <String, dynamic>{};
+      return const <String, Object?>{};
     }
     try {
       final Object? decoded = jsonDecode(
         utf8.decode(res.bodyBytes, allowMalformed: true),
       );
-      return decoded is Map<String, dynamic>
-          ? decoded
-          : const <String, dynamic>{};
+      return asJsonMap(decoded) ?? const <String, Object?>{};
     } on FormatException {
       throw ApiException(
         code: 'upstream_unavailable',
@@ -163,7 +162,7 @@ class ApiClient {
     }
   }
 
-  Future<(http.Response, Map<String, dynamic>)> _sendRaw(
+  Future<(http.Response, JsonMap)> _sendRaw(
     String method,
     String path, {
     String? token,
@@ -199,10 +198,10 @@ class ApiClient {
     }
 
     if (allowNotModified && res.statusCode == 304) {
-      return (res, const <String, dynamic>{});
+      return (res, const <String, Object?>{});
     }
 
-    final Map<String, dynamic> json = await _json(res);
+    final JsonMap json = await _json(res);
     if (res.statusCode >= 200 && res.statusCode < 300) {
       return (res, json);
     }
@@ -219,7 +218,7 @@ class ApiClient {
     throw error;
   }
 
-  Future<Map<String, dynamic>> _send(
+  Future<JsonMap> _send(
     String method,
     String path, {
     String? token,
@@ -227,7 +226,7 @@ class ApiClient {
     Map<String, String>? query,
     Map<String, String>? headers,
   }) async {
-    final (_, Map<String, dynamic> json) = await _sendRaw(
+    final (_, JsonMap json) = await _sendRaw(
       method,
       path,
       token: token,
@@ -238,9 +237,7 @@ class ApiClient {
     return json;
   }
 
-  List<Map<String, dynamic>> _items(Map<String, dynamic> json) =>
-      ((json['items'] as List<dynamic>?) ?? const <dynamic>[])
-          .cast<Map<String, dynamic>>();
+  List<JsonMap> _items(JsonMap json) => jsonMapList(json['items']);
 
   // —— 认证与凭据 ——
 
@@ -338,8 +335,7 @@ class ApiClient {
       '/api/conversations/unread-snapshot',
       token: token,
     );
-    return ((json['conversations'] as List<dynamic>?) ?? const <dynamic>[])
-        .cast<Map<String, dynamic>>()
+    return jsonMapList(json['conversations'])
         .map(ConversationState.fromJson)
         .toList(growable: false);
   }
@@ -389,8 +385,7 @@ class ApiClient {
       token: token,
       query: query,
     );
-    return ((json['messages'] as List<dynamic>?) ?? const <dynamic>[])
-        .cast<Map<String, dynamic>>()
+    return jsonMapList(json['messages'])
         .map(MessageRecord.fromJson)
         .toList(growable: false);
   }
@@ -558,7 +553,7 @@ class ApiClient {
     String token, {
     String? ifNoneMatch,
   }) async {
-    final (http.Response res, Map<String, dynamic> json) = await _sendRaw(
+    final (http.Response res, JsonMap json) = await _sendRaw(
       'GET',
       '/api/sticker-packs',
       token: token,
@@ -582,7 +577,7 @@ class ApiClient {
     required String token,
     required String name,
   }) async {
-    final (http.Response res, Map<String, dynamic> json) = await _sendRaw(
+    final (http.Response res, JsonMap json) = await _sendRaw(
       'POST',
       '/api/sticker-packs',
       token: token,
@@ -649,7 +644,7 @@ class ApiClient {
     required String contentType,
     required int sizeBytes,
   }) async {
-    final (http.Response res, Map<String, dynamic> json) = await _sendRaw(
+    final (http.Response res, JsonMap json) = await _sendRaw(
       'POST',
       '/api/sticker-packs/$packId/stickers',
       token: token,
@@ -791,7 +786,7 @@ class ApiClient {
     required String token,
     required int roomId,
   }) async {
-    final Map<String, dynamic> json = await _send(
+    final JsonMap json = await _send(
       'GET',
       '/api/rooms/$roomId/member-count',
       token: token,
@@ -859,7 +854,7 @@ class ApiClient {
     int page = 1,
     int size = 50,
   }) async {
-    final Map<String, dynamic> json = await _send(
+    final JsonMap json = await _send(
       'GET',
       '/api/blocklist',
       token: token,

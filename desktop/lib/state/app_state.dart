@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../api/api_client.dart';
+import '../api/json.dart';
 import '../api/models.dart';
 import '../avatars.dart';
 import '../captcha/captcha_challenge.dart';
@@ -871,12 +872,12 @@ class AppState extends ChangeNotifier {
 
   /// 重登先把本机缓存的最后一段消息和上次会话铺回去，再让快照与历史覆盖。
   void _restoreCache(int accountId) {
-    final Map<String, dynamic>? data = _cache.load(accountId);
+    final JsonMap? data = _cache.load(accountId);
     if (data == null) {
       return;
     }
-    final Object? rawTitles = data['dm_titles'];
-    if (rawTitles is Map<String, dynamic>) {
+    final JsonMap? rawTitles = asJsonMap(data['dm_titles']);
+    if (rawTitles != null) {
       _dmTitles.clear();
       rawTitles.forEach((String key, Object? value) {
         if (value is String && value.isNotEmpty) {
@@ -884,8 +885,8 @@ class AppState extends ChangeNotifier {
         }
       });
     }
-    final Object? rawDrafts = data['drafts'];
-    if (rawDrafts is Map<String, dynamic>) {
+    final JsonMap? rawDrafts = asJsonMap(data['drafts']);
+    if (rawDrafts != null) {
       _drafts.clear();
       rawDrafts.forEach((String key, Object? value) {
         if (value is String && value.trim().isNotEmpty) {
@@ -894,19 +895,19 @@ class AppState extends ChangeNotifier {
       });
     }
     final Object? rawMentioned = data['mentioned'];
-    if (rawMentioned is List<dynamic>) {
+    if (rawMentioned is JsonList) {
       _mentioned
         ..clear()
         ..addAll(rawMentioned.whereType<String>());
     }
     final Object? rawPinned = data['pinned'];
-    if (rawPinned is List<dynamic>) {
+    if (rawPinned is JsonList) {
       _pinned
         ..clear()
         ..addAll(rawPinned.whereType<String>());
     }
-    final Object? rawHidden = data['hidden'];
-    if (rawHidden is Map<String, dynamic>) {
+    final JsonMap? rawHidden = asJsonMap(data['hidden']);
+    if (rawHidden != null) {
       _hidden.clear();
       rawHidden.forEach((String key, Object? value) {
         if (value is num) {
@@ -914,18 +915,15 @@ class AppState extends ChangeNotifier {
         }
       });
     }
-    final Object? rawMessages = data['messages'];
-    if (rawMessages is Map<String, dynamic>) {
+    final JsonMap? rawMessages = asJsonMap(data['messages']);
+    if (rawMessages != null) {
       _messages.clear();
       rawMessages.forEach((String key, Object? list) {
-        if (list is! List<dynamic>) {
+        if (list is! JsonList) {
           return;
         }
         final List<ChatMessage> parsed = <ChatMessage>[];
-        for (final Object? item in list) {
-          if (item is! Map<String, dynamic>) {
-            continue;
-          }
+        for (final JsonMap item in list.whereType<JsonMap>()) {
           final DateTime? sentAt = DateTime.tryParse(
             item['sent_at'] as String? ?? '',
           );
@@ -933,6 +931,7 @@ class AppState extends ChangeNotifier {
           if (sentAt == null || text.isEmpty) {
             continue;
           }
+          final JsonMap? rawReply = asJsonMap(item['reply_to']);
           parsed.add(
             ChatMessage(
               localId: item['local_id'] as String? ?? 'cache:${parsed.length}',
@@ -949,11 +948,9 @@ class AppState extends ChangeNotifier {
               convSeq: (item['conv_seq'] as num?)?.toInt(),
               clientMessageId: item['client_message_id'] as String?,
               senderName: item['sender_name'] as String?,
-              replyTo: item['reply_to'] is Map<String, dynamic>
-                  ? MessageReply.fromJson(
-                      item['reply_to'] as Map<String, dynamic>,
-                    )
-                  : null,
+              replyTo: rawReply == null
+                  ? null
+                  : MessageReply.fromJson(rawReply),
             ),
           );
         }
@@ -972,13 +969,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Map<String, dynamic> _exportCache() {
-    final Map<String, dynamic> messages = <String, dynamic>{};
+  JsonMap _exportCache() {
+    final JsonMap messages = <String, Object?>{};
     _messages.forEach((String key, List<ChatMessage> list) {
       final int start = list.length > 200 ? list.length - 200 : 0;
-      messages[key] = <Map<String, dynamic>>[
+      messages[key] = <JsonMap>[
         for (final ChatMessage m in list.skip(start))
-          <String, dynamic>{
+          <String, Object?>{
             'local_id': m.localId,
             'text': m.text,
             'sent_at': m.sentAt.toIso8601String(),
@@ -993,7 +990,7 @@ class AppState extends ChangeNotifier {
           },
       ];
     });
-    return <String, dynamic>{
+    return <String, Object?>{
       'active': activeConversationKey,
       'drafts': _drafts,
       'dm_titles': _dmTitles,

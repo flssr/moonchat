@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider_windows/path_provider_windows.dart';
 
+import 'api/json.dart';
 import 'avatars.dart';
 
 /// 默认磁盘图片缓存上限：200 MB。
@@ -610,21 +611,19 @@ class DiskImageCache implements LocalImageCache {
       if (!await indexFile.exists()) {
         return <String, int>{};
       }
-      final Object? raw = jsonDecode(await indexFile.readAsString());
-      if (raw is! Map<String, dynamic>) {
-        return <String, int>{};
-      }
-      final Object? items = raw['entries'];
-      if (items is! Map<String, dynamic>) {
+      final JsonMap? raw = asJsonMap(
+        jsonDecode(await indexFile.readAsString()),
+      );
+      final JsonMap? items = raw == null ? null : asJsonMap(raw['entries']);
+      if (items == null) {
         return <String, int>{};
       }
       final Map<String, int> out = <String, int>{};
       items.forEach((String id, Object? value) {
-        if (value is Map<String, dynamic>) {
-          final Object? atime = value['atime'];
-          if (atime is int) {
-            out[id] = atime;
-          }
+        final JsonMap? entry = asJsonMap(value);
+        final Object? atime = entry?['atime'];
+        if (atime is int) {
+          out[id] = atime;
         }
       });
       return out;
