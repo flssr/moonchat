@@ -44,20 +44,37 @@ export function createAppQueryClient(onAuthRequired: () => void): QueryClient {
   });
 }
 
+let visibilityRefCount = 0;
+let activeVisibilityHandler: (() => void) | null = null;
+
 /**
  * Mirrors document visibility into TanStack Query focus state so background
- * tabs pause window-focus refetches. Returns an unsubscribe callback.
+ * tabs pause window-focus refetches. Reference-counted so repeated calls share
+ * one listener and final cleanup restores default focus behavior.
  */
 export function bindVisibilityFocus(): () => void {
   if (typeof document === "undefined") {
     return () => {};
   }
-  const sync = () => {
-    focusManager.setFocused(document.visibilityState === "visible");
-  };
-  sync();
-  document.addEventListener("visibilitychange", sync);
+  if (visibilityRefCount === 0) {
+    const sync = () => {
+      focusManager.setFocused(document.visibilityState === "visible");
+    };
+    activeVisibilityHandler = sync;
+    sync();
+    document.addEventListener("visibilitychange", sync);
+  }
+  visibilityRefCount += 1;
+
+  let released = false;
   return () => {
-    document.removeEventListener("visibilitychange", sync);
+    if (released) return;
+    released = true;
+    visibilityRefCount = Math.max(0, visibilityRefCount - 1);
+    if (visibilityRefCount === 0 && activeVisibilityHandler) {
+      document.removeEventListener("visibilitychange", activeVisibilityHandler);
+      activeVisibilityHandler = null;
+      focusManager.setFocused(undefined);
+    }
   };
 }

@@ -1,5 +1,6 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+import { isElectronBridge } from "../api.ts";
 import type { DetailAnchor } from "../lib/account-detail-model.ts";
 import type { BatchProgress } from "../lib/batch-runner.ts";
 import {
@@ -118,6 +119,33 @@ function safeSet(
   }
 }
 
+function defaultAllowHash(): boolean {
+  return typeof window !== "undefined" && !isElectronBridge();
+}
+
+function defaultHash(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.location.hash;
+  } catch {
+    return null;
+  }
+}
+
+function defaultPreferCollapsedRail(): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false;
+  }
+  try {
+    return window.matchMedia("(max-width: 1059px)").matches;
+  } catch {
+    return false;
+  }
+}
+
 function resolveInitialRail(
   storage: StorageLike | null,
   preferCollapsed: boolean,
@@ -141,13 +169,13 @@ export function createWorkspaceStore(
     systemLocales: options.systemLocales ?? detectSystemLocales(),
   });
   const initialView = resolveInitialView({
-    hash: options.hash ?? null,
+    hash: options.hash !== undefined ? options.hash : defaultHash(),
     stored: readStoredView(storage),
-    allowHash: options.allowHash ?? false,
+    allowHash: options.allowHash ?? defaultAllowHash(),
   });
   const initialRailCollapsed = resolveInitialRail(
     storage,
-    options.preferCollapsedRail ?? false,
+    options.preferCollapsedRail ?? defaultPreferCollapsedRail(),
   );
   const initialAccountId = safeGet(storage, ACCOUNT_STORAGE_KEY) || "";
 

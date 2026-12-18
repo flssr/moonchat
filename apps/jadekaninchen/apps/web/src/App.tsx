@@ -1,12 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  apiRequest,
-  AuthRequiredError,
-  bootstrapControlToken,
-  getDesktopAppMeta,
-  isElectronBridge,
-  setStoredToken,
-} from "./api.js";
+import { apiRequest, isElectronBridge, setStoredToken } from "./api.js";
 import { AppShell } from "./components/AppShell.js";
 import { AccountDetailView } from "./components/AccountDetailView.js";
 import { BatchActionBar } from "./components/BatchActionBar.js";
@@ -71,23 +65,30 @@ import {
   matchesShortcut,
   type PlatformKind,
 } from "./lib/shortcuts.js";
-import { useVisibilityPoll } from "./lib/use-visibility-poll.js";
-import { runOptimisticMoodUpdate } from "./lib/mood-model.js";
-import type {
-  ConversationItem,
-  CostSummary,
-  DesktopAppMeta,
-  GlobalConfig,
-  HumanError,
-  LogEntry,
-  MoodResponse,
-  PersonaItem,
-  PersonasResponse,
-  PresetItem,
-  ProactiveResponse,
-  SamplePersonasResponse,
-  StatusResponse,
-} from "./types.js";
+import {
+  fetchStatus,
+  invalidateAccountQueries,
+  invalidateCoreQueries,
+  isAuthRequiredError,
+  mergeMemoryConversations,
+  queryKeys,
+  useAccountConversationsQuery,
+  useAccountCostQuery,
+  useAccountMemoryQuery,
+  useAccountMoodQuery,
+  useAccountPersonasQuery,
+  useAccountProactiveQuery,
+  useDesktopAppMetaQuery,
+  useGlobalConfigQuery,
+  useLogsQuery,
+  usePresetsQuery,
+  useSamplePersonasQuery,
+  useSaveMoodMutation,
+  useStatusQuery,
+  useUpdateConfigLanguageMutation,
+} from "./queries/index.js";
+import { authStore, useAuthStore } from "./stores/index.js";
+import type { HumanError } from "./types.js";
 
 const ACCOUNT_STORAGE_KEY = "jadekaninchen.account";
 const LOCALE_STORAGE_KEY = "jadekaninchen.locale";
@@ -114,13 +115,12 @@ export function App() {
     }
   }, []);
   const userPickedLocaleRef = useRef<boolean>(initialStoredLocale !== null);
-  const [locale, setLocale] = useState<LocaleCode>(() =>
+  const [userLocale, setUserLocale] = useState<LocaleCode>(() =>
     resolveLocale({
       userChoice: initialStoredLocale,
       systemLocales: detectSystemLocales(),
     }),
   );
-  const t = useMemo(() => createTranslator(locale), [locale]);
   const platform = useMemo<PlatformKind>(
     () =>
       detectPlatform(
@@ -130,16 +130,10 @@ export function App() {
   );
   const commandShortcut = formatShortcutLabel("k", platform);
 
-  const [authNeeded, setAuthNeeded] = useState(false);
+  const queryClient = useQueryClient();
+  const authNeeded = useAuthStore((state) => state.authNeeded);
+  const authError = useAuthStore((state) => state.authError);
   const [tokenInput, setTokenInput] = useState("");
-  const [authError, setAuthError] = useState("");
-
-  const [status, setStatus] = useState<StatusResponse | null>(null);
-  const [appMeta, setAppMeta] = useState<DesktopAppMeta | null>(null);
-  const [presets, setPresets] = useState<PresetItem[]>([]);
-  const [globalConfig, setGlobalConfig] = useState<GlobalConfig | null>(null);
-  const [logs, setLogs] = useState<LogEntry[] | null>(null);
-  const [logsError, setLogsError] = useState("");
   const [logsDrawer, setLogsDrawer] = useState<LogsDrawerState>(
     INITIAL_LOGS_DRAWER_STATE,
   );
@@ -167,15 +161,10 @@ export function App() {
     }
   });
 
-  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeqRef = useRef(0);
   const toastTimersRef = useRef<number[]>([]);
-  const accountSeqRef = useRef(0);
-  const logsSeqRef = useRef(0);
-  // Polling must not repaint the pre-request value over an optimistic mood.
-  const moodUpdatePendingRef = useRef(false);
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>(() => {
     try {
@@ -185,20 +174,6 @@ export function App() {
     }
   });
 
-  const [conversations, setConversations] = useState<ConversationItem[]>([]);
-  const [memoryConversations, setMemoryConversations] = useState<string[]>([]);
-  const [personasData, setPersonasData] = useState<PersonasResponse | null>(
-    null,
-  );
-  const [samplePersonas, setSamplePersonas] = useState<Record<
-    LocaleCode,
-    PersonaItem
-  > | null>(null);
-  const [proactiveData, setProactiveData] = useState<ProactiveResponse | null>(
-    null,
-  );
-  const [costData, setCostData] = useState<CostSummary | null>(null);
-  const [moodData, setMoodData] = useState<MoodResponse | null>(null);
   const [requestedMemoryConv, setRequestedMemoryConv] = useState("");
   const [forceOnboarding, setForceOnboarding] = useState(false);
   // `quick-add` reuses the wizard's first two steps; the first-run flow keeps all three.
@@ -225,7 +200,6 @@ export function App() {
     accountId: string;
     error: HumanError;
   } | null>(null);
-  const [globalError, setGlobalError] = useState("");
   const [commandOpen, setCommandOpen] = useState(false);
   const [connectionDrawerOpen, setConnectionDrawerOpen] = useState(false);
   const [retryBusy, setRetryBusy] = useState(false);
@@ -239,9 +213,71 @@ export function App() {
   const [workbenchPending, setWorkbenchPending] =
     useState<WorkbenchPending | null>(null);
 
+  const statusQuery = useStatusQuery(authNeeded);
+  const presetsQuery = usePresetsQuery(authNeeded);
+  const configQuery = useGlobalConfigQuery(authNeeded);
+  const samplesQuery = useSamplePersonasQuery(authNeeded);
+  const appMetaQuery = useDesktopAppMetaQuery();
+
+  const status = statusQuery.data ?? null;
+  const presets = presetsQuery.data ?? [];
+  const globalConfig = configQuery.data ?? null;
+  const samplePersonas = samplesQuery.data ?? null;
+  const appMeta = appMetaQuery.data ?? null;
+  const lastUpdatedAt =
+    statusQuery.dataUpdatedAt > 0 ? statusQuery.dataUpdatedAt : null;
+  const coreError =
+    statusQuery.error ?? configQuery.error ?? presetsQuery.error ?? null;
+  const globalError =
+    authNeeded || !coreError
+      ? ""
+      : coreError instanceof Error
+        ? coreError.message
+        : String(coreError);
+
+  const locale = userPickedLocaleRef.current
+    ? userLocale
+    : (normalizeLocale(globalConfig?.language) ?? userLocale);
+  const t = useMemo(() => createTranslator(locale), [locale]);
+
   const accounts = status?.accounts ?? [];
   const currentAccount =
-    accounts.find((a) => a.id === selectedAccountId) ?? null;
+    accounts.find((a) => a.id === selectedAccountId) ?? accounts[0] ?? null;
+  const activeAccountId = currentAccount?.id ?? "";
+
+  const conversationsQuery = useAccountConversationsQuery(
+    activeAccountId,
+    authNeeded,
+  );
+  const memoryQuery = useAccountMemoryQuery(activeAccountId, authNeeded);
+  const personasQuery = useAccountPersonasQuery(activeAccountId, authNeeded);
+  const proactiveQuery = useAccountProactiveQuery(activeAccountId, authNeeded);
+  const costQuery = useAccountCostQuery(activeAccountId, authNeeded);
+  const moodQuery = useAccountMoodQuery(activeAccountId, authNeeded);
+  const logsQuery = useLogsQuery(
+    logsDrawer.accountFilter,
+    logsDrawer.open,
+    authNeeded,
+  );
+  const { mutateAsync: saveMood } = useSaveMoodMutation();
+  const { mutate: updateConfigLanguage } = useUpdateConfigLanguageMutation();
+
+  const conversations = conversationsQuery.data ?? [];
+  const memoryConversations = useMemo(
+    () => mergeMemoryConversations(memoryQuery.data ?? [], conversations),
+    [memoryQuery.data, conversations],
+  );
+  const personasData = personasQuery.data ?? null;
+  const proactiveData = proactiveQuery.data ?? null;
+  const costData = costQuery.data ?? null;
+  const moodData = moodQuery.data ?? null;
+  const logs = logsQuery.data ?? null;
+  const logsError = logsQuery.error
+    ? logsQuery.error instanceof Error
+      ? logsQuery.error.message
+      : String(logsQuery.error)
+    : "";
+
   const showOnboarding =
     forceOnboarding || (status !== null && accounts.length === 0);
   const wizardMode = accounts.length === 0 ? "onboarding" : addMode;
@@ -313,7 +349,6 @@ export function App() {
     if (addAccount) {
       setAddMode("quick-add");
       setForceOnboarding(true);
-      setGlobalError("");
     }
   }, [applyView, pendingView]);
 
@@ -333,7 +368,6 @@ export function App() {
     setDetailAnchor("base");
     setAddMode("quick-add");
     setForceOnboarding(true);
-    setGlobalError("");
   }, []);
 
   const resolveWorkbenchPending = useCallback(
@@ -350,11 +384,8 @@ export function App() {
         openQuickAdd();
         return;
       }
-      setConversations([]);
-      setMemoryConversations([]);
       setRequestedMemoryConv("");
       setSelectedAccountId(pending.id);
-      setGlobalError("");
     },
     [applyView, openQuickAdd, workbenchPending],
   );
@@ -371,7 +402,6 @@ export function App() {
       }
       if (pending.kind === "account") {
         setSelectedAccountId(pending.id);
-        setGlobalError("");
         return;
       }
       if (pending.kind === "add") {
@@ -429,8 +459,8 @@ export function App() {
   }, []);
 
   const handleOpenLogsForError = useCallback(() => {
-    setLogsDrawer((prev) => openLogsDrawerForError(prev, selectedAccountId));
-  }, [selectedAccountId]);
+    setLogsDrawer((prev) => openLogsDrawerForError(prev, activeAccountId));
+  }, [activeAccountId]);
 
   const handleCloseLogs = useCallback(() => {
     setLogsDrawer(closeLogsDrawer);
@@ -476,33 +506,23 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    bootstrapControlToken();
-    if (isElectronBridge()) {
-      void getDesktopAppMeta()
-        .then((meta) => setAppMeta(meta))
-        .catch(() => {});
-    }
-  }, []);
-
-  useEffect(() => {
     document.documentElement.lang = BCP47_LOCALE[locale];
     document.title = t("title");
   }, [locale, t]);
 
-  const handleSelectLocale = useCallback((next: LocaleCode) => {
-    userPickedLocaleRef.current = true;
-    setLocale(next);
-    try {
-      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
-    } catch {
-      // ignore storage errors
-    }
-    setGlobalConfig((prev) => (prev ? { ...prev, language: next } : prev));
-    void apiRequest("/api/config", {
-      method: "PUT",
-      body: { language: next },
-    }).catch(() => {});
-  }, []);
+  const handleSelectLocale = useCallback(
+    (next: LocaleCode) => {
+      userPickedLocaleRef.current = true;
+      setUserLocale(next);
+      try {
+        window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      updateConfigLanguage(next);
+    },
+    [updateConfigLanguage],
+  );
 
   useEffect(() => {
     try {
@@ -514,151 +534,17 @@ export function App() {
     }
   }, [selectedAccountId]);
 
-  const refreshCore = useCallback(async () => {
-    try {
-      const [statusRes, presetsRes, configRes, samplesRes] = await Promise.all([
-        apiRequest<StatusResponse>("/api/status"),
-        apiRequest<{ presets: PresetItem[] }>("/api/presets"),
-        apiRequest<{ config: GlobalConfig }>("/api/config"),
-        apiRequest<SamplePersonasResponse>("/api/personas/samples").catch(
-          () => null,
-        ),
-      ]);
-
-      setAuthNeeded(false);
-      setAuthError("");
-      setGlobalError("");
-      setStatus(statusRes);
-      setPresets(presetsRes.presets ?? []);
-      setGlobalConfig(configRes.config ?? null);
-      if (samplesRes?.samples) {
-        setSamplePersonas(samplesRes.samples);
-      }
-      if (!userPickedLocaleRef.current) {
-        const fromConfig = normalizeLocale(configRes.config?.language);
-        if (fromConfig) {
-          userPickedLocaleRef.current = true;
-          setLocale(fromConfig);
-          try {
-            window.localStorage.setItem(LOCALE_STORAGE_KEY, fromConfig);
-          } catch {
-            // ignore storage errors
-          }
-        }
-      }
-      setLastUpdatedAt(Date.now());
-
-      const list = statusRes.accounts ?? [];
-      setSelectedAccountId((prev) => {
-        if (prev && list.some((a) => a.id === prev)) return prev;
-        return list[0]?.id ?? "";
-      });
-    } catch (err) {
-      if (err instanceof AuthRequiredError) {
-        setAuthNeeded(true);
-        return;
-      }
-      setGlobalError(err instanceof Error ? err.message : String(err));
-    }
-  }, []);
-
-  const refreshAccountDetails = useCallback(async (accId: string) => {
-    const seq = accountSeqRef.current + 1;
-    accountSeqRef.current = seq;
-    if (!accId) {
-      setConversations([]);
-      setMemoryConversations([]);
-      setPersonasData(null);
-      setProactiveData(null);
-      setCostData(null);
-      setMoodData(null);
-      return;
-    }
-    try {
-      const encoded = encodeURIComponent(accId);
-      const [convRes, memRes, personaRes, proRes, costRes, moodRes] =
-        await Promise.all([
-          apiRequest<{ conversations: ConversationItem[] }>(
-            `/api/accounts/${encoded}/conversations`,
-          ),
-          apiRequest<{ conversations: string[] }>(
-            `/api/accounts/${encoded}/memory`,
-          ).catch(() => ({
-            conversations: [],
-          })),
-          apiRequest<PersonasResponse>(
-            `/api/accounts/${encoded}/personas`,
-          ).catch(() => null),
-          apiRequest<ProactiveResponse>(
-            `/api/accounts/${encoded}/proactive`,
-          ).catch(() => null),
-          apiRequest<{ cost: CostSummary }>(
-            `/api/accounts/${encoded}/cost`,
-          ).catch(() => null),
-          apiRequest<MoodResponse>(`/api/accounts/${encoded}/mood`).catch(
-            () => null,
-          ),
-        ]);
-      if (seq !== accountSeqRef.current) return;
-      setConversations(convRes.conversations ?? []);
-      const memKeys = new Set<string>([
-        ...(memRes.conversations ?? []),
-        ...(convRes.conversations ?? []).map((c) => c.conversationKey),
-      ]);
-      setMemoryConversations([...memKeys].sort());
-      setPersonasData(personaRes);
-      setProactiveData(proRes);
-      setCostData(costRes?.cost ?? null);
-      if (moodRes && !moodUpdatePendingRef.current) setMoodData(moodRes);
-    } catch (err) {
-      if (err instanceof AuthRequiredError) {
-        setAuthNeeded(true);
-      }
-    }
-  }, []);
-
-  const refreshLogs = useCallback(async () => {
-    const seq = logsSeqRef.current + 1;
-    logsSeqRef.current = seq;
-    try {
-      const query = logsDrawer.accountFilter
-        ? `?limit=200&accountId=${encodeURIComponent(logsDrawer.accountFilter)}`
-        : "?limit=200";
-      const res = await apiRequest<{ logs: LogEntry[] }>(`/api/logs${query}`);
-      if (seq !== logsSeqRef.current) return;
-      setLogs(res.logs ?? []);
-      setLogsError("");
-    } catch (err) {
-      if (seq !== logsSeqRef.current) return;
-      if (err instanceof AuthRequiredError) {
-        setAuthNeeded(true);
-        return;
-      }
-      setLogsError(err instanceof Error ? err.message : String(err));
-    }
-  }, [logsDrawer.accountFilter]);
-
   const handleSaveMood = useCallback(
     async (value: number, reason: string) => {
-      if (!selectedAccountId) return;
-      const accountId = selectedAccountId;
+      if (!activeAccountId) return;
       const cleanReason = reason.trim() || t("moodReasonManual");
-      const previous = moodData;
-      moodUpdatePendingRef.current = true;
       try {
-        await runOptimisticMoodUpdate(previous, value, cleanReason, {
-          request: (nextValue, nextReason) =>
-            apiRequest(`/api/accounts/${encodeURIComponent(accountId)}/mood`, {
-              method: "POST",
-              body: { value: nextValue, reason: nextReason },
-            }),
-          onOptimistic: setMoodData,
-          onRollback: setMoodData,
+        await saveMood({
+          accountId: activeAccountId,
+          value,
+          reason: cleanReason,
         });
-        moodUpdatePendingRef.current = false;
-        await refreshAccountDetails(accountId);
       } catch (err) {
-        moodUpdatePendingRef.current = false;
         pushToast(
           t("moodUpdateFailed", {
             message: err instanceof Error ? err.message : String(err),
@@ -669,62 +555,25 @@ export function App() {
         throw err;
       }
     },
-    [
-      handleOpenLogsForError,
-      moodData,
-      pushToast,
-      refreshAccountDetails,
-      selectedAccountId,
-      t,
-    ],
+    [activeAccountId, handleOpenLogsForError, pushToast, saveMood, t],
   );
 
   const refreshAll = useCallback(
     async (nextSelectedId?: string) => {
       if (nextSelectedId !== undefined) {
-        if (nextSelectedId !== selectedAccountId) {
-          setConversations([]);
-          setMemoryConversations([]);
+        if (nextSelectedId !== activeAccountId) {
           setRequestedMemoryConv("");
         }
         setSelectedAccountId(nextSelectedId);
       }
-      await refreshCore();
       const targetId =
-        nextSelectedId !== undefined ? nextSelectedId : selectedAccountId;
+        nextSelectedId !== undefined ? nextSelectedId : activeAccountId;
+      await invalidateCoreQueries(queryClient);
       if (targetId) {
-        await refreshAccountDetails(targetId);
+        await invalidateAccountQueries(queryClient, targetId);
       }
     },
-    [refreshCore, refreshAccountDetails, selectedAccountId],
-  );
-
-  useEffect(() => {
-    void refreshCore();
-  }, [refreshCore]);
-
-  useEffect(() => {
-    if (authNeeded) return;
-    void refreshAccountDetails(selectedAccountId);
-  }, [authNeeded, selectedAccountId, refreshAccountDetails]);
-
-  useVisibilityPoll(() => refreshCore(), 4000, { enabled: !authNeeded });
-
-  useEffect(() => {
-    if (!logsDrawer.open || authNeeded) return;
-    void refreshLogs();
-  }, [logsDrawer.open, authNeeded, refreshLogs]);
-
-  // Logs are fetched only while the drawer is open; closing clears the timer.
-  useVisibilityPoll(() => refreshLogs(), 4000, {
-    enabled: logsDrawer.open && !authNeeded,
-  });
-
-  useVisibilityPoll(
-    () =>
-      selectedAccountId ? refreshAccountDetails(selectedAccountId) : undefined,
-    5000,
-    { enabled: !authNeeded && Boolean(selectedAccountId) },
+    [activeAccountId, queryClient],
   );
 
   const handleRefresh = useCallback(async () => {
@@ -738,15 +587,29 @@ export function App() {
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAuthError("");
+    authStore.getState().setAuthError("");
     setStoredToken(tokenInput);
     try {
-      await refreshCore();
+      await queryClient.fetchQuery({
+        queryKey: queryKeys.status,
+        queryFn: ({ signal }) => fetchStatus({ signal }),
+        staleTime: 0,
+      });
+      authStore.getState().markAuthenticated();
       setTokenInput("");
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.presets }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.config }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.personas.samples }),
+      ]);
     } catch (err) {
-      setAuthError(
+      authStore.getState().setAuthError(
         t("authInvalid", {
-          message: err instanceof Error ? err.message : String(err),
+          message: isAuthRequiredError(err)
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : String(err),
         }),
       );
     }
@@ -754,12 +617,15 @@ export function App() {
 
   const handleLock = () => {
     setStoredToken("");
-    setAuthNeeded(true);
-    setStatus(null);
+    authStore.getState().lock();
+    void queryClient.cancelQueries();
+    queryClient.removeQueries({
+      predicate: (query) => query.queryKey[0] !== "desktop",
+    });
   };
 
   const handleSelectAccount = (id: string) => {
-    if (id === selectedAccountId) return;
+    if (id === activeAccountId) return;
     if (
       view === "overview" &&
       overviewSubView === "detail" &&
@@ -772,12 +638,8 @@ export function App() {
       setWorkbenchPending({ kind: "account", id });
       return;
     }
-    // Never paint the previous account's list under the new account's workbench.
-    setConversations([]);
-    setMemoryConversations([]);
     setRequestedMemoryConv("");
     setSelectedAccountId(id);
-    setGlobalError("");
   };
 
   const handleAddAccount = () => {
@@ -915,7 +777,6 @@ export function App() {
     workbenchDirtyRef.current = false;
     setWorkbenchPending(null);
     setRequestedMemoryConv("");
-    setMoodData(null);
   }, [selectedAccountId]);
 
   const handleRetryConnection = useCallback(async () => {
@@ -1050,7 +911,7 @@ export function App() {
     0,
   );
   const pendingStartError =
-    createdStartError && createdStartError.accountId === selectedAccountId
+    createdStartError && createdStartError.accountId === activeAccountId
       ? createdStartError.error
       : null;
   const loading = status === null && !authNeeded && !globalError;
@@ -1079,7 +940,7 @@ export function App() {
         account.id,
         ...splitKeywords(t("commandKeywordsAccount")),
       ],
-      hint: account.id === selectedAccountId ? t("commandCurrent") : undefined,
+      hint: account.id === activeAccountId ? t("commandCurrent") : undefined,
       run: () => handleSelectAccount(account.id),
     })),
     ...VIEW_KEYS.map<PaletteCommand>((nextView, index) => ({
@@ -1376,8 +1237,10 @@ export function App() {
       onDirtyChange={handleSettingsDirtyChange}
       onDiscardLeave={handleDiscardSettings}
       onStay={handleStayOnSettings}
-      onAppMetaChange={setAppMeta}
-      onSaved={() => refreshCore()}
+      onAppMetaChange={(next) =>
+        queryClient.setQueryData(queryKeys.desktop.meta, next)
+      }
+      onSaved={() => invalidateCoreQueries(queryClient)}
       onSaveError={(message) =>
         pushToast(message, "error", {
           label: t("errorLogs"),
@@ -1394,7 +1257,7 @@ export function App() {
         locale={locale}
         onSelectLocale={handleSelectLocale}
         accounts={accounts}
-        selectedAccountId={selectedAccountId}
+        selectedAccountId={activeAccountId}
         currentState={currentAccount?.runtime.syncState ?? null}
         onSelectAccount={handleSelectAccount}
         onAddAccount={handleAddAccount}
@@ -1477,7 +1340,7 @@ export function App() {
         onAccountFilterChange={(id) =>
           setLogsDrawer((prev) => ({ ...prev, accountFilter: id }))
         }
-        onRefresh={() => void refreshLogs()}
+        onRefresh={() => void logsQuery.refetch()}
         onClose={handleCloseLogs}
         onCopied={() => pushToast(t("logCopied"))}
       />

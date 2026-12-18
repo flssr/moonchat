@@ -13,6 +13,7 @@ export const queryKeys = {
   },
   logs: (accountFilter: string) => ["logs", { accountFilter }] as const,
   accounts: {
+    all: (id: string) => ["accounts", id] as const,
     detail: (id: string, section: AccountDetailSection) =>
       ["accounts", id, section] as const,
     memoryFiles: (id: string, convKey: string) =>
