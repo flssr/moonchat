@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:mondchat/api/json.dart';
 import 'package:mondchat/update_channel.dart';
 
 /// 桌面端的更新入口。
@@ -58,8 +59,7 @@ class DesktopUpdate implements AppUpdate {
       if (response.statusCode != HttpStatus.ok) {
         return (UpdateKind.unavailable, null);
       }
-      final Map<String, dynamic> feed =
-          jsonDecode(body) as Map<String, dynamic>;
+      final JsonMap feed = jsonDecode(body) as JsonMap;
       final int latest = (feed['build'] as num?)?.toInt() ?? 0;
       final String? version = feed['version']?.toString();
       return latest > _build

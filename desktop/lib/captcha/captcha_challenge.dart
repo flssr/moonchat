@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import '../api/api_client.dart';
+import '../api/json.dart';
 import '../api/models.dart';
 
 /// 桌面端人机验证抽象：生产唤起本地回环页加载阿里云验证码 2.0 H5 SDK，测试可替换为桩。
@@ -136,8 +137,8 @@ class BrowserCaptchaChallenge implements CaptchaChallenge {
 
     if (req.method == 'POST' && req.uri.path == '/callback') {
       final String rawBody = await utf8.decoder.bind(req).join();
-      final Object? decoded = jsonDecode(rawBody);
-      if (decoded is! Map<String, dynamic> || decoded['nonce'] != nonce) {
+      final JsonMap? decoded = asJsonMap(jsonDecode(rawBody));
+      if (decoded == null || decoded['nonce'] != nonce) {
         req.response.statusCode = HttpStatus.forbidden;
         await req.response.close();
         return;

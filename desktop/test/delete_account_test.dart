@@ -27,13 +27,13 @@ class _MemorySessionStore implements SessionStore {
 }
 
 class _MemoryCacheStore implements MessageCacheStore {
-  final Map<int, Map<String, dynamic>> saved = <int, Map<String, dynamic>>{};
+  final Map<int, Map<String, Object?>> saved = <int, Map<String, Object?>>{};
 
   @override
-  Map<String, dynamic>? load(int accountId) => saved[accountId];
+  Map<String, Object?>? load(int accountId) => saved[accountId];
 
   @override
-  void save(int accountId, Map<String, dynamic> data) =>
+  void save(int accountId, Map<String, Object?> data) =>
       saved[accountId] = data;
 
   @override
@@ -92,7 +92,7 @@ void main() {
     final _MemorySessionStore session = _MemorySessionStore()
       ..save(const StoredSession(token: 'login-jwt', accountId: 1));
     final _MemoryCacheStore cache = _MemoryCacheStore()
-      ..saved[1] = <String, dynamic>{'active': 'dm:2'};
+      ..saved[1] = <String, Object?>{'active': 'dm:2'};
     final _MemorySettingsStore store = _MemorySettingsStore()
       ..avatars = <int, String>{
         1: 'avatars/builtin/human-4.webp',

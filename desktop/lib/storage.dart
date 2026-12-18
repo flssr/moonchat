@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:mondchat/api/json.dart';
 import 'package:mondchat/avatars.dart';
 import 'package:mondchat/message_cache.dart';
 import 'package:mondchat/session/session_store.dart';
@@ -107,8 +108,8 @@ class DesktopSettingsStore implements SettingsStore {
       return _settingsValue;
     }
     _settingsLoaded = true;
-    final Object? raw = _settings?.read();
-    if (raw is Map<String, dynamic>) {
+    final JsonMap? raw = asJsonMap(_settings?.read());
+    if (raw != null) {
       _settingsValue = MoonSettings.fromJson(raw);
     }
     return _settingsValue;
@@ -127,8 +128,8 @@ class DesktopSettingsStore implements SettingsStore {
       return _avatarValues;
     }
     _avatarsLoaded = true;
-    final Object? raw = _avatars?.read();
-    if (raw is Map<String, dynamic>) {
+    final JsonMap? raw = asJsonMap(_avatars?.read());
+    if (raw != null) {
       raw.forEach((String id, Object? key) {
         final int? accountId = int.tryParse(id);
         // 本地数据是信任边界：不认识的 key 当没选过；旧内置短名升级为标准对象 key。
@@ -175,7 +176,7 @@ class DesktopMessageCacheStore implements MessageCacheStore {
   }
 
   _JsonFile? _file;
-  Map<String, dynamic> _all = <String, dynamic>{};
+  JsonMap _all = <String, Object?>{};
   bool _loaded = false;
 
   void _ensureLoaded() {
@@ -183,21 +184,20 @@ class DesktopMessageCacheStore implements MessageCacheStore {
       return;
     }
     _loaded = true;
-    final Object? raw = _file?.read();
-    if (raw is Map<String, dynamic>) {
+    final JsonMap? raw = asJsonMap(_file?.read());
+    if (raw != null) {
       _all = raw;
     }
   }
 
   @override
-  Map<String, dynamic>? load(int accountId) {
+  JsonMap? load(int accountId) {
     _ensureLoaded();
-    final Object? value = _all['$accountId'];
-    return value is Map<String, dynamic> ? value : null;
+    return asJsonMap(_all['$accountId']);
   }
 
   @override
-  void save(int accountId, Map<String, dynamic> data) {
+  void save(int accountId, JsonMap data) {
     _ensureLoaded();
     _all['$accountId'] = data;
     _file?.write(_all);
@@ -230,8 +230,8 @@ class DesktopSessionStore implements SessionStore {
       return _session;
     }
     _loaded = true;
-    final Object? raw = _file?.read();
-    if (raw is Map<String, dynamic>) {
+    final JsonMap? raw = asJsonMap(_file?.read());
+    if (raw != null) {
       _session = StoredSession.fromJson(raw);
     }
     return _session;
@@ -264,7 +264,7 @@ class DesktopStickerCacheStore implements StickerCacheStore {
   }
 
   _JsonFile? _file;
-  Map<String, dynamic> _all = <String, dynamic>{};
+  JsonMap _all = <String, Object?>{};
   bool _loaded = false;
 
   void _ensureLoaded() {
@@ -272,8 +272,8 @@ class DesktopStickerCacheStore implements StickerCacheStore {
       return;
     }
     _loaded = true;
-    final Object? raw = _file?.read();
-    if (raw is Map<String, dynamic>) {
+    final JsonMap? raw = asJsonMap(_file?.read());
+    if (raw != null) {
       _all = raw;
     }
   }
@@ -281,8 +281,8 @@ class DesktopStickerCacheStore implements StickerCacheStore {
   @override
   StickerCacheSnapshot? load(int accountId) {
     _ensureLoaded();
-    final Object? value = _all['$accountId'];
-    if (value is! Map<String, dynamic>) {
+    final JsonMap? value = asJsonMap(_all['$accountId']);
+    if (value == null) {
       return null;
     }
     try {
@@ -312,7 +312,7 @@ class DesktopStickerCacheStore implements StickerCacheStore {
 
   @override
   void clearAll() {
-    _all = <String, dynamic>{};
+    _all = <String, Object?>{};
     _loaded = true;
     _file?.delete();
   }

@@ -1,3 +1,4 @@
+import 'api/json.dart';
 import 'api/models.dart';
 
 /// 表情包本地副本快照：包含 packs + stickers 元数据、最近使用与上次服务端 ETag。
@@ -8,22 +9,21 @@ class StickerCacheSnapshot {
     this.recentIds = const <String>[],
   });
 
-  factory StickerCacheSnapshot.fromJson(Map<String, dynamic> j) {
-    final List<dynamic> raw =
-        (j['packs'] as List<dynamic>?) ?? const <dynamic>[];
+  factory StickerCacheSnapshot.fromJson(JsonMap j) {
+    final JsonList raw = (j['packs'] as JsonList?) ?? const <Object?>[];
     return StickerCacheSnapshot(
       etag: j['etag'] as String?,
       packs: raw
-          .whereType<Map<String, dynamic>>()
+          .whereType<JsonMap>()
           .map(StickerPack.fromJson)
           .toList(growable: false),
-      recentIds: ((j['recent_ids'] as List<dynamic>?) ?? const <dynamic>[])
+      recentIds: ((j['recent_ids'] as JsonList?) ?? const <Object?>[])
           .whereType<String>()
           .toList(growable: false),
     );
   }
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  JsonMap toJson() => <String, Object?>{
     'etag': etag,
     'packs': packs.map((StickerPack p) => p.toJson()).toList(growable: false),
     'recent_ids': recentIds,

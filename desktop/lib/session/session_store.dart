@@ -1,3 +1,5 @@
+import '../api/json.dart';
+
 /// 本机记住的登录态：归属方 JWT 与最后使用的账号 id。
 ///
 /// 桌面端由 `DesktopSessionStore` 覆盖；测试与未注入场景只在本次进程内记住。
@@ -19,7 +21,7 @@ class StoredSession {
   };
 
   /// 本地数据是信任边界：字段缺失或类型不对就当没存过。
-  static StoredSession? fromJson(Map<String, dynamic> json) {
+  static StoredSession? fromJson(JsonMap json) {
     final Object? token = json['token'];
     final Object? accountId = json['account_id'];
     if (token is! String || token.isEmpty || accountId is! num) {
