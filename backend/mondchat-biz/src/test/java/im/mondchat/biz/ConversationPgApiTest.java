@@ -20,7 +20,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -486,21 +487,29 @@ class ConversationPgApiTest extends ApiTestSupport {
         Caller me = newCaller();
         Caller peer = newCaller();
         befriend(me, peer);
-        ExecutorService executor = (ExecutorService) ReflectionTestUtils.getField(publisher, "executor");
+        ThreadPoolExecutor executor = (ThreadPoolExecutor) ReflectionTestUtils.getField(publisher, "executor");
+        assertThat(executor).isNotNull();
+        CountDownLatch workersReady = new CountDownLatch(dispatchProperties.poolSize());
         CountDownLatch release = new CountDownLatch(1);
-        int tasks = dispatchProperties.poolSize() + dispatchProperties.queueCapacity();
-        try {
-            for (int i = 0; i < tasks; i++) {
-                executor.execute(() -> {
-                    try {
-                        release.await();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                });
+        Runnable blocker = () -> {
+            workersReady.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
+        };
+        try {
+            // Pin every worker before filling the queue so we cannot race core wakeups or prior tasks.
+            for (int i = 0; i < dispatchProperties.poolSize(); i++) {
+                executor.execute(blocker);
+            }
+            assertThat(workersReady.await(5, TimeUnit.SECONDS)).isTrue();
+            while (executor.getQueue().offer(blocker)) {}
+            assertThat(executor.getQueue().remainingCapacity()).isZero();
             send(me, peer.accountId(), "queued", "queued").andExpect(status().isCreated());
         } finally {
+            while (executor.getQueue().remove(blocker)) {}
             release.countDown();
         }
     }
