@@ -1,6 +1,6 @@
 package im.mondchat.biz.dto.sticker;
 
-import im.mondchat.biz.service.media.ImageRules;
+import im.mondchat.biz.common.MediaFormats;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -39,25 +39,25 @@ public final class StickerRequests {
             Long sizeBytes,
 
             @NotBlank(message = "content_sha256 不能为空")
-            @Pattern(regexp = ImageRules.SHA256_REGEX, message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
+            @Pattern(regexp = MediaFormats.SHA256_REGEX, message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
             String contentSha256) {
 
         public UploadRequest {
-            contentSha256 = ImageRules.normalizeSha256(contentSha256);
+            contentSha256 = MediaFormats.normalizeSha256(contentSha256);
         }
     }
 
     /** 上传完成确认：`object_key` 必须与本包、`content_sha256`、`content_type` 及 OSS 对象元数据一致。 */
     public record AddStickerRequest(
             @NotBlank(message = "sticker_id 不能为空")
-            @Pattern(regexp = ImageRules.UUID_REGEX, message = "sticker_id 必须是小写 UUID")
+            @Pattern(regexp = MediaFormats.UUID_REGEX, message = "sticker_id 必须是小写 UUID")
             String stickerId,
 
             @NotBlank(message = "object_key 不能为空") @Size(max = 512, message = "object_key 最长 512 字符")
             String objectKey,
 
             @NotBlank(message = "content_sha256 不能为空")
-            @Pattern(regexp = ImageRules.SHA256_REGEX, message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
+            @Pattern(regexp = MediaFormats.SHA256_REGEX, message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
             String contentSha256,
 
             @NotBlank(message = "content_type 不能为空") String contentType,
@@ -68,7 +68,7 @@ public final class StickerRequests {
         public AddStickerRequest {
             stickerId = stickerId == null ? null : stickerId.trim();
             objectKey = objectKey == null ? null : objectKey.trim();
-            contentSha256 = ImageRules.normalizeSha256(contentSha256);
+            contentSha256 = MediaFormats.normalizeSha256(contentSha256);
         }
     }
 }

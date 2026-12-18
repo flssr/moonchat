@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Phase 2 P2-1 清理 Biz 两条既有环边豁免，实现顶层包 0 豁免严格无环
+
+2026-12-19 02:52 CST   [2026-12-18 18:52 UTC]
+
+决策：将 `CurrentAccountArgumentResolver` 与 `WebConfig` 成对迁入新顶层包 `im.mondchat.biz.web`，`im.mondchat.biz.auth` 仅保留 `CurrentAccount`（12 个 service 与 9 个 controller 的 import 保持不变）。新增仅依赖 JDK 的 `im.mondchat.biz.common.MediaFormats`，承载 `SHA256_REGEX`、`UUID_REGEX` 与 `normalizeSha256(String)`；`AccountRequests` 与 `StickerRequests` 改为引用 `MediaFormats`，`ImageRules` 保留同名编译期常量与委托转发以兼容既有调用方。同步移除 `BizArchitectureTest` 中的两条 `.ignoreDependency(...)` 豁免，使 `im.mondchat.biz.(*)..` 成为 0 豁免严格无环，并更新 `docs/truth/backend/testing.md`。
+
+原因：Phase 1B 为避免阻断门禁曾显式豁免 `CurrentAccountArgumentResolver -> service..`（含 `WebConfig` 所在的 `config -> auth` 隐藏桥边）与 `AccountRequests`/`StickerRequests -> ImageRules` 两条既有跨包边。成对上移 MVC 参数解析装配与下沉纯格式常量即可在不改动业务逻辑、REST 契约、`docs/openapi.json` 及 `CurrentAccount` 引用的前提下彻底消除豁免，防止顶层包依赖继续缠绕。
+
 ## Phase 1B 引入架构红线、品味静态护栏与反杂草棘轮
 
 2026-12-18 02:25 CST   [2026-12-17 18:25 UTC]

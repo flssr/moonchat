@@ -1,5 +1,6 @@
-package im.mondchat.biz.auth;
+package im.mondchat.biz.web;
 
+import im.mondchat.biz.auth.CurrentAccount;
 import im.mondchat.biz.common.ApiException;
 import im.mondchat.biz.service.account.AccountKeyService;
 import im.mondchat.biz.service.account.AccountService;

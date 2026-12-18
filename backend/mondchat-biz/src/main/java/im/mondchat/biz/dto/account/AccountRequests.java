@@ -1,6 +1,6 @@
 package im.mondchat.biz.dto.account;
 
-import im.mondchat.biz.service.media.ImageRules;
+import im.mondchat.biz.common.MediaFormats;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -121,7 +121,7 @@ public final class AccountRequests {
                     message = "avatar 只能是平台默认头像 key 或本人上传的对象 key")
             String avatar,
 
-            @Pattern(regexp = ImageRules.SHA256_REGEX, message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
+            @Pattern(regexp = MediaFormats.SHA256_REGEX, message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
             String contentSha256,
 
             String contentType,
@@ -129,7 +129,7 @@ public final class AccountRequests {
             @Positive(message = "size_bytes 必须大于 0") Long sizeBytes) {
 
         public AvatarRequest {
-            contentSha256 = ImageRules.normalizeSha256(contentSha256);
+            contentSha256 = MediaFormats.normalizeSha256(contentSha256);
         }
 
         public AvatarRequest(String avatar) {
@@ -148,11 +148,11 @@ public final class AccountRequests {
             Long sizeBytes,
 
             @NotBlank(message = "content_sha256 不能为空")
-            @Pattern(regexp = ImageRules.SHA256_REGEX, message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
+            @Pattern(regexp = MediaFormats.SHA256_REGEX, message = "content_sha256 必须是 64 位小写十六进制 SHA-256")
             String contentSha256) {
 
         public AvatarUploadRequest {
-            contentSha256 = ImageRules.normalizeSha256(contentSha256);
+            contentSha256 = MediaFormats.normalizeSha256(contentSha256);
         }
     }
 

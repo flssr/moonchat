@@ -1,6 +1,5 @@
-package im.mondchat.biz.config;
+package im.mondchat.biz.web;
 
-import im.mondchat.biz.auth.CurrentAccountArgumentResolver;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;

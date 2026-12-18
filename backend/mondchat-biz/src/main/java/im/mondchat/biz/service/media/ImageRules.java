@@ -1,6 +1,7 @@
 package im.mondchat.biz.service.media;
 
 import im.mondchat.biz.common.ApiException;
+import im.mondchat.biz.common.MediaFormats;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -68,8 +69,8 @@ public final class ImageRules {
             "webp", "image/webp",
             "gif", "image/gif");
 
-    public static final String SHA256_REGEX = "^[0-9a-f]{64}$";
-    public static final String UUID_REGEX = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+    public static final String SHA256_REGEX = MediaFormats.SHA256_REGEX;
+    public static final String UUID_REGEX = MediaFormats.UUID_REGEX;
 
     private static final Pattern SHA256_PATTERN = Pattern.compile(SHA256_REGEX);
     private static final Pattern AVATAR_KEY = Pattern.compile("^avatars/(\\d{1,18})/([0-9a-f]{64})\\.(jpg|png|webp)$");
@@ -103,7 +104,7 @@ public final class ImageRules {
     }
 
     public static String normalizeSha256(String sha256) {
-        return sha256 == null ? null : sha256.trim().toLowerCase(Locale.ROOT);
+        return MediaFormats.normalizeSha256(sha256);
     }
 
     /** 确认落库时重算内容摘要；对象上限只有 2MB/1MB，读到内存后一次哈希成本可接受。 */
