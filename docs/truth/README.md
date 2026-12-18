@@ -5,6 +5,7 @@
 ## 总体
 
 - [产品与进度](./product.md)
+- [用户视角 Feature Map](./feature-map.md)
 - [系统架构](./architecture.md)
 - [部署与运行](./deployment.md)
 
