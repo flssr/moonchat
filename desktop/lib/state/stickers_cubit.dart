@@ -9,8 +9,6 @@ import '../image_cache.dart';
 import '../image_processor.dart';
 import '../sticker_cache.dart';
 
-const Object _unset = Object();
-
 typedef UploadRetryRunner = Future<T> Function<T>(Future<T> Function() action);
 
 typedef StickerImagePutter = Future<void> Function(
@@ -64,22 +62,6 @@ final class StickersLoaded extends StickersState {
   @override
   final String? error;
 
-  StickersLoaded copyWith({
-    List<StickerPack>? packs,
-    Object? etag = _unset,
-    List<String>? recentIds,
-    bool? hasCache,
-    bool? loading,
-    Object? error = _unset,
-  }) => StickersLoaded(
-    packs: packs ?? this.packs,
-    etag: identical(etag, _unset) ? this.etag : etag as String?,
-    recentIds: recentIds ?? this.recentIds,
-    hasCache: hasCache ?? this.hasCache,
-    loading: loading ?? this.loading,
-    error: identical(error, _unset) ? this.error : error as String?,
-  );
-
   @override
   List<Object?> get props => <Object?>[
     packs,
@@ -105,6 +87,7 @@ class StickersCubit extends Cubit<StickersState> {
     StickerImagePutter? putStickerImage,
     StickerPreparer? prepareSticker,
     this._onSilentState,
+    this._onLoudState,
   }) : _withUploadRetry = withUploadRetry ?? _noRetry,
        _putStickerImage = putStickerImage ?? MediaImageStore.putSticker,
        _prepareSticker = prepareSticker ?? prepareStickerAsync,
@@ -120,6 +103,7 @@ class StickersCubit extends Cubit<StickersState> {
   final StickerImagePutter _putStickerImage;
   final StickerPreparer _prepareSticker;
   final void Function(StickersState state)? _onSilentState;
+  final void Function()? _onLoudState;
 
   void _emitSilent(StickersState next) {
     if (isClosed || next == state) {
@@ -130,10 +114,11 @@ class StickersCubit extends Cubit<StickersState> {
   }
 
   void _emitLoud(StickersState next) {
-    if (isClosed) {
+    if (isClosed || next == state) {
       return;
     }
     emit(next);
+    _onLoudState?.call();
   }
 
   bool _isStale(String token, int accountId) =>
@@ -459,6 +444,9 @@ class StickersCubit extends Cubit<StickersState> {
     } else {
       onStage?.call('正在压缩表情');
       prepared = await _prepareSticker(bytes, contentType: contentType);
+      if (_isStale(token, meId)) {
+        throw ApiException(code: 'upload_failed', message: 'session changed');
+      }
     }
     onStage?.call('申请上传凭证');
     final UploadTicket ticket = await _withUploadRetry(
@@ -470,6 +458,9 @@ class StickersCubit extends Cubit<StickersState> {
         contentSha256: prepared.sha256,
       ),
     );
+    if (_isStale(token, meId)) {
+      throw ApiException(code: 'upload_failed', message: 'session changed');
+    }
     final String? issuedId = ticket.stickerId;
     if (issuedId != null && issuedId.isNotEmpty && reuseStickerId == null) {
       onTicketIssued?.call(issuedId);
@@ -494,6 +485,9 @@ class StickersCubit extends Cubit<StickersState> {
           bytes: prepared.bytes,
         ),
       );
+      if (_isStale(token, meId)) {
+        throw ApiException(code: 'upload_failed', message: 'session changed');
+      }
     }
     onStage?.call('保存表情');
     final VersionedResult<Sticker> added;
@@ -511,16 +505,16 @@ class StickersCubit extends Cubit<StickersState> {
       );
     } on ApiException catch (e) {
       // A conflict on a fresh ticket UUID means an earlier commit succeeded and its response was lost.
-      if (e.code != 'conflict') {
+      if (e.code != 'conflict' || _isStale(token, meId)) {
         rethrow;
       }
       await loadStickerPacks(force: true);
+      if (_isStale(token, meId)) {
+        rethrow;
+      }
       final Sticker? committed = _stickerById(stickerId);
       if (committed == null) {
         rethrow;
-      }
-      if (_isStale(token, meId)) {
-        return committed;
       }
       await _putStickerImage(stickerId, prepared.bytes);
       return committed;

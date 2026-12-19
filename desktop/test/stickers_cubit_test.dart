@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
+import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/state/stickers_cubit.dart';
 import 'package:mondchat/sticker_cache.dart';
 
@@ -338,4 +339,192 @@ void main() {
     expect(cache.clearedAll, 1);
     expect(cache.load(7), isNull);
   });
+
+  test('uploadSticker 409 after account switch skips loadStickerPacks and preserves new account', () async {
+    String token = 'jwt-a';
+    int accountId = 7;
+    int packListCalls = 0;
+    final Completer<void> addStickerStarted = Completer<void>();
+    final Completer<http.Response> addStickerCompleter =
+        Completer<http.Response>();
+    final StickersCubit cubit = StickersCubit(
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient((http.Request req) async {
+          if (req.method == 'GET' && req.url.path == '/api/sticker-packs') {
+            packListCalls++;
+            return _json(<String, Object?>{
+              'items': <Object?>[_packJson(99, 'AccountB')],
+            }, etag: '"b1"');
+          }
+          if (req.method == 'POST' &&
+              req.url.path == '/api/sticker-packs/1/stickers/upload-ticket') {
+            return _json(<String, Object?>{
+              'sticker_id': 's-conflict',
+              'object_key': 'stickers/1/obj.webp',
+              'already_exists': true,
+            });
+          }
+          if (req.method == 'POST' &&
+              req.url.path == '/api/sticker-packs/1/stickers') {
+            addStickerStarted.complete();
+            return addStickerCompleter.future;
+          }
+          return http.Response('{}', 404);
+        }),
+      ),
+      cache: cache,
+      currentToken: () => token,
+      currentAccountId: () => accountId,
+      putStickerImage: (String id, Uint8List _) async => storedImages.add(id),
+      onSilentState: silentStates.add,
+    );
+    addTearDown(cubit.close);
+
+    final Future<Sticker> pending = cubit.uploadSticker(
+      packId: 1,
+      bytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
+      contentType: 'image/webp',
+      alreadyPrepared: true,
+    );
+    await addStickerStarted.future;
+
+    // Switch to account B before account A's commit returns 409.
+    token = 'jwt-b';
+    accountId = 8;
+    const StickerPack accountBPack = StickerPack(
+      packId: 2,
+      name: 'B',
+      createdAt: null,
+      stickers: <Sticker>[],
+    );
+    cache.save(
+      8,
+      const StickerCacheSnapshot(
+        packs: <StickerPack>[accountBPack],
+        etag: '"b0"',
+      ),
+    );
+    cubit.restoreCache(8);
+
+    addStickerCompleter.complete(
+      _json(<String, Object?>{
+        'code': 'conflict',
+        'message': 'already exists',
+      }, status: 409),
+    );
+
+    await expectLater(
+      pending,
+      throwsA(
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'conflict',
+        ),
+      ),
+    );
+    expect(packListCalls, 0);
+    expect(storedImages, isEmpty);
+    expect(cubit.state.packs, <StickerPack>[accountBPack]);
+    expect(cache.load(8)?.etag, '"b0"');
+  });
+
+  test('uploadSticker stops after ticket step when account switches', () async {
+    String token = 'jwt-a';
+    int accountId = 7;
+    bool uploadCalled = false;
+    bool addCalled = false;
+    bool ticketCallbackCalled = false;
+    final Completer<http.Response> ticketCompleter = Completer<http.Response>();
+    final StickersCubit cubit = StickersCubit(
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient((http.Request req) async {
+          if (req.method == 'POST' &&
+              req.url.path == '/api/sticker-packs/1/stickers/upload-ticket') {
+            return ticketCompleter.future;
+          }
+          if (req.method == 'PUT') {
+            uploadCalled = true;
+            return http.Response('', 200);
+          }
+          if (req.method == 'POST' &&
+              req.url.path == '/api/sticker-packs/1/stickers') {
+            addCalled = true;
+            return _json(_stickerJson('s-1'), status: 201);
+          }
+          return http.Response('{}', 404);
+        }),
+      ),
+      cache: cache,
+      currentToken: () => token,
+      currentAccountId: () => accountId,
+      putStickerImage: (String id, Uint8List _) async => storedImages.add(id),
+    );
+    addTearDown(cubit.close);
+
+    final Future<Sticker> pending = cubit.uploadSticker(
+      packId: 1,
+      bytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
+      contentType: 'image/webp',
+      alreadyPrepared: true,
+      onTicketIssued: (_) => ticketCallbackCalled = true,
+    );
+
+    token = 'jwt-b';
+    accountId = 8;
+    ticketCompleter.complete(
+      _json(<String, Object?>{
+        'sticker_id': 's-1',
+        'object_key': 'stickers/1/obj.webp',
+        'upload_url': 'http://mock.local/oss/obj',
+        'already_exists': false,
+      }),
+    );
+
+    await expectLater(
+      pending,
+      throwsA(
+        isA<ApiException>().having(
+          (ApiException e) => e.code,
+          'code',
+          'upload_failed',
+        ),
+      ),
+    );
+    expect(ticketCallbackCalled, isFalse);
+    expect(uploadCalled, isFalse);
+    expect(addCalled, isFalse);
+    expect(storedImages, isEmpty);
+  });
+
+  test(
+    'AppState facade ignores repeated silent StickersInitial resets',
+    () async {
+      final AppState state = AppState(
+        api: ApiClient(
+          baseUrl: 'http://mock.local',
+          client: MockClient((_) async => http.Response('{}', 404)),
+        ),
+      );
+      addTearDown(state.dispose);
+
+      state.stickerPacks = const <StickerPack>[_cachedPack];
+      await Future<void>.delayed(Duration.zero);
+
+      int notifications = 0;
+      state.addListener(() => notifications++);
+
+      state.logout();
+      state.stickerPacks = const <StickerPack>[_cachedPack];
+      state.logout();
+      await Future<void>.delayed(Duration.zero);
+
+      // Two synchronous logout notifications plus one loud replacePacks update.
+      expect(notifications, 3);
+      expect(state.stickerPacks, isEmpty);
+      expect(state.hasLocalStickerPacks, isFalse);
+    },
+  );
 }

@@ -224,4 +224,40 @@ void main() {
     expect(calls, 1);
     expect(syncRegistry.hasActive('now'), isFalse);
   });
+
+  test(
+    'synchronous schedulePeriodic callback disposing registry cancels timer',
+    () {
+      late TimerRegistry syncRegistry;
+      _FakeTimer? created;
+      int calls = 0;
+      syncRegistry = TimerRegistry(
+        timerFactory:
+            (
+              Duration duration,
+              void Function() callback, {
+              bool periodic = false,
+            }) {
+              final _FakeTimer timer = _FakeTimer(
+                due: Duration.zero,
+                period: duration,
+                periodic: periodic,
+                callback: callback,
+              );
+              created = timer;
+              timer.fire();
+              return timer;
+            },
+      );
+
+      syncRegistry.schedulePeriodic('tick', const Duration(seconds: 1), () {
+        calls++;
+        syncRegistry.dispose();
+      });
+
+      expect(calls, 1);
+      expect(created?.isActive, isFalse);
+      expect(syncRegistry.hasActive('tick'), isFalse);
+    },
+  );
 }

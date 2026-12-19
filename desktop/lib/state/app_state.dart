@@ -134,14 +134,13 @@ class AppState extends ChangeNotifier {
       currentToken: () => loginToken,
       currentAccountId: () => account?.accountId,
       withUploadRetry: _withUploadRetry,
-      onSilentState: _suppressedStickerStates.add,
+      // Emit synchronously so facade rebuilds stay aligned with silent resets.
+      onLoudState: () {
+        if (!_disposed) {
+          notifyListeners();
+        }
+      },
     );
-    _stickersSub = _stickers.stream.listen((StickersState next) {
-      if (_disposed || _suppressedStickerStates.remove(next)) {
-        return;
-      }
-      notifyListeners();
-    });
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
     this.api.onUnauthenticated = logout;
     avatars = _store.loadAvatars();
@@ -164,9 +163,6 @@ class AppState extends ChangeNotifier {
   final DateTime Function() _now;
   final TimerRegistry _timers = TimerRegistry();
   late final StickersCubit _stickers;
-  late final StreamSubscription<StickersState> _stickersSub;
-  final Set<StickersState> _suppressedStickerStates =
-      Set<StickersState>.identity();
 
   /// 收到消息时的通知开关（设置页）；未读与列表预览不受它影响。
   bool notifyOnMessage = true;
@@ -277,7 +273,7 @@ class AppState extends ChangeNotifier {
   List<Friendship> pending = const <Friendship>[];
   List<Room> rooms = const <Room>[];
 
-  /// 我的表情包；状态由 [StickersCubit] 持有，此处保留兼容门面。
+  /// Compatibility facade backed by [StickersCubit].
   List<StickerPack> get stickerPacks => _stickers.state.packs;
   set stickerPacks(List<StickerPack> value) => _stickers.replacePacks(value);
 
@@ -2834,9 +2830,7 @@ class AppState extends ChangeNotifier {
     _timers.dispose();
     _captcha.cancel();
     flushCache();
-    unawaited(_stickersSub.cancel());
     unawaited(_stickers.close());
-    _suppressedStickerStates.clear();
     // 先摘掉回调再关连接：晚到的 401 或推送不能对已 dispose 的 notifier 调 notifyListeners。
     api.onUnauthenticated = null;
     unawaited(dispatch.disconnect());

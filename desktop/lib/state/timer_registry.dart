@@ -61,6 +61,10 @@ class TimerRegistry {
       }
       callback();
     }, periodic: true);
+    if (_disposed) {
+      timer.cancel();
+      return;
+    }
     if (timer.isActive) {
       _timers[key] = timer;
     }
