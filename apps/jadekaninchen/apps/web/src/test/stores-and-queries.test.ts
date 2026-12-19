@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { focusManager } from "@tanstack/react-query";
 import { AuthRequiredError } from "../api.ts";
 import {
   RAIL_STORAGE_KEY,
@@ -309,4 +310,101 @@ test("createAppQueryClient intercepts AuthRequiredError without retrying", async
 
   // Node has no document global, so bindVisibilityFocus must stay a safe no-op.
   assert.doesNotThrow(() => bindVisibilityFocus()());
+});
+
+test("navigation-guard-store resolve is a no-op when empty and notifies once otherwise", () => {
+  const store = createNavigationGuardStore();
+  let notifications = 0;
+  store.subscribe(() => {
+    notifications += 1;
+  });
+
+  store.getState().resolve(true);
+  store.getState().resolve(false);
+  assert.equal(notifications, 0);
+
+  let runs = 0;
+  store.getState().setDirty("settings", true);
+  store.getState().guard(() => {
+    runs += 1;
+  });
+  notifications = 0;
+
+  store.getState().resolve(true);
+  assert.equal(notifications, 1);
+  assert.equal(runs, 1);
+  assert.equal(store.getState().pending, null);
+  assert.equal(store.getState().dirty.settings, false);
+});
+
+test("bindVisibilityFocus deduplicates listeners and resets focusManager on final cleanup", () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const listeners = new Set<() => void>();
+  const fakeDocument = {
+    visibilityState: "hidden",
+    addEventListener(type: string, cb: () => void) {
+      if (type === "visibilitychange") listeners.add(cb);
+    },
+    removeEventListener(type: string, cb: () => void) {
+      if (type === "visibilitychange") listeners.delete(cb);
+    },
+  };
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: fakeDocument,
+  });
+
+  try {
+    const releaseA = bindVisibilityFocus();
+    const releaseB = bindVisibilityFocus();
+    assert.equal(listeners.size, 1);
+    assert.equal(focusManager.isFocused(), false);
+
+    // Unsubscribing one handle or repeating the same release keeps the listener alive.
+    releaseA();
+    releaseA();
+    assert.equal(listeners.size, 1);
+
+    // Flip visibility without firing visibilitychange; pinned focus stays false until final cleanup.
+    fakeDocument.visibilityState = "visible";
+    assert.equal(focusManager.isFocused(), false);
+
+    releaseB();
+    assert.equal(listeners.size, 0);
+    // Resetting focusManager to undefined makes it fall back to document.visibilityState.
+    assert.equal(focusManager.isFocused(), true);
+  } finally {
+    if (descriptor) {
+      Object.defineProperty(globalThis, "document", descriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "document");
+    }
+    focusManager.setFocused(undefined);
+  }
+});
+
+test("workspace-store hydrates browser hash and matchMedia safely when omitted", () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      location: { hash: "#/presets" },
+      matchMedia: (query: string) => ({
+        matches: query.includes("max-width: 1059px"),
+      }),
+      localStorage: createMemoryStorage(),
+    },
+  });
+
+  try {
+    const hydrated = createWorkspaceStore({ systemLocales: ["en-US"] });
+    assert.equal(hydrated.getState().view, "presets");
+    assert.equal(hydrated.getState().railCollapsed, true);
+  } finally {
+    if (descriptor) {
+      Object.defineProperty(globalThis, "window", descriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "window");
+    }
+  }
 });

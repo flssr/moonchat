@@ -67,12 +67,14 @@ export function createNavigationGuardStore() {
 
     resolve: (discard) => {
       const pending = get().pending;
-      set({ pending: null });
-      if (!discard || !pending) return;
+      if (!pending) return;
       set((state) => ({
-        dirty: { ...state.dirty, [pending.scope]: false },
+        pending: null,
+        dirty: discard
+          ? { ...state.dirty, [pending.scope]: false }
+          : state.dirty,
       }));
-      pending.action();
+      if (discard) pending.action();
     },
 
     reset: () => set({ dirty: { ...INITIAL_DIRTY }, pending: null }),
