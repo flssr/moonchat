@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import fc from "fast-check";
 import {
@@ -643,5 +646,100 @@ describe("L1 Transport: SyncEngine property-based invariants", () => {
       }),
       { numRuns: 100 },
     );
+  });
+
+  it("advances latestSeq to finalApplied when cold-start history outruns snapshot targetLatest", async () => {
+    const spec = CONV_SPECS[0];
+    const delivered: ChatMessage[] = [];
+    const { engine, model } = createHarness({
+      onMessageDelivered(msg) {
+        delivered.push(msg);
+      },
+    });
+    // Server has m1 and m2, while snapshot regresses latestSeq to 1.
+    const [, m2] = appendServerMessages(model, spec, 2);
+    model.snapshotMode = "regress";
+
+    try {
+      await engine.handleReady();
+      assert.equal(engine.state, "LIVE");
+      assert.deepEqual(
+        delivered.map((m) => m.convSeq),
+        ["1", "2"],
+      );
+      const cursor = engine.getCursors()[spec.key];
+      assert.equal(cursor.lastAppliedSeq, "2");
+      assert.equal(cursor.latestSeq, "2");
+      const unreadBefore = cursor.unreadCount;
+
+      engine.handleMessageCreated(m2);
+      assert.equal(delivered.length, 2);
+      assert.equal(engine.getCursors()[spec.key].unreadCount, unreadBefore);
+    } finally {
+      engine.handleDisconnected("teardown");
+    }
+  });
+
+  it("does not re-deliver or double-count unread when persisted cursor has latestSeq < lastAppliedSeq", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-sync-corrupt-"));
+    const cursorsFile = path.join(tmpDir, "sync-cursors.json");
+    const spec = CONV_SPECS[0];
+    const delivered: ChatMessage[] = [];
+
+    fs.writeFileSync(
+      cursorsFile,
+      JSON.stringify({
+        [spec.key]: {
+          conversationId: spec.id,
+          conversationType: spec.type,
+          conversationRef: spec.ref,
+          lastAppliedSeq: "2",
+          lastReadSeq: "0",
+          latestSeq: "1",
+          unreadCount: 1,
+          lastSnapshotAt: new Date(1_700_000_000_000).toISOString(),
+        },
+      }),
+      "utf8",
+    );
+
+    const engine = new SyncEngine({
+      cursorsFile,
+      periodicSnapshotMs: 0,
+      dataSource: {
+        async getUnreadSnapshot() {
+          return [];
+        },
+        async getHistory() {
+          return [];
+        },
+      },
+      onMessage(msg) {
+        delivered.push(msg);
+      },
+    });
+
+    try {
+      await engine.handleReady();
+      assert.equal(engine.state, "LIVE");
+      assert.equal(engine.getCursors()[spec.key].latestSeq, "1");
+      assert.equal(engine.getCursors()[spec.key].lastAppliedSeq, "2");
+
+      engine.handleMessageCreated(makeMessage(spec, 2, 1_700_000_002_000));
+      assert.equal(delivered.length, 0);
+      assert.equal(engine.getCursors()[spec.key].unreadCount, 1);
+
+      engine.handleMessageCreated(makeMessage(spec, 3, 1_700_000_003_000));
+      assert.deepEqual(
+        delivered.map((m) => m.convSeq),
+        ["3"],
+      );
+      assert.equal(engine.getCursors()[spec.key].latestSeq, "3");
+      assert.equal(engine.getCursors()[spec.key].lastAppliedSeq, "3");
+      assert.equal(engine.getCursors()[spec.key].unreadCount, 2);
+    } finally {
+      engine.handleDisconnected("teardown");
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

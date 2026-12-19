@@ -528,8 +528,9 @@ export class SyncEngine {
               committedLatest = targetLatest;
             }
           } else {
-            // 'caught_up'
-            committedLatest = targetLatest;
+            // 'caught_up': repairGap may advance past snapshot targetLatest.
+            committedLatest =
+              finalApplied > targetLatest ? finalApplied : targetLatest;
           }
 
           const committedRead =
@@ -722,15 +723,13 @@ export class SyncEngine {
     }
 
     const localLatest = seqBigInt(existing.latestSeq);
-    if (msgSeq <= localLatest) {
-      // Duplicate or already covered by snapshot.
-      return "duplicate";
-    }
-    if (msgSeq === localLatest + 1n) {
+    const localApplied = seqBigInt(existing.lastAppliedSeq);
+    // Guard against persisted cursors where latestSeq lagged behind lastAppliedSeq.
+    const watermark = localApplied > localLatest ? localApplied : localLatest;
+    if (msgSeq <= watermark) return "duplicate";
+    if (msgSeq === watermark + 1n) {
       existing.latestSeq = message.convSeq;
-      if (msgSeq > seqBigInt(existing.lastAppliedSeq)) {
-        existing.lastAppliedSeq = message.convSeq;
-      }
+      existing.lastAppliedSeq = message.convSeq;
       existing.unreadCount = Math.max(
         0,
         existing.unreadCount + message.unreadDelta,
