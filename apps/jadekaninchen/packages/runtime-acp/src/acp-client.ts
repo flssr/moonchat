@@ -421,10 +421,6 @@ export class AcpSessionClient {
                   { name: "JK_BRIDGE_URL", value: bridgeUrl },
                   { name: "JK_BRIDGE_TOKEN", value: bridge.token },
                   { name: "JK_CONV_KEY", value: this.conversationKey },
-                  ...(process.env.ELECTRON_RUN_AS_NODE === "1" ||
-                  Boolean(process.versions.electron)
-                    ? [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }]
-                    : []),
                   ...(enableMemoryTools
                     ? [{ name: "JK_ENABLE_MEMORY_TOOLS", value: "1" }]
                     : []),

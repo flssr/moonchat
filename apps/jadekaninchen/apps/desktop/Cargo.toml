@@ -1,0 +1,22 @@
+﻿[package]
+name = "jadekaninchen-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "Jadekaninchen Desktop App for MondChat Agents (Rune)"
+publish = false
+
+[lib]
+name = "jadekaninchen_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "jadekaninchen"
+path = "src/main.rs"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "c43facd477adbae0c5ea95717e046e9df0780620", default-features = false, features = ["full-runtime", "desktop-shell", "headless", "devtools", "tooling", "json", "text-full", "text-edit", "embedded-fonts", "accessibility", "a11y-tree", "animated", "png", "ico", "svg", "native-file-dialog", "virtual-list", "css-grid", "text-selection", "icons"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2.12", default-features = false, features = ["tls", "gzip", "json"] }
+time = { version = "0.3", features = ["formatting", "parsing", "local-offset", "macros"] }
+getrandom = "0.2"

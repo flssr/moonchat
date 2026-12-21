@@ -440,7 +440,7 @@ async function main(): Promise<void> {
 
   results.push(
     await runCheck(
-      "7. Phase 2 desktop shell isolation: Electron strictly inside apps/desktop, headless zero dependency",
+      "7. Phase 2 desktop shell isolation: Rune Rust crate, zero Electron/React deps",
       () => {
         const wsRoot = path.resolve(
           path.dirname(fileURLToPath(import.meta.url)),
@@ -461,8 +461,24 @@ async function main(): Promise<void> {
             "utf8",
           ),
         ) as {
+          dependencies?: Record<string, string>;
           devDependencies?: Record<string, string>;
         };
+        const forbiddenDeps = new Set([
+          "electron",
+          "electron-builder",
+          "react",
+          "react-dom",
+          "vite",
+        ]);
+        const desktopDeps = {
+          ...desktopPkg.dependencies,
+          ...desktopPkg.devDependencies,
+        };
+        assert.equal(
+          Object.keys(desktopDeps).some((name) => forbiddenDeps.has(name)),
+          false,
+        );
         assert.equal(
           Boolean(
             daemonPkg.dependencies?.electron ||
@@ -470,8 +486,14 @@ async function main(): Promise<void> {
           ),
           false,
         );
-        assert.ok(desktopPkg.devDependencies?.electron);
-        return `apps/daemon has 0 Electron deps, apps/desktop declares electron=${desktopPkg.devDependencies.electron}`;
+        const cargoToml = fs.readFileSync(
+          path.join(wsRoot, "apps/desktop/Cargo.toml"),
+          "utf8",
+        );
+        assert.match(cargoToml, /name\s*=\s*"jadekaninchen-desktop"/);
+        assert.match(cargoToml, /^rune\s*=/m);
+        assert.ok(fs.existsSync(path.join(wsRoot, "apps/desktop/src/main.rs")));
+        return "apps/daemon and apps/desktop have 0 Electron/React deps; apps/desktop is the Rune Rust crate";
       },
     ),
   );

@@ -7,7 +7,6 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { installProcessErrorGuards, JadekaninchenDaemon } from "../daemon.js";
 import { verifyDaemonPid } from "../pid-guard.js";
-import { renderWebPanelHtml } from "../web-panel.js";
 
 function rawHttpRequest(options: {
   port: number;
@@ -42,7 +41,7 @@ function rawHttpRequest(options: {
   });
 }
 
-describe("OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Guard", () => {
+describe("OCR Security Regressions: Control API Auth and PID Guard", () => {
   it("#3 blocks DNS rebinding Host, foreign Origin/Referer, and unauthenticated state-changing requests", async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "jk-sec-ctrl-"));
     const daemon = new JadekaninchenDaemon({
@@ -116,18 +115,18 @@ describe("OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Gua
         );
       }
 
-      // 3c. S5: GET / HTML MUST NOT embed controlToken!
-      const rootHtml = await rawHttpRequest({
+      // 3c. Removed Web Panel: GET / returns 404 and never leaks the control token
+      const rootRes = await rawHttpRequest({
         port: addr.port,
         method: "GET",
         path: "/",
         headers: { host: `127.0.0.1:${addr.port}` },
       });
-      assert.equal(rootHtml.status, 200);
+      assert.equal(rootRes.status, 404);
       assert.equal(
-        rootHtml.body.includes(addr.token),
+        rootRes.body.includes(addr.token),
         false,
-        "GET / must NEVER leak controlToken in HTML",
+        "GET / must NEVER leak controlToken",
       );
 
       // 3d. S5: GET /api/presets must mask plaintext apiKey
@@ -208,30 +207,8 @@ describe("OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Gua
     }
   });
 
-  it("#4 eliminates inline onclick/onchange XSS vectors in Web Panel HTML and embeds no token", () => {
-    const html = renderWebPanelHtml();
-    assert.equal(
-      /\bonclick\s*=/i.test(html),
-      false,
-      "Inline onclick handler must not exist",
-    );
-    assert.equal(
-      /\bonchange\s*=/i.test(html),
-      false,
-      "Inline onchange handler must not exist",
-    );
-    assert.ok(
-      html.includes("Jadekaninchen Control Panel"),
-      "SPA index.html must include expected title",
-    );
-    assert.ok(
-      html.includes('id="root"'),
-      "SPA index.html must mount React root",
-    );
-  });
-
-  it("#4b hosts built React SPA static assets, blocks path traversal, and falls back unknown non-API routes to index.html", async () => {
-    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "jk-spa-host-"));
+  it("#4 serves no browser Web Panel, returns 404 for non-API routes, and never leaks the control token", async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "jk-no-spa-"));
     const daemon = new JadekaninchenDaemon({
       homeDir: tmpHome,
       host: "127.0.0.1",
@@ -243,54 +220,24 @@ describe("OCR Security Regressions: Control API Auth, Web Panel XSS, and PID Gua
     const addr = await daemon.start();
 
     try {
-      // 1. Root `/` serves SPA index.html (200) and never leaks controlToken
-      const rootRes = await rawHttpRequest({
-        port: addr.port,
-        method: "GET",
-        path: "/",
-        headers: { host: `127.0.0.1:${addr.port}` },
-      });
-      assert.equal(rootRes.status, 200);
-      assert.ok(rootRes.body.includes('<div id="root"></div>'));
-      assert.equal(rootRes.body.includes(addr.token), false);
+      for (const pathName of [
+        "/",
+        "/index.html",
+        "/assets/app.js",
+        "/accounts/demo/memory",
+      ]) {
+        const res = await rawHttpRequest({
+          port: addr.port,
+          method: "GET",
+          path: pathName,
+          headers: { host: `127.0.0.1:${addr.port}` },
+        });
+        assert.equal(res.status, 404);
+        assert.equal(res.body.includes(addr.token), false);
+        assert.equal(res.body.includes("<html"), false);
+      }
 
-      // 2. Built asset referenced by index.html is served with 200
-      const assetMatch = rootRes.body.match(/src="\.?\/(assets\/[^"]+\.js)"/);
-      assert.ok(
-        assetMatch,
-        "Expected built Vite JS bundle reference in index.html",
-      );
-      const assetRes = await rawHttpRequest({
-        port: addr.port,
-        method: "GET",
-        path: `/${assetMatch[1]}`,
-        headers: { host: `127.0.0.1:${addr.port}` },
-      });
-      assert.equal(assetRes.status, 200);
-      assert.ok(assetRes.body.length > 100);
-
-      // 3. Unknown SPA client-side path falls back to index.html (200)
-      const spaFallback = await rawHttpRequest({
-        port: addr.port,
-        method: "GET",
-        path: "/accounts/demo/memory",
-        headers: { host: `127.0.0.1:${addr.port}` },
-      });
-      assert.equal(spaFallback.status, 200);
-      assert.ok(spaFallback.body.includes('<div id="root"></div>'));
-      assert.ok(spaFallback.body.includes('<base href="/" />'));
-      assert.equal(spaFallback.body.includes(addr.token), false);
-
-      // 4. Missing static asset under /assets/ returns 404 (not HTML)
-      const missingAsset = await rawHttpRequest({
-        port: addr.port,
-        method: "GET",
-        path: "/assets/does-not-exist.js",
-        headers: { host: `127.0.0.1:${addr.port}` },
-      });
-      assert.equal(missingAsset.status, 404);
-
-      // 5. Unknown /api/* route still enforces auth (401 without token) and returns 404 JSON (with token), never HTML
+      // Unknown /api/* route still enforces auth (401 without token) and returns 404 JSON (with token), never HTML
       const apiNoAuth = await rawHttpRequest({
         port: addr.port,
         method: "GET",

@@ -6,7 +6,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   checkSourceBoundaries,
-  isForbiddenRendererSpecifier,
   runBoundaryCheck,
 } from "./check-boundaries.mjs";
 import {
@@ -70,76 +69,31 @@ describe("js-lexer", () => {
 });
 
 describe("check-boundaries", () => {
-  const webFile = "apps/jadekaninchen/apps/web/src/components/Chat.tsx";
-
-  it("rejects electron, node built-ins, and desktop paths in renderer", () => {
-    assert.equal(isForbiddenRendererSpecifier("electron", webFile), true);
-    assert.equal(isForbiddenRendererSpecifier("node:fs", webFile), true);
-    assert.equal(isForbiddenRendererSpecifier("child_process", webFile), true);
-    assert.equal(isForbiddenRendererSpecifier("fs/promises", webFile), true);
-    assert.equal(
-      isForbiddenRendererSpecifier("@jadekaninchen/desktop", webFile),
-      true,
-    );
-    assert.equal(
-      isForbiddenRendererSpecifier("../../../desktop/src/main.js", webFile),
-      true,
-    );
-  });
-
-  it("allows workspace core and relative renderer imports", () => {
-    assert.equal(
-      isForbiddenRendererSpecifier("@jadekaninchen/core", webFile),
-      false,
-    );
-    assert.equal(isForbiddenRendererSpecifier("./Avatar.tsx", webFile), false);
-    assert.equal(isForbiddenRendererSpecifier("react", webFile), false);
-  });
+  const srcFile = "apps/jadekaninchen/packages/core/src/example.ts";
 
   it("produces zero false positives on strings and cross-statement exports", () => {
     const clean = [
-      `const s1 = 'import fs from "fs"';`,
+      `const s1 = 'const s = "try {} catch {}"';`,
       `const s2 = "call require('child_process')";`,
       `const s3 = "await import('electron')";`,
-      `const s4 = "try {} catch {}";`,
       `export const a = 1;`,
       `const msg = "copy from 'node:fs'";`,
       `export const b = 2`,
-      `const msg2 = "also from 'electron'"`,
       `const re = /import fs from "fs"/;`,
     ].join("\n");
-    assert.deepEqual(checkSourceBoundaries(clean, webFile), []);
-  });
-
-  it("catches static, multiline, re-export, dynamic, template, and require imports", () => {
-    const bad = [
-      `import { ipcRenderer } from "electron";`,
-      `import {\n  readFile,\n} from "node:fs";`,
-      `export { join } from "path";`,
-      `export * from "node:os";`,
-      `const e1 = await import("electron");`,
-      "const e2 = await import(`electron`);",
-      `const cp = require("child_process");`,
-      "const fsMod = require(`node:fs`);",
-      `import { main } from "../../../desktop/src/main.js";`,
-    ].join("\n");
-    const violations = checkSourceBoundaries(bad, webFile);
-    assert.equal(violations.length, 9);
-    for (const v of violations) {
-      assert.match(v, /preload\.cts/);
-    }
+    assert.deepEqual(checkSourceBoundaries(clean, srcFile), []);
   });
 
   it("normalizes Windows backslashes in checkSourceBoundaries", () => {
-    const winPath = "apps\\jadekaninchen\\apps\\web\\src\\App.tsx";
+    const winPath = "apps\\jadekaninchen\\apps\\daemon\\src\\cli.ts";
     const violations = checkSourceBoundaries(
-      'import fs from "node:fs";',
+      "try { work(); } catch {}",
       winPath,
     );
     assert.equal(violations.length, 1);
     assert.match(
       violations[0],
-      /^apps\/jadekaninchen\/apps\/web\/src\/App\.tsx:1:/,
+      /^apps\/jadekaninchen\/apps\/daemon\/src\/cli\.ts:1:/,
     );
   });
 
@@ -149,31 +103,29 @@ describe("check-boundaries", () => {
       "// biome-ignore lint/suspicious/noExplicitAny: third-party callback lacks types",
       "try { work(); } catch { /* intentional noop during shutdown */ }",
     ].join("\n");
-    assert.deepEqual(checkSourceBoundaries(clean, webFile), []);
+    assert.deepEqual(checkSourceBoundaries(clean, srcFile), []);
 
     const bad = [
-      'import { ipcRenderer } from "electron";',
       "// @ts-ignore",
       "// biome-ignore lint/suspicious/noExplicitAny",
       "try { work(); } catch {}",
     ].join("\n");
-    const violations = checkSourceBoundaries(bad, webFile);
-    assert.equal(violations.length, 4);
-    assert.match(violations[0], /preload\.cts/);
-    assert.match(violations[1], /@ts-ignore/);
-    assert.match(violations[2], /biome-ignore/);
-    assert.match(violations[3], /empty catch/);
+    const violations = checkSourceBoundaries(bad, srcFile);
+    assert.equal(violations.length, 3);
+    assert.match(violations[0], /@ts-ignore/);
+    assert.match(violations[1], /biome-ignore/);
+    assert.match(violations[2], /empty catch/);
   });
 
   it("ignores trailing comment outside empty catch braces", () => {
     const bad = "try { work(); } catch {} // outside braces";
-    assert.equal(checkSourceBoundaries(bad, webFile).length, 1);
+    assert.equal(checkSourceBoundaries(bad, srcFile).length, 1);
   });
 
-  it("allows renderer test files and excludes them from runBoundaryCheck count", () => {
-    const testFile = "apps/jadekaninchen/apps/web/src/test/foo.test.ts";
+  it("allows test files and excludes them from runBoundaryCheck count", () => {
+    const testFile = "apps/jadekaninchen/apps/daemon/src/test/foo.test.ts";
     assert.deepEqual(
-      checkSourceBoundaries('import fs from "node:fs";', testFile),
+      checkSourceBoundaries("try { work(); } catch {}", testFile),
       [],
     );
     const res = runBoundaryCheck(REPO_ROOT);

@@ -90,7 +90,7 @@ location /im {
 
 ## 持续交付
 
-[`ci.yml`](../../.github/workflows/ci.yml) 在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`、`site` 与 `docs` 校验；`desktop` 只在 `main` 或手动触发构建。`push` 到 `main` 的 CI 成功后，[`cd.yml`](../../.github/workflows/cd.yml) 由 `workflow_run` 监听 `CI` 的 `completed` 触发部署：仅当结论为 `success`、事件为 `push` 且 `head_branch` 为 `main` 时执行，PR 的 CI 通过不会触发生产部署；`workflow_dispatch` 保留手动应急触发，直接部署当前 ref。
+[`ci.yml`](../../.github/workflows/ci.yml) 在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`（含 TS 测试与 Rust Rune 桌面 `cargo build/test`）、`site`、`docs` 与 `guardrails` 校验；`desktop` 只在 `main` 或手动触发构建。`push` 到 `main` 的 CI 成功后，[`cd.yml`](../../.github/workflows/cd.yml) 由 `workflow_run` 监听 `CI` 的 `completed` 触发部署：仅当结论为 `success`、事件为 `push` 且 `head_branch` 为 `main` 时执行，PR 的 CI 通过不会触发生产部署；`workflow_dispatch` 保留手动应急触发，直接部署当前 ref。
 
 部署 checkout 与镜像构建、上机 `MONDCHAT_BIZ_TAG` 统一使用 CI 的 `workflow_run.head_sha`（手动触发用 `github.sha`），不混用可能指向默认分支最新提交的 `GITHUB_SHA`。
 

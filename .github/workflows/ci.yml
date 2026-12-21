@@ -58,10 +58,8 @@ jobs:
 
   jadekaninchen:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    # Typecheck/build/test only; skip the Electron binary download in headless CI.
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    timeout-minutes: 45
+    # Typecheck/build/test both the TypeScript headless stack and the Rust Rune desktop shell.
     defaults:
       run:
         working-directory: apps/jadekaninchen
@@ -75,6 +73,12 @@ jobs:
           node-version: '22'
           cache: pnpm
           cache-dependency-path: apps/jadekaninchen/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/jadekaninchen
+      - name: Install Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang libxkbcommon-dev libwayland-dev libx11-dev pkg-config
       - run: pnpm install --frozen-lockfile
       # Reuses the single pnpm install to format-check apps/jadekaninchen, site, .github/scripts, and .github/guardrails.
       - run: pnpm run format:check
@@ -114,7 +118,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # Enforce renderer isolation, ws.proto single source of truth, anti-weed ratchets, and script self-tests.
+      # Enforce JS/TS boundary hygiene, ws.proto single source of truth, anti-weed ratchets, and script self-tests.
       - run: node .github/scripts/check-boundaries.mjs
       - run: node .github/scripts/check-proto-sync.mjs
       - run: node .github/scripts/check-ratchet.mjs

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { prepareResources } from "./prepare-resources.mjs";
@@ -8,136 +9,101 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESKTOP_DIR = path.resolve(__dirname, "..");
 const WORKSPACE_ROOT = path.resolve(DESKTOP_DIR, "../..");
 const RELEASE_DIR = path.join(WORKSPACE_ROOT, "release");
+const UNPACKED_DIR = path.join(RELEASE_DIR, "win-unpacked");
+const ZIP_PATH = path.join(RELEASE_DIR, "Jadekaninchen-win.zip");
+const RELEASE_BINARY = path.join(
+  WORKSPACE_ROOT,
+  "target",
+  "release",
+  "jadekaninchen.exe",
+);
 const DIR_ONLY = process.argv.includes("--dir");
 
 function copyRecursive(src, dst) {
-  const realSrc = fs.realpathSync(src);
-  const stat = fs.statSync(realSrc);
+  const stat = fs.statSync(src);
   if (stat.isDirectory()) {
     fs.mkdirSync(dst, { recursive: true });
-    for (const entry of fs.readdirSync(realSrc)) {
-      copyRecursive(path.join(realSrc, entry), path.join(dst, entry));
+    for (const entry of fs.readdirSync(src)) {
+      copyRecursive(path.join(src, entry), path.join(dst, entry));
     }
-  } else {
+  } else if (stat.isFile()) {
     fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.copyFileSync(realSrc, dst);
+    fs.copyFileSync(src, dst);
   }
 }
 
-function buildOfflineWinUnpacked(stagedDir, version) {
-  const electronDist = fs.realpathSync(
-    path.join(DESKTOP_DIR, "node_modules", "electron", "dist"),
-  );
-  const unpackedDir = path.join(RELEASE_DIR, "win-unpacked");
-  fs.rmSync(unpackedDir, { recursive: true, force: true });
-  copyRecursive(electronDist, unpackedDir);
-
-  const oldExe = path.join(unpackedDir, "electron.exe");
-  const newExe = path.join(unpackedDir, "Jadekaninchen.exe");
-  if (fs.existsSync(oldExe)) {
-    fs.renameSync(oldExe, newExe);
+function resolveCargo() {
+  if (process.env.CARGO) return process.env.CARGO;
+  const exeName = process.platform === "win32" ? "cargo.exe" : "cargo";
+  const finder = process.platform === "win32" ? "where" : "which";
+  const found = spawnSync(finder, ["cargo"], { encoding: "utf8" });
+  if (!found.error && found.status === 0) {
+    const candidate = (found.stdout ?? "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line && fs.existsSync(line));
+    if (candidate) return candidate;
   }
+  const fallback = path.join(os.homedir(), ".cargo", "bin", exeName);
+  if (fs.existsSync(fallback)) return fallback;
+  return "cargo";
+}
 
-  const defaultAsar = path.join(unpackedDir, "resources", "default_app.asar");
-  if (fs.existsSync(defaultAsar)) {
-    fs.rmSync(defaultAsar, { force: true });
+function buildReleaseBinary() {
+  const cargo = resolveCargo();
+  console.log("[pack-win] Building release binary with cargo...");
+  const res = spawnSync(
+    cargo,
+    [
+      "build",
+      "--release",
+      "--manifest-path",
+      path.join(WORKSPACE_ROOT, "Cargo.toml"),
+    ],
+    {
+      cwd: WORKSPACE_ROOT,
+      stdio: "inherit",
+    },
+  );
+  if (res.error) {
+    throw new Error(`Failed to run cargo (${cargo}): ${res.error.message}`);
   }
-
-  const appDir = path.join(unpackedDir, "resources", "app");
-  fs.mkdirSync(appDir, { recursive: true });
-  const desktopPkg = JSON.parse(
-    fs.readFileSync(path.join(DESKTOP_DIR, "package.json"), "utf8"),
-  );
-  fs.writeFileSync(
-    path.join(appDir, "package.json"),
-    JSON.stringify(
-      {
-        name: desktopPkg.name,
-        productName: "Jadekaninchen",
-        version,
-        type: "module",
-        main: "./dist/main.js",
-      },
-      null,
-      2,
-    ) + "\n",
-    "utf8",
-  );
-  const desktopDistSrc = path.join(DESKTOP_DIR, "dist");
-  const desktopDistDst = path.join(appDir, "dist");
-  fs.mkdirSync(desktopDistDst, { recursive: true });
-  for (const entry of fs.readdirSync(desktopDistSrc, { withFileTypes: true })) {
-    if (entry.name === "test" || entry.name.endsWith(".map")) continue;
-    copyRecursive(
-      path.join(desktopDistSrc, entry.name),
-      path.join(desktopDistDst, entry.name),
+  if (res.status !== 0) {
+    throw new Error(
+      `cargo build --release failed with exit code ${res.status ?? "null"}`,
     );
   }
+  if (!fs.existsSync(RELEASE_BINARY)) {
+    throw new Error(`Release binary missing after build: ${RELEASE_BINARY}`);
+  }
+}
 
-  for (const sub of ["daemon", "web", "proto", "assets"]) {
+function assembleUnpacked(stagedDir) {
+  fs.rmSync(UNPACKED_DIR, { recursive: true, force: true });
+  fs.mkdirSync(UNPACKED_DIR, { recursive: true });
+  fs.copyFileSync(RELEASE_BINARY, path.join(UNPACKED_DIR, "Jadekaninchen.exe"));
+
+  for (const sub of ["daemon", "proto", "assets", "node"]) {
     copyRecursive(
       path.join(stagedDir, sub),
-      path.join(unpackedDir, "resources", sub),
+      path.join(UNPACKED_DIR, "resources", sub),
     );
   }
 
-  const cmdPath = path.join(unpackedDir, "Start Jadekaninchen.cmd");
+  const cmdPath = path.join(UNPACKED_DIR, "Start Jadekaninchen.cmd");
   fs.writeFileSync(
     cmdPath,
     '@echo off\r\nstart "" "%~dp0Jadekaninchen.exe"\r\n',
     "utf8",
   );
-  return unpackedDir;
-}
-
-function runElectronBuilder(dirOnly) {
-  const builderCliJs = path.join(
-    DESKTOP_DIR,
-    "node_modules",
-    "electron-builder",
-    "cli.js",
-  );
-  const electronDist = fs.realpathSync(
-    path.join(DESKTOP_DIR, "node_modules", "electron", "dist"),
-  );
-
-  const args = [
-    builderCliJs,
-    "--win",
-    ...(dirOnly ? ["--dir"] : []),
-    "--config",
-    "electron-builder.yml",
-    `-c.electronDist=${electronDist}`,
-  ];
-
-  console.log(
-    `[pack-win] Running electron-builder (${dirOnly ? "dir" : "nsis+dir"})...`,
-  );
-  return spawnSync(process.execPath, args, {
-    cwd: DESKTOP_DIR,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      CSC_IDENTITY_AUTO_DISCOVERY: "false",
-    },
-  });
-}
-
-function writeLauncherCmd() {
-  const unpackedDir = path.join(RELEASE_DIR, "win-unpacked");
-  if (fs.existsSync(unpackedDir)) {
-    const cmdPath = path.join(unpackedDir, "Start Jadekaninchen.cmd");
-    fs.writeFileSync(
-      cmdPath,
-      '@echo off\r\nstart "" "%~dp0Jadekaninchen.exe"\r\n',
-      "utf8",
-    );
-  }
+  return UNPACKED_DIR;
 }
 
 function verifyPackagedResources() {
-  const resDir = path.join(RELEASE_DIR, "win-unpacked", "resources");
+  const resDir = path.join(UNPACKED_DIR, "resources");
   const required = [
+    path.join(UNPACKED_DIR, "Jadekaninchen.exe"),
+    path.join(UNPACKED_DIR, "Start Jadekaninchen.cmd"),
     path.join(resDir, "daemon", "dist", "cli.js"),
     path.join(
       resDir,
@@ -150,7 +116,7 @@ function verifyPackagedResources() {
     ),
     path.join(resDir, "daemon", "node_modules", "protobufjs", "package.json"),
     path.join(resDir, "daemon", "node_modules", "ws", "package.json"),
-    path.join(resDir, "web", "index.html"),
+    path.join(resDir, "node", "node.exe"),
     path.join(resDir, "proto", "ws.proto"),
     path.join(resDir, "assets", "icon.png"),
   ];
@@ -161,44 +127,45 @@ function verifyPackagedResources() {
   }
 }
 
+function createZipIfAvailable() {
+  const probe = spawnSync("tar.exe", ["--version"], { encoding: "utf8" });
+  if (probe.error || probe.status !== 0) {
+    console.warn("[pack-win] tar.exe not available; skipping zip archive.");
+    return null;
+  }
+  fs.rmSync(ZIP_PATH, { force: true });
+  const entries = fs.readdirSync(UNPACKED_DIR);
+  const res = spawnSync(
+    "tar.exe",
+    ["-a", "-c", "-f", ZIP_PATH, "-C", UNPACKED_DIR, ...entries],
+    { stdio: "inherit" },
+  );
+  if (res.error) {
+    throw new Error(`Failed to run tar.exe: ${res.error.message}`);
+  }
+  if (res.status !== 0 || !fs.existsSync(ZIP_PATH)) {
+    throw new Error(`Failed to create zip archive: ${ZIP_PATH}`);
+  }
+  return ZIP_PATH;
+}
+
 function main() {
   const prep = prepareResources();
   console.log(
     `[pack-win] Staged v${prep.version} resources (${prep.runtimeDeps.length} runtime deps).`,
   );
 
-  const res = runElectronBuilder(DIR_ONLY);
-
-  if (res.status === 0) {
-    writeLauncherCmd();
-    verifyPackagedResources();
-    console.log(
-      `[pack-win] electron-builder succeeded! Artifacts in: ${RELEASE_DIR}`,
-    );
-    return;
-  }
+  buildReleaseBinary();
+  const unpackedDir = assembleUnpacked(prep.stagedDir);
+  verifyPackagedResources();
+  console.log(`[pack-win] win-unpacked assembled at: ${unpackedDir}`);
 
   if (!DIR_ONLY) {
-    console.warn(
-      `[pack-win] NSIS packaging exited with code ${res.status ?? "null"}. Trying dir-only electron-builder before offline fallback...`,
-    );
-    const dirRes = runElectronBuilder(true);
-    if (dirRes.status === 0) {
-      writeLauncherCmd();
-      verifyPackagedResources();
-      console.log(
-        `[pack-win] win-unpacked built via electron-builder at: ${path.join(RELEASE_DIR, "win-unpacked")}`,
-      );
-      return;
+    const zipPath = createZipIfAvailable();
+    if (zipPath) {
+      console.log(`[pack-win] Zip archive created at: ${zipPath}`);
     }
   }
-
-  console.warn(
-    `[pack-win] electron-builder failed (code=${res.status ?? "null"}). Falling back to offline win-unpacked assembly...`,
-  );
-  const unpackedDir = buildOfflineWinUnpacked(prep.stagedDir, prep.version);
-  verifyPackagedResources();
-  console.log(`[pack-win] Offline win-unpacked assembled at: ${unpackedDir}`);
 }
 
 main();

@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanJsSource } from "./js-lexer.mjs";
@@ -8,7 +7,6 @@ const SKIPPED_DIRS = new Set([
   ".git",
   "node_modules",
   "dist",
-  "dist_electron",
   "build",
   "release",
   "coverage",
@@ -16,12 +14,6 @@ const SKIPPED_DIRS = new Set([
 ]);
 
 const JS_TS_EXT_RE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const NODE_BUILTINS = new Set(
-  builtinModules.map((mod) => mod.replace(/^node:/, "")),
-);
-
-const RENDERER_HINT =
-  "Expose a narrow API via apps/desktop/src/preload.cts and share types via packages/core.";
 
 const EMPTY_CATCH_RE = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g;
 
@@ -44,175 +36,11 @@ function lineNumberAt(text, index) {
   return line;
 }
 
-function isMemberAccess(tokens, idx) {
-  const prev = tokens[idx - 1];
-  return prev?.kind === "punct" && (prev.value === "." || prev.value === "?.");
-}
-
-function isPunct(tok, value) {
-  return tok?.kind === "punct" && tok.value === value;
-}
-
-function isIdent(tok, value) {
-  return tok?.kind === "ident" && tok.value === value;
-}
-
-/**
- * Extracts static module specifier tokens from real JS/TS import, re-export,
- * dynamic import(), and require() syntax positions without crossing `;` or
- * matching specifiers embedded inside string/comment/regex literals.
- */
-export function extractModuleSpecifiers(tokens) {
-  const specs = [];
-  const n = tokens.length;
-
-  for (let i = 0; i < n; i += 1) {
-    const tok = tokens[i];
-    if (tok.kind !== "ident") continue;
-
-    if (tok.value === "import" && !isMemberAccess(tokens, i)) {
-      const next = tokens[i + 1];
-      if (!next) continue;
-      if (isPunct(next, "(")) {
-        const arg = tokens[i + 2];
-        const after = tokens[i + 3];
-        if (
-          arg?.kind === "string" &&
-          (isPunct(after, ")") || isPunct(after, ","))
-        ) {
-          specs.push(arg);
-        }
-        continue;
-      }
-      if (isPunct(next, ".")) continue;
-      if (next.kind === "string") {
-        specs.push(next);
-        continue;
-      }
-
-      let braceDepth = 0;
-      for (let j = i + 1; j < n; j += 1) {
-        const t = tokens[j];
-        if (isPunct(t, ";")) break;
-        if (isPunct(t, "{")) {
-          braceDepth += 1;
-          continue;
-        }
-        if (isPunct(t, "}")) {
-          if (braceDepth === 0) break;
-          braceDepth -= 1;
-          continue;
-        }
-        if (braceDepth === 0 && isIdent(t, "from")) {
-          const target = tokens[j + 1];
-          if (target?.kind === "string") {
-            specs.push(target);
-          }
-          break;
-        }
-      }
-      continue;
-    }
-
-    if (tok.value === "export" && !isMemberAccess(tokens, i)) {
-      let j = i + 1;
-      if (isIdent(tokens[j], "type")) j += 1;
-
-      if (isPunct(tokens[j], "*")) {
-        j += 1;
-        if (isIdent(tokens[j], "as")) j += 2;
-        if (isIdent(tokens[j], "from") && tokens[j + 1]?.kind === "string") {
-          specs.push(tokens[j + 1]);
-        }
-        continue;
-      }
-
-      if (isPunct(tokens[j], "{")) {
-        j += 1;
-        while (j < n && !isPunct(tokens[j], "}") && !isPunct(tokens[j], ";")) {
-          j += 1;
-        }
-        if (isPunct(tokens[j], "}")) {
-          j += 1;
-          if (isIdent(tokens[j], "from") && tokens[j + 1]?.kind === "string") {
-            specs.push(tokens[j + 1]);
-          }
-        }
-      }
-      continue;
-    }
-
-    if (tok.value === "require" && !isMemberAccess(tokens, i)) {
-      const prev = tokens[i - 1];
-      if (isIdent(prev, "function") || isIdent(prev, "async")) continue;
-      if (
-        isPunct(tokens[i + 1], "(") &&
-        tokens[i + 2]?.kind === "string" &&
-        isPunct(tokens[i + 3], ")")
-      ) {
-        specs.push(tokens[i + 2]);
-      }
-    }
-  }
-
-  return specs;
-}
-
-export function isForbiddenRendererSpecifier(spec, rawFileRel) {
-  const fileRelPosix = toPosix(rawFileRel);
-  const bare = spec.startsWith("node:") ? spec.slice(5) : spec;
-  const rootPkg = bare.split("/")[0];
-
-  if (spec === "electron" || spec.startsWith("electron/")) {
-    return true;
-  }
-  if (
-    spec.startsWith("node:") ||
-    NODE_BUILTINS.has(bare) ||
-    NODE_BUILTINS.has(rootPkg)
-  ) {
-    return true;
-  }
-  if (
-    spec === "@jadekaninchen/desktop" ||
-    spec.startsWith("@jadekaninchen/desktop/") ||
-    spec.includes("apps/desktop")
-  ) {
-    return true;
-  }
-  if (spec.startsWith(".")) {
-    const resolved = path.posix.normalize(
-      path.posix.join(path.posix.dirname(fileRelPosix), spec),
-    );
-    if (
-      resolved === "apps/jadekaninchen/apps/desktop" ||
-      resolved.startsWith("apps/jadekaninchen/apps/desktop/")
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function checkSourceBoundaries(source, rawRelPath) {
   const relPosix = toPosix(rawRelPath);
   const violations = [];
   const isJsx = /\.[jt]sx$/.test(relPosix);
-  const { code, comments, tokens } = scanJsSource(source, { isJsx });
-  const inRenderer =
-    relPosix.startsWith("apps/jadekaninchen/apps/web/src/") &&
-    !isTestFile(relPosix);
-
-  if (inRenderer) {
-    for (const specTok of extractModuleSpecifiers(tokens)) {
-      const spec = specTok.value.trim();
-      if (isForbiddenRendererSpecifier(spec, relPosix)) {
-        violations.push(
-          `${relPosix}:${specTok.line}: renderer must not import "${spec}". ${RENDERER_HINT}`,
-        );
-      }
-    }
-  }
+  const { code, comments } = scanJsSource(source, { isJsx });
 
   for (const comment of comments) {
     if (

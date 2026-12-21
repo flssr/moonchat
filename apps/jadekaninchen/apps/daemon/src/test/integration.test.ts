@@ -94,9 +94,9 @@ describe("End-to-End Integration: Mock MondChat <-> Jadekaninchen Daemon <-> Moc
         "account_key leaked in API!",
       );
 
-      // Verify Web panel HTML serves cleanly
-      const html = await (await fetch(`${control.url}/`)).text();
-      assert.ok(html.includes("Jadekaninchen Control Panel"));
+      // Browser Web Panel was removed; non-API routes return 404
+      const rootRes = await fetch(`${control.url}/`);
+      assert.equal(rootRes.status, 404);
 
       // 3. Start account -> READY -> SYNCING -> LIVE
       await daemon.accountManager.startAccount("bunny-e2e");
