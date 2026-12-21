@@ -502,6 +502,9 @@ class AppState extends ChangeNotifier {
   /// 快照回填与历史加载各拉一遍。
   final Map<String, Future<bool>> _catchUps = <String, Future<bool>>{};
 
+  /// Catch-ups blocked by a permanent visibility hole: (latestSeq, runEnd).
+  final Map<String, (int, int)> _catchUpStuck = <String, (int, int)>{};
+
   /// 一次打开最多补的页数（每页 100 条）。极端积压分多次打开收敛，
   /// 不因一条会话把打开动作放大成几十个请求。
   static const int _catchUpPageLimit = 10;
@@ -739,6 +742,7 @@ class AppState extends ChangeNotifier {
     _contacts.cancelWelcomeRetry();
     _pendingReadReports.clear();
     _catchUps.clear();
+    _catchUpStuck.clear();
     _stopSync();
     _clearTypingState();
     _states.clear();
@@ -1145,26 +1149,19 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  /// 缓冲逐条归并；缺口用 `after_seq` 补齐，补不齐就重新同步。
+  /// Merges buffered events; stale reads drop, gaps repair via `after_seq`.
   Future<bool> _drainSyncBuffer(int me) async {
     while (_syncing && _syncBuffer.isNotEmpty) {
       final _SyncEvent event = _syncBuffer.removeAt(0);
       if (event is _SyncRead) {
-        if (!_applyReadState(event.state)) {
-          _syncBuffer.insert(0, event);
-          _retrySync();
-          return false;
-        }
+        // The snapshot postdates this buffered event and cursors only advance,
+        // so a rejected read never applies; retrying only churns reconnects.
+        _applyReadState(event.state);
         continue;
       }
       final MessageRecord message = (event as _SyncMessage).message;
-      final _Apply applied = _applyMessage(message);
-      if (applied == _Apply.needSync) {
-        _syncBuffer.insert(0, event);
-        _retrySync();
-        return false;
-      }
-      if (applied == _Apply.gap) {
+      // _Apply.needSync is unreachable here: the loop only runs while syncing.
+      if (_applyMessage(message) == _Apply.gap) {
         if (!await _repairGap(message.conversationKey, me)) {
           _syncBuffer.insert(0, event);
           _retrySync();
@@ -1421,6 +1418,7 @@ class AppState extends ChangeNotifier {
   /// 消息落 UI：只认 [MessageRecord.messageId] 去重；自己的回声按 `client_message_id` 认领气泡。
   void _upsertUi(MessageRecord message) {
     final String key = message.conversationKey;
+    _catchUpStuck.remove(key);
     final bool active = key == activeConversationKey;
     List<ChatMessage>? list = _messages[key];
     if (list != null) {
@@ -1633,16 +1631,18 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 本地已加载消息的最大 `conv_seq`；本地待发或旧缓存没有序号时按 0 处理。
-  int _localMaxSeq(String key) {
-    int max = 0;
-    for (final ChatMessage message in _messages[key] ?? const <ChatMessage>[]) {
-      final int? seq = message.convSeq;
-      if (seq != null && seq > max) {
-        max = seq;
-      }
+  /// End of the contiguous `conv_seq` run in the loaded list, which writers
+  /// keep ascending by `convSeq`; gap upserts must not count as caught up.
+  int _localRunEndSeq(String key) {
+    final List<int> seqs = <int>[
+      for (final ChatMessage message in _messages[key] ?? const <ChatMessage>[])
+        if (message.convSeq != null) message.convSeq!,
+    ];
+    int i = 1;
+    while (i < seqs.length && seqs[i] <= seqs[i - 1] + 1) {
+      i += 1;
     }
-    return max;
+    return seqs.isEmpty ? 0 : seqs[i - 1];
   }
 
   /// 同一会话只补一次；并发调用共享同一个 Future。
@@ -1670,16 +1670,15 @@ class AppState extends ChangeNotifier {
     if (state == null || token == null || _disposed) {
       return false;
     }
-    final int localMax = _localMaxSeq(key);
-    final bool empty = localMax == 0;
-    if (empty && state.latestSeq <= 0) {
+    final int runEnd = _localRunEndSeq(key);
+    final bool empty = runEnd == 0;
+    if (empty ? state.latestSeq <= 0 : runEnd >= state.latestSeq) {
       return false;
     }
-    // 从本地尾部开始补，列表才连续；本地完全没有消息时走下面的最新一页。
-    final int from = localMax;
-    if (!empty && from >= state.latestSeq) {
+    if (_catchUpStuck[key] == (state.latestSeq, runEnd)) {
       return false;
     }
+    _catchUpStuck.remove(key);
     try {
       if (empty) {
         // 本地完全没有消息：直接拿最新一页，别从最老开始翻。
@@ -1697,7 +1696,7 @@ class AppState extends ChangeNotifier {
         }
         return true;
       }
-      int cursor = from;
+      int cursor = runEnd;
       for (int pageIndex = 0; pageIndex < _catchUpPageLimit; pageIndex++) {
         final int target = _states[key]?.latestSeq ?? state.latestSeq;
         if (cursor >= target) {
@@ -1713,17 +1712,16 @@ class AppState extends ChangeNotifier {
         if (_disposed || account?.accountId != me || loginToken != token) {
           return false;
         }
-        if (page.isEmpty) {
-          break;
-        }
         for (final MessageRecord message in page) {
           _upsertUi(message);
         }
-        final int next = page.last.convSeq;
-        if (next <= cursor) {
-          break;
+        if (page.isEmpty || page.first.convSeq > cursor + 1) {
+          // conv_seq commits are serialized, so withheld seqs sit below this
+          // account's visibility floor for good; refetching never converges.
+          _catchUpStuck[key] = (target, cursor);
+          return false;
         }
-        cursor = next;
+        cursor = page.last.convSeq;
         if (page.length < 100) {
           break;
         }
@@ -1806,6 +1804,7 @@ class AppState extends ChangeNotifier {
     _mentioned.clear();
     _pendingReadReports.clear();
     _catchUps.clear();
+    _catchUpStuck.clear();
     _stopSync();
     _clearTypingState();
     _stopPolling();
@@ -2321,6 +2320,7 @@ class AppState extends ChangeNotifier {
       activeConversationKey = null;
     }
     _states.remove('room:$roomId');
+    _catchUpStuck.remove('room:$roomId');
     await refreshAll();
   }
 
