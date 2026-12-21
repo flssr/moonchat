@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
+import 'package:mondchat/dispatch/client.dart';
 import 'package:mondchat/settings/settings.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/state/contacts_cubit.dart';
@@ -42,6 +43,24 @@ class _MemorySettingsStore implements SettingsStore {
 
   @override
   void saveLastEmail(String email) => _lastEmail = email;
+}
+
+class _StubDispatch implements DispatchChannel {
+  DispatchHandlers? handlers;
+
+  @override
+  Future<void> connect({
+    required DispatchCredential credential,
+    required DispatchHandlers handlers,
+  }) async {
+    this.handlers = handlers;
+  }
+
+  @override
+  void sendTyping(String peerAccountId) {}
+
+  @override
+  Future<void> disconnect() async {}
 }
 
 class _FakeTimer implements Timer {
@@ -215,6 +234,109 @@ void main() {
       expect(cubit.isHidden('dm:2', 3), isFalse);
       expect(loud, 1);
     });
+
+    test(
+      'AppState selectConversation clears mention before single notify',
+      () async {
+        final _StubDispatch dispatch = _StubDispatch();
+        final AppState state = AppState(
+          api: _api((http.Request req) async {
+            switch (req.url.path) {
+              case '/api/auth/login':
+                return _json(<String, Object?>{
+                  'token': 'jwt-1',
+                  'expires_at': '2030-01-01T00:00:00Z',
+                  'account': <String, Object?>{
+                    'account_id': 1,
+                    'type': 'human',
+                    'display_name': 'Moon',
+                  },
+                });
+              case '/api/sessions':
+                return _json(<String, Object?>{
+                  'account_id': 1,
+                  'type': 'human',
+                  'display_name': 'Moon',
+                  'expires_at': '2030-01-01T00:00:00Z',
+                  'dispatch': <String, Object?>{
+                    'gateway_url': 'ws://mock.local/im',
+                    'credential': 'cred-1',
+                  },
+                });
+              case '/api/accounts/mine':
+              case '/api/friendships':
+              case '/api/blocklist':
+              case '/api/conversations/messages':
+                return _json(<String, Object?>{'items': <Object?>[]});
+              case '/api/conversations/unread-snapshot':
+                return _json(<String, Object?>{
+                  'conversations': <Object?>[
+                    <String, Object?>{
+                      'conversation_id': 'c-7',
+                      'read_seq': 0,
+                      'latest_seq': 0,
+                      'unread_count': 0,
+                      'conversation_type': 'room',
+                      'conversation_ref': '7',
+                    },
+                  ],
+                });
+              case '/api/rooms':
+                return _json(<String, Object?>{
+                  'items': <Object?>[
+                    <String, Object?>{
+                      'room_id': 7,
+                      'name': 'Lab',
+                      'owner_account_id': 2,
+                      'joined_at': '2026-12-09T00:00:00Z',
+                    },
+                  ],
+                });
+              case '/api/rooms/7/member-count':
+                return _json(<String, Object?>{'member_count': 2});
+              default:
+                return http.Response('{}', 404);
+            }
+          }),
+          dispatch: dispatch,
+        );
+        addTearDown(state.dispose);
+
+        await state.login(email: 'moon@example.com', password: 'Password1');
+        dispatch.handlers!.onReady(10000);
+        for (int i = 0; i < 10 && state.isSyncing; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        dispatch.handlers!.onMessage(
+          const MessageRecord(
+            messageId: 'm-1',
+            conversationId: 'c-7',
+            convSeq: 1,
+            senderId: 2,
+            text: '@Moon hi',
+            sentAt: null,
+            conversationType: 'room',
+            conversationRef: '7',
+            unreadDelta: 1,
+          ),
+        );
+        expect(state.isMentioned('room:7'), isTrue);
+
+        int notifications = 0;
+        String? observedActive;
+        bool? observedMentioned;
+        state.addListener(() {
+          notifications++;
+          observedActive = state.activeConversationKey;
+          observedMentioned = state.isMentioned('room:7');
+        });
+
+        state.selectConversation('room:7');
+        expect(notifications, 1);
+        expect(observedActive, 'room:7');
+        expect(observedMentioned, isFalse);
+      },
+    );
   });
 
   group('ProfileCubit', () {
@@ -441,6 +563,94 @@ void main() {
         expect(loudCalls, 0);
       },
     );
+
+    test('uploadAvatar aborts cleanly on account switch after put, confirm, and disk write', () async {
+      for (final String switchAt in <String>['put', 'confirm', 'disk']) {
+        store = _MemorySettingsStore()..avatars = <int, String>{1: _builtin1};
+        loudCalls = 0;
+        String token = 'jwt-1';
+        Account me = _account1;
+        int confirmCalls = 0;
+        int diskCalls = 0;
+        final Completer<http.Response> putDone = Completer<http.Response>();
+        final Completer<http.Response> confirmDone = Completer<http.Response>();
+        final Completer<void> diskDone = Completer<void>();
+
+        final ProfileCubit cubit = ProfileCubit(
+          api: _api((http.Request req) {
+            if (req.url.path == '/api/accounts/me/avatar/upload-ticket') {
+              return Future<http.Response>.value(
+                _json(<String, Object?>{
+                  'object_key': _uploadedKey,
+                  'upload_url': 'http://mock.local/oss/avatar',
+                  'already_exists': false,
+                }),
+              );
+            }
+            if (req.method == 'PUT' && req.url.path == '/oss/avatar') {
+              if (switchAt == 'put') {
+                token = 'jwt-2';
+                me = _account2;
+                putDone.complete(http.Response('', 200));
+              }
+              return switchAt == 'put'
+                  ? putDone.future
+                  : Future<http.Response>.value(http.Response('', 200));
+            }
+            if (req.method == 'PUT' &&
+                req.url.path == '/api/accounts/me/avatar') {
+              confirmCalls++;
+              if (switchAt == 'confirm') {
+                token = 'jwt-2';
+                me = _account2;
+                confirmDone.complete(
+                  _json(<String, Object?>{'avatar': _uploadedKey}),
+                );
+              }
+              return switchAt == 'confirm'
+                  ? confirmDone.future
+                  : Future<http.Response>.value(
+                      _json(<String, Object?>{'avatar': _uploadedKey}),
+                    );
+            }
+            return Future<http.Response>.value(http.Response('{}', 404));
+          }),
+          store: store,
+          currentToken: () => token,
+          currentAccount: () => me,
+          putAvatarImage: (int id, String key, Uint8List _) {
+            diskCalls++;
+            if (switchAt == 'disk') {
+              token = 'jwt-2';
+              me = _account2;
+              diskDone.complete();
+            }
+            return switchAt == 'disk' ? diskDone.future : Future<void>.value();
+          },
+          onLoudState: () => loudCalls++,
+        );
+        addTearDown(cubit.close);
+
+        await expectLater(
+          cubit.uploadAvatar(
+            bytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
+            contentType: 'image/webp',
+            alreadyPrepared: true,
+          ),
+          throwsA(
+            isA<ApiException>().having(
+              (ApiException e) => e.code,
+              'code',
+              'upload_failed',
+            ),
+          ),
+        );
+        expect(confirmCalls, switchAt == 'put' ? 0 : 1, reason: switchAt);
+        expect(diskCalls, switchAt == 'disk' ? 1 : 0, reason: switchAt);
+        expect(store.avatars[1], _builtin1, reason: switchAt);
+        expect(loudCalls, 0, reason: switchAt);
+      }
+    });
   });
 
   group('ContactsCubit', () {
@@ -575,6 +785,26 @@ void main() {
       pollTimer.fire();
       secondRetry.fire();
       expect(polls, 1);
+      expect(retries, 0);
+    });
+
+    test('scheduleWelcomeRetry ignores fire after account switch', () async {
+      final _FakeClock clock = _FakeClock();
+      String token = 'jwt-1';
+      int accountId = 1;
+      int retries = 0;
+      final ContactsCubit cubit = ContactsCubit(
+        api: _api((_) async => _json(<Object>[])),
+        currentToken: () => token,
+        currentAccountId: () => accountId,
+        timers: TimerRegistry(timerFactory: clock.create),
+      );
+      addTearDown(cubit.close);
+
+      cubit.scheduleWelcomeRetry(() => retries++);
+      token = 'jwt-2';
+      accountId = 2;
+      clock.last.fire();
       expect(retries, 0);
     });
 
@@ -730,6 +960,47 @@ void main() {
 
         await cubit.close();
         expect(cubit.isClosed, isTrue);
+      },
+    );
+
+    test(
+      'loadMembers skips state and avatar sync after account switch',
+      () async {
+        String token = 'jwt-1';
+        int accountId = 1;
+        final List<(int, String?)> syncedAvatars = <(int, String?)>[];
+        final Completer<http.Response> lateMembers = Completer<http.Response>();
+        final RoomsCubit cubit = RoomsCubit(
+          api: _api((_) => lateMembers.future),
+          currentToken: () => token,
+          currentAccountId: () => accountId,
+          onAvatars: syncedAvatars.addAll,
+        );
+        addTearDown(cubit.close);
+
+        final Future<Paged<RoomMember>> pending = cubit.loadMembers(7);
+        token = 'jwt-2';
+        accountId = 2;
+        lateMembers.complete(
+          _json(<String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{
+                'account_id': 2,
+                'display_name': 'Star',
+                'is_friend': true,
+                'avatar': _builtin2,
+                'joined_at': '2026-12-09T00:00:00Z',
+              },
+            ],
+            'page': 1,
+            'size': 50,
+            'total': 5,
+          }),
+        );
+        await pending;
+        expect(cubit.membersOf(7), isNull);
+        expect(cubit.memberCountOf(7), isNull);
+        expect(syncedAvatars, isEmpty);
       },
     );
   });

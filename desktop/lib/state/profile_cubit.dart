@@ -160,6 +160,9 @@ class ProfileCubit extends Cubit<ProfileState> {
   }
 
   bool syncAvatars(Iterable<(int, String?)> entries, {bool notify = false}) {
+    if (isClosed) {
+      return false;
+    }
     final Map<int, String> next = Map<int, String>.of(state.avatars);
     bool changed = false;
     for (final (int accountId, String? key) in entries) {
@@ -276,15 +279,15 @@ class ProfileCubit extends Cubit<ProfileState> {
       gender: gender,
       birthday: birthday,
     );
+    if (_isStale(token, current.accountId)) {
+      return null;
+    }
     // Reject incomplete payloads so a mismatched backend never looks saved.
     if (updated.displayName.isEmpty || updated.gender == null) {
       throw ApiException(
         code: 'upstream_unavailable',
         message: 'profile fields missing',
       );
-    }
-    if (_isStale(token, current.accountId)) {
-      return null;
     }
     final Map<int, String> nextAvatars = _mergeAvatar(
       current.accountId,

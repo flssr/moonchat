@@ -131,12 +131,6 @@ class AppState extends ChangeNotifier {
        _imageCache = imageCache ?? const NoopImageCache(),
        _captcha = captcha ?? BrowserCaptchaChallenge(),
        _now = now ?? DateTime.now {
-    void notifyIfAlive() {
-      if (!_disposed) {
-        notifyListeners();
-      }
-    }
-
     // Emit synchronously so facade rebuilds stay aligned with silent resets.
     _stickers = StickersCubit(
       api: this.api,
@@ -144,7 +138,7 @@ class AppState extends ChangeNotifier {
       currentToken: () => loginToken,
       currentAccountId: () => account?.accountId,
       withUploadRetry: _withUploadRetry,
-      onLoudState: notifyIfAlive,
+      onLoudState: notifyListeners,
     );
     _profile = ProfileCubit(
       api: this.api,
@@ -152,22 +146,21 @@ class AppState extends ChangeNotifier {
       currentToken: () => loginToken,
       currentAccount: () => account,
       withUploadRetry: _withUploadRetry,
-      onLoudState: notifyIfAlive,
+      onLoudState: notifyListeners,
     );
-    _navigation = NavigationCubit(onLoudState: notifyIfAlive);
+    _navigation = NavigationCubit(onLoudState: notifyListeners);
     _contacts = ContactsCubit(
       api: this.api,
       currentToken: () => loginToken,
       currentAccountId: () => account?.accountId,
-      onLoudState: notifyIfAlive,
+      onLoudState: notifyListeners,
     );
     _rooms = RoomsCubit(
       api: this.api,
       currentToken: () => loginToken,
       currentAccountId: () => account?.accountId,
-      onAvatars: (Iterable<(int, String?)> entries) =>
-          _profile.syncAvatars(entries),
-      onLoudState: notifyIfAlive,
+      onAvatars: _profile.syncAvatars,
+      onLoudState: notifyListeners,
     );
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
     this.api.onUnauthenticated = logout;
@@ -352,8 +345,8 @@ class AppState extends ChangeNotifier {
   void showView(String v) => _navigation.showView(v);
 
   void selectConversation(String? key) {
+    final bool navChanged = _navigation.selectConversation(key, notify: false);
     bool mentionCleared = false;
-    _navigation.selectConversation(key);
     if (key != null) {
       mentionCleared = _mentioned.remove(key);
       _historyFailed.remove(key);
@@ -373,7 +366,7 @@ class AppState extends ChangeNotifier {
         }
       }
     }
-    if (mentionCleared) {
+    if (navChanged || mentionCleared) {
       notifyListeners();
     }
     _scheduleCacheSave();
@@ -487,18 +480,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<List<BlocklistItem>> loadBlocklist() => _contacts.loadBlocklist();
-
   Future<void> unblockAccount(int accountId) =>
       _contacts.unblockAccount(accountId);
-
   void setFilter(String f) => _navigation.setFilter(f);
-
   void setContactsTab(String t) => _navigation.setContactsTab(t);
-
   void setSelectedContact(int? id) => _navigation.setSelectedContact(id);
-
   void openProfile(int id) => _navigation.openProfile(id);
-
   void closeProfile() => _navigation.closeProfile();
 
   void _resetNavigation() {
@@ -565,17 +552,11 @@ class AppState extends ChangeNotifier {
   }
 
   int? roomMemberCountOf(int roomId) => _rooms.memberCountOf(roomId);
-
   bool? peerOnlineOf(int accountId) => _contacts.peerOnlineOf(accountId);
-
   Profile? profileOf(int accountId) => _profile.profileOf(accountId);
-
   RoomDetail? roomOf(int roomId) => _rooms.roomOf(roomId);
-
   Future<Profile> loadProfile(int accountId) => _profile.loadProfile(accountId);
-
   Future<RoomDetail> loadRoom(int roomId) => _rooms.loadRoom(roomId);
-
   Future<void> loadRoomMemberCount(int roomId) =>
       _rooms.loadRoomMemberCount(roomId);
 
@@ -1908,6 +1889,9 @@ class AppState extends ChangeNotifier {
 
   // —— 账号 ——
 
+  bool _isSessionStale(String? token, int? meId) =>
+      _disposed || loginToken != token || account?.accountId != meId;
+
   Future<void> refreshAll() async {
     final String token = loginToken!;
     final String ownerToken = identityToken ?? token;
@@ -1919,7 +1903,7 @@ class AppState extends ChangeNotifier {
       api.friendships(token: token, status: 'pending'),
       api.rooms(token),
     ]);
-    if (_disposed || loginToken != token || account?.accountId != meId) {
+    if (_isSessionStale(token, meId)) {
       return;
     }
     accounts = results[0] as List<Account>;
@@ -1939,6 +1923,9 @@ class AppState extends ChangeNotifier {
     }
     _dropStaleActive();
     await _contacts.fetchAndApplyBlocklist(token, meId);
+    if (_isSessionStale(token, meId)) {
+      return;
+    }
     notifyListeners();
   }
 
@@ -2073,12 +2060,9 @@ class AppState extends ChangeNotifier {
   }
 
   String? avatarOf(int accountId) => _profile.avatarOf(accountId);
-
   bool _syncAvatars(Iterable<(int, String?)> entries) =>
       _profile.syncAvatars(entries);
-
   Future<void> updateAvatar(String? key) => _profile.updateAvatar(key);
-
   Future<String> uploadAvatar({
     required Uint8List bytes,
     required String contentType,
@@ -2107,14 +2091,21 @@ class AppState extends ChangeNotifier {
 
   /// 只重试网络、超时与 5xx；4xx（校验/权限/额度）重试也不会变好，直接抛给界面。
   Future<T> _withUploadRetry<T>(Future<T> Function() action) async {
+    final String? token = loginToken;
+    final int? meId = account?.accountId;
     for (int attempt = 0; ; attempt++) {
       try {
         return await action();
       } on ApiException catch (e) {
-        if (attempt >= uploadRetryDelays.length || !_retryableUpload(e)) {
+        if (_isSessionStale(token, meId) ||
+            attempt >= uploadRetryDelays.length ||
+            !_retryableUpload(e)) {
           rethrow;
         }
         await Future<void>.delayed(uploadRetryDelays[attempt]);
+        if (_isSessionStale(token, meId)) {
+          rethrow;
+        }
       }
     }
   }
@@ -2127,23 +2118,16 @@ class AppState extends ChangeNotifier {
   // Personal sticker packs are delegated to `StickersCubit`.
 
   static const int kRecentStickerLimit = StickersCubit.kRecentStickerLimit;
-
   void _restoreStickerCache(int accountId) => _stickers.restoreCache(accountId);
-
   bool primeStickerCache() => _stickers.primeCache();
-
   void noteStickerUsed(String stickerId) =>
       _stickers.noteStickerUsed(stickerId);
-
   Future<bool> loadStickerPacks({bool force = false}) =>
       _stickers.loadStickerPacks(force: force);
-
   Future<StickerPack> createStickerPack(String name) =>
       _stickers.createStickerPack(name);
-
   Future<void> renameStickerPack(int packId, String name) =>
       _stickers.renameStickerPack(packId, name);
-
   Future<void> deleteStickerPack(int packId) =>
       _stickers.deleteStickerPack(packId);
 
@@ -2231,11 +2215,16 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> respondFriend(int peerAccountId, String action) async {
+    final String? token = loginToken;
+    final int? meId = account?.accountId;
     if (!await _contacts.respondFriend(peerAccountId, action)) {
       return;
     }
     _profile.removeProfile(peerAccountId);
     await refreshAll();
+    if (_isSessionStale(token, meId)) {
+      return;
+    }
     if (action != 'accept') {
       return;
     }
@@ -2247,9 +2236,12 @@ class AppState extends ChangeNotifier {
     try {
       await sendMessage(conv, '我们已经是好友啦，一起来聊天吧OWO');
     } catch (_) {
+      if (_isSessionStale(token, meId)) {
+        return;
+      }
       // Retry once after friendship projection settles.
       _contacts.scheduleWelcomeRetry(() {
-        if (_disposed) {
+        if (_isSessionStale(token, meId)) {
           return;
         }
         final ChatMessage? msg = lastMessage(key);
@@ -2298,7 +2290,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<Room> createRoom(String name, {String? description}) async {
+    final String? token = loginToken;
+    final int? meId = account?.accountId;
     final Room room = await _rooms.createRoom(name, description: description);
+    if (_isSessionStale(token, meId)) {
+      return room;
+    }
     await refreshAll();
     return room;
   }

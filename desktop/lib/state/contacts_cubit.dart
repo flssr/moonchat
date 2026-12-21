@@ -209,13 +209,16 @@ class ContactsCubit extends Cubit<ContactsState> {
   void stopPolling() => _timers.cancel(pollTimerKey);
 
   void scheduleWelcomeRetry(void Function() onRetry) {
-    if (isClosed) {
+    final String? token = _currentToken();
+    final int? meId = _currentAccountId();
+    if (isClosed || token == null) {
       return;
     }
     _timers.schedule(welcomeRetryTimerKey, _welcomeRetryDelay, () {
-      if (!isClosed) {
-        onRetry();
+      if (_isStale(token, meId)) {
+        return;
       }
+      onRetry();
     });
   }
 

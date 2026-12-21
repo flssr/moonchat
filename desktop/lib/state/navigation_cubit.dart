@@ -188,8 +188,20 @@ class NavigationCubit extends Cubit<NavigationState> {
     );
   }
 
-  void selectConversation(String? key) {
-    _emitLoud(state.copyWith(view: 'messages', activeConversationKey: key));
+  bool selectConversation(String? key, {bool notify = true}) {
+    final NavigationState next = state.copyWith(
+      view: 'messages',
+      activeConversationKey: key,
+    );
+    if (isClosed || next == state) {
+      return false;
+    }
+    if (notify) {
+      _emitLoud(next);
+    } else {
+      _emitSilent(next);
+    }
+    return true;
   }
 
   void restorePinnedAndHidden({
