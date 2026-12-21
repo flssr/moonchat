@@ -24,6 +24,9 @@ export {
   type NavigationGuardStore,
   navigationGuardStore,
   type PendingNavigation,
+  setDetailDirty,
+  setSettingsDirty,
+  setWorkbenchDirty,
   useNavigationGuardStore,
 } from "./navigation-guard-store.ts";
 export {

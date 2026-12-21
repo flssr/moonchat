@@ -88,5 +88,5 @@ export function useGlobalShortcuts(options: GlobalShortcutOptions): void {
 
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [options.platform]);
+  }, []);
 }

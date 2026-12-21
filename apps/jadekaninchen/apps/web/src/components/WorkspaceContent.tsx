@@ -5,6 +5,9 @@ import type { LocaleCode } from "../locale/index.js";
 import { invalidateCoreQueries, queryKeys } from "../queries/index.js";
 import {
   navigationGuardStore,
+  setDetailDirty,
+  setSettingsDirty,
+  setWorkbenchDirty,
   useNavigationGuardStore,
   useWorkspaceStore,
   workspaceStore,
@@ -195,9 +198,7 @@ export function WorkspaceContent(props: WorkspaceContentProps) {
           proactiveData={proactiveData}
           anchor={detailAnchor}
           pendingLeave={pendingGuard?.scope === "detail"}
-          onDirtyChange={(dirty) =>
-            navigationGuardStore.getState().setDirty("detail", dirty)
-          }
+          onDirtyChange={setDetailDirty}
           onDiscardLeave={() => navigationGuardStore.getState().resolve(true)}
           onStay={() => navigationGuardStore.getState().resolve(false)}
           onBack={handleDetailBack}
@@ -270,9 +271,7 @@ export function WorkspaceContent(props: WorkspaceContentProps) {
           workspaceStore.getState().setRequestedMemoryConv("")
         }
         pendingLeave={pendingGuard?.scope === "workbench"}
-        onDirtyChange={(dirty) =>
-          navigationGuardStore.getState().setDirty("workbench", dirty)
-        }
+        onDirtyChange={setWorkbenchDirty}
         onDiscardLeave={() => navigationGuardStore.getState().resolve(true)}
         onStay={() => navigationGuardStore.getState().resolve(false)}
         onRefresh={onRefresh}
@@ -321,9 +320,7 @@ export function WorkspaceContent(props: WorkspaceContentProps) {
             : null
         }
         pendingLeave={pendingGuard?.scope === "settings"}
-        onDirtyChange={(dirty) =>
-          navigationGuardStore.getState().setDirty("settings", dirty)
-        }
+        onDirtyChange={setSettingsDirty}
         onDiscardLeave={() => navigationGuardStore.getState().resolve(true)}
         onStay={() => navigationGuardStore.getState().resolve(false)}
         onAppMetaChange={(next) =>

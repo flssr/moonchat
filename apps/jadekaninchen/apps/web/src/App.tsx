@@ -61,7 +61,21 @@ import {
   useWorkspaceStore,
   workspaceStore,
   type GuardScope,
+  type ToastAction,
 } from "./stores/index.js";
+
+const pushAppToast = (
+  message: string,
+  tone?: "info" | "error",
+  action?: ToastAction,
+) => {
+  toastDispatcher.push(message, tone, action);
+};
+const closeConnectionDrawer = () =>
+  workspaceStore.getState().setConnectionDrawerOpen(false);
+const closeLogsDrawer = () => logsDrawerStore.getState().closeDrawer();
+const closeCommandPalette = () =>
+  workspaceStore.getState().setCommandOpen(false);
 
 function clearInactiveGuards(next: ViewKey): void {
   const guards = navigationGuardStore.getState();
@@ -642,9 +656,7 @@ export function App({ onLock }: { onLock: () => void }) {
             onSaveMood={handleSaveMood}
             onOpenLogsForError={handleOpenLogsForError}
             onOpenConversation={handleOpenConversation}
-            onToast={(message, tone, action) =>
-              toastDispatcher.push(message, tone, action)
-            }
+            onToast={pushAppToast}
           />
         )}
       </AppShell>
@@ -655,7 +667,7 @@ export function App({ onLock }: { onLock: () => void }) {
         open={connectionDrawerOpen}
         account={currentAccount}
         globalError={globalError}
-        onClose={() => workspaceStore.getState().setConnectionDrawerOpen(false)}
+        onClose={closeConnectionDrawer}
         onChanged={() => refreshAll()}
         onOpenLogs={handleOpenLogsForError}
       />
@@ -673,7 +685,7 @@ export function App({ onLock }: { onLock: () => void }) {
           logsDrawerStore.getState().setFilter({ accountFilter: id })
         }
         onRefresh={() => void logsQuery.refetch()}
-        onClose={() => logsDrawerStore.getState().closeDrawer()}
+        onClose={closeLogsDrawer}
         onCopied={() => toastDispatcher.push(t("logCopied"))}
       />
 
@@ -681,7 +693,7 @@ export function App({ onLock }: { onLock: () => void }) {
         t={t}
         open={commandOpen}
         commands={paletteCommands}
-        onClose={() => workspaceStore.getState().setCommandOpen(false)}
+        onClose={closeCommandPalette}
       />
     </>
   );

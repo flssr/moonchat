@@ -23,6 +23,10 @@ import {
   createWorkspaceStore,
   LOCALE_STORAGE_KEY,
   MAX_VISIBLE_TOASTS,
+  navigationGuardStore,
+  setDetailDirty,
+  setSettingsDirty,
+  setWorkbenchDirty,
 } from "../stores/index.ts";
 
 function createMemoryStorage(
@@ -486,4 +490,50 @@ test("toastDispatcher cancels evicted, dismissed, and cleared auto-dismiss timer
   assert.equal(scheduled.size, 0);
   assert.deepEqual(store.getState().toasts, []);
   assert.ok(id3 > 0);
+});
+
+test("navigationGuardStore dirty setters are no-ops when unchanged and isolate pending prompts", () => {
+  navigationGuardStore.getState().reset();
+  try {
+    assert.equal(typeof setDetailDirty, "function");
+    assert.equal(typeof setWorkbenchDirty, "function");
+    assert.equal(typeof setSettingsDirty, "function");
+
+    let notifications = 0;
+    const unsubscribe = navigationGuardStore.subscribe(() => {
+      notifications += 1;
+    });
+    try {
+      const initialDirty = navigationGuardStore.getState().dirty;
+      setDetailDirty(false);
+      assert.equal(navigationGuardStore.getState().dirty, initialDirty);
+      assert.equal(notifications, 0);
+
+      setDetailDirty(true);
+      assert.equal(notifications, 1);
+      const dirtyRef = navigationGuardStore.getState().dirty;
+      setDetailDirty(true);
+      assert.equal(navigationGuardStore.getState().dirty, dirtyRef);
+      assert.equal(notifications, 1);
+
+      let ran = false;
+      assert.equal(
+        navigationGuardStore.getState().guard(() => {
+          ran = true;
+        }, "detail"),
+        false,
+      );
+      assert.equal(ran, false);
+      assert.equal(navigationGuardStore.getState().pending?.scope, "detail");
+
+      // Clearing an unrelated scope must not dismiss an active leave prompt.
+      setSettingsDirty(false);
+      setWorkbenchDirty(false);
+      assert.equal(navigationGuardStore.getState().pending?.scope, "detail");
+    } finally {
+      unsubscribe();
+    }
+  } finally {
+    navigationGuardStore.getState().reset();
+  }
 });
