@@ -24,31 +24,17 @@ import 'navigation_cubit.dart';
 import 'profile_cubit.dart';
 import 'rooms_cubit.dart';
 import 'stickers_cubit.dart';
+import 'sync_cubit.dart';
 import 'timer_registry.dart';
 
 export 'chat_models.dart';
 
 enum AuthPhase { loggedOut, busy, ready }
 
-/// SYNC 缓冲里的事件：READY 后先缓冲，快照落地后再按版本规则归并。
-sealed class _SyncEvent {
-  const _SyncEvent();
-}
-
-class _SyncMessage extends _SyncEvent {
-  const _SyncMessage(this.message);
-  final MessageRecord message;
-}
-
-class _SyncRead extends _SyncEvent {
-  const _SyncRead(this.state);
-  final ConversationState state;
-}
-
 /// Backward-compatible facade over the domain cubits: views read it and call
-/// its actions. Conversation state lives in [ConversationsCubit] and the
-/// per-conversation message lists in [MessagesCubit]; the Dispatch sync engine
-/// and session handling stay here.
+/// its actions. Conversation state lives in [ConversationsCubit], the
+/// per-conversation message lists in [MessagesCubit] and the Dispatch
+/// READY/SYNC engine in [SyncCubit]; session handling stays here.
 ///
 /// Realtime events and the unread snapshot arrive via Dispatch `/im`; sending,
 /// history and read state go through Biz REST. Merge rules:
@@ -122,8 +108,8 @@ class AppState extends ChangeNotifier {
       windowFocused: () => windowFocused,
       notifyOnMessage: () => notifyOnMessage,
       languageCode: () => languageCode,
-      isSyncing: () => _syncing,
-      isRealtimeUp: () => realtimeUp,
+      isSyncing: () => _sync.syncing,
+      isRealtimeUp: () => _sync.realtimeUp,
       catchUpToLatest: (String key) => _messages.catchUpToLatest(key),
       onCacheSave: _scheduleCacheSave,
       onLoudState: notifyListeners,
@@ -135,8 +121,24 @@ class AppState extends ChangeNotifier {
       currentAccountId: () => account?.accountId,
       activeConversationKey: () => activeConversationKey,
       windowFocused: () => windowFocused,
-      isSyncing: () => _syncing,
+      isSyncing: () => _sync.syncing,
       removeTypingThrottle: _typingLastSent.remove,
+      onCacheSave: _scheduleCacheSave,
+      onLoudState: notifyListeners,
+    );
+    _sync = SyncCubit(
+      api: this.api,
+      dispatch: this.dispatch,
+      conversations: _conversations,
+      messages: _messages,
+      currentToken: () => loginToken,
+      currentAccountId: () => account?.accountId,
+      currentCredential: () => credential,
+      sessionActive: () => account != null && phase != AuthPhase.loggedOut,
+      renewCredential: _renewDispatchSession,
+      onTypingEvent: _onDispatchTyping,
+      clearTypingState: _clearTypingState,
+      clearIncomingTyping: _clearIncomingTyping,
       onCacheSave: _scheduleCacheSave,
       onLoudState: notifyListeners,
     );
@@ -166,6 +168,7 @@ class AppState extends ChangeNotifier {
   late final RoomsCubit _rooms;
   late final ConversationsCubit _conversations;
   late final MessagesCubit _messages;
+  late final SyncCubit _sync;
 
   /// 收到消息时的通知开关（设置页）；未读与列表预览不受它影响。
   bool notifyOnMessage = true;
@@ -184,21 +187,6 @@ class AppState extends ChangeNotifier {
 
   final Map<String, DateTime> _typingLastSent = <String, DateTime>{};
   final Map<String, DateTime> _incomingTypingUntil = <String, DateTime>{};
-
-  /// READY 后先缓冲事件，快照落地后再归并；溢出就关连接、重连重新同步。
-  final List<_SyncEvent> _syncBuffer = <_SyncEvent>[];
-  final Map<String, ConversationState> _syncBaseline =
-      <String, ConversationState>{};
-  bool _syncing = false;
-  int _syncRetries = 0;
-  Timer? _syncRetryTimer;
-
-  /// 会话内序号参与比较的窗口；缓冲上限按事件条数算。
-  static const int _syncBufferLimit = 512;
-
-  /// Web/桌面统一由状态层退避重连；桌面壳不再自带重连。
-  Timer? _reconnectTimer;
-  int _reconnectAttempt = 0;
 
   /// 登录页“记住我”的选择：续期与切号要沿用，不能当成一次新的“记住”。
   bool _rememberSession = true;
@@ -225,10 +213,10 @@ class AppState extends ChangeNotifier {
   set avatars(Map<int, String> value) => _profile.replaceAvatars(value);
 
   /// Dispatch 通道是否已 READY；历史/收发都走 REST，不再以它为前置。
-  bool realtimeUp = false;
+  bool get realtimeUp => _sync.realtimeUp;
 
   /// READY 后正在等快照/归并缓冲；测试与窄屏提示可用，不作为界面开关。
-  bool get isSyncing => _syncing;
+  bool get isSyncing => _sync.syncing;
 
   AuthPhase phase = AuthPhase.loggedOut;
 
@@ -599,13 +587,11 @@ class AppState extends ChangeNotifier {
   /// 登录后先换账号会话与 Dispatch 凭据，再拉账号、好友、群（`docs/truth/frontend/README.md`）。
   Future<void> _openSession(int accountId) async {
     _conversations.cancelReadTimer();
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-    _reconnectAttempt = 0;
+    _sync.resetReconnect();
     _contacts.cancelWelcomeRetry();
     _conversations.clearPendingReadReports();
     _messages.cancelCatchUps();
-    _stopSync();
+    _sync.stop();
     _clearTypingState();
     _conversations.clearStates();
     // Drafts, DM titles and the blocklist of the previous account must not
@@ -642,7 +628,7 @@ class AppState extends ChangeNotifier {
     _restoreStickerCache(accountId);
     await refreshAll();
     // 列表只依赖好友/群数据；WS 握手放到后台，别让左侧栏陪着等。
-    unawaited(_connectDispatch());
+    unawaited(_sync.connect());
     _scheduleCredentialRenewal();
   }
 
@@ -802,9 +788,9 @@ class AppState extends ChangeNotifier {
     final Duration wait = lead.isNegative ? const Duration(minutes: 5) : lead;
     _credentialTimer = Timer(wait, () async {
       if (await _renewDispatchSession()) {
-        await _connectDispatch();
+        await _sync.connect();
       } else {
-        _scheduleReconnect();
+        _sync.scheduleReconnect();
       }
     });
   }
@@ -836,230 +822,6 @@ class AppState extends ChangeNotifier {
       return true;
     } catch (_) {
       return false;
-    }
-  }
-
-  Future<void> _connectDispatch() async {
-    final DispatchCredential? current = credential;
-    final Account? me = account;
-    if (current == null ||
-        current.credential.isEmpty ||
-        current.gatewayUrl.isEmpty ||
-        me == null) {
-      return;
-    }
-    try {
-      await dispatch.connect(
-        credential: current,
-        handlers: DispatchHandlers(
-          onReady: _onDispatchReady,
-          onMessage: _onDispatchMessage,
-          onRead: _onDispatchRead,
-          onTyping: _onDispatchTyping,
-          onClosed: _onDispatchClosed,
-          onProtocolError: (String code) => debugPrint('Dispatch 协议错误：$code'),
-        ),
-      );
-    } catch (error) {
-      _onDispatchClosed(error);
-    }
-  }
-
-  void _onDispatchReady(int heartbeatIntervalMs) {
-    if (_disposed) {
-      return;
-    }
-    realtimeUp = true;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-    _reconnectAttempt = 0;
-    _syncBuffer.clear();
-    _startSync();
-    notifyListeners();
-  }
-
-  void _onDispatchClosed(Object? error) {
-    if (_disposed) {
-      return;
-    }
-    realtimeUp = false;
-    _stopSync();
-    _clearTypingState();
-    notifyListeners();
-    _scheduleReconnect();
-  }
-
-  /// 断线/凭据失效统一退避加抖动；每次重连都换新凭据、重新 READY/SYNC。
-  void _scheduleReconnect() {
-    if (_disposed || account == null || phase == AuthPhase.loggedOut) {
-      return;
-    }
-    _reconnectTimer?.cancel();
-    final int seconds = 1 << (_reconnectAttempt < 5 ? _reconnectAttempt : 5);
-    final int capped = seconds > 30 ? 30 : seconds;
-    final int jitterMs = DateTime.now().microsecondsSinceEpoch % 500;
-    _reconnectAttempt++;
-    _reconnectTimer = Timer(
-      Duration(seconds: capped, milliseconds: jitterMs),
-      () {
-        if (_disposed || account == null || phase == AuthPhase.loggedOut) {
-          return;
-        }
-        unawaited(() async {
-          if (!await _renewDispatchSession()) {
-            _scheduleReconnect();
-            return;
-          }
-          await _connectDispatch();
-        }());
-      },
-    );
-  }
-
-  // —— Dispatch 同步 ——
-
-  void _startSync() {
-    _syncing = true;
-    _syncRetries = 0;
-    _syncBaseline
-      ..clear()
-      ..addAll(_conversations.states);
-    _syncRetryTimer?.cancel();
-    _syncRetryTimer = null;
-    _conversations.cancelSnapshot();
-    unawaited(_syncSnapshot());
-  }
-
-  void _stopSync() {
-    _syncing = false;
-    _syncBuffer.clear();
-    _syncBaseline.clear();
-    _syncRetryTimer?.cancel();
-    _syncRetryTimer = null;
-    _conversations.cancelSnapshot();
-  }
-
-  /// READY 后先 SYNCING，再拉完整快照；快照与缓冲按版本规则整体替换。
-  Future<void> _syncSnapshot() async {
-    if (!_syncing || _disposed) {
-      return;
-    }
-    final String? token = loginToken;
-    final int me = account?.accountId ?? 0;
-    if (token == null || me == 0) {
-      return;
-    }
-    final List<ConversationState> snapshot;
-    try {
-      snapshot = await api.unreadSnapshot(token);
-    } catch (_) {
-      _retrySync();
-      return;
-    }
-    if (!_syncing || _disposed || account?.accountId != me) {
-      return;
-    }
-    final Map<String, ConversationState> next = <String, ConversationState>{};
-    for (final ConversationState state in snapshot) {
-      final ConversationState? baseline = _syncBaseline[state.conversationKey];
-      if (baseline != null &&
-          (state.latestSeq < baseline.latestSeq ||
-              state.readSeq < baseline.readSeq)) {
-        // 任一次序后退：整体丢弃这份快照，保留缓冲重新同步。
-        _retrySync();
-        return;
-      }
-      next[state.conversationKey] = state;
-    }
-    _conversations.replaceAllStates(next);
-    if (!await _drainSyncBuffer(me)) {
-      return;
-    }
-    if (!_syncing) {
-      return;
-    }
-    _syncing = false;
-    _syncBuffer.clear();
-    // The snapshot provided unread but offline messages may not have reached
-    // the local list yet: catch up via after_seq first.
-    _conversations.promptActiveRead();
-    notifyListeners();
-    _scheduleCacheSave();
-    _conversations.scheduleSnapshot();
-  }
-
-  void _retrySync() {
-    if (!_syncing || _disposed) {
-      return;
-    }
-    _syncRetries++;
-    if (_syncRetries > 5) {
-      // 快照版本持续回退/补不齐：换一条连接重新 READY/SYNC，不能无限重试。
-      unawaited(_restartConnection());
-      return;
-    }
-    _syncRetryTimer?.cancel();
-    _syncRetryTimer = Timer(const Duration(seconds: 1), () {
-      if (_syncing) {
-        unawaited(_syncSnapshot());
-      }
-    });
-  }
-
-  /// Merges buffered events; stale reads drop, gaps repair via `after_seq`.
-  Future<bool> _drainSyncBuffer(int me) async {
-    while (_syncing && _syncBuffer.isNotEmpty) {
-      final _SyncEvent event = _syncBuffer.removeAt(0);
-      if (event is _SyncRead) {
-        // The snapshot postdates this buffered event and cursors only advance,
-        // so a rejected read never applies; retrying only churns reconnects.
-        _conversations.applyReadState(event.state);
-        continue;
-      }
-      final MessageRecord message = (event as _SyncMessage).message;
-      // MessageApply.needSync is unreachable here: the loop only runs while
-      // syncing.
-      if (_messages.applyMessage(message) == MessageApply.gap) {
-        if (!await _messages.repairGap(message.conversationKey, me)) {
-          _syncBuffer.insert(0, event);
-          _retrySync();
-          return false;
-        }
-        _syncBuffer.insert(0, event);
-      }
-    }
-    return true;
-  }
-
-  void _onDispatchMessage(MessageRecord message) {
-    if (_disposed) {
-      return;
-    }
-    if (message.senderId != (account?.accountId ?? 0)) {
-      _clearIncomingTyping(message.conversationKey);
-    }
-    if (_syncing) {
-      _bufferSync(_SyncMessage(message));
-      return;
-    }
-    final MessageApply applied = _messages.applyMessage(message);
-    if (applied != MessageApply.applied) {
-      _syncBuffer.add(_SyncMessage(message));
-      _startSync();
-    }
-  }
-
-  void _onDispatchRead(ConversationState state) {
-    if (_disposed) {
-      return;
-    }
-    if (_syncing) {
-      _bufferSync(_SyncRead(state));
-      return;
-    }
-    if (!_conversations.applyReadState(state)) {
-      _syncBuffer.add(_SyncRead(state));
-      _startSync();
     }
   }
 
@@ -1124,28 +886,6 @@ class AppState extends ChangeNotifier {
     _incomingTypingUntil.clear();
   }
 
-  void _bufferSync(_SyncEvent event) {
-    if (_syncBuffer.length >= _syncBufferLimit) {
-      unawaited(_restartConnection());
-      return;
-    }
-    _syncBuffer.add(event);
-  }
-
-  /// 缓冲溢出或版本反复回退：关连接，重连带新缓冲重新同步。
-  Future<void> _restartConnection() async {
-    if (_disposed) {
-      return;
-    }
-    _stopSync();
-    _clearTypingState();
-    await dispatch.disconnect();
-    realtimeUp = false;
-    _reconnectAttempt = 0;
-    notifyListeners();
-    _scheduleReconnect();
-  }
-
   bool isHistoryLoading(String key) => _messages.isHistoryLoading(key);
   bool isHistoryDone(String key) => _messages.isHistoryDone(key);
 
@@ -1158,20 +898,18 @@ class AppState extends ChangeNotifier {
     _renewTimer?.cancel();
     _credentialTimer?.cancel();
     _conversations.cancelReadTimer();
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-    _reconnectAttempt = 0;
+    _sync.resetReconnect();
     _contacts.reset();
     _rooms.reset();
     _conversations.clearMentioned();
     _conversations.clearPendingReadReports();
     _messages.cancelCatchUps();
-    _stopSync();
+    _sync.stop();
     _clearTypingState();
     _stopPolling();
     _session.clear();
-    unawaited(dispatch.disconnect());
-    realtimeUp = false;
+    unawaited(_sync.disconnect());
+    _sync.markRealtimeDown();
     identityToken = null;
     loginToken = null;
     loginExpiresAt = null;
@@ -1728,9 +1466,7 @@ class AppState extends ChangeNotifier {
     _renewTimer?.cancel();
     _credentialTimer?.cancel();
     _conversations.cancelReadTimer();
-    _reconnectTimer?.cancel();
-    _stopSync();
-    _clearTypingState();
+    unawaited(_sync.close());
     _stopPolling();
     _timers.dispose();
     _captcha.cancel();
