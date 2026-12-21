@@ -46,6 +46,13 @@ function rustLines(count) {
   return `${Array.from({ length: count }, () => "let _ = 0;").join("\n")}\n`;
 }
 
+function scanRustFixture(lines, rel = `${RUST_SRC_DIR}/logic/fixture.rs`) {
+  return withTempRepo({ [rel]: `${lines.join("\n")}\n` }, (tmp) => ({
+    current: scanMetrics(tmp, 800),
+    rel,
+  }));
+}
+
 describe("js-lexer", () => {
   it("handles nested template interpolations containing backticks, regexes, and braces", () => {
     const src =
@@ -337,6 +344,67 @@ describe("check-ratchet", () => {
         ]);
       },
     );
+  });
+
+  it("ignores comment-like text in Rust raw and byte strings", () => {
+    const { current, rel } = scanRustFixture([
+      'const RAW: &str = r#"a " // 中文 TODO: raw string"#;',
+      'const RAW_PLAIN: &str = r#"// 中文 TODO: raw string"#;',
+      'const BYTES: &[u8] = br#"b " // 中文 TODO: byte string"#;',
+      "// real 中文 comment",
+      "// TODO: real todo",
+    ]);
+    assert.equal(current.counts["cjkCommentLines.rs"], 1);
+    assert.deepEqual(current.hits["cjkCommentLines.rs"], [`${rel}:4`]);
+    assert.equal(current.counts.todosAndWorkarounds, 1);
+    assert.deepEqual(current.hits.todosAndWorkarounds, [`${rel}:5`]);
+  });
+
+  it("distinguishes Rust char literals from lifetimes without desyncing comments", () => {
+    const { current, rel } = scanRustFixture([
+      "let c = '中';",
+      "let q = '\"'; // 中文 after char",
+      "fn f<'a>() { // 中文 first",
+      "}",
+      'let s: &\'static str = "ok"; // 中文 second',
+      "for<'z> { // 中文 third",
+      "}",
+      "'a: loop { // 中文 fourth",
+      "    break;",
+      "}",
+    ]);
+    assert.equal(current.counts["cjkCommentLines.rs"], 5);
+    assert.deepEqual(current.hits["cjkCommentLines.rs"], [
+      `${rel}:2`,
+      `${rel}:3`,
+      `${rel}:5`,
+      `${rel}:6`,
+      `${rel}:8`,
+    ]);
+    assert.equal(current.counts.todosAndWorkarounds, 0);
+  });
+
+  it("keeps counting after inner closes in nested Rust block comments", () => {
+    const { current, rel } = scanRustFixture([
+      "/* outer start",
+      "   /* inner */ still inside 中文 TODO: after inner close",
+      "*/",
+      "/* /* 中文 */ still inside 中文 TODO */",
+      "// 中文 real comment",
+      "// TODO: real todo",
+    ]);
+    assert.equal(current.counts["cjkCommentLines.rs"], 3);
+    assert.deepEqual(current.hits["cjkCommentLines.rs"], [
+      `${rel}:2`,
+      `${rel}:4`,
+      `${rel}:5`,
+    ]);
+    assert.equal(current.counts.todosAndWorkarounds, 3);
+    assert.deepEqual(current.hits.todosAndWorkarounds, [
+      `${rel}:2`,
+      `${rel}:4`,
+      `${rel}:6`,
+    ]);
   });
 
   it("enforces Rust god-file caps and reports vanished allowlist entries", () => {
