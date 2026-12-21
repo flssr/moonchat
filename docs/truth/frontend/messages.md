@@ -1,6 +1,6 @@
 # 消息与会话
 
-客户端经 Dispatch `/im` 收实时事件，发送、历史与已读走 Biz REST；归并规则见 [Dispatch 同步契约](./dispatch-sync.md)，接入步骤见 [Dispatch 客户端接入](./dispatch-client.md)。Windows 客户端统一用 `desktop/lib/dispatch/` 的帧编解码与状态归并，平台差异只在 `dart:io` WebSocket 传输层。
+客户端经 Dispatch `/im` 收实时事件，发送、历史与已读走 Biz REST；归并规则见 [Dispatch 同步契约](./dispatch-sync.md)，接入步骤见 [Dispatch 客户端接入](./dispatch-client.md)。Windows 客户端统一用 `desktop/lib/dispatch/` 的帧编解码与状态归并，平台差异只在 `dart:io` WebSocket 传输层。状态层实现：会话集合、未读与已读上报在 `desktop/lib/state/conversations_cubit.dart`，消息列表、历史分页、补拉、缺口修复与发送在 `desktop/lib/state/messages_cubit.dart`，`desktop/lib/state/app_state.dart` 是兼容门面并承载 SYNC 缓冲状态机。
 
 ## 连接与 SYNC
 
