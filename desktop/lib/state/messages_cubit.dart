@@ -467,6 +467,7 @@ class MessagesCubit extends Cubit<MessagesState> {
   /// caught up first, and a successful catch-up skips old-page fetching.
   Future<void> loadHistory(Conversation conv, {bool open = false}) async {
     final String? token = _currentToken();
+    final int? me = _currentAccountId();
     if (token == null ||
         isClosed ||
         state.historyLoading.contains(conv.key) ||
@@ -503,6 +504,9 @@ class MessagesCubit extends Cubit<MessagesState> {
         conversationRef: '${conv.targetId}',
         beforeSeq: before,
       );
+      if (isClosed || _currentAccountId() != me || _currentToken() != token) {
+        return;
+      }
       final int beforeCount = existing.length;
       for (final MessageRecord message in page) {
         upsertUi(message);

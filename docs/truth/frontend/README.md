@@ -17,7 +17,7 @@ MondChat 客户端只有 Windows 一个发布目标，代码与构建都在 `des
 | 窗口壳与更新 | `desktop/lib/shell.dart`、`desktop/lib/title_bar.dart`、`desktop/lib/updater.dart` |
 | 产品官网 | `site/`（见 [site.md](./site.md)） |
 
-`AppState` 是界面与测试面对的唯一门面，仍是客户端数据与导航状态的单一写入点。数据按领域拆进 `desktop/lib/state/` 下的 Cubit（`flutter_bloc` + `equatable`）：`ProfileCubit`、`NavigationCubit`、`ContactsCubit`、`RoomsCubit`、`StickersCubit`、`ConversationsCubit`（会话集合与排序、未读、已读上报、周期快照）与 `MessagesCubit`（消息列表、历史分页、补拉与缺口修复、发送）；Dispatch 的 READY/SYNC 缓冲与重连状态机和登录会话仍在 `app_state.dart`。会话与消息侧的定时器（已读上报合并、周期快照、私聊输入提示）统一走 `TimerRegistry`；重连与凭据/登录续期定时器随同步与会话逻辑留在 `app_state.dart`。页面只渲染状态并发起动作，不各自保存一份业务真相。
+`AppState` 是界面与测试面对的唯一门面，仍是客户端数据与导航状态的单一写入点。数据按领域拆进 `desktop/lib/state/` 下的 Cubit（`flutter_bloc` + `equatable`）：`ProfileCubit`、`NavigationCubit`、`ContactsCubit`、`RoomsCubit`、`StickersCubit`、`ConversationsCubit`（会话集合与排序、未读、已读上报、周期快照）、`MessagesCubit`（消息列表、历史分页、补拉与缺口修复、发送）、`SyncCubit`（Dispatch READY/SYNC 缓冲、退避重连、快照编排与私聊输入提示）与 `AuthCubit`（登录/恢复/登出、切号、会话刷新与登录 JWT、Dispatch 凭据两个续期定时器）。`app_state.dart` 只保留构造接线、委托与跨领域编排：本机缓存导出/恢复、关系轮询（`refreshRelations`）与好友/群/agent 的组合动作。客户端全部定时器统一走 `TimerRegistry`（已读上报合并、周期快照、输入提示、重连、同步重试、凭据/登录续期、Dispatch 心跳与认证超时、图片索引落盘防抖、注销冷却与验证码倒计时）；裸 `Timer` 只剩注册表工厂自身一处。页面只渲染状态并发起动作，不各自保存一份业务真相。
 
 ## 边界
 

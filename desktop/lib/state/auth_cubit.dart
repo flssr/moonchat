@@ -14,6 +14,7 @@ import 'profile_cubit.dart';
 import 'rooms_cubit.dart';
 import 'stickers_cubit.dart';
 import 'sync_cubit.dart';
+import 'timer_registry.dart';
 
 enum AuthPhase { loggedOut, busy, ready }
 
@@ -140,8 +141,10 @@ class AuthCubit extends Cubit<AuthState> {
   /// carry it over instead of treating it as a fresh "remember".
   bool _rememberSession = true;
 
-  Timer? _renewTimer;
-  Timer? _credentialTimer;
+  static const String _loginRenewTimerKey = 'login_renew';
+  static const String _credentialTimerKey = 'credential';
+
+  final TimerRegistry _timers = TimerRegistry();
 
   // bloc skips deep-equal emits; nothing here relies on an emit landing:
   // UI refresh is the explicit _notify() call, never a side effect of emit.
@@ -337,8 +340,8 @@ class AuthCubit extends Cubit<AuthState> {
   /// Clears the credentials and returns to the login page.
   void logout() {
     _flushCache();
-    _renewTimer?.cancel();
-    _credentialTimer?.cancel();
+    _timers.cancel(_loginRenewTimerKey);
+    _timers.cancel(_credentialTimerKey);
     _conversations.cancelReadTimer();
     _sync.resetReconnect();
     _contacts.reset();
@@ -383,8 +386,8 @@ class AuthCubit extends Cubit<AuthState> {
     _emitNext(state.copyWith(switching: true));
     _notify();
     try {
-      _renewTimer?.cancel();
-      _credentialTimer?.cancel();
+      _timers.cancel(_loginRenewTimerKey);
+      _timers.cancel(_credentialTimerKey);
       _flushCache();
       _rooms.clearDetailsAndMembers();
       _messages.clearMessages();
@@ -410,7 +413,7 @@ class AuthCubit extends Cubit<AuthState> {
 
   /// The login JWT authenticates `/im`; renew it before expiry and reconnect.
   void _scheduleCredentialRenewal() {
-    _credentialTimer?.cancel();
+    _timers.cancel(_credentialTimerKey);
     final DispatchCredential? current = state.credential;
     final Account? me = state.account;
     if (current?.expiresAt == null || me == null) {
@@ -420,7 +423,7 @@ class AuthCubit extends Cubit<AuthState> {
         current!.expiresAt!.difference(DateTime.now().toUtc()) -
         const Duration(minutes: 30);
     final Duration wait = lead.isNegative ? const Duration(minutes: 5) : lead;
-    _credentialTimer = Timer(wait, () async {
+    _timers.schedule(_credentialTimerKey, wait, () async {
       if (await renewDispatchSession()) {
         await _sync.connect();
       } else {
@@ -465,7 +468,7 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   void _scheduleLoginRenewal() {
-    _renewTimer?.cancel();
+    _timers.cancel(_loginRenewTimerKey);
     final DateTime? expires = state.loginExpiresAt;
     if (expires == null) {
       return;
@@ -473,7 +476,7 @@ class AuthCubit extends Cubit<AuthState> {
     final Duration lead =
         expires.difference(DateTime.now().toUtc()) - const Duration(hours: 1);
     final Duration wait = lead.isNegative ? const Duration(minutes: 5) : lead;
-    _renewTimer = Timer(wait, () async {
+    _timers.schedule(_loginRenewTimerKey, wait, () async {
       final String? token = state.identityToken;
       if (token == null) {
         return;
@@ -547,8 +550,7 @@ class AuthCubit extends Cubit<AuthState> {
 
   @override
   Future<void> close() {
-    _renewTimer?.cancel();
-    _credentialTimer?.cancel();
+    _timers.dispose();
     return super.close();
   }
 }

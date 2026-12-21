@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### SYNC 状态机与登录会话拆出 SyncCubit 与 AuthCubit，全部定时器收口 TimerRegistry
+
+2026-12-22 06:32 UTC+8   [2026-12-21 22:32 UTC]
+
+决策：P2-13b 把 Dispatch READY/SYNC 状态机（事件缓冲与 512 条溢出重启、基线快照编排、`_drainSyncBuffer` 归并、退避重连、Dispatch 事件处理与 `_connectDispatch`）和私聊输入提示（收发节流、2 秒显示 TTL）移入 `desktop/lib/state/sync_cubit.dart`；把登录/恢复/登出、`_openSession`（按账号先清后恢复的顺序不变）、`_persistSession`、切号、`refreshAll`、令牌字段与登录 JWT / Dispatch 凭据两个续期定时器移入 `auth_cubit.dart`（`AuthPhase` 随迁并由门面再导出）。两者与 13a 同理选 Cubit 不选 Bloc：排水循环同步消费 `applyMessage` 返回值、把事件插回缓冲头并就地 `await repairGap`，且 `syncing` 必须被其它 Cubit 的归并逻辑同步读取，事件队列会引入重排。PR #187 三条修复（陈旧已读直接丢弃、连续段末尾游标、可见性空洞指纹）的落点与注释原样保留。`AppState` 收缩到 1113 行，只剩构造接线、委托与跨领域编排（本机缓存导出/恢复、关系轮询、好友/群/agent 组合动作）。全部剩余裸 `Timer` 收口 `TimerRegistry`：同步重试与重连（`sync_retry`/`reconnect`）、凭据与登录续期（`credential`/`login_renew`）、Dispatch 客户端认证超时与心跳（`auth`/`heartbeat`）、图片索引落盘防抖（`index_persist`）、注销冷却与验证码倒计时（`countdown`/`resend_cooldown`），`desktop.timer` 11 → 2，仅剩注册表工厂自身。同时补上 13a 评审移交的 `loadHistory` 陈旧守卫：`await _api.history` 返回后重查 `isClosed`/账号/token，登出或切号期间在途的历史页不再写进新会话，配套 `desktop/test/history_staleness_test.dart` 两条回归（无守卫时必红）。
+
+原因：`app_state.dart` 仍剩 1751 行，同步引擎与认证会话是最后两块领域状态；拆出后门面不再有影子状态，`_openSession`/`logout`/`switchAccount` 的清理顺序由 `AuthCubit` 单点持有，定时器全部可在 dispose 后证明不复活。全量测试 252+2 新增通过 / 2 跳过且零既有测试改动，ratchet（`desktop.timer` 11→2、`cjkCommentLines.dart` 716→673、`app_state.dart` 上限 1751→1113、`image_cache.dart` 1260→1258）同步收紧。
+
 ### 同进程重登恢复草稿与会话标题：缓存导出改用不可变快照
 
 2026-12-22 05:41 UTC+8   [2026-12-21 21:41 UTC]

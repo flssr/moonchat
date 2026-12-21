@@ -95,15 +95,16 @@ class SyncCubit extends Cubit<SyncState> {
   final Map<String, ConversationState> _syncBaseline =
       <String, ConversationState>{};
   int _syncRetries = 0;
-  Timer? _syncRetryTimer;
 
   /// Buffer cap counted in events.
   static const int _syncBufferLimit = 512;
 
   /// Backoff reconnect is owned by the state layer on web and desktop alike;
   /// the desktop shell does not reconnect on its own.
-  Timer? _reconnectTimer;
   int _reconnectAttempt = 0;
+
+  static const String _syncRetryTimerKey = 'sync_retry';
+  static const String _reconnectTimerKey = 'reconnect';
 
   // —— Peer typing (DMs only) ——
   /// One frame goes out immediately when the input opens or its content
@@ -145,8 +146,7 @@ class SyncCubit extends Cubit<SyncState> {
 
   /// Cancels a pending backoff reconnect; a fresh session starts at attempt 0.
   void resetReconnect() {
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
+    _timers.cancel(_reconnectTimerKey);
     _reconnectAttempt = 0;
   }
 
@@ -203,12 +203,12 @@ class SyncCubit extends Cubit<SyncState> {
     if (isClosed || !_sessionActive()) {
       return;
     }
-    _reconnectTimer?.cancel();
     final int seconds = 1 << (_reconnectAttempt < 5 ? _reconnectAttempt : 5);
     final int capped = seconds > 30 ? 30 : seconds;
     final int jitterMs = DateTime.now().microsecondsSinceEpoch % 500;
     _reconnectAttempt++;
-    _reconnectTimer = Timer(
+    _timers.schedule(
+      _reconnectTimerKey,
       Duration(seconds: capped, milliseconds: jitterMs),
       () {
         if (isClosed || !_sessionActive()) {
@@ -231,8 +231,7 @@ class SyncCubit extends Cubit<SyncState> {
     _syncBaseline
       ..clear()
       ..addAll(_conversations.states);
-    _syncRetryTimer?.cancel();
-    _syncRetryTimer = null;
+    _timers.cancel(_syncRetryTimerKey);
     _conversations.cancelSnapshot();
     unawaited(_syncSnapshot());
   }
@@ -241,8 +240,7 @@ class SyncCubit extends Cubit<SyncState> {
     _emitNext(state.copyWith(syncing: false));
     _syncBuffer.clear();
     _syncBaseline.clear();
-    _syncRetryTimer?.cancel();
-    _syncRetryTimer = null;
+    _timers.cancel(_syncRetryTimerKey);
     _conversations.cancelSnapshot();
   }
 
@@ -309,8 +307,7 @@ class SyncCubit extends Cubit<SyncState> {
       unawaited(_restartConnection());
       return;
     }
-    _syncRetryTimer?.cancel();
-    _syncRetryTimer = Timer(const Duration(seconds: 1), () {
+    _timers.schedule(_syncRetryTimerKey, const Duration(seconds: 1), () {
       if (state.syncing) {
         unawaited(_syncSnapshot());
       }
@@ -498,7 +495,6 @@ class SyncCubit extends Cubit<SyncState> {
 
   @override
   Future<void> close() {
-    _reconnectTimer?.cancel();
     stop();
     clearTyping();
     _timers.dispose();

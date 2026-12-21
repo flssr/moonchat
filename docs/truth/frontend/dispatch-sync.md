@@ -1,6 +1,6 @@
 # Dispatch 客户端同步契约
 
-Windows 客户端按本契约归并快照与实时事件。所有 `message_id`、`conversation_id`、`sender_id` 与 `*_seq` 在客户端边界使用十进制字符串。实现落点：READY/SYNC 缓冲、重连与快照编排状态机在 `desktop/lib/state/app_state.dart`；消息归并（`applyMessage`/`upsertUi`）与缺口修复（`repairGap`）、补拉（`catchUpToLatest`）在 `messages_cubit.dart`；会话状态归并（`applyReadState`）、已读上报与周期快照在 `conversations_cubit.dart`。
+Windows 客户端按本契约归并快照与实时事件。所有 `message_id`、`conversation_id`、`sender_id` 与 `*_seq` 在客户端边界使用十进制字符串。实现落点：READY/SYNC 缓冲、重连与快照编排状态机、私聊输入提示在 `desktop/lib/state/sync_cubit.dart`；消息归并（`applyMessage`/`upsertUi`）与缺口修复（`repairGap`）、补拉（`catchUpToLatest`）在 `messages_cubit.dart`；会话状态归并（`applyReadState`）、已读上报与周期快照在 `conversations_cubit.dart`；登录会话与凭据续期在 `auth_cubit.dart`。
 
 ## READY 与 SYNC 空窗
 

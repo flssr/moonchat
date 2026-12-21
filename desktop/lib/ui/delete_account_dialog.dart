@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../api/api_client.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
+import '../state/timer_registry.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
@@ -29,9 +28,10 @@ class _DeleteAccountDialog extends StatefulWidget {
 
 class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   static const int _cooldownSeconds = 5;
+  static const String _countdownTimerKey = 'countdown';
 
   final TextEditingController _password = TextEditingController();
-  Timer? _countdown;
+  final TimerRegistry _timers = TimerRegistry();
   int _remaining = _cooldownSeconds;
   String? _error;
   bool _busy = false;
@@ -39,22 +39,27 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   @override
   void initState() {
     super.initState();
-    // 冷却只挡误触，不替代密码确认；每次打开都重新计时。
-    _countdown = Timer.periodic(const Duration(seconds: 1), (Timer timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(() => _remaining--);
-      if (_remaining <= 0) {
-        timer.cancel();
-      }
-    });
+    // The cooldown only blocks misclicks, it never replaces the password
+    // confirmation; every open restarts the count.
+    _timers.schedulePeriodic(
+      _countdownTimerKey,
+      const Duration(seconds: 1),
+      () {
+        if (!mounted) {
+          _timers.cancel(_countdownTimerKey);
+          return;
+        }
+        setState(() => _remaining--);
+        if (_remaining <= 0) {
+          _timers.cancel(_countdownTimerKey);
+        }
+      },
+    );
   }
 
   @override
   void dispose() {
-    _countdown?.cancel();
+    _timers.dispose();
     _password.dispose();
     super.dispose();
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../api/models.dart';
+import '../state/timer_registry.dart';
 import 'proto/ws.pb.dart' as pb;
 import 'transport.dart';
 import 'wire.dart';
@@ -47,8 +48,10 @@ class DispatchClient implements DispatchChannel {
   final DispatchTransport _transport;
   DispatchHandlers? _handlers;
 
-  Timer? _authTimer;
-  Timer? _heartbeat;
+  static const String _authTimerKey = 'auth';
+  static const String _heartbeatTimerKey = 'heartbeat';
+
+  final TimerRegistry _timers = TimerRegistry();
   Duration _heartbeatInterval = const Duration(seconds: 10);
   DateTime _lastInbound = DateTime.now();
   bool _ready = false;
@@ -64,7 +67,7 @@ class DispatchClient implements DispatchChannel {
     _ready = false;
     _terminated = false;
     _lastInbound = DateTime.now();
-    _authTimer = Timer(const Duration(seconds: 10), () {
+    _timers.schedule(_authTimerKey, const Duration(seconds: 10), () {
       _fail(TimeoutException('Dispatch 在 10 秒内没有 READY'));
     });
     try {
@@ -124,13 +127,12 @@ class DispatchClient implements DispatchChannel {
         return;
       }
       _ready = true;
-      _authTimer?.cancel();
-      _authTimer = null;
+      _timers.cancel(_authTimerKey);
       final int interval = frame.ready.heartbeatIntervalMs;
       _heartbeatInterval = Duration(
         milliseconds: interval > 0 ? interval : 10000,
       );
-      _heartbeat = Timer.periodic(_heartbeatInterval, (_) => _beat());
+      _timers.schedulePeriodic(_heartbeatTimerKey, _heartbeatInterval, _beat);
       _handlers?.onReady(interval > 0 ? interval : 10000);
       return;
     }
@@ -184,10 +186,8 @@ class DispatchClient implements DispatchChannel {
   void _terminate() {
     _terminated = true;
     _ready = false;
-    _authTimer?.cancel();
-    _authTimer = null;
-    _heartbeat?.cancel();
-    _heartbeat = null;
+    _timers.cancel(_authTimerKey);
+    _timers.cancel(_heartbeatTimerKey);
   }
 
   static MessageRecord _record(pb.MessageCreated m) => MessageRecord(
