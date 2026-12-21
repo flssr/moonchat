@@ -395,11 +395,23 @@ describe("check-ratchet", () => {
       'const BYTES: &[u8] = br#"b " // 中文 TODO: byte string"#;',
       "// real 中文 comment",
       "// TODO: real todo",
+      'const PLAIN: &str = r"// 中文 TODO: plain raw";',
+      'const PLAIN_SLASH: &str = r"dir\\"; // 中文 TODO: plain raw tail',
+      'const PLAIN_BYTES: &[u8] = br"// 中文 TODO: plain bytes";',
+      'const PLAIN_BYTES_SLASH: &[u8] = br"dir\\"; // 中文 TODO: plain bytes tail',
     ]);
-    assert.equal(current.counts["cjkCommentLines.rs"], 1);
-    assert.deepEqual(current.hits["cjkCommentLines.rs"], [`${rel}:4`]);
-    assert.equal(current.counts.todosAndWorkarounds, 1);
-    assert.deepEqual(current.hits.todosAndWorkarounds, [`${rel}:5`]);
+    assert.equal(current.counts["cjkCommentLines.rs"], 3);
+    assert.deepEqual(current.hits["cjkCommentLines.rs"], [
+      `${rel}:4`,
+      `${rel}:7`,
+      `${rel}:9`,
+    ]);
+    assert.equal(current.counts.todosAndWorkarounds, 3);
+    assert.deepEqual(current.hits.todosAndWorkarounds, [
+      `${rel}:5`,
+      `${rel}:7`,
+      `${rel}:9`,
+    ]);
   });
 
   it("distinguishes Rust char literals from lifetimes without desyncing comments", () => {
@@ -752,7 +764,7 @@ describe("check-rust-layers", () => {
       },
     ]);
     assert.deepEqual(res.violations, [
-      `${SRC}/views/prod.rs:1: forbidden dependency views -> demo (crate::demo). Allowed targets for views: actions, state, ui, theme, logic, forms, model, format, i18n, prefs. Move shared code down a layer or route it through an allowed module.`,
+      `${SRC}/views/prod.rs:1: forbidden dependency views -> demo (crate::demo). Allowed targets for views: actions, state, ui, theme, logic, forms, model, format, i18n. Move shared code down a layer or route it through an allowed module.`,
     ]);
   });
 
@@ -788,7 +800,6 @@ describe("check-rust-layers", () => {
         "model",
         "format",
         "i18n",
-        "prefs",
       ],
     });
     assert.deepEqual(ROOT_UNITS, ["app", "demo", "lib", "main"]);
@@ -811,6 +822,28 @@ describe("check-rust-layers", () => {
       false,
     );
     assert.equal(res.matrix["logic->state"], undefined);
+    assert.equal(res.matrix["views->prefs"], undefined);
     assert.equal(res.matrix["views->demo"], 9);
+  });
+
+  it("fails on a cycle even when every edge is individually allowed", () => {
+    // demo is a composition root (may depend on anything) and dedicated test
+    // files may reach demo fixtures, so both edges pass the direction rules;
+    // cycle detection must still fire independently of the allowed table.
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "demo.rs":
+            "use crate::views::render;\npub fn apply_scene() {\n    render();\n}",
+          "views/mod.rs": "pub fn render() {}",
+          "views/v1_tests.rs": "use crate::demo::apply_scene;",
+        },
+      },
+    ]);
+    assert.deepEqual(res.violations, [
+      "rust-layers: dependency cycle demo -> views -> demo. Break it by moving the shared code into the lowest layer that needs it.",
+    ]);
   });
 });

@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen Rust 分层表经架构论证收紧并补普通 raw string 夹具（Rune R2a 复审 / R1c Nit）
+
+2026-12-22 06:15 CST   [2026-12-21 22:15 UTC]
+
+决策：对 R2a 允许方向表逐边做架构论证而非仅照抄实测图后，把唯一的可疑边类 `views→prefs`（`views/overview.rs` 原 32–38 行两个直接包装 `crate::prefs::{get,set}` 的私有函数，调用点 181/236 行读写清单卡片 dismiss 标记）重分类为违规并机械修复：包装函数删除，调用点改为 `actions::ui_state_get`/`actions::ui_state_set`（新增于 `actions/nav.rs` 末尾，经既有 `pub use nav::*` 导出），行为不变——同一 prefs 读写、同一调用时机，prefs 在测试与 headless 下本就经 `enabled()` 禁用；`cargo fmt --all --check`、`cargo clippy --all-targets -- -D warnings` 与 `cargo test`（165 通过 / 0 失败，经 `CARGO_TARGET_DIR` 指向 E 盘规避 C 盘 1.9GB 空间不足，构建产物用后清理）全绿。`views/overview.rs` 1162→1154 行，棘轮白名单上限同步降至 1154；允许方向表收紧（`views` 移除 `prefs`，层间边 46→45），`check-rust-layers.mjs` 注释、冻结断言与真实仓库断言（`views->prefs` 必须不存在）同步更新，0 豁免保持不变。其余边类全部论证保留：叶子层零出边，`format→i18n`、`shell→model`、`ui→theme`、`logic`/`forms` 只达叶子与纯工具，`prefs→shell` 复用 home 目录解析，`state` 作为单一 State 聚合下层数据与服务句柄（`daemon: Option<shell::DaemonHandle>`、构造期 `prefs` 水合、`format::normalize_locale` 派生语言），`actions` 为唯一变更层，组合根在顶端。新增环检测独立性测试：构造 `demo→views`（组合根，允许）与 `views/v1_tests.rs→demo`（测试夹具，允许）两条各自合法的边成环，断言门禁仍报 `dependency cycle demo -> views -> demo`，证明环检测在全部边集上独立于允许表运行。同时关闭 R1c 复审 Nit：raw string 判别性夹具补 4 行无 `#` 的 `r"…"`/`br"…"`（其中 2 行以尾部反斜杠收口，一旦被误当普通字符串解释，转义处理必然吞掉后续真实注释造成串位），CJK/TODO 精确断言由命中行 4/5 扩为 4/7/9；TEMP 副本变异验证（令词法器识别 raw string 要求至少一个 `#`）使该测试红（期望命中 [4,7,9]，实际 [4,8]），真实仓库文件 hash 核对未变。`guardrails.test.mjs` 33 → 34。
+
+原因：从实测图直接推导规则会把存量耦合合法化，门禁将永远无法抱怨宪章真正要消除的分层坏味；逐边论证后仅有表现层直接磁盘 IO 这一类无法在“变更经 actions、视图只读 State”的既定设计（`ui/mod.rs` 自述）下辩护，且修复是纯函数搬移，故按“能机械修复就修复、豁免保持为零”的规则处理而不是入表。环检测若只在方向表之外兜底，允许方向上的新环（如 demo 场景与 views 互引）会静默通过，独立性测试把这一属性锁死。普通 raw string 夹具堵住 R1c 留下的窄假阴性窗口：没有它，要求 `#` 的词法器变异可以全绿存活。
+
 ## Jadekaninchen 新增 Rust 分层边界门禁并按 Cargo 工作区发现源码根（Rune R2a）
 
 2026-12-22 05:45 CST   [2026-12-21 21:45 UTC]

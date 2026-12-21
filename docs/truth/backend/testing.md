@@ -84,10 +84,10 @@ flutter test test/real_backend_e2e_test.dart
   | `forms` | `model`、`logic`、`i18n` |
   | `state` | `forms`、`model`、`prefs`、`shell`、`format`、`i18n` |
   | `actions` | `state`、`forms`、`logic`、`model`、`prefs`、`shell`、`format`、`i18n` |
-  | `views` | `actions`、`state`、`ui`、`theme`、`logic`、`forms`、`model`、`format`、`i18n`、`prefs` |
+  | `views` | `actions`、`state`、`ui`、`theme`、`logic`、`forms`、`model`、`format`、`i18n` |
   | `lib` / `main` / `app` / `demo` | 组合根，可依赖任意已分类层 |
 
-  专用测试文件（`*_tests.rs`、`tests.rs`、`tests/` 目录，`#[cfg(test)]` 挂载）在所属层的允许集之外额外允许 `demo`（场景夹具）与 `shell`（home 目录与 test-support 助手）。未分类的顶层模块、越权方向边与任何依赖环都以退出码 `1` 报出 `file:line`、from → to 方向、所违反的允许集与一行修复提示，环报告完整路径；`--print` 输出层间矩阵 JSON 供人工核对。
+  专用测试文件（`*_tests.rs`、`tests.rs`、`tests/` 目录，`#[cfg(test)]` 挂载）在所属层的允许集之外额外允许 `demo`（场景夹具）与 `shell`（home 目录与 test-support 助手）。实测图中唯一的 `views→prefs` 边（`views/overview.rs` 对清单卡片 dismiss 标记的两处直接磁盘读写）经架构论证判定为表现层越权 IO：已按机械、行为保持的方式移入 `actions/nav.rs` 的 `ui_state_get`/`ui_state_set`，表随之收紧为 45 条层间边，0 豁免。环检测在全部边集上独立于允许方向表运行：即使环上每条边都被方向表允许（如组合根 `demo` 与 `views` 经测试夹具互引），仍报出完整环路径。未分类的顶层模块、越权方向边与任何依赖环都以退出码 `1` 报出 `file:line`、from → to 方向、所违反的允许集与一行修复提示；`--print` 输出层间矩阵 JSON 供人工核对。
 - **CI `guardrails` job**：在 `ubuntu-latest`（Node 22）运行 `check-boundaries.mjs`、`check-proto-sync.mjs`、`check-ratchet.mjs`、`check-rust-layers.mjs` 及自测 `node --test .github/scripts/guardrails.test.mjs`，与现有 `test`/`frontend`/`jadekaninchen`/`site`/`docs` job 并列，不改动 `cd.yml` / `site.yml` 的 `workflow_run` 触发链条。
 
 ## OpenAPI 与前端

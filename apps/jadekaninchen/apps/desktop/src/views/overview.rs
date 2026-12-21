@@ -29,14 +29,6 @@ fn slug(raw: &str) -> String {
     out
 }
 
-fn ui_state_get(key: &str) -> Option<String> {
-    crate::prefs::get(key)
-}
-
-fn ui_state_set(key: &str, value: &str) {
-    crate::prefs::set(key, value);
-}
-
 fn item_slug(id: ActivationItemId) -> &'static str {
     match id {
         ActivationItemId::Key => "key",
@@ -178,7 +170,7 @@ fn conn_button(
 fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> Option<El> {
     let storage_key = checklist_storage_key(&account.id);
     if s.checklist_dismissed.contains(&account.id)
-        || ui_state_get(&storage_key).as_deref() == Some("1")
+        || actions::ui_state_get(&storage_key).as_deref() == Some("1")
     {
         return None;
     }
@@ -233,7 +225,7 @@ fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> Option<El> {
             true,
             move |s: &mut State, _tx: &mut Tx| {
                 s.checklist_dismissed.insert(dismiss_account.clone());
-                ui_state_set(&dismiss_key, "1");
+                actions::ui_state_set(&dismiss_key, "1");
             },
         ));
     }

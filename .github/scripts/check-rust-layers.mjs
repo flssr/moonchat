@@ -8,10 +8,12 @@ import { scanCStyleTokens } from "./check-ratchet.mjs";
 export const WORKSPACE_MANIFEST = "apps/jadekaninchen/Cargo.toml";
 
 // Allowed dependency directions, measured from the production graph on
-// 2026-12-22 (see docs/history). Every edge descends the layer order
-// model/i18n/theme -> format/shell/ui -> logic/prefs -> forms -> state ->
-// actions -> views, so the table is acyclic by construction. Keep it exact:
-// widening it is a layering decision, not a gate fix.
+// 2026-12-22 (see docs/history) minus views -> prefs, which was reclassified
+// as a violation and fixed by moving persistence into actions. Every edge
+// descends the layer order model/i18n/theme -> format/shell/ui ->
+// logic/prefs -> forms -> state -> actions -> views, so the table is acyclic
+// by construction. Keep it exact: widening it is a layering decision, not a
+// gate fix.
 export const ALLOWED_EDGES = {
   model: [],
   i18n: [],
@@ -43,7 +45,6 @@ export const ALLOWED_EDGES = {
     "model",
     "format",
     "i18n",
-    "prefs",
   ],
 };
 
