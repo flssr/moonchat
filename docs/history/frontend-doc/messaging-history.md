@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 同进程重登恢复草稿与会话标题：缓存导出改用不可变快照
+
+2026-12-22 05:41 UTC+8   [2026-12-21 21:41 UTC]
+
+决策：P2-13a 评审补记：`_exportCache` 交给缓存层的 `drafts`/`dm_titles` 从活引用改为不可变快照（`mentioned`/`pinned`/`messages` 本来就是拷贝）。旧实现里 `DesktopMessageCacheStore` 在内存 `_all` 中持有同一份活 map，`_openSession` 先清空本机状态再恢复，清空会连带掏空进程内缓存副本：同进程 logout → 重登同一账号时草稿与 DM 标题丢失，而磁盘文件因保存时已同步 `jsonEncode` 不受影响，重启后能恢复——进程内外不一致。新实现下同进程重登与重启一致。账号隔离复核不变：缓存按账号 id 存取，`logout` 先 `flushCache` 落到当前账号名下，`_openSession` 在 `_restoreCache` 之前清空草稿/标题/会话状态/@ 提醒/已读队列/补拉指纹，`switchAccount` 走同一条 `_openSession` 路径，任何账号私有状态都不会进入下一个账号的会话。
+
+原因：评审（P2-13a Nit 2）指出这一行为改进未被宣告；补记入史，并把「按账号隔离的缓存与一致的进程内外恢复」写进 `docs/truth/frontend/messages.md`，13b 重写会话层时以快照语义为准。
+
 ### 会话与消息状态拆出两个领域 Cubit，AppState 收缩为门面
 
 2026-12-22 05:16 UTC+8   [2026-12-21 21:16 UTC]

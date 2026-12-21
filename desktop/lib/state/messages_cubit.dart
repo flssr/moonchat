@@ -90,9 +90,10 @@ class MessagesCubit extends Cubit<MessagesState> {
   /// several opens instead of amplifying one open into dozens of requests.
   static const int _catchUpPageLimit = 10;
 
-  // Emits never gate on equality and notifications stay explicit calls:
-  // in-place ChatMessage mutations are invisible to equality, and
-  // AppState.notifyListeners is unconditional.
+  // bloc skips deep-equal emits; nothing here relies on an emit landing:
+  // inner lists mutate in place behind retained instances, structural map
+  // changes are never deep-equal, and UI refresh is the explicit _notify()
+  // call, never a side effect of emit.
   void _emitNext(MessagesState next) {
     if (isClosed) {
       return;

@@ -121,9 +121,10 @@ class ConversationsCubit extends Cubit<ConversationsState> {
   final Duration _snapshotInterval;
   final Duration _readReportDelay;
 
-  // Emits never gate on equality and notifications stay explicit calls:
-  // AppState.notifyListeners is unconditional, and equality gating would
-  // swallow re-notifications the UI and tests observe.
+  // bloc skips deep-equal emits; no flow relies on a skipped emit landing:
+  // UI refresh is always the explicit _notify() call at the same site the
+  // facade called notifyListeners pre-extraction, and a skipped emit only
+  // retains a deep-equal state that reads identically.
   void _emitNext(ConversationsState next) {
     if (isClosed) {
       return;
