@@ -1,4 +1,4 @@
-﻿//! View composition: chooses the active view, mounts overlays and modals.
+//! View composition: chooses the active view, mounts overlays and modals.
 
 pub mod account_detail;
 pub mod command_palette;
@@ -70,7 +70,12 @@ fn recovery_modal(s: &State, p: &theme::Palette) -> El {
         .key("recovery-body")
         .w_full()
         .gap(8.0)
-        .child(text(recovery.detail.clone()).font(theme::small()).color(p.text).wrap())
+        .child(
+            text(recovery.detail.clone())
+                .font(theme::small())
+                .color(p.text)
+                .wrap(),
+        )
         .child(
             text(recovery.log_path.clone())
                 .font(theme::mono_small())
@@ -127,7 +132,12 @@ fn recovery_modal(s: &State, p: &theme::Palette) -> El {
             .key("recovery-content")
             .w_full()
             .gap(12.0)
-            .child(text(recovery.message.clone()).font(theme::body()).color(p.text_secondary).wrap())
+            .child(
+                text(recovery.message.clone())
+                    .font(theme::body())
+                    .color(p.text_secondary)
+                    .wrap(),
+            )
             .child(detail),
         Some(footer),
     )
@@ -138,7 +148,12 @@ fn close_confirm_modal(s: &State, p: &theme::Palette) -> El {
         .key("close-confirm-body")
         .w_full()
         .gap(10.0)
-        .child(text(s.t("closeConfirmMessage")).font(theme::body()).color(p.text).wrap())
+        .child(
+            text(s.t("closeConfirmMessage"))
+                .font(theme::body())
+                .color(p.text)
+                .wrap(),
+        )
         .child(
             text(s.t("closeConfirmDetail"))
                 .font(theme::small())

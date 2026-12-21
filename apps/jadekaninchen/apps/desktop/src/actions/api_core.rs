@@ -142,7 +142,11 @@ fn apply_core_result(s: &mut State, result: Result<CoreData, ControlError>, tx: 
                 }
             }
             sync_onboarding_defaults(s);
-            if s.config.as_ref().map(|c| c.language.is_empty()).unwrap_or(true) {
+            if s.config
+                .as_ref()
+                .map(|c| c.language.is_empty())
+                .unwrap_or(true)
+            {
                 if let Some(config) = s.config.as_mut() {
                     config.language = s.locale.code().to_string();
                 }
@@ -187,11 +191,7 @@ pub fn sync_onboarding_defaults(s: &mut State) {
     }
 }
 
-fn apply_logs_result(
-    s: &mut State,
-    result: Result<LogsResponse, ControlError>,
-    filter: &str,
-) {
+fn apply_logs_result(s: &mut State, result: Result<LogsResponse, ControlError>, filter: &str) {
     if !s.logs_form.open || s.logs_form.account_filter != filter {
         return;
     }
@@ -256,7 +256,12 @@ pub(super) fn active_persona_signature(resp: &PersonasResponse) -> Option<String
         .iter()
         .find(|p| p.id == resp.current)
         .or_else(|| resp.personas.first())?;
-    Some(format!("{}|{}|{}", resp.current, resp.personas.len(), active.content))
+    Some(format!(
+        "{}|{}|{}",
+        resp.current,
+        resp.personas.len(),
+        active.content
+    ))
 }
 
 fn sync_persona_form(s: &mut State) {
@@ -301,10 +306,14 @@ pub fn sync_workbench(s: &mut State) {
             ..WorkbenchForm::default()
         };
     }
-    let merged = crate::logic::memory::merge_conversations(&s.conversations, &s.memory_conversations);
-    let first_key = merged.first().map(|row| row.key.clone()).unwrap_or_default();
-    if let Some(requested) = (!s.requested_memory_conv.trim().is_empty())
-        .then(|| s.requested_memory_conv.clone())
+    let merged =
+        crate::logic::memory::merge_conversations(&s.conversations, &s.memory_conversations);
+    let first_key = merged
+        .first()
+        .map(|row| row.key.clone())
+        .unwrap_or_default();
+    if let Some(requested) =
+        (!s.requested_memory_conv.trim().is_empty()).then(|| s.requested_memory_conv.clone())
     {
         s.requested_memory_conv.clear();
         if s.workbench.selected_key != requested {
@@ -358,10 +367,8 @@ pub fn start_poller(
                 });
                 if target.logs_open {
                     let filter = target.logs_account_filter.clone();
-                    let result = client.get_logs(
-                        200,
-                        (!filter.is_empty()).then_some(filter.as_str()),
-                    );
+                    let result =
+                        client.get_logs(200, (!filter.is_empty()).then_some(filter.as_str()));
                     let log_handle = handle.clone();
                     let filter_for_update = filter.clone();
                     log_handle.update(move |s, _tx| {
@@ -465,6 +472,7 @@ pub fn set_logs_filter(s: &mut State, level: LogLevel, account_filter: String, k
     s.logs_form.account_filter = account_filter;
     s.logs_form.keyword.replace_text(keyword);
     s.logs_form.limit = 80;
-    s.poll_shared.set_logs(s.logs_form.open, &s.logs_form.account_filter);
+    s.poll_shared
+        .set_logs(s.logs_form.open, &s.logs_form.account_filter);
     refresh_logs_now(s);
 }

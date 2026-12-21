@@ -17,16 +17,33 @@ fn field_block(
     error: Option<&str>,
     child: El,
 ) -> El {
-    let mut root = col().key(key).w_full().gap(6.0).child(
-            text(label.to_string()).key("label").font(theme::label()).color(p.text),
-        ).child(child);
+    let mut root = col()
+        .key(key)
+        .w_full()
+        .gap(6.0)
+        .child(
+            text(label.to_string())
+                .key("label")
+                .font(theme::label())
+                .color(p.text),
+        )
+        .child(child);
     if let Some(error) = error {
         root = root.child(
-            text(error.to_string()).key("field-error").role("alert").font(theme::small()).color(p.danger).wrap(),
+            text(error.to_string())
+                .key("field-error")
+                .role("alert")
+                .font(theme::small())
+                .color(p.danger)
+                .wrap(),
         );
     } else if let Some(hint) = hint {
         root = root.child(
-            text(hint.to_string()).key("field-hint").font(theme::small()).color(p.text_secondary).wrap(),
+            text(hint.to_string())
+                .key("field-hint")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap(),
         );
     }
     root
@@ -41,27 +58,82 @@ fn step_meta(s: &State, step: u8) -> (String, String) {
 }
 
 fn step_rail(p: &Palette, s: &State, step_count: u8, step: u8) -> El {
-    let mut rail = col().key("onboarding-rail").w(216.0).shrink().padding(SPACE_4).gap(SPACE_4).fill(p.surface).border_sides([0.0, 0.0, 0.0, 1.0], p.border);
+    let mut rail = col()
+        .key("onboarding-rail")
+        .w(216.0)
+        .shrink()
+        .padding(SPACE_4)
+        .gap(SPACE_4)
+        .fill(p.surface)
+        .border_sides([0.0, 0.0, 0.0, 1.0], p.border);
     for number in 1..=step_count {
         let (title, desc) = step_meta(s, number);
         let done = number < step;
         let current = number == step;
         let circle = if done {
-            el().key("index").size(24.0, 24.0).center().radius(12.0).fill(p.accent_soft).border(1.0, p.accent.alpha(0.4)).child(ui::icon_colored("check", 12.0, p.accent).key("check"))
+            el().key("index")
+                .size(24.0, 24.0)
+                .center()
+                .radius(12.0)
+                .fill(p.accent_soft)
+                .border(1.0, p.accent.alpha(0.4))
+                .child(ui::icon_colored("check", 12.0, p.accent).key("check"))
         } else {
-            el().key("index").size(24.0, 24.0).center().radius(12.0).fill(if current { p.accent } else { p.surface }).border(1.0, if current { p.accent } else { p.border_strong }).child(
-                    text(number.to_string()).key("number").font(theme::caption()).color(if current { p.text_inverse } else { p.text_tertiary }).a11y_hidden(),
+            el().key("index")
+                .size(24.0, 24.0)
+                .center()
+                .radius(12.0)
+                .fill(if current { p.accent } else { p.surface })
+                .border(1.0, if current { p.accent } else { p.border_strong })
+                .child(
+                    text(number.to_string())
+                        .key("number")
+                        .font(theme::caption())
+                        .color(if current {
+                            p.text_inverse
+                        } else {
+                            p.text_tertiary
+                        })
+                        .a11y_hidden(),
                 )
         };
-        let item = row().key(format!("onboarding-step-{number}")).role("listitem").label(format!("{title}: {desc}")).w_full().gap(10.0).items_start().child(circle).child(
-                col().key("text").grow(1.0).shrink().gap(2.0).child(
-                        text(title).key("title").font(if current {
+        let item = row()
+            .key(format!("onboarding-step-{number}"))
+            .role("listitem")
+            .label(format!("{title}: {desc}"))
+            .w_full()
+            .gap(10.0)
+            .items_start()
+            .child(circle)
+            .child(
+                col()
+                    .key("text")
+                    .grow(1.0)
+                    .shrink()
+                    .gap(2.0)
+                    .child(
+                        text(title)
+                            .key("title")
+                            .font(if current {
                                 theme::subheading()
                             } else {
                                 theme::label()
-                            }).color(if current || done { p.text } else { p.text_secondary }).wrap().a11y_hidden(),
-                    ).child(
-                        text(desc).key("desc").font(theme::small()).color(p.text_tertiary).wrap().a11y_hidden(),
+                            })
+                            .color(if current || done {
+                                p.text
+                            } else {
+                                p.text_secondary
+                            })
+                            .wrap()
+                            .a11y_hidden(),
+                    )
+                    .child(
+                        text(desc)
+                            .key("desc")
+                            .font(theme::small())
+                            .color(p.text_tertiary)
+                            .wrap()
+                            .a11y_hidden(),
                     ),
             );
         rail = rail.child(item);
@@ -77,28 +149,104 @@ fn mode_card(
     selected: bool,
     on_press: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    let indicator = el().key("radio").size(16.0, 16.0).center().radius(8.0).fill(p.control).border(1.0, if selected { p.accent } else { p.border_strong }).a11y_hidden();
+    let indicator = el()
+        .key("radio")
+        .size(16.0, 16.0)
+        .center()
+        .radius(8.0)
+        .fill(p.control)
+        .border(1.0, if selected { p.accent } else { p.border_strong })
+        .a11y_hidden();
     let indicator = if selected {
         indicator.child(
-            el().key("dot").size(8.0, 8.0).radius(4.0).fill(p.accent).a11y_hidden(),
+            el().key("dot")
+                .size(8.0, 8.0)
+                .radius(4.0)
+                .fill(p.accent)
+                .a11y_hidden(),
         )
     } else {
         indicator
     };
-    col().key(key).role("radio").label(title.clone()).checked(selected).focusable(true).focus_on_press().press_on_return().cursor(Cursor::Pointer).grow(1.0).min_w(0.0).padding(SPACE_3).gap(6.0).radius(RADIUS_MD).fill(if selected { p.accent_soft } else { p.surface }).border(1.0, if selected { p.accent.alpha(0.55) } else { p.border }).hover_fill(if selected { p.accent_soft } else { p.hover }).press_fill(p.active).focus_ring(2.0, 2.0, p.focus).on_press(on_press).child(
-            row().key("head").gap(8.0).center_y().child(indicator).child(
-                    text(title).key("title").font(theme::label()).color(if selected { p.accent_text } else { p.text }).grow(1.0).shrink().wrap().a11y_hidden(),
+    col()
+        .key(key)
+        .role("radio")
+        .label(title.clone())
+        .checked(selected)
+        .focusable(true)
+        .focus_on_press()
+        .press_on_return()
+        .cursor(Cursor::Pointer)
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(SPACE_3)
+        .gap(6.0)
+        .radius(RADIUS_MD)
+        .fill(if selected { p.accent_soft } else { p.surface })
+        .border(
+            1.0,
+            if selected {
+                p.accent.alpha(0.55)
+            } else {
+                p.border
+            },
+        )
+        .hover_fill(if selected { p.accent_soft } else { p.hover })
+        .press_fill(p.active)
+        .focus_ring(2.0, 2.0, p.focus)
+        .on_press(on_press)
+        .child(
+            row()
+                .key("head")
+                .gap(8.0)
+                .center_y()
+                .child(indicator)
+                .child(
+                    text(title)
+                        .key("title")
+                        .font(theme::label())
+                        .color(if selected { p.accent_text } else { p.text })
+                        .grow(1.0)
+                        .shrink()
+                        .wrap()
+                        .a11y_hidden(),
                 ),
-        ).child(
-            text(desc).key("desc").font(theme::small()).color(p.text_secondary).wrap().a11y_hidden(),
+        )
+        .child(
+            text(desc)
+                .key("desc")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap()
+                .a11y_hidden(),
         )
 }
 
 fn review_row(p: &Palette, key: &str, label: String, value: String, mono: bool) -> El {
-    row().key(key).w_full().gap(12.0).py(9.0).items_start().border_sides([0.0, 0.0, 1.0, 0.0], p.border).child(
-            text(label).key("label").font(theme::small()).color(p.text_secondary).w(190.0).shrink().wrap(),
-        ).child(
-            text(value).key("value").font(if mono { theme::mono() } else { theme::body() }).color(p.text).grow(1.0).shrink().wrap_anywhere(),
+    row()
+        .key(key)
+        .w_full()
+        .gap(12.0)
+        .py(9.0)
+        .items_start()
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+        .child(
+            text(label)
+                .key("label")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .w(190.0)
+                .shrink()
+                .wrap(),
+        )
+        .child(
+            text(value)
+                .key("value")
+                .font(if mono { theme::mono() } else { theme::body() })
+                .color(p.text)
+                .grow(1.0)
+                .shrink()
+                .wrap_anywhere(),
         )
 }
 
@@ -111,7 +259,10 @@ fn credentials_step(
         if !(s.onboarding.touched || edited) {
             return None;
         }
-        errors.iter().find(|error| error.field == field).map(|error| s.t(error.message_key))
+        errors
+            .iter()
+            .find(|error| error.field == field)
+            .map(|error| s.t(error.message_key))
     };
     let label_text = s.t("accountName");
     let key_text = s.t("accountKey");
@@ -128,11 +279,17 @@ fn credentials_step(
         &s.t("accountNamePlaceholder"),
         false,
         (),
-    ).label(label_text.clone()).on_input_change(|s: &mut State, _tx: &mut Tx| s.onboarding.edited_label = true);
+    )
+    .label(label_text.clone())
+    .on_input_change(|s: &mut State, _tx: &mut Tx| s.onboarding.edited_label = true);
     if label_error.is_some() {
         label_input = label_input.invalid(true).described_by("field-error");
     }
-    let mut step = col().key("onboarding-step-body").w_full().gap(SPACE_4).child(field_block(
+    let mut step = col()
+        .key("onboarding-step-body")
+        .w_full()
+        .gap(SPACE_4)
+        .child(field_block(
             p,
             "onboarding-field-label",
             &label_text,
@@ -150,11 +307,24 @@ fn credentials_step(
         "mc_agent_...",
         true,
         (),
-    ).label(key_text.clone()).on_input_change(|s: &mut State, _tx: &mut Tx| s.onboarding.edited_key = true);
+    )
+    .label(key_text.clone())
+    .on_input_change(|s: &mut State, _tx: &mut Tx| s.onboarding.edited_key = true);
     if key_error.is_some() {
         key_input = key_input.invalid(true).described_by("field-error");
     }
-    let key_row = row().key("onboarding-key-row").w_full().gap(SPACE_2).items_start().child(el().key("onboarding-key-input").grow(1.0).min_w(0.0).child(key_input)).child(ui::button(
+    let key_row = row()
+        .key("onboarding-key-row")
+        .w_full()
+        .gap(SPACE_2)
+        .items_start()
+        .child(
+            el().key("onboarding-key-input")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(key_input),
+        )
+        .child(ui::button(
             p,
             "onboarding-paste",
             &s.t("onboardingPaste"),
@@ -187,7 +357,12 @@ fn credentials_step(
     ));
     if !s.onboarding.paste_hint.trim().is_empty() {
         step = step.child(
-            text(s.onboarding.paste_hint.clone()).key("onboarding-paste-hint").role("status").font(theme::small()).color(p.text_secondary).wrap(),
+            text(s.onboarding.paste_hint.clone())
+                .key("onboarding-paste-hint")
+                .role("status")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap(),
         );
     }
 
@@ -217,7 +392,9 @@ fn credentials_step(
             "https://api.mondchat.com",
             false,
             (),
-        ).label(api_text.clone()).on_input_change(|s: &mut State, _tx: &mut Tx| {
+        )
+        .label(api_text.clone())
+        .on_input_change(|s: &mut State, _tx: &mut Tx| {
             s.onboarding.edited_api_base = true;
             s.onboarding.custom_api_base = true;
         });
@@ -225,7 +402,11 @@ fn credentials_step(
             api_input = api_input.invalid(true).described_by("field-error");
         }
         step = step.child(
-            col().key("onboarding-advanced").w_full().gap(SPACE_3).child(field_block(
+            col()
+                .key("onboarding-advanced")
+                .w_full()
+                .gap(SPACE_3)
+                .child(field_block(
                     p,
                     "onboarding-field-api-base",
                     &api_text,
@@ -263,12 +444,32 @@ fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             actions::sync_onboarding_defaults(s);
         },
     );
-    let modes = row().key("onboarding-modes").role("radiogroup").label(s.t("onboardingRunModeLegend")).w_full().gap(SPACE_3).items_start().child(acp_card).child(llm_card);
+    let modes = row()
+        .key("onboarding-modes")
+        .role("radiogroup")
+        .label(s.t("onboardingRunModeLegend"))
+        .w_full()
+        .gap(SPACE_3)
+        .items_start()
+        .child(acp_card)
+        .child(llm_card);
 
-    let mut step = col().key("onboarding-step-body").w_full().gap(SPACE_4).child(
-            col().key("onboarding-modes-field").w_full().gap(6.0).child(
-                    text(s.t("onboardingRunModeLegend")).key("label").font(theme::label()).color(p.text),
-                ).child(modes),
+    let mut step = col()
+        .key("onboarding-step-body")
+        .w_full()
+        .gap(SPACE_4)
+        .child(
+            col()
+                .key("onboarding-modes-field")
+                .w_full()
+                .gap(6.0)
+                .child(
+                    text(s.t("onboardingRunModeLegend"))
+                        .key("label")
+                        .font(theme::label())
+                        .color(p.text),
+                )
+                .child(modes),
         );
 
     if mode == WorkMode::DirectLlm {
@@ -282,7 +483,8 @@ fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             "",
             true,
             (),
-        ).label(llm_label.clone());
+        )
+        .label(llm_label.clone());
         step = step.child(field_block(
             p,
             "onboarding-field-llm-key",
@@ -320,11 +522,21 @@ fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             &s.t("onboardingWorkspaceDefault"),
             false,
             (),
-        ).label(workspace_label.clone())
+        )
+        .label(workspace_label.clone())
         .on_input_change(|s: &mut State, _tx: &mut Tx| s.onboarding.custom_workspace = true);
-        let mut workspace_row = row().key("onboarding-workspace-row").w_full().gap(SPACE_2).items_start().child(
-                el().key("onboarding-workspace-input").grow(1.0).min_w(0.0).child(workspace_input),
-            ).child(ui::button(
+        let mut workspace_row = row()
+            .key("onboarding-workspace-row")
+            .w_full()
+            .gap(SPACE_2)
+            .items_start()
+            .child(
+                el().key("onboarding-workspace-input")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(workspace_input),
+            )
+            .child(ui::button(
                 p,
                 "onboarding-workspace-pick",
                 &s.t("workspacePickBtn"),
@@ -351,25 +563,45 @@ fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         }
 
         let mode_type = mode.as_str();
-        let filtered: Vec<_> = s.presets.iter().filter(|preset| preset.r#type == mode_type).cloned().collect();
+        let filtered: Vec<_> = s
+            .presets
+            .iter()
+            .filter(|preset| preset.r#type == mode_type)
+            .cloned()
+            .collect();
         let mode_presets = if filtered.is_empty() {
             s.presets.clone()
         } else {
             filtered
         };
-        let selected = mode_presets.iter().find(|preset| preset.id == s.onboarding.preset_id).or_else(|| mode_presets.first()).or_else(|| s.presets.first()).cloned();
+        let selected = mode_presets
+            .iter()
+            .find(|preset| preset.id == s.onboarding.preset_id)
+            .or_else(|| mode_presets.first())
+            .or_else(|| s.presets.first())
+            .cloned();
         let preset_label = s.t("accountPreset");
         let preset_hint = s.t("onboardingPresetHint");
         let preset_control = if mode_presets.is_empty() {
-            text(s.t("onboardingNoPresets")).key("onboarding-no-presets").font(theme::small()).color(p.text_secondary).wrap()
+            text(s.t("onboardingNoPresets"))
+                .key("onboarding-no-presets")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap()
         } else {
-            let options: Vec<(String, String)> = mode_presets.iter().map(|preset| {
+            let options: Vec<(String, String)> = mode_presets
+                .iter()
+                .map(|preset| {
                     (
                         preset.id.clone(),
                         format!("{} ({})", preset.name, preset.id),
                     )
-                }).collect();
-            let current_label = selected.as_ref().map(|preset| format!("{} ({})", preset.name, preset.id)).unwrap_or_else(|| s.t("onboardingNoPresets"));
+                })
+                .collect();
+            let current_label = selected
+                .as_ref()
+                .map(|preset| format!("{} ({})", preset.name, preset.id))
+                .unwrap_or_else(|| s.t("onboardingNoPresets"));
             ui::select_field(
                 p,
                 "onboarding-preset",
@@ -390,14 +622,19 @@ fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             )
         };
         step = step.child(
-            col().key("onboarding-advanced").w_full().gap(SPACE_3).child(field_block(
+            col()
+                .key("onboarding-advanced")
+                .w_full()
+                .gap(SPACE_3)
+                .child(field_block(
                     p,
                     "onboarding-field-workspace",
                     &workspace_label,
                     Some(&workspace_hint),
                     None,
                     workspace_row,
-                )).child(field_block(
+                ))
+                .child(field_block(
                     p,
                     "onboarding-field-preset",
                     &preset_label,
@@ -412,21 +649,37 @@ fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
 
 fn review_step(s: &State, p: &Palette) -> El {
     let draft = s.onboarding.to_draft();
-    let default_api = s.config.as_ref().map(|config| config.default_api_base.clone()).filter(|base| !base.trim().is_empty()).unwrap_or_else(|| "https://api.mondchat.com".into());
+    let default_api = s
+        .config
+        .as_ref()
+        .map(|config| config.default_api_base.clone())
+        .filter(|base| !base.trim().is_empty())
+        .unwrap_or_else(|| "https://api.mondchat.com".into());
     let api_base = if draft.api_base.trim().is_empty() {
         default_api
     } else {
         draft.api_base.trim().to_string()
     };
     let mode_type = draft.work_mode.as_str();
-    let filtered: Vec<_> = s.presets.iter().filter(|preset| preset.r#type == mode_type).collect();
+    let filtered: Vec<_> = s
+        .presets
+        .iter()
+        .filter(|preset| preset.r#type == mode_type)
+        .collect();
     let preset_pool: Vec<_> = if filtered.is_empty() {
         s.presets.iter().collect()
     } else {
         filtered
     };
-    let selected_preset = preset_pool.iter().copied().find(|preset| preset.id == draft.preset_id).or_else(|| preset_pool.first().copied()).or_else(|| s.presets.first());
-    let preset_name = selected_preset.map(|preset| preset.name.clone()).unwrap_or_else(|| draft.preset_id.clone());
+    let selected_preset = preset_pool
+        .iter()
+        .copied()
+        .find(|preset| preset.id == draft.preset_id)
+        .or_else(|| preset_pool.first().copied())
+        .or_else(|| s.presets.first());
+    let preset_name = selected_preset
+        .map(|preset| preset.name.clone())
+        .unwrap_or_else(|| draft.preset_id.clone());
     let workspace = if draft.workspace_root.trim().is_empty() {
         s.t("onboardingWorkspaceDefault")
     } else {
@@ -437,37 +690,46 @@ fn review_step(s: &State, p: &Palette) -> El {
     } else {
         s.t("onboardingWorkModeLlmTitle")
     };
-    col().key("onboarding-review").w_full().gap(0.0).child(review_row(
+    col()
+        .key("onboarding-review")
+        .w_full()
+        .gap(0.0)
+        .child(review_row(
             p,
             "review-label",
             s.t("accountName"),
             draft.label.trim().to_string(),
             false,
-        )).child(review_row(
+        ))
+        .child(review_row(
             p,
             "review-api-base",
             s.t("accountApiBase"),
             api_base,
             true,
-        )).child(review_row(
+        ))
+        .child(review_row(
             p,
             "review-mode",
             s.t("onboardingRunModeLegend"),
             mode_label,
             false,
-        )).child(review_row(
+        ))
+        .child(review_row(
             p,
             "review-preset",
             s.t("accountPreset"),
             preset_name,
             true,
-        )).child(review_row(
+        ))
+        .child(review_row(
             p,
             "review-workspace",
             s.t("onboardingWorkspaceSummaryLabel"),
             workspace,
             true,
-        )).child(review_row(
+        ))
+        .child(review_row(
             p,
             "review-persona",
             s.t("onboardingPersonaSummaryLabel"),
@@ -476,14 +738,21 @@ fn review_step(s: &State, p: &Palette) -> El {
                 &[("language", s.locale.label())],
             ),
             false,
-        )).child(review_row(
+        ))
+        .child(review_row(
             p,
             "review-key",
             s.t("accountKey"),
             format!("•••••••• {}", s.t("accountHasKey")),
             true,
-        )).child(
-            text(s.t("onboardingReviewNote")).key("onboarding-review-note").font(theme::small()).color(p.text_secondary).wrap().py(8.0),
+        ))
+        .child(
+            text(s.t("onboardingReviewNote"))
+                .key("onboarding-review-note")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap()
+                .py(8.0),
         )
 }
 
@@ -511,9 +780,16 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         (s.t("onboardingReviewTitle"), s.t("onboardingReviewDesc"))
     };
 
-    let mut actions_row = row().key("onboarding-header-actions").gap(SPACE_2).center_y().shrink();
+    let mut actions_row = row()
+        .key("onboarding-header-actions")
+        .gap(SPACE_2)
+        .center_y()
+        .shrink();
     if !quick_add {
-        let locale_options: Vec<(String, String)> = Locale::ALL.iter().map(|locale| (locale.code().to_string(), locale.label().to_string())).collect();
+        let locale_options: Vec<(String, String)> = Locale::ALL
+            .iter()
+            .map(|locale| (locale.code().to_string(), locale.label().to_string()))
+            .collect();
         let locale_select = ui::select_field(
             p,
             "onboarding-locale",
@@ -535,9 +811,17 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             overlays,
         );
         actions_row = actions_row.child(
-            col().key("onboarding-locale-field").w(112.0).gap(4.0).child(
-                    text(s.t("onboardingLanguage")).key("label").font(theme::small()).color(p.text_secondary),
-                ).child(locale_select),
+            col()
+                .key("onboarding-locale-field")
+                .w(112.0)
+                .gap(4.0)
+                .child(
+                    text(s.t("onboardingLanguage"))
+                        .key("label")
+                        .font(theme::small())
+                        .color(p.text_secondary),
+                )
+                .child(locale_select),
         );
     }
     if can_dismiss {
@@ -552,13 +836,35 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             },
         ));
     }
-    let header = row().key("onboarding-header").w_full().gap(SPACE_3).items_start().child(
-            col().key("onboarding-heading").grow(1.0).shrink().gap(4.0).child(
-                    text(heading).key("title").role("heading").level(2).font(theme::title()).color(p.text).wrap(),
-                ).child(
-                    text(subheading).key("desc").font(theme::small()).color(p.text_secondary).wrap(),
+    let header = row()
+        .key("onboarding-header")
+        .w_full()
+        .gap(SPACE_3)
+        .items_start()
+        .child(
+            col()
+                .key("onboarding-heading")
+                .grow(1.0)
+                .shrink()
+                .gap(4.0)
+                .child(
+                    text(heading)
+                        .key("title")
+                        .role("heading")
+                        .level(2)
+                        .font(theme::title())
+                        .color(p.text)
+                        .wrap(),
+                )
+                .child(
+                    text(subheading)
+                        .key("desc")
+                        .font(theme::small())
+                        .color(p.text_secondary)
+                        .wrap(),
                 ),
-        ).child(actions_row);
+        )
+        .child(actions_row);
 
     let body = if step == 1 {
         credentials_step(s, p, &errors)
@@ -568,12 +874,36 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         runtime_step(s, p, overlays)
     };
 
-    let mut main = col().key("onboarding-main").grow(1.0).min_w(0.0).padding(SPACE_4 + 4.0).gap(SPACE_4).child(header).child(body);
+    let mut main = col()
+        .key("onboarding-main")
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(SPACE_4 + 4.0)
+        .gap(SPACE_4)
+        .child(header)
+        .child(body);
 
     if !s.onboarding.submit_error.trim().is_empty() {
         main = main.child(
-            row().key("onboarding-submit-error").role("alert").w_full().gap(8.0).items_start().padding(SPACE_3).radius(RADIUS_MD).fill(p.danger_soft).border(1.0, p.danger_border).child(ui::icon_colored("alert", 16.0, p.danger).key("icon")).child(
-                    text(s.onboarding.submit_error.clone()).key("message").font(theme::small()).color(p.danger).grow(1.0).shrink().wrap_anywhere(),
+            row()
+                .key("onboarding-submit-error")
+                .role("alert")
+                .w_full()
+                .gap(8.0)
+                .items_start()
+                .padding(SPACE_3)
+                .radius(RADIUS_MD)
+                .fill(p.danger_soft)
+                .border(1.0, p.danger_border)
+                .child(ui::icon_colored("alert", 16.0, p.danger).key("icon"))
+                .child(
+                    text(s.onboarding.submit_error.clone())
+                        .key("message")
+                        .font(theme::small())
+                        .color(p.danger)
+                        .grow(1.0)
+                        .shrink()
+                        .wrap_anywhere(),
                 ),
         );
     }
@@ -602,7 +932,11 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         primary_children.push(ui::spinner(p, 14.0).key("spinner"));
     }
     primary_children.push(
-        text(primary_label.clone()).key("label").font(theme::label()).color(fg).a11y_hidden(),
+        text(primary_label.clone())
+            .key("label")
+            .font(theme::label())
+            .color(fg)
+            .a11y_hidden(),
     );
     let primary = ui::button_children(
         p,
@@ -620,12 +954,40 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             }
         },
     );
-    let footer = row().key("onboarding-footer").w_full().gap(SPACE_2).justify_between().items_center().pt(SPACE_2).child(back).child(primary);
+    let footer = row()
+        .key("onboarding-footer")
+        .w_full()
+        .gap(SPACE_2)
+        .justify_between()
+        .items_center()
+        .pt(SPACE_2)
+        .child(back)
+        .child(primary);
     main = main.child(footer);
 
-    let card = row().key("onboarding-card").w_full().max_w(760.0).items_stretch().fill(p.surface).radius(RADIUS_LG).border(1.0, p.border).shadow(1.0, 2.0, p.shadow).shadow(10.0, 30.0, p.shadow_soft).child(step_rail(p, s, step_count, step)).child(main);
+    let card = row()
+        .key("onboarding-card")
+        .w_full()
+        .max_w(760.0)
+        .items_stretch()
+        .fill(p.surface)
+        .radius(RADIUS_LG)
+        .border(1.0, p.border)
+        .shadow(1.0, 2.0, p.shadow)
+        .shadow(10.0, 30.0, p.shadow_soft)
+        .child(step_rail(p, s, step_count, step))
+        .child(main);
 
-    col().key("onboarding").w_full().h_full().fill(p.bg).scroll(ScrollSpec::default()).items_center().px(SPACE_4).py(24.0).on_key(move |s: &mut State, ev: &KeyEvent, _tx: &mut Tx| -> bool {
+    col()
+        .key("onboarding")
+        .w_full()
+        .h_full()
+        .fill(p.bg)
+        .scroll(ScrollSpec::default())
+        .items_center()
+        .px(SPACE_4)
+        .py(24.0)
+        .on_key(move |s: &mut State, ev: &KeyEvent, _tx: &mut Tx| -> bool {
             if !matches!(ev.key, Key::Escape) {
                 return false;
             }
@@ -638,5 +1000,6 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
                 s.force_onboarding = false;
             }
             true
-        }).child(card)
+        })
+        .child(card)
 }

@@ -3,12 +3,14 @@
 //! Spawns the Node daemon on a loopback port with an in-memory control token,
 //! verifies version lockstep and guarantees its process tree is stopped on exit.
 
-use super::launcher_assets::{control_url_for, format_optional_i32, format_timeout_secs, tail_suffix};
 pub use super::launcher_assets::{
     build_daemon_spawn_env, generate_control_token, kill_daemon_process_tree,
     kill_daemon_process_tree_sync, parse_ready_line, read_control_token_from_pid_file,
     resolve_home_dir, resolve_home_dir_from, resolve_runtime_assets, resolve_runtime_assets_with,
     DaemonSpawnEnvExtra, ReadyInfo, RuntimeAssets, READY_PREFIX,
+};
+use super::launcher_assets::{
+    control_url_for, format_optional_i32, format_timeout_secs, tail_suffix,
 };
 use crate::shell::control::{is_loopback_host, ControlClient};
 use crate::shell::diagnostics::CrashPhase;
@@ -300,8 +302,9 @@ impl DaemonLauncher {
         let daemon_cli_path = options.daemon_cli_path.unwrap_or(assets.daemon_cli_path);
         let ws_proto_path = options.ws_proto_path.or(assets.ws_proto_path);
         let node_exec_path = options.node_exec_path.unwrap_or(assets.node_exec_path);
-        let expected_version =
-            options.expected_version.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+        let expected_version = options
+            .expected_version
+            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
         Self {
             host,
             requested_port: options.port,
@@ -503,8 +506,7 @@ impl DaemonLauncher {
             _monitor: monitor,
         });
 
-        let mut ready_port: Option<u16> =
-            (self.requested_port > 0).then_some(self.requested_port);
+        let mut ready_port: Option<u16> = (self.requested_port > 0).then_some(self.requested_port);
         let deadline = Instant::now() + self.startup_timeout;
         loop {
             if lock_state(&self.shared).cancel_requested {

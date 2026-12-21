@@ -1,4 +1,4 @@
-﻿//! Supported locales, dictionary loading and placeholder interpolation.
+//! Supported locales, dictionary loading and placeholder interpolation.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -71,7 +71,8 @@ impl Default for Locale {
 }
 
 fn load_dict(raw: &str) -> HashMap<String, String> {
-    serde_json::from_str::<HashMap<String, String>>(raw).expect("embedded locale dictionary is valid")
+    serde_json::from_str::<HashMap<String, String>>(raw)
+        .expect("embedded locale dictionary is valid")
 }
 
 pub static ZH_DICT: LazyLock<HashMap<String, String>> =
@@ -163,9 +164,7 @@ pub fn tf(locale: Locale, key: &str, params: &[(&str, &str)]) -> String {
     while index < bytes.len() {
         if bytes[index] == b'{' {
             let mut end = index + 1;
-            while end < bytes.len()
-                && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
-            {
+            while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
                 end += 1;
             }
             if end > index + 1 && end < bytes.len() && bytes[end] == b'}' {
@@ -177,7 +176,10 @@ pub fn tf(locale: Locale, key: &str, params: &[(&str, &str)]) -> String {
                 continue;
             }
         }
-        let ch = raw[index..].chars().next().expect("index is on a char boundary");
+        let ch = raw[index..]
+            .chars()
+            .next()
+            .expect("index is on a char boundary");
         out.push(ch);
         index += ch.len_utf8();
     }
@@ -236,15 +238,28 @@ mod tests {
     fn all_four_dictionaries_share_keys_values_and_placeholders() {
         let base = dict(Locale::En);
         let keys: Vec<&String> = base.keys().collect();
-        assert!(keys.len() >= 300, "expected full dictionary, got {}", keys.len());
+        assert!(
+            keys.len() >= 300,
+            "expected full dictionary, got {}",
+            keys.len()
+        );
         for locale in Locale::ALL {
             let current = dict(locale);
-            assert_eq!(current.len(), base.len(), "key count differs for {}", locale.code());
+            assert_eq!(
+                current.len(),
+                base.len(),
+                "key count differs for {}",
+                locale.code()
+            );
             for (key, en_value) in base {
                 let value = current
                     .get(key)
                     .unwrap_or_else(|| panic!("{} missing key {key}", locale.code()));
-                assert!(!value.trim().is_empty(), "{} key {key} is empty", locale.code());
+                assert!(
+                    !value.trim().is_empty(),
+                    "{} key {key} is empty",
+                    locale.code()
+                );
                 assert_eq!(
                     placeholders(value),
                     placeholders(en_value),
@@ -270,10 +285,7 @@ mod tests {
             resolve_locale(Some("ja"), &sys(&["de-DE", "zh-CN"])),
             Locale::Ja
         );
-        assert_eq!(
-            resolve_locale(None, &sys(&["fr-FR", "de-DE"])),
-            Locale::De
-        );
+        assert_eq!(resolve_locale(None, &sys(&["fr-FR", "de-DE"])), Locale::De);
         assert_eq!(resolve_locale(Some(""), &sys(&["zh-Hans-CN"])), Locale::Zh);
         assert_eq!(
             resolve_locale(Some("invalid"), &sys(&["es-ES"])),
@@ -294,7 +306,10 @@ mod tests {
     #[test]
     fn translator_falls_back_to_english_then_key() {
         let en_refresh = dict(Locale::En).get("refresh").cloned().unwrap();
-        assert_eq!(t(Locale::De, "refresh"), *dict(Locale::De).get("refresh").unwrap());
+        assert_eq!(
+            t(Locale::De, "refresh"),
+            *dict(Locale::De).get("refresh").unwrap()
+        );
         assert_eq!(t(Locale::De, "nonExistentTestKey"), "nonExistentTestKey");
         assert_eq!(t(Locale::En, "refresh"), en_refresh);
         let state_key = t(Locale::En, "stateSyncLabel");
@@ -302,7 +317,10 @@ mod tests {
             tf(Locale::En, "stateSyncLabel", &[("state", "LIVE")]),
             state_key.replace("{state}", "LIVE")
         );
-        assert_eq!(tf(Locale::En, "stateSyncLabel", &[("other", "x")]), state_key.replace("{state}", ""));
+        assert_eq!(
+            tf(Locale::En, "stateSyncLabel", &[("other", "x")]),
+            state_key.replace("{state}", "")
+        );
         assert_eq!(tf(Locale::En, "refresh", &[("state", "LIVE")]), en_refresh);
     }
 

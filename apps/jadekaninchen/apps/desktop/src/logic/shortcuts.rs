@@ -73,11 +73,7 @@ pub fn is_editable_target(target: Option<&EditableTarget>) -> bool {
     let Some(target) = target else {
         return false;
     };
-    let tag = target
-        .tag_name
-        .as_deref()
-        .unwrap_or("")
-        .to_uppercase();
+    let tag = target.tag_name.as_deref().unwrap_or("").to_uppercase();
     if matches!(tag.as_str(), "INPUT" | "TEXTAREA" | "SELECT") {
         return true;
     }
@@ -197,7 +193,10 @@ pub fn filter_commands<T: CommandLike + Clone>(commands: &[T], query: &str) -> V
     if normalized.is_empty() {
         return commands.to_vec();
     }
-    let terms: Vec<&str> = normalized.split_whitespace().filter(|t| !t.is_empty()).collect();
+    let terms: Vec<&str> = normalized
+        .split_whitespace()
+        .filter(|t| !t.is_empty())
+        .collect();
     let mut scored: Vec<(T, i64, usize)> = Vec::new();
     for (index, command) in commands.iter().enumerate() {
         let label = command.label().to_lowercase();
@@ -240,8 +239,10 @@ pub fn filter_commands<T: CommandLike + Clone>(commands: &[T], query: &str) -> V
 mod tests {
     use super::*;
 
-    const MAC_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Safari/537.36";
-    const WIN_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
+    const MAC_UA: &str =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Safari/537.36";
+    const WIN_UA: &str =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
 
     fn primary(key: &str) -> ShortcutDefinition {
         ShortcutDefinition {
@@ -263,10 +264,7 @@ mod tests {
         assert_eq!(format_shortcut_label("k", PlatformKind::Mac), "⌘+K");
         assert_eq!(format_shortcut_label("k", PlatformKind::Other), "Ctrl+K");
         assert_eq!(format_shortcut_label(",", PlatformKind::Other), "Ctrl+,");
-        assert_eq!(
-            format_shortcut_label(" ", PlatformKind::Mac),
-            "⌘+Space"
-        );
+        assert_eq!(format_shortcut_label(" ", PlatformKind::Mac), "⌘+Space");
     }
 
     #[test]
@@ -460,8 +458,14 @@ mod tests {
 
     #[test]
     fn filter_commands_matches_labels_and_keywords() {
-        assert_eq!(ids(&filter_commands(&commands(), "设置")), vec!["view:settings"]);
-        assert_eq!(ids(&filter_commands(&commands(), "log")), vec!["action:logs"]);
+        assert_eq!(
+            ids(&filter_commands(&commands(), "设置")),
+            vec!["view:settings"]
+        );
+        assert_eq!(
+            ids(&filter_commands(&commands(), "log")),
+            vec!["action:logs"]
+        );
         assert_eq!(
             ids(&filter_commands(&commands(), "兔子一号")),
             vec!["account:bunny"]

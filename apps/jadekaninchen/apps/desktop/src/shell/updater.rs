@@ -263,9 +263,7 @@ pub fn fetch_update_feed(url: &str, user_agent: &str) -> Result<FeedResponse, St
                     current = resolve_update_redirect(&current, &location)?;
                     continue;
                 }
-                let body = response
-                    .into_string()
-                    .map_err(|error| error.to_string())?;
+                let body = response.into_string().map_err(|error| error.to_string())?;
                 return Ok(FeedResponse { status, body });
             }
             Err(ureq::Error::Status(status, response)) => {
@@ -287,7 +285,9 @@ fn resolve_update_redirect(base: &str, location: &str) -> Result<String, String>
         return Ok(location.to_string());
     }
     if location.starts_with("http://") {
-        return Err(format!("Update feed redirect must stay on https://: {location}"));
+        return Err(format!(
+            "Update feed redirect must stay on https://: {location}"
+        ));
     }
     if location.starts_with('/') && !location.starts_with("//") {
         if let Some(scheme_end) = base.find("://") {
@@ -299,7 +299,9 @@ fn resolve_update_redirect(base: &str, location: &str) -> Result<String, String>
             return Ok(format!("{}{}", &base[..authority_end], location));
         }
     }
-    Err(format!("Update feed redirect must stay on https://: {location}"))
+    Err(format!(
+        "Update feed redirect must stay on https://: {location}"
+    ))
 }
 
 fn append_cache_buster(feed: &str) -> String {

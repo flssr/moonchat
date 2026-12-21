@@ -116,25 +116,23 @@ pub fn confirm_delete_preset(s: &mut State, id: &str) {
     let name = preset.name.clone();
     spawn("delete preset", move || {
         let result = client.delete_preset(&id_owned);
-        handle.update(move |s, _| {
-            match result {
-                Ok(_) => {
-                    s.preset_confirming_delete = None;
-                    let message = if used_by > 0 {
-                        s.tf(
-                            "presetDeletedInUse",
-                            &[("name", &name), ("count", &used_by.to_string())],
-                        )
-                    } else {
-                        s.t("presetDeleted")
-                    };
-                    s.preset_notice = Some((message.clone(), used_by > 0));
-                    toast_info(s, message);
-                    refresh_core_now(s);
-                }
-                Err(err) => {
-                    s.preset_error = error_text(&err);
-                }
+        handle.update(move |s, _| match result {
+            Ok(_) => {
+                s.preset_confirming_delete = None;
+                let message = if used_by > 0 {
+                    s.tf(
+                        "presetDeletedInUse",
+                        &[("name", &name), ("count", &used_by.to_string())],
+                    )
+                } else {
+                    s.t("presetDeleted")
+                };
+                s.preset_notice = Some((message.clone(), used_by > 0));
+                toast_info(s, message);
+                refresh_core_now(s);
+            }
+            Err(err) => {
+                s.preset_error = error_text(&err);
             }
         });
     });

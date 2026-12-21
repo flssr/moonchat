@@ -1,4 +1,4 @@
-﻿//! Pure state machines, validators and view-model derivations ported from the old UI.
+//! Pure state machines, validators and view-model derivations ported from the old UI.
 
 pub mod account_detail;
 pub mod batch;
@@ -57,8 +57,7 @@ pub(crate) fn is_http_url(value: &str) -> bool {
         return match after.strip_prefix(':') {
             Some(port) => {
                 port.is_empty()
-                    || (port.chars().all(|ch| ch.is_ascii_digit())
-                        && port.parse::<u16>().is_ok())
+                    || (port.chars().all(|ch| ch.is_ascii_digit()) && port.parse::<u16>().is_ok())
             }
             None => false,
         };
@@ -87,7 +86,9 @@ pub(crate) fn is_https_url(value: &str) -> bool {
         .as_bytes()
         .get(..8)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"https://"))
-        && !trimmed.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+        && !trimmed
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
         && is_http_url(trimmed)
 }
 

@@ -62,7 +62,9 @@ impl MemoryStorage {
     pub fn from_pairs(entries: &[(&str, &str)]) -> Self {
         let mut storage = Self::new();
         for (key, value) in entries {
-            storage.data.insert((*key).to_string(), (*value).to_string());
+            storage
+                .data
+                .insert((*key).to_string(), (*value).to_string());
         }
         storage
     }
@@ -132,18 +134,11 @@ pub fn read_rail_collapsed<S: StorageLike + ?Sized>(storage: Option<&S>) -> bool
     safe_get(storage, RAIL_STORAGE_KEY).as_deref() == Some("1")
 }
 
-pub fn write_rail_collapsed<S: StorageLike + ?Sized>(
-    storage: Option<&mut S>,
-    collapsed: bool,
-) {
+pub fn write_rail_collapsed<S: StorageLike + ?Sized>(storage: Option<&mut S>, collapsed: bool) {
     safe_set(storage, RAIL_STORAGE_KEY, if collapsed { "1" } else { "0" });
 }
 
-pub fn resolve_initial_view(
-    hash: Option<&str>,
-    stored: Option<&str>,
-    allow_hash: bool,
-) -> ViewKey {
+pub fn resolve_initial_view(hash: Option<&str>, stored: Option<&str>, allow_hash: bool) -> ViewKey {
     if allow_hash {
         if let Some(view) = parse_view_from_hash(hash) {
             return view;
@@ -166,8 +161,7 @@ mod tests {
 
     fn local_ms(year: i32, month: u8, day: u8, h: u8, m: u8, s: u8) -> i64 {
         let offset = local_offset_or_utc();
-        let date =
-            Date::from_calendar_date(year, Month::try_from(month).unwrap(), day).unwrap();
+        let date = Date::from_calendar_date(year, Month::try_from(month).unwrap(), day).unwrap();
         let time = Time::from_hms(h, m, s).unwrap();
         let dt = PrimitiveDateTime::new(date, time).assume_offset(offset);
         dt.unix_timestamp() * 1000 + dt.millisecond() as i64
@@ -197,13 +191,22 @@ mod tests {
 
     #[test]
     fn parse_hash_accepts_hash_and_slash_forms() {
-        assert_eq!(parse_view_from_hash(Some("#/presets")), Some(ViewKey::Presets));
-        assert_eq!(parse_view_from_hash(Some("#presets")), Some(ViewKey::Presets));
+        assert_eq!(
+            parse_view_from_hash(Some("#/presets")),
+            Some(ViewKey::Presets)
+        );
+        assert_eq!(
+            parse_view_from_hash(Some("#presets")),
+            Some(ViewKey::Presets)
+        );
         assert_eq!(
             parse_view_from_hash(Some("/conversations")),
             Some(ViewKey::Conversations)
         );
-        assert_eq!(parse_view_from_hash(Some("settings")), Some(ViewKey::Settings));
+        assert_eq!(
+            parse_view_from_hash(Some("settings")),
+            Some(ViewKey::Settings)
+        );
         assert_eq!(
             parse_view_from_hash(Some("#/SETTINGS")),
             Some(ViewKey::Settings)
@@ -309,10 +312,7 @@ mod tests {
             format_clock_time(local_ms(2026, 12, 11, 12, 3, 11)),
             "12:03:11"
         );
-        assert_eq!(
-            format_clock_time(local_ms(2026, 1, 2, 4, 5, 6)),
-            "04:05:06"
-        );
+        assert_eq!(format_clock_time(local_ms(2026, 1, 2, 4, 5, 6)), "04:05:06");
         assert_eq!(format_clock_time(None::<&str>), "--:--:--");
         assert_eq!(format_clock_time(f64::NAN), "--:--:--");
         assert_eq!(format_clock_time("not-a-date"), "--:--:--");
@@ -321,10 +321,7 @@ mod tests {
     #[test]
     fn relative_time_labels_cover_locales_and_refuse_future_times() {
         let now = local_ms(2026, 12, 11, 12, 0, 0);
-        assert_eq!(
-            format_relative_time(now - 30_000, now, Locale::Zh),
-            "刚刚"
-        );
+        assert_eq!(format_relative_time(now - 30_000, now, Locale::Zh), "刚刚");
         assert!(format_relative_time(now - 3 * 60_000, now, Locale::Zh).contains('3'));
         assert!(format_relative_time(now - 2 * 3_600_000, now, Locale::Zh).contains('2'));
         assert!(format_relative_time(now - 3 * 24 * 3_600_000, now, Locale::Zh).contains('3'));
@@ -340,13 +337,7 @@ mod tests {
             format_relative_time(now - 30_000, now, Locale::De),
             "gerade eben"
         );
-        assert_eq!(
-            format_relative_time(now + 60_000, now, Locale::En),
-            "—"
-        );
-        assert_eq!(
-            format_relative_time(None::<&str>, now, Locale::En),
-            "—"
-        );
+        assert_eq!(format_relative_time(now + 60_000, now, Locale::En), "—");
+        assert_eq!(format_relative_time(None::<&str>, now, Locale::En), "—");
     }
 }

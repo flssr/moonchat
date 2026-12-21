@@ -86,10 +86,7 @@ pub const TIMEZONE_PRESETS: [&str; 5] = [
 pub const CUSTOM_TIMEZONE: &str = "__custom__";
 pub const BACKLOG_MIN_MS: i64 = 60_000;
 
-pub fn draft_from_config(
-    config: Option<&GlobalConfig>,
-    fallback_locale: Locale,
-) -> SettingsDraft {
+pub fn draft_from_config(config: Option<&GlobalConfig>, fallback_locale: Locale) -> SettingsDraft {
     let defaults = SettingsDraft::default();
     let Some(config) = config else {
         return SettingsDraft {

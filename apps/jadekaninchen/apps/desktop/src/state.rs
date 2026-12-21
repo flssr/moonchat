@@ -1,4 +1,4 @@
-﻿//! Single owned UI state shared by the view, background pollers and shell hooks.
+//! Single owned UI state shared by the view, background pollers and shell hooks.
 
 use crate::forms::*;
 use crate::i18n::{self, Locale};
@@ -276,7 +276,8 @@ pub const PREF_LOCALE: &str = "jadekaninchen.locale";
 
 impl State {
     pub fn new() -> Self {
-        let persisted_locale = crate::prefs::get(PREF_LOCALE).and_then(|code| Locale::from_code(&code));
+        let persisted_locale =
+            crate::prefs::get(PREF_LOCALE).and_then(|code| Locale::from_code(&code));
         let (locale, user_picked_locale) = match persisted_locale {
             Some(locale) => (locale, true),
             None => (
@@ -489,7 +490,9 @@ impl State {
             return self.locale;
         }
         match &self.config {
-            Some(config) => crate::format::normalize_locale(Some(&config.language)).unwrap_or(self.locale),
+            Some(config) => {
+                crate::format::normalize_locale(Some(&config.language)).unwrap_or(self.locale)
+            }
             None => self.locale,
         }
     }
@@ -544,4 +547,3 @@ pub fn now_ms() -> i64 {
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
-

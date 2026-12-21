@@ -85,12 +85,7 @@ pub fn update_config_language(s: &mut State, language: &str) {
     if let Some(locale) = Locale::normalize(Some(language)) {
         s.set_locale(locale, true);
     }
-    update_config_language_with_previous(
-        s,
-        language,
-        previous_locale,
-        previous_user_picked,
-    );
+    update_config_language_with_previous(s, language, previous_locale, previous_user_picked);
 }
 
 pub fn update_config_language_with_previous(
@@ -220,10 +215,7 @@ pub fn export_visible_logs(s: &mut State, tx: &mut Tx) {
         if let Ok(Some(path)) = result {
             match std::fs::write(&path, text.as_bytes()) {
                 Ok(()) => {
-                    let message = s.tf(
-                        "logExported",
-                        &[("path", &path.to_string_lossy())],
-                    );
+                    let message = s.tf("logExported", &[("path", &path.to_string_lossy())]);
                     toast_info(s, message);
                 }
                 Err(err) => {

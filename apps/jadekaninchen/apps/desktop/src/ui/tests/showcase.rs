@@ -234,29 +234,98 @@ fn combined_showcase_has_no_a11y_audit_issues() {
 #[test]
 fn every_icon_path_parses_and_renders() {
     const NAMES: &[&str] = &[
-        "overview", "grid", "dashboard", "conversations", "chat", "message", "presets", "layers",
-        "stack", "settings", "gear", "sliders", "logs", "file-text", "document", "search",
-        "magnify", "plus", "add", "minus", "chevron", "chevron-down", "chevron-up",
-        "chevron-right", "chevron-left", "close", "x", "check", "copy", "refresh", "reload",
-        "trash", "delete", "alert", "warning", "info", "check-circle", "play", "stop", "power",
-        "user", "key", "moon", "sun", "arrow-left", "arrow-right", "menu", "more", "eye",
-        "eye-off", "download", "upload", "external", "external-link", "link", "filter", "send",
-        "shield", "clock", "terminal", "activity", "lock", "edit", "pencil", "wifi", "database",
-        "server", "dot", "unknown-icon-name",
+        "overview",
+        "grid",
+        "dashboard",
+        "conversations",
+        "chat",
+        "message",
+        "presets",
+        "layers",
+        "stack",
+        "settings",
+        "gear",
+        "sliders",
+        "logs",
+        "file-text",
+        "document",
+        "search",
+        "magnify",
+        "plus",
+        "add",
+        "minus",
+        "chevron",
+        "chevron-down",
+        "chevron-up",
+        "chevron-right",
+        "chevron-left",
+        "close",
+        "x",
+        "check",
+        "copy",
+        "refresh",
+        "reload",
+        "trash",
+        "delete",
+        "alert",
+        "warning",
+        "info",
+        "check-circle",
+        "play",
+        "stop",
+        "power",
+        "user",
+        "key",
+        "moon",
+        "sun",
+        "arrow-left",
+        "arrow-right",
+        "menu",
+        "more",
+        "eye",
+        "eye-off",
+        "download",
+        "upload",
+        "external",
+        "external-link",
+        "link",
+        "filter",
+        "send",
+        "shield",
+        "clock",
+        "terminal",
+        "activity",
+        "lock",
+        "edit",
+        "pencil",
+        "wifi",
+        "database",
+        "server",
+        "dot",
+        "unknown-icon-name",
     ];
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let p = palette(true);
-        col().key("root").size(640.0, 360.0).gap(2.0).flex_wrap().children(
-            NAMES
-                .iter()
-                .enumerate()
-                .map(|(i, name)| icon(&p, name).key(format!("i{i}"))),
-        )
+        col()
+            .key("root")
+            .size(640.0, 360.0)
+            .gap(2.0)
+            .flex_wrap()
+            .children(
+                NAMES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| icon(&p, name).key(format!("i{i}"))),
+            )
     }
     let mut rt = Runtime::new((), view, (640.0, 360.0), Env::new(true, 1.0));
     rt.frame(0.0);
     for i in 0..NAMES.len() {
         let info = element_by_key(&rt, &format!("i{i}"));
-        assert!(info.rect[2] > 0.0 && info.rect[3] > 0.0, "icon {} rendered", NAMES[i]);
+        assert!(
+            info.rect[2] > 0.0 && info.rect[3] > 0.0,
+            "icon {} rendered",
+            NAMES[i]
+        );
     }
 }

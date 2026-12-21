@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::forms::*;
-use crate::logic::{account_detail, mood, onboarding as onboarding_logic, persona as persona_logic};
+use crate::logic::{
+    account_detail, mood, onboarding as onboarding_logic, persona as persona_logic,
+};
 use crate::model::*;
 use crate::state::*;
 
@@ -298,9 +300,8 @@ pub fn onboarding_submit(s: &mut State) {
                     s.selected_account_id = account_id.clone();
                     crate::prefs::set(PREF_ACCOUNT, &account_id);
                     s.reset_account_scoped_state();
-                    s.created_start_error = created
-                        .start_error
-                        .map(|err| (account_id.clone(), err));
+                    s.created_start_error =
+                        created.start_error.map(|err| (account_id.clone(), err));
                     s.poll_shared.set_account(&account_id);
                     let api_base = s
                         .config
@@ -597,7 +598,10 @@ pub fn fill_persona_template(s: &mut State) {
         .unwrap_or_else(|| FALLBACK_PERSONA_TEMPLATE.to_string());
     let parsed = persona_logic::parse_persona_content(&content);
     s.detail.persona.name.replace_text(parsed.name);
-    s.detail.persona.description.replace_text(parsed.description);
+    s.detail
+        .persona
+        .description
+        .replace_text(parsed.description);
     s.detail.persona.tags.replace_text(parsed.tags.join(", "));
     s.detail.persona.body.replace_text(parsed.body);
     s.detail.persona.extra_lines = parsed.extra_lines;

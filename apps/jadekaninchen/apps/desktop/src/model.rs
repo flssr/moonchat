@@ -552,8 +552,14 @@ impl std::fmt::Debug for AccountPatch {
             .field("preset_id", &self.preset_id)
             .field("api_base", &self.api_base)
             .field("group_policy", &self.group_policy)
-            .field("account_key", &self.account_key.as_ref().map(|_| "<redacted>"))
-            .field("llm_api_key", &self.llm_api_key.as_ref().map(|_| "<redacted>"))
+            .field(
+                "account_key",
+                &self.account_key.as_ref().map(|_| "<redacted>"),
+            )
+            .field(
+                "llm_api_key",
+                &self.llm_api_key.as_ref().map(|_| "<redacted>"),
+            )
             .field("persona", &self.persona)
             .finish()
     }

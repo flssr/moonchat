@@ -127,10 +127,7 @@ pub fn preset_to_draft(preset: &PresetItem) -> PresetDraft {
     draft
 }
 
-pub fn copy_preset_draft<S: AsRef<str>>(
-    preset: &PresetItem,
-    existing_ids: &[S],
-) -> PresetDraft {
+pub fn copy_preset_draft<S: AsRef<str>>(preset: &PresetItem, existing_ids: &[S]) -> PresetDraft {
     let base_id = format!("{}-copy", preset.id);
     let mut id = base_id.clone();
     let mut counter = 2;
@@ -239,10 +236,7 @@ pub fn parse_pass_env(text: &str) -> Vec<String> {
 }
 
 pub fn parse_args(text: &str) -> Vec<String> {
-    text.trim()
-        .split_whitespace()
-        .map(str::to_string)
-        .collect()
+    text.trim().split_whitespace().map(str::to_string).collect()
 }
 
 pub fn preset_command_line(preset: &PresetItem) -> String {
@@ -454,10 +448,7 @@ mod tests {
 
     fn acp() -> PresetItem {
         let mut env = BTreeMap::new();
-        env.insert(
-            "OLLAMA_HOST".into(),
-            "http://127.0.0.1:11434".into(),
-        );
+        env.insert("OLLAMA_HOST".into(), "http://127.0.0.1:11434".into());
         PresetItem {
             id: "opencode-acp".into(),
             name: "OpenCode (ACP)".into(),
@@ -670,10 +661,7 @@ mod tests {
         let mut model_changed = preset_to_draft(&acp());
         model_changed.acp_model = "other/model".into();
         assert!(preset_draft_dirty(&model_changed, &baseline));
-        assert_eq!(
-            build_preset_payload(&model_changed)["model"],
-            "other/model"
-        );
+        assert_eq!(build_preset_payload(&model_changed)["model"], "other/model");
 
         let mut llm_draft = preset_to_draft(&llm());
         llm_draft.api_key = begin_secret_replace();

@@ -2,7 +2,9 @@
 
 use crate::actions;
 use crate::i18n::Locale;
-use crate::logic::shortcuts::{current_platform, filter_commands, format_shortcut_label, CommandLike};
+use crate::logic::shortcuts::{
+    current_platform, filter_commands, format_shortcut_label, CommandLike,
+};
 use crate::state::{State, ViewKey};
 use crate::theme::{self, Palette, RADIUS_LG, RADIUS_MD, RADIUS_SM};
 use crate::ui;
@@ -100,7 +102,10 @@ fn run_command(s: &mut State, id: &str) {
     }
 }
 
-fn build_commands(s: &State, platform: crate::logic::shortcuts::PlatformKind) -> Vec<PaletteCommand> {
+fn build_commands(
+    s: &State,
+    platform: crate::logic::shortcuts::PlatformKind,
+) -> Vec<PaletteCommand> {
     let mut commands = Vec::new();
     let active_account_id = s.active_account_id();
     for account in s.accounts() {
@@ -264,7 +269,8 @@ pub fn command_palette(s: &State, p: &Palette) -> Option<El> {
         .gap(2.0);
     if filtered.is_empty() {
         list = list.child(
-            col().key("command-empty")
+            col()
+                .key("command-empty")
                 .w_full()
                 .center()
                 .padding(24.0)
@@ -423,7 +429,8 @@ pub fn command_palette(s: &State, p: &Palette) -> Option<El> {
                     }),
             )
             .child(
-                col().key("command-layer")
+                col()
+                    .key("command-layer")
                     .absolute(0.0, 0.0)
                     .w_full()
                     .h_full()

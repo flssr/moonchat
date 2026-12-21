@@ -19,9 +19,7 @@ fn platform_string() -> String {
 fn detected_locale_code() -> String {
     crate::prefs::get(PREF_LOCALE)
         .and_then(|code| crate::i18n::Locale::from_code(&code))
-        .unwrap_or_else(|| {
-            crate::i18n::resolve_locale(None, &crate::i18n::detect_system_locales())
-        })
+        .unwrap_or_else(|| crate::i18n::resolve_locale(None, &crate::i18n::detect_system_locales()))
         .code()
         .to_string()
 }
@@ -177,7 +175,10 @@ pub fn confirm_close_minimize(s: &mut State) {
     if let Some(parent) = marker.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = std::fs::write(&marker, format!("{}\n", crate::format::format_iso_utc(now_ms())));
+    let _ = std::fs::write(
+        &marker,
+        format!("{}\n", crate::format::format_iso_utc(now_ms())),
+    );
     s.close_confirm = false;
     if let Some(handle) = &s.app_handle {
         handle.hide();

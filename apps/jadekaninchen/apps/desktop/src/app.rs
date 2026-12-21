@@ -1,10 +1,10 @@
-﻿//! Rune app wiring: single instance, tray, close-to-tray consent, quit cleanup
+//! Rune app wiring: single instance, tray, close-to-tray consent, quit cleanup
 //! and the headless-testable scene setup.
 
 use crate::actions;
+use crate::forms::SettingsTab;
 use crate::state::State;
 use crate::views;
-use crate::forms::SettingsTab;
 use rune::{
     App, AppHandle, AppSpec, CloseResponse, Key, KeyEvent, QuitCleanup, QuitResponse, Tray,
     TrayEvent, TrayIcon, TrayItem, TraySpec, Tx, WindowHandle,
@@ -37,11 +37,13 @@ fn tray_icon() -> TrayIcon {
                 - radius;
             let idx = ((y * size + x) * 4) as usize;
             if dist <= 0.0 {
-                let dot = [(-6.0, 0.0), (0.0, 0.0), (6.0, 0.0)].iter().any(|(dx, dy)| {
-                    let ddx = px - dx;
-                    let ddy = py - dy;
-                    ddx * ddx + ddy * ddy <= 6.0
-                });
+                let dot = [(-6.0, 0.0), (0.0, 0.0), (6.0, 0.0)]
+                    .iter()
+                    .any(|(dx, dy)| {
+                        let ddx = px - dx;
+                        let ddy = py - dy;
+                        ddx * ddx + ddy * ddy <= 6.0
+                    });
                 if dot {
                     pixels[idx] = 255;
                     pixels[idx + 1] = 255;
@@ -189,7 +191,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
             if s.view == crate::state::ViewKey::Settings {
-                if s.settings.tab == SettingsTab::General || s.settings.tab == SettingsTab::Runtime {
+                if s.settings.tab == SettingsTab::General || s.settings.tab == SettingsTab::Runtime
+                {
                     actions::save_settings(s);
                     return true;
                 }
@@ -247,7 +250,9 @@ pub fn run() {
             ("onboarding", |s| crate::demo::apply_scene(s, "onboarding")),
             ("overview", |s| crate::demo::apply_scene(s, "overview")),
             ("detail", |s| crate::demo::apply_scene(s, "detail")),
-            ("conversations", |s| crate::demo::apply_scene(s, "conversations")),
+            ("conversations", |s| {
+                crate::demo::apply_scene(s, "conversations")
+            }),
             ("presets", |s| crate::demo::apply_scene(s, "presets")),
             ("settings", |s| crate::demo::apply_scene(s, "settings")),
             ("logs", |s| crate::demo::apply_scene(s, "logs")),

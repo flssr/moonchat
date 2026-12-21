@@ -85,10 +85,7 @@ pub fn resolve_home_dir_from(
             return PathBuf::from(appdata).join("Jadekaninchen");
         }
         let base = user_home.map(Path::to_path_buf).unwrap_or_default();
-        return base
-            .join("AppData")
-            .join("Roaming")
-            .join("Jadekaninchen");
+        return base.join("AppData").join("Roaming").join("Jadekaninchen");
     }
     let base = user_home.map(Path::to_path_buf).unwrap_or_default();
     base.join(".jadekaninchen")
@@ -205,11 +202,7 @@ fn default_dev_daemon_cli(exe_dir: &Path) -> PathBuf {
     if workspace_candidate.exists() {
         return workspace_candidate;
     }
-    let repo_candidate = cwd
-        .join("apps")
-        .join("daemon")
-        .join("dist")
-        .join("cli.js");
+    let repo_candidate = cwd.join("apps").join("daemon").join("dist").join("cli.js");
     if repo_candidate.exists() {
         return repo_candidate;
     }

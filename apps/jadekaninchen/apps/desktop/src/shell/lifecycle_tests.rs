@@ -115,10 +115,7 @@ fn auto_launch_support_matches_desktop_platforms() {
 
 #[test]
 fn recovery_choice_button_order_and_actions() {
-    assert_eq!(
-        RecoveryChoice::from_button_index(0),
-        RecoveryChoice::Retry
-    );
+    assert_eq!(RecoveryChoice::from_button_index(0), RecoveryChoice::Retry);
     assert_eq!(
         RecoveryChoice::from_button_index(1),
         RecoveryChoice::CopyDiag
@@ -148,7 +145,8 @@ fn recovery_choice_button_order_and_actions() {
         RecoveryAction::OpenPath(PathBuf::from("/tmp/home/logs/crash-1.log"))
     );
     assert_eq!(
-        recovery_action(RecoveryChoice::OpenLog, &info, |path| path == Path::new("/tmp/daemon.log")),
+        recovery_action(RecoveryChoice::OpenLog, &info, |path| path
+            == Path::new("/tmp/daemon.log")),
         RecoveryAction::OpenPath(PathBuf::from("/tmp/daemon.log"))
     );
     assert_eq!(

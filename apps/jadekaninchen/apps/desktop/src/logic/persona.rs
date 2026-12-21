@@ -107,18 +107,21 @@ fn split_header(rest: &str) -> Option<(&str, usize)> {
     let bytes = rest.as_bytes();
     let mut line_start = 0usize;
     loop {
-        let newline_pos = rest[line_start..].find('\n').map(|index| line_start + index);
+        let newline_pos = rest[line_start..]
+            .find('\n')
+            .map(|index| line_start + index);
         let line_end = newline_pos.unwrap_or(rest.len());
         let line = &rest[line_start..line_end];
         let content = line.strip_suffix('\r').unwrap_or(line);
         if line_start > 0 && content == "---" {
-            let capture_end =
-                if line_start >= 2 && bytes[line_start - 2] == b'\r' && bytes[line_start - 1] == b'\n'
-                {
-                    line_start - 2
-                } else {
-                    line_start - 1
-                };
+            let capture_end = if line_start >= 2
+                && bytes[line_start - 2] == b'\r'
+                && bytes[line_start - 1] == b'\n'
+            {
+                line_start - 2
+            } else {
+                line_start - 1
+            };
             let body_start = match newline_pos {
                 Some(pos) => pos + 1,
                 None => rest.len(),
@@ -318,7 +321,9 @@ mod tests {
     use super::*;
     use crate::i18n::{dict, Locale};
 
-    fn triples(issues: &[PersonaValidationIssue]) -> Vec<(PersonaField, &'static str, BTreeMap<&'static str, String>)> {
+    fn triples(
+        issues: &[PersonaValidationIssue],
+    ) -> Vec<(PersonaField, &'static str, BTreeMap<&'static str, String>)> {
         issues
             .iter()
             .map(|issue| (issue.field, issue.key, issue.values.clone()))
@@ -448,11 +453,7 @@ mod tests {
         });
         assert_eq!(
             triples(&bad_id),
-            vec![(
-                PersonaField::Id,
-                "personaErrId",
-                values(&[("max", "40")])
-            )]
+            vec![(PersonaField::Id, "personaErrId", values(&[("max", "40")]))]
         );
 
         let existing_id = validate_persona_draft(&PersonaValidationInput {

@@ -77,11 +77,7 @@ where
     }
 }
 
-pub fn run_batch_silent<F>(
-    action: BatchAction,
-    targets: &[BatchTarget],
-    run: F,
-) -> BatchProgress
+pub fn run_batch_silent<F>(action: BatchAction, targets: &[BatchTarget], run: F) -> BatchProgress
 where
     F: FnMut(&BatchTarget, BatchAction) -> Result<(), String>,
 {

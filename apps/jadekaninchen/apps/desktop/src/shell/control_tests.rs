@@ -160,10 +160,7 @@ fn rejects_non_api_paths_and_unsupported_methods() {
 #[test]
 fn encode_uri_component_matches_javascript() {
     assert_eq!(encode_uri_component(""), "");
-    assert_eq!(
-        encode_uri_component("AZaz09-_.!~*'()"),
-        "AZaz09-_.!~*'()"
-    );
+    assert_eq!(encode_uri_component("AZaz09-_.!~*'()"), "AZaz09-_.!~*'()");
     assert_eq!(
         encode_uri_component("a b/c:d?e#f&g+h"),
         "a%20b%2Fc%3Ad%3Fe%23f%26g%2Bh"
@@ -184,7 +181,10 @@ fn injects_token_and_content_type_only_when_body_is_present() {
         .expect("status request");
     let request = server.finish();
     let lower = request.to_ascii_lowercase();
-    assert!(lower.starts_with("get /api/status http/1.1\r\n"), "{request}");
+    assert!(
+        lower.starts_with("get /api/status http/1.1\r\n"),
+        "{request}"
+    );
     assert!(lower.contains("x-jk-token: secret_tok"), "{request}");
     assert!(!lower.contains("content-type"), "{request}");
 
@@ -194,7 +194,10 @@ fn injects_token_and_content_type_only_when_body_is_present() {
         .request_json("GET", "/api/status", None)
         .expect("status request");
     let request = server.finish();
-    assert!(!request.to_ascii_lowercase().contains("x-jk-token"), "{request}");
+    assert!(
+        !request.to_ascii_lowercase().contains("x-jk-token"),
+        "{request}"
+    );
 
     let server = MockServer::start(200, "{}");
     let client = client_for(&server, "tok_body");
@@ -204,7 +207,10 @@ fn injects_token_and_content_type_only_when_body_is_present() {
         .expect("shutdown request");
     let request = server.finish();
     let lower = request.to_ascii_lowercase();
-    assert!(lower.contains("content-type: application/json"), "{request}");
+    assert!(
+        lower.contains("content-type: application/json"),
+        "{request}"
+    );
     assert!(lower.contains("x-jk-token: tok_body"), "{request}");
     assert!(request.contains("\"ok\":true"), "{request}");
     assert!(
@@ -215,7 +221,10 @@ fn injects_token_and_content_type_only_when_body_is_present() {
 
 #[test]
 fn maps_401_to_distinct_auth_required_error() {
-    let server = MockServer::start(401, r#"{"error":"Unauthorized: missing or invalid X-JK-Token"}"#);
+    let server = MockServer::start(
+        401,
+        r#"{"error":"Unauthorized: missing or invalid X-JK-Token"}"#,
+    );
     let client = client_for(&server, "wrong-token");
     let error = client.status().expect_err("401 must fail");
     let _ = server.finish();
@@ -262,10 +271,7 @@ fn formats_human_errors_and_plain_fallbacks() {
 
 #[test]
 fn parses_typed_responses() {
-    let server = MockServer::start(
-        200,
-        r#"{"ok":true,"pid":4242,"version":"0.1.0"}"#,
-    );
+    let server = MockServer::start(200, r#"{"ok":true,"pid":4242,"version":"0.1.0"}"#);
     let client = client_for(&server, "");
     let health = client.health().expect("health parses");
     let _ = server.finish();
@@ -280,7 +286,10 @@ fn parses_typed_responses() {
         .expect("account created");
     let request = server.finish();
     assert_eq!(created.account.id, "acc-1");
-    assert!(request.starts_with("POST /api/accounts HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.starts_with("POST /api/accounts HTTP/1.1\r\n"),
+        "{request}"
+    );
     assert!(request.contains("\"accountKey\":\"secret\""), "{request}");
 
     let server = MockServer::start(200, r#"{"config":{"language":"ja"}}"#);
@@ -290,7 +299,10 @@ fn parses_typed_responses() {
         .expect("config updated");
     let request = server.finish();
     assert_eq!(config.config.language, "ja");
-    assert!(request.starts_with("PUT /api/config HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.starts_with("PUT /api/config HTTP/1.1\r\n"),
+        "{request}"
+    );
     assert!(request.contains("\"language\":\"ja\""), "{request}");
 }
 
@@ -303,9 +315,7 @@ fn encodes_path_segments_and_query_parameters() {
         .expect("memory files");
     let request = server.finish();
     assert!(
-        request.starts_with(
-            "GET /api/accounts/acc%2F1/memory/dm%3Afriend%2Fx HTTP/1.1\r\n"
-        ),
+        request.starts_with("GET /api/accounts/acc%2F1/memory/dm%3Afriend%2Fx HTTP/1.1\r\n"),
         "{request}"
     );
 
@@ -344,7 +354,10 @@ fn encodes_path_segments_and_query_parameters() {
     let client = client_for(&server, "tok");
     client.shutdown_daemon().expect("shutdown");
     let request = server.finish();
-    assert!(request.starts_with("POST /api/shutdown HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.starts_with("POST /api/shutdown HTTP/1.1\r\n"),
+        "{request}"
+    );
 }
 
 #[test]
@@ -384,15 +397,22 @@ fn mutation_methods_and_bodies_match_daemon_contract() {
 
     let server = MockServer::start(200, r#"{"ok":true,"mood":{"value":88}}"#);
     let client = client_for(&server, "tok");
-    client.set_mood("acc", 88, Some("slider")).expect("mood set");
+    client
+        .set_mood("acc", 88, Some("slider"))
+        .expect("mood set");
     let request = server.finish();
-    assert!(request.starts_with("POST /api/accounts/acc/mood HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.starts_with("POST /api/accounts/acc/mood HTTP/1.1\r\n"),
+        "{request}"
+    );
     assert!(request.contains("\"value\":88"), "{request}");
     assert!(request.contains("\"reason\":\"slider\""), "{request}");
 
     let server = MockServer::start(200, r#"{"ok":true}"#);
     let client = client_for(&server, "tok");
-    client.delete_persona("acc", "p 1").expect("persona deleted");
+    client
+        .delete_persona("acc", "p 1")
+        .expect("persona deleted");
     let request = server.finish();
     assert!(
         request.starts_with("DELETE /api/accounts/acc/personas/p%201 HTTP/1.1\r\n"),
@@ -403,13 +423,19 @@ fn mutation_methods_and_bodies_match_daemon_contract() {
     let client = client_for(&server, "tok");
     client.start_account("acc").expect("account started");
     let request = server.finish();
-    assert!(request.starts_with("POST /api/accounts/acc/start HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.starts_with("POST /api/accounts/acc/start HTTP/1.1\r\n"),
+        "{request}"
+    );
 
     let server = MockServer::start(200, r#"{"ok":true}"#);
     let client = client_for(&server, "tok");
     client.stop_account("acc").expect("account stopped");
     let request = server.finish();
-    assert!(request.starts_with("POST /api/accounts/acc/stop HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.starts_with("POST /api/accounts/acc/stop HTTP/1.1\r\n"),
+        "{request}"
+    );
 
     let server = MockServer::start(200, r#"{"ok":true}"#);
     let client = client_for(&server, "tok");
@@ -417,14 +443,20 @@ fn mutation_methods_and_bodies_match_daemon_contract() {
         .update_account("acc", &json!({"label":"Renamed"}))
         .expect("account updated");
     let request = server.finish();
-    assert!(request.starts_with("PUT /api/accounts/acc HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.starts_with("PUT /api/accounts/acc HTTP/1.1\r\n"),
+        "{request}"
+    );
     assert!(request.contains("\"label\":\"Renamed\""), "{request}");
 
     let server = MockServer::start(200, r#"{"ok":true}"#);
     let client = client_for(&server, "tok");
     client.delete_account("acc").expect("account deleted");
     let request = server.finish();
-    assert!(request.starts_with("DELETE /api/accounts/acc HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.starts_with("DELETE /api/accounts/acc HTTP/1.1\r\n"),
+        "{request}"
+    );
 
     let server = MockServer::start(200, r#"{"ok":true}"#);
     let client = client_for(&server, "tok");
@@ -437,9 +469,7 @@ fn mutation_methods_and_bodies_match_daemon_contract() {
 
     let server = MockServer::start(200, r#"{"conversations":[]}"#);
     let client = client_for(&server, "tok");
-    let conversations = client
-        .account_conversations("acc")
-        .expect("conversations");
+    let conversations = client.account_conversations("acc").expect("conversations");
     let request = server.finish();
     assert!(conversations.conversations.is_empty());
     assert!(

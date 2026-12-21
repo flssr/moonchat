@@ -1,4 +1,4 @@
-﻿//! Deterministic demo data for every headless scene so visual and interaction
+//! Deterministic demo data for every headless scene so visual and interaction
 //! checks never depend on a running daemon.
 
 use crate::forms::*;

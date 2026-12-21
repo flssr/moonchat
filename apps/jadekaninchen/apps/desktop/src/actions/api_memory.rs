@@ -55,7 +55,9 @@ pub fn load_memory_files(s: &mut State, key: &str) {
                         files.conversation_key = key_owned.clone();
                     }
                     s.workbench.memory_md.replace_text(files.memory_md.clone());
-                    s.workbench.summary_md.replace_text(files.summary_md.clone());
+                    s.workbench
+                        .summary_md
+                        .replace_text(files.summary_md.clone());
                     s.workbench.baseline =
                         Some((files.memory_md.clone(), files.summary_md.clone()));
                     s.workbench.loaded_key = key_owned.clone();
@@ -126,7 +128,9 @@ pub fn save_memory_files(s: &mut State) {
                         files.summary_md = s.workbench.summary_md.text.clone();
                     }
                     s.workbench.memory_md.replace_text(files.memory_md.clone());
-                    s.workbench.summary_md.replace_text(files.summary_md.clone());
+                    s.workbench
+                        .summary_md
+                        .replace_text(files.summary_md.clone());
                     s.workbench.baseline =
                         Some((files.memory_md.clone(), files.summary_md.clone()));
                     s.workbench.loaded_key = key.clone();

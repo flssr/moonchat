@@ -79,6 +79,7 @@ impl OnboardingForm {
     }
 
     pub fn is_submit_step(&self) -> bool {
-        self.is_review() || (self.mode == OnboardingMode::QuickAdd && self.step == self.step_count())
+        self.is_review()
+            || (self.mode == OnboardingMode::QuickAdd && self.step == self.step_count())
     }
 }

@@ -1,9 +1,7 @@
 //! Account detail drafts, dirty comparison, validation and payload builders.
 
 use crate::logic::is_http_url;
-use crate::model::{
-    AccountItem, AccountPatch, GroupPolicyConfig, ProactiveConfig, ProactivePatch,
-};
+use crate::model::{AccountItem, AccountPatch, GroupPolicyConfig, ProactiveConfig, ProactivePatch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailAnchor {
@@ -100,7 +98,14 @@ impl std::fmt::Debug for SecretDraft {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SecretDraft")
             .field("replacing", &self.replacing)
-            .field("value", &if self.value.is_empty() { "" } else { "<redacted>" })
+            .field(
+                "value",
+                &if self.value.is_empty() {
+                    ""
+                } else {
+                    "<redacted>"
+                },
+            )
             .finish()
     }
 }
@@ -295,10 +300,7 @@ pub fn is_policy_dirty(draft: &PolicyDraft, account: &AccountItem) -> bool {
         || draft.cooldown_min != base.cooldown_min
 }
 
-pub fn is_proactive_dirty(
-    draft: &ProactiveDraft,
-    config: Option<&ProactiveConfig>,
-) -> bool {
+pub fn is_proactive_dirty(draft: &ProactiveDraft, config: Option<&ProactiveConfig>) -> bool {
     let Some(config) = config else {
         return false;
     };
@@ -330,8 +332,8 @@ pub fn account_detail_dirty(
     let base = is_base_dirty(&drafts.base, account);
     let policy = is_policy_dirty(&drafts.policy, account);
     let proactive = is_proactive_dirty(&drafts.proactive, proactive_config);
-    let credentials =
-        is_secret_replace_dirty(&drafts.account_key) || is_secret_replace_dirty(&drafts.llm_api_key);
+    let credentials = is_secret_replace_dirty(&drafts.account_key)
+        || is_secret_replace_dirty(&drafts.llm_api_key);
     DetailDirty {
         base,
         policy,
@@ -467,10 +469,7 @@ pub fn group_policy_from_draft(draft: &PolicyDraft) -> GroupPolicyConfig {
     }
 }
 
-pub fn build_account_patch(
-    drafts: &AccountDetailDrafts,
-    account: &AccountItem,
-) -> AccountPatch {
+pub fn build_account_patch(drafts: &AccountDetailDrafts, account: &AccountItem) -> AccountPatch {
     let mut patch = AccountPatch::default();
     if is_base_dirty(&drafts.base, account) {
         patch.label = Some(text(&drafts.base.label));
@@ -601,9 +600,7 @@ mod tests {
         drafts.account_key = begin_secret_replace();
         drafts.llm_api_key = begin_secret_replace();
         assert!(!is_secret_replace_dirty(&drafts.account_key));
-        assert!(
-            !account_detail_dirty(&drafts, &account(), Some(&proactive_config())).credentials
-        );
+        assert!(!account_detail_dirty(&drafts, &account(), Some(&proactive_config())).credentials);
         let patch = build_account_patch(&drafts, &account());
         assert!(patch.account_key.is_none());
         assert!(patch.llm_api_key.is_none());
@@ -635,7 +632,9 @@ mod tests {
         let mut drafts = drafts_from_account(&account(), Some(&proactive_config()));
         drafts.policy.whitelist_text = "G1, abc".into();
         let errors = account_detail_errors(&drafts, Some(&proactive_config()));
-        assert!(errors.iter().any(|entry| entry.field == DetailField::Whitelist));
+        assert!(errors
+            .iter()
+            .any(|entry| entry.field == DetailField::Whitelist));
         assert!(is_policy_dirty(&drafts.policy, &account()));
         let patch = build_account_patch(&drafts, &account());
         assert_eq!(

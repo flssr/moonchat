@@ -146,7 +146,11 @@ pub fn filter_keyed_logs(entries: &[KeyedLogEntry], filter: &LogFilter) -> Vec<K
 }
 
 fn char_len_at(text: &str, index: usize) -> usize {
-    text[index..].chars().next().map(char::len_utf8).unwrap_or(1)
+    text[index..]
+        .chars()
+        .next()
+        .map(char::len_utf8)
+        .unwrap_or(1)
 }
 
 fn is_word_byte(byte: u8) -> bool {
@@ -168,8 +172,7 @@ fn starts_with_ci(bytes: &[u8], pos: usize, needle: &str) -> bool {
 }
 
 fn is_bearer_token_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric()
-        || matches!(byte, b'.' | b'_' | b'~' | b'+' | b'/' | b'=' | b'-')
+    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'+' | b'/' | b'=' | b'-')
 }
 
 fn redact_bearer(text: &str) -> String {
@@ -655,10 +658,7 @@ mod tests {
             log("error", "account-manager", "boom"),
             log("info", "account-manager", "ok"),
         ]);
-        let visible = filter_keyed_logs(
-            &rows,
-            &LogFilter::new(LogLevelFilter::Error, ""),
-        );
+        let visible = filter_keyed_logs(&rows, &LogFilter::new(LogLevelFilter::Error, ""));
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].key, rows[0].key);
         assert_eq!(visible[0].entry.message, "boom");
@@ -692,10 +692,7 @@ mod tests {
             "jwt eyJ*** tail"
         );
         assert_eq!(redact_secrets("password = hunter2"), "password = ***");
-        assert_eq!(
-            redact_secrets("api_key: 'secret-value'"),
-            "api_key: '***'"
-        );
+        assert_eq!(redact_secrets("api_key: 'secret-value'"), "api_key: '***'");
     }
 
     #[test]
@@ -715,10 +712,7 @@ mod tests {
 
     #[test]
     fn log_export_emits_only_given_rows() {
-        let exported = build_log_export(&[
-            log("error", "s", "boom"),
-            log("info", "s", "ok"),
-        ]);
+        let exported = build_log_export(&[log("error", "s", "boom"), log("info", "s", "ok")]);
         assert_eq!(exported.split('\n').count(), 3);
         assert!(exported.contains("[ERROR]"));
         assert!(exported.contains("[INFO]"));

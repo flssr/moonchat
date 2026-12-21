@@ -1,4 +1,4 @@
-﻿//! Shared visual theme: semantic color palette, typography, spacing and radii.
+//! Shared visual theme: semantic color palette, typography, spacing and radii.
 //!
 //! The visual language follows the Headless UI / Tailwind docs look: white cards on a
 //! near-white page, thin gray borders, rounded corners, very light shadows, an indigo accent

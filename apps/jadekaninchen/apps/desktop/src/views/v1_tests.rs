@@ -7,7 +7,10 @@ use crate::views;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 fn press_key<S: 'static>(rt: &mut Runtime<S>, key: Key) {
-    rt.key(KeyEvent { key, mods: Mods::default() });
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
     rt.frame(0.0);
 }
 
@@ -20,7 +23,11 @@ fn app_view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn live_keys(rt: &Runtime<State>) -> Vec<String> {
-    rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| e.key).collect()
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .collect()
 }
 
 fn has(rt: &Runtime<State>, key: &str) -> bool {
@@ -105,19 +112,55 @@ fn overview_scene_and_controls() {
     assert_has(
         &rt,
         &[
-            "app-root", "topbar", "brand-title", "account-select", "topbar-connection",
-            "topbar-state-badge", "topbar-updated", "topbar-command", "topbar-refresh",
-            "locale-select", "rail", "rail-check-acc-overview-test", "rail-account-acc-overview-test",
-            "rail-add-account", "nav-overview", "nav-conversations", "nav-presets",
-            "nav-settings", "nav-logs", "rail-toggle", "main", "overview", "overview-title",
-            "overview-chip-preset", "overview-chip-mode", "overview-chip-persona", "mood-chip",
-            "overview-manage", "checklist", "checklist-row-key", "checklist-row-connection",
-            "checklist-row-message", "checklist-dismiss", "overview-stat-conversations",
-            "overview-stat-unread", "overview-stat-messages", "overview-stat-cost",
-            "overview-connection", "overview-connection-badge", "overview-conn-start",
-            "overview-conn-stop", "overview-conn-restart", "overview-conn-details",
-            "overview-policy", "overview-policy-configure", "overview-proactive",
-            "overview-proactive-configure", "overview-recent", "recent-row-dm-100000004",
+            "app-root",
+            "topbar",
+            "brand-title",
+            "account-select",
+            "topbar-connection",
+            "topbar-state-badge",
+            "topbar-updated",
+            "topbar-command",
+            "topbar-refresh",
+            "locale-select",
+            "rail",
+            "rail-check-acc-overview-test",
+            "rail-account-acc-overview-test",
+            "rail-add-account",
+            "nav-overview",
+            "nav-conversations",
+            "nav-presets",
+            "nav-settings",
+            "nav-logs",
+            "rail-toggle",
+            "main",
+            "overview",
+            "overview-title",
+            "overview-chip-preset",
+            "overview-chip-mode",
+            "overview-chip-persona",
+            "mood-chip",
+            "overview-manage",
+            "checklist",
+            "checklist-row-key",
+            "checklist-row-connection",
+            "checklist-row-message",
+            "checklist-dismiss",
+            "overview-stat-conversations",
+            "overview-stat-unread",
+            "overview-stat-messages",
+            "overview-stat-cost",
+            "overview-connection",
+            "overview-connection-badge",
+            "overview-conn-start",
+            "overview-conn-stop",
+            "overview-conn-restart",
+            "overview-conn-details",
+            "overview-policy",
+            "overview-policy-configure",
+            "overview-proactive",
+            "overview-proactive-configure",
+            "overview-recent",
+            "recent-row-dm-100000004",
         ],
     );
 
@@ -128,7 +171,12 @@ fn overview_scene_and_controls() {
     rt.frame(0.0);
     assert_has(
         &rt,
-        &["checklist-detail-connection", "checklist-retry", "checklist-logs", "checklist-edit"],
+        &[
+            "checklist-detail-connection",
+            "checklist-retry",
+            "checklist-logs",
+            "checklist-edit",
+        ],
     );
     rt.click("checklist-edit");
     rt.frame(0.0);
@@ -154,7 +202,13 @@ fn overview_scene_and_controls() {
     assert!(rt.state.connection_open);
     assert_has(
         &rt,
-        &["connection-drawer", "connection-start", "connection-stop", "connection-restart", "connection-view-logs"],
+        &[
+            "connection-drawer",
+            "connection-start",
+            "connection-stop",
+            "connection-restart",
+            "connection-view-logs",
+        ],
     );
     assert_a11y(&rt);
     rt.click("connection-view-logs");
@@ -199,7 +253,13 @@ fn shell_rail_batch_and_selects() {
     assert!(rt.state.rail_collapsed);
     assert_has(
         &rt,
-        &["nav-overview", "nav-logs", "rail-account-acc-rabbit", "rail-add-account", "rail-toggle"],
+        &[
+            "nav-overview",
+            "nav-logs",
+            "rail-account-acc-rabbit",
+            "rail-add-account",
+            "rail-toggle",
+        ],
     );
     assert_a11y(&rt);
     rt.click("rail-toggle");
@@ -209,7 +269,17 @@ fn shell_rail_batch_and_selects() {
     rt.click("rail-check-acc-rabbit");
     rt.frame(0.0);
     assert!(rt.state.checked_accounts.contains("acc-rabbit"));
-    assert_has(&rt, &["batch-dock", "batch-bar", "batch-count", "batch-start", "batch-stop", "batch-cancel"]);
+    assert_has(
+        &rt,
+        &[
+            "batch-dock",
+            "batch-bar",
+            "batch-count",
+            "batch-start",
+            "batch-stop",
+            "batch-cancel",
+        ],
+    );
     rt.click("batch-cancel");
     rt.frame(0.0);
     assert!(rt.state.checked_accounts.is_empty());
@@ -244,18 +314,32 @@ fn onboarding_steps_validation_and_modes() {
     let mut state = State::new();
     crate::demo::apply_scene(&mut state, "overview");
     state.force_onboarding = true;
-    state.onboarding =
-        OnboardingForm::new(OnboardingMode::Onboarding, "https://api.mondchat.com", "", "opencode-acp");
+    state.onboarding = OnboardingForm::new(
+        OnboardingMode::Onboarding,
+        "https://api.mondchat.com",
+        "",
+        "opencode-acp",
+    );
     state.locale = crate::i18n::Locale::En;
     let mut rt = runtime(state);
     assert_a11y(&rt);
     assert_has(
         &rt,
         &[
-            "onboarding", "onboarding-card", "onboarding-rail", "onboarding-step-1",
-            "onboarding-step-2", "onboarding-step-3", "onboarding-label", "onboarding-key",
-            "onboarding-paste", "onboarding-advanced-toggle", "onboarding-locale",
-            "onboarding-dismiss", "onboarding-back", "onboarding-primary",
+            "onboarding",
+            "onboarding-card",
+            "onboarding-rail",
+            "onboarding-step-1",
+            "onboarding-step-2",
+            "onboarding-step-3",
+            "onboarding-label",
+            "onboarding-key",
+            "onboarding-paste",
+            "onboarding-advanced-toggle",
+            "onboarding-locale",
+            "onboarding-dismiss",
+            "onboarding-back",
+            "onboarding-primary",
         ],
     );
     rt.click("onboarding-primary");
@@ -283,7 +367,12 @@ fn onboarding_steps_validation_and_modes() {
     assert_eq!(rt.state.onboarding.step, 2);
     assert_has(
         &rt,
-        &["onboarding-modes", "onboarding-mode-acp", "onboarding-mode-direct-llm", "onboarding-advanced-toggle"],
+        &[
+            "onboarding-modes",
+            "onboarding-mode-acp",
+            "onboarding-mode-direct-llm",
+            "onboarding-advanced-toggle",
+        ],
     );
     rt.click("onboarding-mode-direct-llm");
     rt.frame(0.0);
@@ -291,7 +380,12 @@ fn onboarding_steps_validation_and_modes() {
     assert_eq!(rt.state.onboarding.preset_id, "direct-llm");
     assert_has(
         &rt,
-        &["onboarding-llm-key", "onboarding-workspace", "onboarding-workspace-pick", "onboarding-preset"],
+        &[
+            "onboarding-llm-key",
+            "onboarding-workspace",
+            "onboarding-workspace-pick",
+            "onboarding-preset",
+        ],
     );
 
     rt.click("onboarding-primary");
@@ -299,7 +393,13 @@ fn onboarding_steps_validation_and_modes() {
     assert_eq!(rt.state.onboarding.step, 3);
     assert_has(
         &rt,
-        &["onboarding-review", "review-label", "review-api-base", "review-mode", "review-preset"],
+        &[
+            "onboarding-review",
+            "review-label",
+            "review-api-base",
+            "review-mode",
+            "review-preset",
+        ],
     );
     rt.click("onboarding-primary");
     rt.frame(0.0);
@@ -352,13 +452,28 @@ fn logs_drawer_filters_expand_and_paging() {
     assert_has(
         &rt,
         &[
-            "logs-drawer", "logs-toolbar", "logs-title", "logs-level-all", "logs-level-error",
-            "logs-level-warn", "logs-level-info", "logs-level-debug", "logs-account",
-            "logs-keyword", "logs-follow", "logs-export", "logs-refresh", "logs-close", "logs-list",
+            "logs-drawer",
+            "logs-toolbar",
+            "logs-title",
+            "logs-level-all",
+            "logs-level-error",
+            "logs-level-warn",
+            "logs-level-info",
+            "logs-level-debug",
+            "logs-account",
+            "logs-keyword",
+            "logs-follow",
+            "logs-export",
+            "logs-refresh",
+            "logs-close",
+            "logs-list",
         ],
     );
     fn line_keys(rt: &Runtime<State>) -> Vec<String> {
-        live_keys(rt).into_iter().filter(|k| k.starts_with("log-line-")).collect()
+        live_keys(rt)
+            .into_iter()
+            .filter(|k| k.starts_with("log-line-"))
+            .collect()
     }
     assert_eq!(line_keys(&rt).len(), 4);
     rt.click("logs-level-error");
@@ -372,7 +487,14 @@ fn logs_drawer_filters_expand_and_paging() {
     rt.click("logs-account");
     rt.frame(0.0);
     assert!(rt.state.logs_account_select_open);
-    assert_has(&rt, &["logs-account-listbox", "logs-account-option-all", "logs-account-option-acc-rabbit"]);
+    assert_has(
+        &rt,
+        &[
+            "logs-account-listbox",
+            "logs-account-option-all",
+            "logs-account-option-acc-rabbit",
+        ],
+    );
     rt.click("logs-account-option-acc-rabbit");
     rt.frame(0.0);
     assert_eq!(rt.state.logs_form.account_filter, "acc-rabbit");
@@ -397,11 +519,15 @@ fn logs_drawer_filters_expand_and_paging() {
     rt.click(&first_line);
     rt.frame(0.0);
     assert!(!rt.state.logs_form.expanded.is_empty());
-    let raw_keys: Vec<String> =
-        live_keys(&rt).into_iter().filter(|k| k.starts_with("log-raw-")).collect();
+    let raw_keys: Vec<String> = live_keys(&rt)
+        .into_iter()
+        .filter(|k| k.starts_with("log-raw-"))
+        .collect();
     assert_eq!(raw_keys.len(), 1);
-    let copy_keys: Vec<String> =
-        live_keys(&rt).into_iter().filter(|k| k.starts_with("log-copy-")).collect();
+    let copy_keys: Vec<String> = live_keys(&rt)
+        .into_iter()
+        .filter(|k| k.starts_with("log-copy-"))
+        .collect();
     assert_eq!(copy_keys.len(), 1);
     rt.click(&copy_keys[0]);
     rt.frame(0.0);
@@ -462,10 +588,19 @@ fn command_palette_filters_and_runs() {
     assert_has(
         &rt,
         &[
-            "command-overlay", "command-scrim", "command-dialog", "command-search",
-            "command-input", "command-list", "command-item-account-acc-rabbit",
-            "command-item-view-overview", "command-item-view-settings", "command-item-action-logs",
-            "command-item-action-add-account", "command-item-action-refresh", "command-footer",
+            "command-overlay",
+            "command-scrim",
+            "command-dialog",
+            "command-search",
+            "command-input",
+            "command-list",
+            "command-item-account-acc-rabbit",
+            "command-item-view-overview",
+            "command-item-view-settings",
+            "command-item-action-logs",
+            "command-item-action-add-account",
+            "command-item-action-refresh",
+            "command-footer",
         ],
     );
     rt.click("command-input");
@@ -517,11 +652,24 @@ fn connection_drawer_and_unavailable_state() {
     assert_has(
         &rt,
         &[
-            "connection-drawer", "connection-drawer-close", "connection-state-badge",
-            "connection-status", "connection-no-error", "state-machine", "sm-connecting",
-            "sm-ready", "sm-syncing", "sm-live", "connection-kv-api-base",
-            "connection-kv-platform", "connection-kv-started", "connection-kv-last-error",
-            "connection-start", "connection-stop", "connection-restart", "connection-view-logs",
+            "connection-drawer",
+            "connection-drawer-close",
+            "connection-state-badge",
+            "connection-status",
+            "connection-no-error",
+            "state-machine",
+            "sm-connecting",
+            "sm-ready",
+            "sm-syncing",
+            "sm-live",
+            "connection-kv-api-base",
+            "connection-kv-platform",
+            "connection-kv-started",
+            "connection-kv-last-error",
+            "connection-start",
+            "connection-stop",
+            "connection-restart",
+            "connection-view-logs",
         ],
     );
     rt.click("connection-drawer-close");
@@ -537,13 +685,26 @@ fn connection_drawer_and_unavailable_state() {
     assert_has(
         &rt,
         &[
-            "error-banner", "error-banner-title", "error-banner-details",
-            "error-banner-logs", "error-banner-retry", "overview-unavailable", "overview-retry",
+            "error-banner",
+            "error-banner-title",
+            "error-banner-details",
+            "error-banner-logs",
+            "error-banner-retry",
+            "overview-unavailable",
+            "overview-retry",
         ],
     );
     rt.click("error-banner-details");
     rt.frame(0.0);
     assert!(rt.state.connection_open);
-    assert_has(&rt, &["connection-drawer", "connection-daemon-error", "connection-retry", "connection-view-logs"]);
+    assert_has(
+        &rt,
+        &[
+            "connection-drawer",
+            "connection-daemon-error",
+            "connection-retry",
+            "connection-view-logs",
+        ],
+    );
     assert_a11y(&rt);
 }

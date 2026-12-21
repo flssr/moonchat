@@ -186,8 +186,7 @@ fn maps_http_and_manifest_errors() {
         other => panic!("expected error, got {other:?}"),
     }
 
-    let (blank_version, _) =
-        run_check(200, r#"{"version":"   "}"#, "0.1.0", None, None, None);
+    let (blank_version, _) = run_check(200, r#"{"version":"   "}"#, "0.1.0", None, None, None);
     match blank_version {
         UpdateCheckResult::Error { message, .. } => {
             assert_eq!(message, "Update manifest is missing the version field");
@@ -252,7 +251,9 @@ fn rejects_non_https_feed_without_fetching() {
         resolve_update_redirect("https://example.com/a/b.json", "/cdn/latest.json").unwrap(),
         "https://example.com/cdn/latest.json"
     );
-    assert!(resolve_update_redirect("https://example.com/a.json", "http://example.com/a.json").is_err());
+    assert!(
+        resolve_update_redirect("https://example.com/a.json", "http://example.com/a.json").is_err()
+    );
     assert!(resolve_update_redirect("https://example.com/a.json", "//evil.test/a.json").is_err());
 }
 
@@ -267,9 +268,7 @@ fn feed_priority_and_current_version_defaults() {
         Some("https://env.test/latest.json"),
     );
     let captured = captured.expect("fetcher called");
-    assert!(captured
-        .url
-        .starts_with("https://env.test/latest.json?t="));
+    assert!(captured.url.starts_with("https://env.test/latest.json?t="));
     assert_eq!(captured.user_agent, "Jadekaninchen/0.0.0");
     match from_env {
         UpdateCheckResult::UpToDate {
@@ -300,8 +299,7 @@ fn feed_priority_and_current_version_defaults() {
 
 #[test]
 fn converts_result_to_model_dto() {
-    let (up_to_date, _) =
-        run_check(200, r#"{"version":"0.1.0"}"#, "0.1.0", None, None, None);
+    let (up_to_date, _) = run_check(200, r#"{"version":"0.1.0"}"#, "0.1.0", None, None, None);
     let model = up_to_date.to_model();
     assert_eq!(model.status, "up-to-date");
     assert_eq!(model.latest_version, "0.1.0");
@@ -317,7 +315,10 @@ fn converts_result_to_model_dto() {
     );
     let model = available.to_model();
     assert_eq!(model.status, "available");
-    assert_eq!(model.download_url.as_deref(), Some("https://example.test/dl"));
+    assert_eq!(
+        model.download_url.as_deref(),
+        Some("https://example.test/dl")
+    );
 
     let (error, _) = run_check(500, "", "0.1.0", None, None, None);
     let model = error.to_model();

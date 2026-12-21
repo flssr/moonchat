@@ -24,7 +24,8 @@ pub(super) fn cost_panel(s: &State, p: &Palette) -> El {
         format::format_currency_usd(cost.spent_usd, s.locale, 4),
         format::format_currency_usd(cost.daily_budget_usd, s.locale, 2)
     );
-    let calls_percent = settings_logic::usage_percent(cost.calls as f64, cost.daily_call_cap as f64);
+    let calls_percent =
+        settings_logic::usage_percent(cost.calls as f64, cost.daily_call_cap as f64);
     let spend_percent = settings_logic::usage_percent(cost.spent_usd, cost.daily_budget_usd);
     let account_label = s.tf("settingsCostAccount", &[("name", &account.label)]);
     ui::card(
@@ -55,8 +56,20 @@ pub(super) fn cost_panel(s: &State, p: &Palette) -> El {
                         .color(p.text_secondary)
                         .shrink(),
                 ),
-            cost_metric(p, "settings-cost-calls", &s.t("settingsCostCalls"), &calls_value, calls_percent),
-            cost_metric(p, "settings-cost-spend", &s.t("settingsCostSpend"), &spend_value, spend_percent),
+            cost_metric(
+                p,
+                "settings-cost-calls",
+                &s.t("settingsCostCalls"),
+                &calls_value,
+                calls_percent,
+            ),
+            cost_metric(
+                p,
+                "settings-cost-spend",
+                &s.t("settingsCostSpend"),
+                &spend_value,
+                spend_percent,
+            ),
             text(s.t("settingsCostReadOnly"))
                 .key("settings-cost-note")
                 .font(theme::small())
@@ -78,7 +91,12 @@ fn cost_metric(p: &Palette, key: &str, label: &str, value: &str, percent: f64) -
                 .gap(SPACE_3)
                 .center_y()
                 .justify_between()
-                .child(text(label.to_string()).key("label").font(theme::label()).color(p.text))
+                .child(
+                    text(label.to_string())
+                        .key("label")
+                        .font(theme::label())
+                        .color(p.text),
+                )
                 .child(
                     text(value.to_string())
                         .key("value")
@@ -102,7 +120,12 @@ fn progress_bar(p: &Palette, key: &str, label: &str, percent: f64) -> El {
         .fill(p.subtle);
     if frac > 0.0 {
         track = track.child(
-            el().key("fill").h(8.0).w_frac(frac).radius(RADIUS_FULL).fill(p.accent).a11y_hidden(),
+            el().key("fill")
+                .h(8.0)
+                .w_frac(frac)
+                .radius(RADIUS_FULL)
+                .fill(p.accent)
+                .a11y_hidden(),
         );
     }
     track
@@ -115,13 +138,10 @@ fn cost_empty(s: &State, p: &Palette) -> El {
         None,
         None,
         None,
-        vec![
-            text(s.t("settingsCostEmpty"))
-                .key("settings-cost-empty")
-                .font(theme::small())
-                .color(p.text_secondary)
-                .wrap(),
-        ],
+        vec![text(s.t("settingsCostEmpty"))
+            .key("settings-cost-empty")
+            .font(theme::small())
+            .color(p.text_secondary)
+            .wrap()],
     )
 }
-

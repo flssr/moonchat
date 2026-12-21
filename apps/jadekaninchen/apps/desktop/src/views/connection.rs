@@ -15,10 +15,16 @@ pub(crate) fn localize_human_error(s: &State, human: &HumanError) -> HumanError 
     let code = human.code.as_deref().unwrap_or(human.category.as_str());
     let keys = match code {
         "rate_limit" => Some(("humanErrorRateLimitTitle", "humanErrorRateLimitSuggestion")),
-        "acp_timeout" => Some(("humanErrorAcpTimeoutTitle", "humanErrorAcpTimeoutSuggestion")),
+        "acp_timeout" => Some((
+            "humanErrorAcpTimeoutTitle",
+            "humanErrorAcpTimeoutSuggestion",
+        )),
         "acp_failed" | "acp" => Some(("humanErrorAcpFailedTitle", "humanErrorAcpFailedSuggestion")),
         "auth" => Some(("humanErrorAuthTitle", "humanErrorAuthSuggestion")),
-        "connection" => Some(("humanErrorConnectionTitle", "humanErrorConnectionSuggestion")),
+        "connection" => Some((
+            "humanErrorConnectionTitle",
+            "humanErrorConnectionSuggestion",
+        )),
         "unknown" => Some(("humanErrorUnknownTitle", "humanErrorUnknownSuggestion")),
         _ => None,
     };
@@ -68,8 +74,7 @@ pub(crate) fn state_machine_bar(p: &Palette, state: &str, aria_label: &str) -> E
         if done {
             step_el = step_el.child(ui::icon_colored("check", 12.0, fg).key("done"));
         }
-        step_el = step_el
-            .child(text(*step).font(theme::caption()).color(fg).a11y_hidden());
+        step_el = step_el.child(text(*step).font(theme::caption()).color(fg).a11y_hidden());
         bar = bar.child(step_el);
     }
     bar
@@ -209,10 +214,7 @@ fn account_body(s: &State, p: &Palette, account: &AccountItem, busy: &str) -> El
         .gap(SPACE_2)
         .center_y()
         .flex_wrap()
-        .child(
-            ui::state_badge(p, &runtime.sync_state)
-                .key("connection-state-badge"),
-        )
+        .child(ui::state_badge(p, &runtime.sync_state).key("connection-state-badge"))
         .child(
             text(s.t(if runtime.running {
                 "running"
@@ -274,7 +276,10 @@ fn account_body(s: &State, p: &Palette, account: &AccountItem, busy: &str) -> El
     };
 
     let platform_value = match (
-        runtime.platform_account_id.as_deref().filter(|v| !v.is_empty()),
+        runtime
+            .platform_account_id
+            .as_deref()
+            .filter(|v| !v.is_empty()),
         runtime.display_name.as_deref().filter(|v| !v.is_empty()),
     ) {
         (Some(id), Some(name)) => format!("{id} ({name})"),

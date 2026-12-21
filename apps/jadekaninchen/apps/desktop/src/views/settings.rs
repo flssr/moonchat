@@ -43,7 +43,12 @@ fn parse_settings_tab(id: &str) -> Option<SettingsTab> {
 }
 
 fn line(key: &str, message: String, role: &'static str, tone: Color) -> El {
-    text(message).key(key).role(role).font(theme::small()).color(tone).wrap()
+    text(message)
+        .key(key)
+        .role(role)
+        .font(theme::small())
+        .color(tone)
+        .wrap()
 }
 
 /// Entry point for the settings page.
@@ -86,7 +91,12 @@ pub fn settings_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         }
     };
     inner = inner.child(
-        col().key("settings-panel").role("tabpanel").w_full().gap(SPACE_4).child(panel),
+        col()
+            .key("settings-panel")
+            .role("tabpanel")
+            .w_full()
+            .gap(SPACE_4)
+            .child(panel),
     );
 
     let show_sticky = (dirty || s.settings.saving)
@@ -94,10 +104,20 @@ pub fn settings_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
     if show_sticky {
         inner = inner.child(sticky_bar(s, p));
     } else if !s.settings.notice.is_empty() {
-        inner = inner.child(line("settings-notice", s.settings.notice.clone(), "status", p.success));
+        inner = inner.child(line(
+            "settings-notice",
+            s.settings.notice.clone(),
+            "status",
+            p.success,
+        ));
     }
     if !s.settings.error.is_empty() {
-        inner = inner.child(line("settings-error", s.settings.error.clone(), "alert", p.danger));
+        inner = inner.child(line(
+            "settings-error",
+            s.settings.error.clone(),
+            "alert",
+            p.danger,
+        ));
     }
 
     col()
@@ -105,7 +125,9 @@ pub fn settings_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         .w_full()
         .h_full()
         .min_h(0.0)
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .padding(SPACE_6)
         .child(inner)
 }
@@ -131,9 +153,15 @@ fn settings_header(s: &State, p: &Palette, dirty: bool) -> El {
                 .color(p.text_secondary)
                 .wrap(),
         );
-    let mut head = row().key("settings-head").w_full().gap(SPACE_3).items_start().child(heading);
+    let mut head = row()
+        .key("settings-head")
+        .w_full()
+        .gap(SPACE_3)
+        .items_start()
+        .child(heading);
     if dirty {
-        let badge = ui::badge(p, &s.t("settingsUnsaved"), BadgeTone::Warn).key("settings-dirty-badge");
+        let badge =
+            ui::badge(p, &s.t("settingsUnsaved"), BadgeTone::Warn).key("settings-dirty-badge");
         head = head.child(badge);
     }
     head
@@ -191,11 +219,20 @@ fn settings_tabs(s: &State, p: &Palette) -> El {
                 text(label)
                     .key("label")
                     .font(font)
-                    .color(if active { p.accent_text } else { p.text_secondary })
+                    .color(if active {
+                        p.accent_text
+                    } else {
+                        p.text_secondary
+                    })
                     .a11y_hidden(),
             );
         if tab_dirty {
-            let dot = el().key("dot").size(6.0, 6.0).radius(3.0).fill(p.warn).a11y_hidden();
+            let dot = el()
+                .key("dot")
+                .size(6.0, 6.0)
+                .radius(3.0)
+                .fill(p.warn)
+                .a11y_hidden();
             item = item.description(s.t("settingsUnsaved")).child(dot);
         }
         bar = bar.child(item);
@@ -224,7 +261,10 @@ fn error_for(s: &State, errors: &[SettingsFieldError], field: SettingsField) -> 
     if !s.settings.show_errors {
         return None;
     }
-    errors.iter().find(|entry| entry.field == field).map(|entry| s.t(entry.message_key))
+    errors
+        .iter()
+        .find(|entry| entry.field == field)
+        .map(|entry| s.t(entry.message_key))
 }
 
 fn panel_errors(s: &State) -> Vec<SettingsFieldError> {
@@ -265,16 +305,35 @@ fn general_panel(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         (),
     )
     .label(tz_label.clone());
-    let tz_field = ui::field(p, &tz_label, Some(tz_hint.as_str()), tz_error.as_deref(), tz_input)
-        .key("settings-timezone-input-field");
+    let tz_field = ui::field(
+        p,
+        &tz_label,
+        Some(tz_hint.as_str()),
+        tz_error.as_deref(),
+        tz_input,
+    )
+    .key("settings-timezone-input-field");
     let current_tz = s.settings.timezone.text.trim().to_string();
-    let mut presets = row().key("settings-timezone-presets").w_full().gap(6.0).flex_wrap();
+    let mut presets = row()
+        .key("settings-timezone-presets")
+        .w_full()
+        .gap(6.0)
+        .flex_wrap();
     for preset in settings_logic::TIMEZONE_PRESETS {
-        let variant = if current_tz == preset { ButtonVariant::Primary } else { ButtonVariant::Secondary };
+        let variant = if current_tz == preset {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Secondary
+        };
         let preset_key = format!("settings-timezone-preset-{}", key_token(preset));
         let preset_owned = preset.to_string();
         presets = presets.child(ui::button(
-            p, &preset_key, preset, variant, ButtonSize::Sm, true,
+            p,
+            &preset_key,
+            preset,
+            variant,
+            ButtonSize::Sm,
+            true,
             move |s: &mut State, _tx: &mut Tx| {
                 s.settings.timezone.replace_text(preset_owned.clone());
                 s.settings.notice.clear();
@@ -307,8 +366,14 @@ fn general_panel(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         |s: &mut State, _tx: &mut Tx| s.settings_language_open = false,
         overlays,
     );
-    let language_field = ui::field(p, &language_label, Some(language_hint.as_str()), None, language_select)
-        .key("settings-language-field");
+    let language_field = ui::field(
+        p,
+        &language_label,
+        Some(language_hint.as_str()),
+        None,
+        language_select,
+    )
+    .key("settings-language-field");
 
     let api_label = s.t("defaultApiBase");
     let api_hint = s.t("settingsApiBaseHint");
@@ -339,16 +404,24 @@ fn general_panel(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
     )
     .label(ws_label.clone());
     let pick_button = ui::button(
-        p, "settings-workspace-pick", &s.t("workspacePickBtn"),
-        ButtonVariant::Secondary, ButtonSize::Sm, true,
+        p,
+        "settings-workspace-pick",
+        &s.t("workspacePickBtn"),
+        ButtonVariant::Secondary,
+        ButtonSize::Sm,
+        true,
         |s: &mut State, tx: &mut Tx| {
             actions::pick_workspace_folder(s, tx, actions::WorkspaceTarget::Settings);
         },
     );
     let can_clear = !s.settings.workspace_root.text.trim().is_empty();
     let clear_button = ui::button(
-        p, "settings-workspace-clear", &s.t("workspaceClearBtn"),
-        ButtonVariant::Secondary, ButtonSize::Sm, can_clear,
+        p,
+        "settings-workspace-clear",
+        &s.t("workspaceClearBtn"),
+        ButtonVariant::Secondary,
+        ButtonSize::Sm,
+        can_clear,
         |s: &mut State, _tx: &mut Tx| {
             s.settings.workspace_root.replace_text("");
             s.settings.notice.clear();
@@ -359,14 +432,24 @@ fn general_panel(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         .w_full()
         .gap(SPACE_2)
         .center_y()
-        .child(row().key("settings-workspace-input-wrap").grow(1.0).min_w(0.0).child(ws_input))
+        .child(
+            row()
+                .key("settings-workspace-input-wrap")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(ws_input),
+        )
         .child(pick_button)
         .child(clear_button);
     let ws_field = ui::field(p, &ws_label, Some(ws_hint.as_str()), None, ws_row)
         .key("settings-workspace-field");
 
     ui::card(
-        p, "settings-general-card", None, None, None,
+        p,
+        "settings-general-card",
+        None,
+        None,
+        None,
         vec![timezone_block, language_field, api_field, ws_field],
     )
 }
@@ -396,24 +479,52 @@ fn desktop_panel(s: &State, p: &Palette) -> El {
                     .gap(SPACE_2)
                     .center_y()
                     .child(ui::spinner(p, 14.0))
-                    .child(text(s.t("busy")).font(theme::small()).color(p.text_secondary)),
+                    .child(
+                        text(s.t("busy"))
+                            .font(theme::small())
+                            .color(p.text_secondary),
+                    ),
             );
         }
         if !s.settings.auto_launch_notice.is_empty() {
-            children.push(line("settings-auto-launch-notice", s.settings.auto_launch_notice.clone(), "status", p.success));
+            children.push(line(
+                "settings-auto-launch-notice",
+                s.settings.auto_launch_notice.clone(),
+                "status",
+                p.success,
+            ));
         }
         if !s.settings.desktop_error.is_empty() {
-            children.push(line("settings-desktop-error", s.settings.desktop_error.clone(), "alert", p.danger));
+            children.push(line(
+                "settings-desktop-error",
+                s.settings.desktop_error.clone(),
+                "alert",
+                p.danger,
+            ));
         }
-        panel = panel.child(ui::card(p, "settings-auto-launch-card", None, None, None, children));
+        panel = panel.child(ui::card(
+            p,
+            "settings-auto-launch-card",
+            None,
+            None,
+            None,
+            children,
+        ));
     }
 
     let version = if !s.app_version.is_empty() {
         s.app_version.clone()
     } else {
-        s.runtime_info.as_ref().map(|info| info.version.clone()).unwrap_or_default()
+        s.runtime_info
+            .as_ref()
+            .map(|info| info.version.clone())
+            .unwrap_or_default()
     };
-    let version_text = if version.is_empty() { "—".to_string() } else { format!("v{version}") };
+    let version_text = if version.is_empty() {
+        "—".to_string()
+    } else {
+        format!("v{version}")
+    };
     let version_label = s.t("appVersionLabel");
     let version_intro = s.tf("appVersionText", &[("label", &version_label)]);
     let mut app_children: Vec<El> = vec![row()
@@ -422,7 +533,12 @@ fn desktop_panel(s: &State, p: &Palette) -> El {
         .gap(SPACE_2)
         .center_y()
         .child(text(version_intro).font(theme::body()).color(p.text))
-        .child(text(version_text).key("settings-app-version-value").font(theme::mono()).color(p.text_secondary))];
+        .child(
+            text(version_text)
+                .key("settings-app-version-value")
+                .font(theme::mono())
+                .color(p.text_secondary),
+        )];
 
     if let Some(result) = &s.settings.update_result {
         match result.status.as_str() {
@@ -431,11 +547,19 @@ fn desktop_panel(s: &State, p: &Palette) -> El {
                 app_children.push(line("settings-update-result", message, "status", p.success));
             }
             "available" => {
-                let message = s.tf("updateAvailable", &[
-                    ("latest", &result.latest_version),
-                    ("current", &result.current_version),
-                ]);
-                app_children.push(line("settings-update-result", message, "status", p.accent_text));
+                let message = s.tf(
+                    "updateAvailable",
+                    &[
+                        ("latest", &result.latest_version),
+                        ("current", &result.current_version),
+                    ],
+                );
+                app_children.push(line(
+                    "settings-update-result",
+                    message,
+                    "status",
+                    p.accent_text,
+                ));
             }
             "error" => {
                 let detail = result.message.clone().unwrap_or_default();
@@ -446,10 +570,18 @@ fn desktop_panel(s: &State, p: &Palette) -> El {
         }
     }
 
-    let mut update_actions = row().key("settings-update-actions").w_full().gap(SPACE_2).flex_wrap();
+    let mut update_actions = row()
+        .key("settings-update-actions")
+        .w_full()
+        .gap(SPACE_2)
+        .flex_wrap();
     if let Some(result) = &s.settings.update_result {
         if result.status == "available" {
-            if let Some(url) = result.download_url.as_deref().filter(|url| !url.trim().is_empty()) {
+            if let Some(url) = result
+                .download_url
+                .as_deref()
+                .filter(|url| !url.trim().is_empty())
+            {
                 let url_owned = url.to_string();
                 update_actions = update_actions.child(ui::button_with_icon(
                     p,
@@ -507,21 +639,36 @@ fn runtime_panel(s: &State, p: &Palette) -> El {
 
     let debounce_error = error_for(s, &errors, SettingsField::DebounceMs);
     let debounce_field = input_field(
-        p, "settings-debounce-ms", &s.t("debounceMs"), "3000",
-        &s.settings.debounce_ms, |s: &mut State| &mut s.settings.debounce_ms,
-        Some(debounce_hint.as_str()), debounce_error.as_deref(),
+        p,
+        "settings-debounce-ms",
+        &s.t("debounceMs"),
+        "3000",
+        &s.settings.debounce_ms,
+        |s: &mut State| &mut s.settings.debounce_ms,
+        Some(debounce_hint.as_str()),
+        debounce_error.as_deref(),
     );
     let chunk_error = error_for(s, &errors, SettingsField::ChunkPauseMs);
     let chunk_field = input_field(
-        p, "settings-chunk-pause-ms", &s.t("chunkPauseMs"), "400",
-        &s.settings.chunk_pause_ms, |s: &mut State| &mut s.settings.chunk_pause_ms,
-        Some(chunk_hint.as_str()), chunk_error.as_deref(),
+        p,
+        "settings-chunk-pause-ms",
+        &s.t("chunkPauseMs"),
+        "400",
+        &s.settings.chunk_pause_ms,
+        |s: &mut State| &mut s.settings.chunk_pause_ms,
+        Some(chunk_hint.as_str()),
+        chunk_error.as_deref(),
     );
     let backlog_error = error_for(s, &errors, SettingsField::BacklogThresholdMs);
     let backlog_field = input_field(
-        p, "settings-backlog-threshold-ms", &s.t("backlogThresholdMs"), "1800000",
-        &s.settings.backlog_threshold_ms, |s: &mut State| &mut s.settings.backlog_threshold_ms,
-        Some(backlog_hint.as_str()), backlog_error.as_deref(),
+        p,
+        "settings-backlog-threshold-ms",
+        &s.t("backlogThresholdMs"),
+        "1800000",
+        &s.settings.backlog_threshold_ms,
+        |s: &mut State| &mut s.settings.backlog_threshold_ms,
+        Some(backlog_hint.as_str()),
+        backlog_error.as_deref(),
     );
     let params = col()
         .key("settings-runtime-params")
@@ -533,36 +680,88 @@ fn runtime_panel(s: &State, p: &Palette) -> El {
 
     let open = s.settings.runtime_open;
     let advanced_toggle = row()
-        .key("settings-runtime-advanced").role("button")
-        .label(s.t("settingsAdvancedRuntime")).expanded(open)
-        .focusable(true).focus_on_press().press_on_return().cursor(Cursor::Pointer)
-        .w_full().h(36.0).gap(SPACE_2).center_y().radius(RADIUS_MD)
-        .fill(Color::TRANSPARENT).hover_fill(p.hover).press_fill(p.active)
+        .key("settings-runtime-advanced")
+        .role("button")
+        .label(s.t("settingsAdvancedRuntime"))
+        .expanded(open)
+        .focusable(true)
+        .focus_on_press()
+        .press_on_return()
+        .cursor(Cursor::Pointer)
+        .w_full()
+        .h(36.0)
+        .gap(SPACE_2)
+        .center_y()
+        .radius(RADIUS_MD)
+        .fill(Color::TRANSPARENT)
+        .hover_fill(p.hover)
+        .press_fill(p.active)
         .focus_ring(2.0, -2.0, p.focus)
         .on_press(TxHandler::new(|s: &mut State, _tx: &mut Tx| {
             s.settings.runtime_open = !s.settings.runtime_open;
         }))
-        .child(ui::icon(p, if open { "chevron-down" } else { "chevron-right" }).key("chevron"))
-        .child(text(s.t("settingsAdvancedRuntime")).key("label").font(theme::subheading()).color(p.text));
+        .child(
+            ui::icon(
+                p,
+                if open {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                },
+            )
+            .key("chevron"),
+        )
+        .child(
+            text(s.t("settingsAdvancedRuntime"))
+                .key("label")
+                .font(theme::subheading())
+                .color(p.text),
+        );
     let mut advanced_children = vec![advanced_toggle];
     if open {
         advanced_children.push(params);
     }
-    let advanced_card = ui::card(p, "settings-runtime-advanced-card", None, None, None, advanced_children);
+    let advanced_card = ui::card(
+        p,
+        "settings-runtime-advanced-card",
+        None,
+        None,
+        None,
+        advanced_children,
+    );
 
     let mut info_children = col().key("settings-runtime-kv").w_full().gap(SPACE_2);
     if let Some(info) = &s.runtime_info {
-        let version = if info.version.is_empty() { s.app_version.clone() } else { info.version.clone() };
+        let version = if info.version.is_empty() {
+            s.app_version.clone()
+        } else {
+            info.version.clone()
+        };
         info_children = info_children
-            .child(kv_row(p, "settings-runtime-pid", &s.t("runtimePid"), &info.pid.to_string()))
-            .child(kv_row(p, "settings-runtime-home", &s.t("runtimeHome"), &info.home_dir))
+            .child(kv_row(
+                p,
+                "settings-runtime-pid",
+                &s.t("runtimePid"),
+                &info.pid.to_string(),
+            ))
+            .child(kv_row(
+                p,
+                "settings-runtime-home",
+                &s.t("runtimeHome"),
+                &info.home_dir,
+            ))
             .child(kv_row(
                 p,
                 "settings-runtime-uptime",
                 &s.t("runtimeUptime"),
                 &settings_logic::format_duration_human(info.uptime_sec * 1000.0, s.locale),
             ))
-            .child(kv_row(p, "settings-runtime-version", &s.t("appVersionLabel"), &format!("v{version}")));
+            .child(kv_row(
+                p,
+                "settings-runtime-version",
+                &s.t("appVersionLabel"),
+                &format!("v{version}"),
+            ));
     } else {
         info_children = info_children.child(
             text(s.t("settingsRuntimeUnavailable"))
@@ -596,7 +795,15 @@ fn runtime_panel(s: &State, p: &Palette) -> El {
             s.settings.runtime_info_open = !s.settings.runtime_info_open;
         }))
         .child(
-            ui::icon(p, if info_open { "chevron-down" } else { "chevron-right" }).key("chevron"),
+            ui::icon(
+                p,
+                if info_open {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                },
+            )
+            .key("chevron"),
         )
         .child(
             text(runtime_title.clone())
@@ -675,11 +882,20 @@ fn sticky_bar(s: &State, p: &Palette) -> El {
                 .color(p.text),
         );
     if !s.settings.notice.is_empty() {
-        status = status.child(line("settings-sticky-notice", s.settings.notice.clone(), "status", p.success));
+        status = status.child(line(
+            "settings-sticky-notice",
+            s.settings.notice.clone(),
+            "status",
+            p.success,
+        ));
     }
     let discard = ui::button(
-        p, "settings-discard", &s.t("settingsDiscard"),
-        ButtonVariant::Secondary, ButtonSize::Sm, !saving,
+        p,
+        "settings-discard",
+        &s.t("settingsDiscard"),
+        ButtonVariant::Secondary,
+        ButtonSize::Sm,
+        !saving,
         |s: &mut State, _tx: &mut Tx| actions::discard_settings_draft(s),
     );
     let save_label = s.t("save");
@@ -691,13 +907,23 @@ fn sticky_bar(s: &State, p: &Palette) -> El {
             .color(p.text_inverse)
             .a11y_hidden();
         ui::button_children(
-            p, "settings-save", &save_label, vec![spinner, label],
-            ButtonVariant::Primary, ButtonSize::Sm, false,
+            p,
+            "settings-save",
+            &save_label,
+            vec![spinner, label],
+            ButtonVariant::Primary,
+            ButtonSize::Sm,
+            false,
             |s: &mut State, _tx: &mut Tx| actions::save_settings(s),
         )
     } else {
         ui::button(
-            p, "settings-save", &save_label, ButtonVariant::Primary, ButtonSize::Sm, true,
+            p,
+            "settings-save",
+            &save_label,
+            ButtonVariant::Primary,
+            ButtonSize::Sm,
+            true,
             |s: &mut State, _tx: &mut Tx| actions::save_settings(s),
         )
     };
@@ -715,5 +941,12 @@ fn sticky_bar(s: &State, p: &Palette) -> El {
         .shadow(4.0, 12.0, p.shadow_strong)
         .sticky_bottom(12.0)
         .child(status)
-        .child(row().key("settings-sticky-actions").gap(SPACE_2).shrink().child(discard).child(save))
+        .child(
+            row()
+                .key("settings-sticky-actions")
+                .gap(SPACE_2)
+                .shrink()
+                .child(discard)
+                .child(save),
+        )
 }
