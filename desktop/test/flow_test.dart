@@ -1566,6 +1566,41 @@ void main() {
     expect(state.isSyncing, isFalse);
   });
 
+  test('跳档消息先落 UI 也不算已补齐：重开会话用 after_seq 补回中间缺口', () async {
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '第 1 条')
+      ..seedMessage('dm', '2', sender: 2, text: '第 2 条');
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    final Conversation dm = state.conversations.first;
+    state.windowFocused = false;
+    state.selectConversation(dm.key);
+    await state.loadHistory(dm, open: true);
+
+    // The server commits two more but only the last event is delivered; the
+    // gap message is upserted into the UI list right away.
+    biz.seedMessage('dm', '2', sender: 2, text: '第 3 条');
+    final String fourth = biz.seedMessage('dm', '2', sender: 2, text: '第 4 条');
+    dispatch.emitMessage(_record(seq: 4, sender: 2, text: '第 4 条', id: fourth));
+    await _settle(state);
+    await state.loadHistory(dm, open: true);
+
+    expect(state.messagesOf('dm:2').map((ChatMessage m) => m.text), <String>[
+      '第 1 条',
+      '第 2 条',
+      '第 3 条',
+      '第 4 条',
+    ], reason: 'UI 里的跳档消息不能挡住缺失消息的补拉');
+    expect(
+      biz.historyCalls,
+      contains('dm:2:null:2'),
+      reason: '补拉要从连续段末尾出发，而不是 UI 最大序号',
+    );
+  });
+
   test('ConversationRead 整体替换状态；后退的版本被丢弃', () async {
     final _FakeBiz biz = _FakeBiz()
       ..seedMessage('dm', '2', sender: 2, text: '在吗');

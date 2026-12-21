@@ -1632,16 +1632,18 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 本地已加载消息的最大 `conv_seq`；本地待发或旧缓存没有序号时按 0 处理。
-  int _localMaxSeq(String key) {
-    int max = 0;
-    for (final ChatMessage message in _messages[key] ?? const <ChatMessage>[]) {
-      final int? seq = message.convSeq;
-      if (seq != null && seq > max) {
-        max = seq;
-      }
+  /// End of the contiguous `conv_seq` run among loaded messages; an upserted
+  /// gap message must not count as caught up or the repair fetch is skipped.
+  int _localRunEndSeq(String key) {
+    final List<int> seqs = <int>[
+      for (final ChatMessage message in _messages[key] ?? const <ChatMessage>[])
+        if (message.convSeq != null) message.convSeq!,
+    ];
+    int i = 1;
+    while (i < seqs.length && seqs[i] <= seqs[i - 1] + 1) {
+      i += 1;
     }
-    return max;
+    return seqs.isEmpty ? 0 : seqs[i - 1];
   }
 
   /// 同一会话只补一次；并发调用共享同一个 Future。
@@ -1669,14 +1671,12 @@ class AppState extends ChangeNotifier {
     if (state == null || token == null || _disposed) {
       return false;
     }
-    final int localMax = _localMaxSeq(key);
-    final bool empty = localMax == 0;
+    final int runEnd = _localRunEndSeq(key);
+    final bool empty = runEnd == 0;
     if (empty && state.latestSeq <= 0) {
       return false;
     }
-    // 从本地尾部开始补，列表才连续；本地完全没有消息时走下面的最新一页。
-    final int from = localMax;
-    if (!empty && from >= state.latestSeq) {
+    if (!empty && runEnd >= state.latestSeq) {
       return false;
     }
     try {
@@ -1696,7 +1696,7 @@ class AppState extends ChangeNotifier {
         }
         return true;
       }
-      int cursor = from;
+      int cursor = runEnd;
       for (int pageIndex = 0; pageIndex < _catchUpPageLimit; pageIndex++) {
         final int target = _states[key]?.latestSeq ?? state.latestSeq;
         if (cursor >= target) {

@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 补拉游标改用本地连续 `conv_seq` 段末尾，跳档消息不再挡住缺口修复
+
+2026-12-22 02:58 UTC+8   [2026-12-21 18:58 UTC]
+
+决策：`_runCatchUp` 的 `after_seq` 起点从「UI 列表最大 `conv_seq`」改为「已加载消息的连续 `conv_seq` 段末尾」（`_localMaxSeq` 换成 `_localRunEndSeq`）；列表中间有洞时照常发起补拉，把缺的消息按 `message_id` upsert 回来。跳档消息先落 UI、快照推进 `latest_seq` 的既有归并规则不变。
+
+原因：跳档事件会把最新消息先 upsert 进 UI，快照落地后 `latest_seq` 已等于该消息序号，旧游标（列表最大序号）因此判定「已补齐」跳过 `after_seq` 拉取；`loadHistory` 的 `before_seq` 只向更旧翻，永远填不上中间空洞，还会把会话标成 `_historyDone`，缺失消息在打开的会话里永久不可见。连续段末尾游标只在真有内部空洞时多发补拉，列表连续时行为与请求数和旧实现完全一致。由 P2-15 属性测试 `caught-up-completeness`（seed 0x5EED0001）暴露。
+
 ### SYNC 缓冲里的陈旧 ConversationRead 直接丢弃
 
 2026-12-22 02:55 UTC+8   [2026-12-21 18:55 UTC]
