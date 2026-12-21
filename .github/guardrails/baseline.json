@@ -27,7 +27,6 @@
       "desktop/lib/image_cache.dart": 1260,
       "desktop/lib/state/app_state.dart": 2840,
       "desktop/lib/ui/contacts_view.dart": 977,
-      "desktop/lib/ui/messages_view.dart": 2367,
       "desktop/lib/ui/widgets.dart": 845
     }
   }
