@@ -8,7 +8,6 @@ import '../api/models.dart';
 import '../avatars.dart';
 import '../captcha/captcha_challenge.dart';
 import '../image_cache.dart';
-import '../image_processor.dart';
 import '../session/session_store.dart';
 import '../settings/settings.dart';
 import '../settings/settings_store.dart';
@@ -19,6 +18,10 @@ import '../message_cache.dart';
 import '../notify.dart';
 import '../stickers.dart';
 import '../i18n/moon_strings.dart';
+import 'contacts_cubit.dart';
+import 'navigation_cubit.dart';
+import 'profile_cubit.dart';
+import 'rooms_cubit.dart';
 import 'stickers_cubit.dart';
 import 'timer_registry.dart';
 
@@ -128,22 +131,39 @@ class AppState extends ChangeNotifier {
        _imageCache = imageCache ?? const NoopImageCache(),
        _captcha = captcha ?? BrowserCaptchaChallenge(),
        _now = now ?? DateTime.now {
+    // Emit synchronously so facade rebuilds stay aligned with silent resets.
     _stickers = StickersCubit(
       api: this.api,
       cache: stickerCache ?? const NoopStickerCacheStore(),
       currentToken: () => loginToken,
       currentAccountId: () => account?.accountId,
       withUploadRetry: _withUploadRetry,
-      // Emit synchronously so facade rebuilds stay aligned with silent resets.
-      onLoudState: () {
-        if (!_disposed) {
-          notifyListeners();
-        }
-      },
+      onLoudState: notifyListeners,
+    );
+    _profile = ProfileCubit(
+      api: this.api,
+      store: _store,
+      currentToken: () => loginToken,
+      currentAccount: () => account,
+      withUploadRetry: _withUploadRetry,
+      onLoudState: notifyListeners,
+    );
+    _navigation = NavigationCubit(onLoudState: notifyListeners);
+    _contacts = ContactsCubit(
+      api: this.api,
+      currentToken: () => loginToken,
+      currentAccountId: () => account?.accountId,
+      onLoudState: notifyListeners,
+    );
+    _rooms = RoomsCubit(
+      api: this.api,
+      currentToken: () => loginToken,
+      currentAccountId: () => account?.accountId,
+      onAvatars: _profile.syncAvatars,
+      onLoudState: notifyListeners,
     );
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
     this.api.onUnauthenticated = logout;
-    avatars = _store.loadAvatars();
     // 头像/表情图片走同一个 Biz 基地址；token 用闭包读当前值，切号与续期不用再同步。
     // 登录页的「记住我」卡片还没换到账号会话：本地图片缓存未命中时用记住的登录 JWT 现拉
     // 头像（媒体接口只校验已认证），否则只能退回首字头像。
@@ -163,6 +183,10 @@ class AppState extends ChangeNotifier {
   final DateTime Function() _now;
   final TimerRegistry _timers = TimerRegistry();
   late final StickersCubit _stickers;
+  late final ProfileCubit _profile;
+  late final NavigationCubit _navigation;
+  late final ContactsCubit _contacts;
+  late final RoomsCubit _rooms;
 
   /// 收到消息时的通知开关（设置页）；未读与列表预览不受它影响。
   bool notifyOnMessage = true;
@@ -172,7 +196,7 @@ class AppState extends ChangeNotifier {
 
   /// 服务端下发的完整会话状态：未读、read_seq、latest_seq 与预览都只认它。
   final Map<String, ConversationState> _states = <String, ConversationState>{};
-  final Set<int> _blocked = <int>{};
+  Set<int> get _blocked => _contacts.state.blocked;
   final Map<String, String> _drafts = <String, String>{};
   final Map<String, String> _dmTitles = <String, String>{};
 
@@ -208,9 +232,6 @@ class AppState extends ChangeNotifier {
   Timer? _reconnectTimer;
   int _reconnectAttempt = 0;
 
-  /// 欢迎语撞上好友投影延迟时的单次补发（见 `respondFriend`）。
-  Timer? _welcomeRetryTimer;
-
   /// 登录页“记住我”的选择：续期与切号要沿用，不能当成一次新的“记住”。
   bool _rememberSession = true;
 
@@ -239,12 +260,9 @@ class AppState extends ChangeNotifier {
 
   void rememberEmail(String email) => _store.saveLastEmail(email);
 
-  /// 关系列表的轮询间隔：好友与群没有推送通道，只能定时重拉。
-  static const Duration _pollInterval = Duration(seconds: 15);
-
-  /// 本机头像偏好：账号 id → 默认头像 key。服务端还没有这一列（issue #10），
-  /// 所以换设备不跟随；服务端回了 `avatar` 之后再改成服务端优先。
-  Map<int, String> avatars = const <int, String>{};
+  /// Local avatar cache facade backed by [ProfileCubit].
+  Map<int, String> get avatars => _profile.state.avatars;
+  set avatars(Map<int, String> value) => _profile.replaceAvatars(value);
 
   /// Dispatch 通道是否已 READY；历史/收发都走 REST，不再以它为前置。
   bool realtimeUp = false;
@@ -269,9 +287,13 @@ class AppState extends ChangeNotifier {
   /// `/im` 首帧认证与到期换新用的凭据；业务 REST 仍用 [loginToken]。
   DispatchCredential? credential;
 
-  List<Friendship> friends = const <Friendship>[];
-  List<Friendship> pending = const <Friendship>[];
-  List<Room> rooms = const <Room>[];
+  /// Relations and rooms facades backed by [ContactsCubit] and [RoomsCubit].
+  List<Friendship> get friends => _contacts.state.friends;
+  set friends(List<Friendship> value) => _contacts.replaceFriends(value);
+  List<Friendship> get pending => _contacts.state.pending;
+  set pending(List<Friendship> value) => _contacts.replacePending(value);
+  List<Room> get rooms => _rooms.state.rooms;
+  set rooms(List<Room> value) => _rooms.replaceRooms(value);
 
   /// Compatibility facade backed by [StickersCubit].
   List<StickerPack> get stickerPacks => _stickers.state.packs;
@@ -281,81 +303,56 @@ class AppState extends ChangeNotifier {
   String? get stickerPacksEtag => _stickers.state.etag;
   List<String> get recentStickerIds => _stickers.state.recentIds;
 
-  final Map<int, Paged<RoomMember>> _members = <int, Paged<RoomMember>>{};
-  final Map<int, int> _roomMemberCounts = <int, int>{};
   final Map<String, List<ChatMessage>> _messages =
       <String, List<ChatMessage>>{};
 
   Timer? _renewTimer;
   Timer? _credentialTimer;
 
-  // —— 导航状态：唯一一份，登出与切账号都会复位 ——
-  /// 当前视图：`messages` / `contacts` / `account`（`docs/truth/frontend/README.md`）。
-  String view = 'messages';
-  String? activeConversationKey;
-  String filter = 'dm'; // dm | room
-  String contactsTab = 'friends'; // friends | pending
-  int? selectedContactId;
+  // Navigation facade backed by `NavigationCubit`.
+  String get view => _navigation.state.view;
+  set view(String value) => _navigation.setView(value, silent: true);
+  String? get activeConversationKey => _navigation.state.activeConversationKey;
+  set activeConversationKey(String? value) =>
+      _navigation.setActiveConversationKey(value, silent: true);
+  String get filter => _navigation.state.filter;
+  set filter(String value) => _navigation.setFilter(value, silent: true);
+  String get contactsTab => _navigation.state.contactsTab;
+  set contactsTab(String value) =>
+      _navigation.setContactsTab(value, silent: true);
+  int? get selectedContactId => _navigation.state.selectedContactId;
+  set selectedContactId(int? value) =>
+      _navigation.setSelectedContact(value, silent: true);
+  int? get profileAccountId => _navigation.state.profileAccountId;
+  set profileAccountId(int? value) =>
+      _navigation.setProfileAccountId(value, silent: true);
 
-  /// 资料页正在看的账号；null 表示没开。
-  int? profileAccountId;
+  bool isPinned(String key) => _navigation.isPinned(key);
 
-  /// 置顶的会话 key：本机偏好，跟着账号缓存走（`docs/truth/frontend/messages.md`）。
-  final Set<String> _pinned = <String>{};
-
-  /// 右键「删除」隐藏的会话 → 删除当时的 `latest_seq`；之后来了新消息（seq 前进）自动恢复。
-  final Map<String, int> _hidden = <String, int>{};
-
-  bool isPinned(String key) => _pinned.contains(key);
-
-  /// 删除过、且之后没有新消息的会话不显示；有未读也算新消息，会自己回来。
-  bool isHidden(String key) {
-    final int? seq = _hidden[key];
-    return seq != null && (_states[key]?.latestSeq ?? 0) <= seq;
-  }
+  bool isHidden(String key) =>
+      _navigation.isHidden(key, _states[key]?.latestSeq ?? 0);
 
   void togglePin(String key) {
-    if (!_pinned.remove(key)) {
-      _pinned.add(key);
-    }
-    notifyListeners();
+    _navigation.togglePin(key);
     _scheduleCacheSave();
   }
 
-  /// 删除只是本地隐藏：消息、未读与通知都不动；对方再发消息就重新出现。
   void hideConversation(String key) {
-    _hidden[key] = _states[key]?.latestSeq ?? 0;
-    if (activeConversationKey == key) {
-      activeConversationKey = null;
-    }
-    notifyListeners();
+    _navigation.hideConversation(key, latestSeq: _states[key]?.latestSeq ?? 0);
     _scheduleCacheSave();
   }
 
-  void showView(String v) {
-    // 已经在消息页时再点一次「消息」：收起当前会话，回到问候页。
-    if (v == 'messages' && view == 'messages') {
-      activeConversationKey = null;
-    }
-    view = v;
-    if (v != 'messages') {
-      activeConversationKey = null;
-    }
-    notifyListeners();
-  }
+  void showView(String v) => _navigation.showView(v);
 
   void selectConversation(String? key) {
-    view = 'messages';
-    activeConversationKey = key;
+    final bool navChanged = _navigation.selectConversation(key, notify: false);
+    bool mentionCleared = false;
     if (key != null) {
-      // 打开会话就把“有人@我”的提醒消费掉。
-      _mentioned.remove(key);
-      // 重新打开会话时允许再试一次历史（上次可能只是请求失败）。
+      mentionCleared = _mentioned.remove(key);
       _historyFailed.remove(key);
       if (unreadFor(key) > 0) {
         _scheduleReadReport(key);
       }
-      // 缓存可能停在离线前的尾部：先把缺口补到最新，再让上报逻辑找目标。
       unawaited(_catchUpToLatest(key));
       if (key.startsWith('room:')) {
         final int? roomId = int.tryParse(key.substring('room:'.length));
@@ -369,7 +366,9 @@ class AppState extends ChangeNotifier {
         }
       }
     }
-    notifyListeners();
+    if (navChanged || mentionCleared) {
+      notifyListeners();
+    }
     _scheduleCacheSave();
   }
 
@@ -418,7 +417,7 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  bool isBlocked(int accountId) => _blocked.contains(accountId);
+  bool isBlocked(int accountId) => _contacts.isBlocked(accountId);
 
   void setNotifyOnMessage(bool value) => notifyOnMessage = value;
 
@@ -458,19 +457,18 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> toggleBlock(int accountId) async {
-    if (_blocked.contains(accountId)) {
-      await api.unblockAccount(token: loginToken!, accountId: accountId);
-      _blocked.remove(accountId);
-    } else {
-      await api.blockAccount(token: loginToken!, accountId: accountId);
-      _blocked.add(accountId);
+    final bool? blocked = await _contacts.toggleBlock(accountId, notify: false);
+    if (blocked == null) {
+      return;
+    }
+    if (blocked) {
       _hideBlockedConversation(accountId);
     }
     notifyListeners();
   }
 
-  /// 拉黑之后聊天界面不再出现这个人：会话列表里过滤掉（`conversations` getter），
-  /// 正开着的那条也要退出，否则会停在一条已经不该出现的会话上。
+  /// Removes a blocked peer from active conversation state so the chat list
+  /// does not keep showing it.
   void _hideBlockedConversation(int accountId) {
     final String key = 'dm:$accountId';
     _states.remove(key);
@@ -481,57 +479,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 黑名单管理弹窗的列表：一次取到上限（100 人），顺带让本地集合与服务端对齐。
-  Future<List<BlocklistItem>> loadBlocklist() async {
-    final BlocklistPage page = await api.blocklist(
-      token: loginToken!,
-      size: 100,
-    );
-    _blocked
-      ..clear()
-      ..addAll(page.items.map((BlocklistItem item) => item.accountId));
-    notifyListeners();
-    return page.items;
-  }
-
-  Future<void> unblockAccount(int accountId) async {
-    await api.unblockAccount(token: loginToken!, accountId: accountId);
-    _blocked.remove(accountId);
-    notifyListeners();
-  }
-
-  void setFilter(String f) {
-    filter = f;
-    notifyListeners();
-  }
-
-  void setContactsTab(String t) {
-    contactsTab = t;
-    notifyListeners();
-  }
-
-  void setSelectedContact(int? id) {
-    selectedContactId = id;
-    notifyListeners();
-  }
-
-  void openProfile(int id) {
-    profileAccountId = id;
-    notifyListeners();
-  }
-
-  void closeProfile() {
-    profileAccountId = null;
-    notifyListeners();
-  }
+  Future<List<BlocklistItem>> loadBlocklist() => _contacts.loadBlocklist();
+  Future<void> unblockAccount(int accountId) =>
+      _contacts.unblockAccount(accountId);
+  void setFilter(String f) => _navigation.setFilter(f);
+  void setContactsTab(String t) => _navigation.setContactsTab(t);
+  void setSelectedContact(int? id) => _navigation.setSelectedContact(id);
+  void openProfile(int id) => _navigation.openProfile(id);
+  void closeProfile() => _navigation.closeProfile();
 
   void _resetNavigation() {
-    view = 'messages';
-    activeConversationKey = null;
-    filter = 'dm';
-    contactsTab = 'friends';
-    selectedContactId = null;
-    profileAccountId = null;
+    _navigation.reset();
     _states.clear();
   }
 
@@ -550,10 +508,6 @@ class AppState extends ChangeNotifier {
 
   bool _disposed = false;
 
-  // 资料页与群详情的缓存：视图只读，不再各自请求（避免 token 与错误映射出现第二份）。
-  final Map<int, Profile> _profiles = <int, Profile>{};
-  final Map<int, RoomDetail> _roomDetails = <int, RoomDetail>{};
-
   bool get isReady => phase == AuthPhase.ready;
   bool get isBusy => phase == AuthPhase.busy;
 
@@ -566,7 +520,7 @@ class AppState extends ChangeNotifier {
     super.notifyListeners();
   }
 
-  Paged<RoomMember>? membersOf(int roomId) => _members[roomId];
+  Paged<RoomMember>? membersOf(int roomId) => _rooms.membersOf(roomId);
 
   /// 消息发送者显示名。消息 DTO 不带 `sender_name`：群聊从成员资料取，
   /// 私聊回退会话标题，自己回退当前账号名，最后才用短号。
@@ -597,65 +551,14 @@ class AppState extends ChangeNotifier {
     return '#${shortAccountId(accountId)}';
   }
 
-  int? roomMemberCountOf(int roomId) =>
-      _roomMemberCounts[roomId] ?? _members[roomId]?.total;
-
-  /// 私聊好友在线状态（来自 `GET /api/friendships` 的 `online` 字段）；
-  /// 非好友、已删好友或已拉黑对象返回 `null`，界面不显示在线灯。
-  bool? peerOnlineOf(int accountId) {
-    if (_blocked.contains(accountId)) {
-      return null;
-    }
-    for (final Friendship f in friends) {
-      if (f.peerAccountId == accountId) {
-        return f.online;
-      }
-    }
-    return null;
-  }
-
-  Profile? profileOf(int accountId) => _profiles[accountId];
-
-  RoomDetail? roomOf(int roomId) => _roomDetails[roomId];
-
-  /// 资料页取数：视图只读 `profileOf`，写只走这里。
-  Future<Profile> loadProfile(int accountId) async {
-    final Profile p = await api.profile(
-      token: loginToken!,
-      accountId: accountId,
-    );
-    _profiles[accountId] = p;
-    _syncAvatars(<(int, String?)>[(accountId, p.avatar)]);
-    notifyListeners();
-    return p;
-  }
-
-  /// 群详情取数（成员数、群主）。
-  Future<RoomDetail> loadRoom(int roomId) async {
-    final RoomDetail d = await api.room(token: loginToken!, roomId: roomId);
-    _roomDetails[roomId] = d;
-    _roomMemberCounts[roomId] = d.memberCount;
-    notifyListeners();
-    return d;
-  }
-
-  /// 聊天页轻量刷新群人数；失败保留旧值，不阻塞会话打开。
-  Future<void> loadRoomMemberCount(int roomId) async {
-    final String? token = loginToken;
-    if (token == null) {
-      return;
-    }
-    try {
-      final int count = await api.roomMemberCount(token: token, roomId: roomId);
-      if (loginToken != token) {
-        return;
-      }
-      _roomMemberCounts[roomId] = count;
-      notifyListeners();
-    } on ApiException {
-      // 人数是增强信息；下次打开或轮询再试。
-    }
-  }
+  int? roomMemberCountOf(int roomId) => _rooms.memberCountOf(roomId);
+  bool? peerOnlineOf(int accountId) => _contacts.peerOnlineOf(accountId);
+  Profile? profileOf(int accountId) => _profile.profileOf(accountId);
+  RoomDetail? roomOf(int roomId) => _rooms.roomOf(roomId);
+  Future<Profile> loadProfile(int accountId) => _profile.loadProfile(accountId);
+  Future<RoomDetail> loadRoom(int roomId) => _rooms.loadRoom(roomId);
+  Future<void> loadRoomMemberCount(int roomId) =>
+      _rooms.loadRoomMemberCount(roomId);
 
   List<ChatMessage> messagesOf(String key) =>
       _messages[key] ?? const <ChatMessage>[];
@@ -833,8 +736,7 @@ class AppState extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempt = 0;
-    _welcomeRetryTimer?.cancel();
-    _welcomeRetryTimer = null;
+    _contacts.cancelWelcomeRetry();
     _pendingReadReports.clear();
     _catchUps.clear();
     _stopSync();
@@ -843,10 +745,9 @@ class AppState extends ChangeNotifier {
     // 上一个账号的草稿、会话标题与黑名单不能带进新账号：缓存会按账号各自恢复。
     _drafts.clear();
     _dmTitles.clear();
-    _blocked.clear();
+    _contacts.clearBlocked();
     _mentioned.clear();
-    _pinned.clear();
-    _hidden.clear();
+    _navigation.clearPinnedAndHidden();
     // 用归属者 JWT 换目标账号的会话；切进 agent 后仍靠它切回来。
     final AccountSession session = await api.sessionForOwner(
       token: identityToken!,
@@ -909,20 +810,16 @@ class AppState extends ChangeNotifier {
         ..addAll(rawMentioned.whereType<String>());
     }
     final Object? rawPinned = data['pinned'];
-    if (rawPinned is JsonList) {
-      _pinned
-        ..clear()
-        ..addAll(rawPinned.whereType<String>());
-    }
     final JsonMap? rawHidden = asJsonMap(data['hidden']);
-    if (rawHidden != null) {
-      _hidden.clear();
-      rawHidden.forEach((String key, Object? value) {
-        if (value is num) {
-          _hidden[key] = value.toInt();
-        }
-      });
-    }
+    _navigation.restorePinnedAndHidden(
+      pinned: rawPinned is JsonList ? rawPinned.whereType<String>() : null,
+      hidden: rawHidden == null
+          ? null
+          : <String, int>{
+              for (final MapEntry<String, Object?> entry in rawHidden.entries)
+                if (entry.value is num) entry.key: (entry.value as num).toInt(),
+            },
+    );
     final JsonMap? rawMessages = asJsonMap(data['messages']);
     if (rawMessages != null) {
       _messages.clear();
@@ -1003,8 +900,8 @@ class AppState extends ChangeNotifier {
       'drafts': _drafts,
       'dm_titles': _dmTitles,
       'mentioned': _mentioned.toList(growable: false),
-      'pinned': _pinned.toList(growable: false),
-      'hidden': _hidden,
+      'pinned': _navigation.state.pinned.toList(growable: false),
+      'hidden': _navigation.state.hidden,
       'messages': messages,
     };
   }
@@ -1904,8 +1801,8 @@ class AppState extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempt = 0;
-    _welcomeRetryTimer?.cancel();
-    _welcomeRetryTimer = null;
+    _contacts.reset();
+    _rooms.reset();
     _mentioned.clear();
     _pendingReadReports.clear();
     _catchUps.clear();
@@ -1921,17 +1818,11 @@ class AppState extends ChangeNotifier {
     account = null;
     credential = null;
     accounts = const <Account>[];
-    friends = const <Friendship>[];
-    pending = const <Friendship>[];
-    rooms = const <Room>[];
     _stickers.reset(clearStore: true);
     // 退登/401 保留本地图片磁盘缓存（仅含哈希文件名与图片字节、不含 token，供重登复用）；
     // 用户可在设置页「图片缓存 -> 清理」手动清空，注销账号也会一并清空。
-    _members.clear();
-    _roomMemberCounts.clear();
     _messages.clear();
-    _profiles.clear();
-    _roomDetails.clear();
+    _profile.clearProfiles();
     _historyDone.clear();
     _historyLoading.clear();
     _historyFailed.clear();
@@ -1998,46 +1889,46 @@ class AppState extends ChangeNotifier {
 
   // —— 账号 ——
 
+  bool _isSessionStale(String? token, int? meId) =>
+      _disposed || loginToken != token || account?.accountId != meId;
+
   Future<void> refreshAll() async {
     final String token = loginToken!;
     final String ownerToken = identityToken ?? token;
-    final results = await Future.wait(<Future<Object>>[
-      // 账号列表永远按归属者查：切进 agent 后也要能把真人账号切回来。
+    final int? meId = account?.accountId;
+    final List<Object> results = await Future.wait(<Future<Object>>[
+      // Query by owner JWT so switching into an agent can still switch back.
       api.mine(ownerToken),
       api.friendships(token: token, status: 'accepted'),
       api.friendships(token: token, status: 'pending'),
       api.rooms(token),
     ]);
-    accounts = results[0] as List<Account>;
-    friends = results[1] as List<Friendship>;
-    _syncAvatars(<(int, String?)>[
-      ...accounts.map((Account a) => (a.accountId, a.avatar)),
-      ...friends.map((Friendship f) => (f.peerAccountId, f.avatar)),
-    ]);
-    for (final Friendship f in friends) {
-      _dmTitles['dm:${f.peerAccountId}'] = f.displayName;
+    if (_isSessionStale(token, meId)) {
+      return;
     }
-    pending = (results[2] as List<Friendship>)
+    accounts = results[0] as List<Account>;
+    final List<Friendship> nextFriends = results[1] as List<Friendship>;
+    final List<Friendship> nextPending = (results[2] as List<Friendship>)
         .where((Friendship f) => f.incoming)
         .toList();
-    rooms = results[3] as List<Room>;
-    // 资料页/群详情的缓存按需失效：关系动作各自删掉受影响的那一条，
-    // 不在这里整片清空，否则已经打开的资料栏会停在加载态（用户看不到重拉）。
+    final List<Room> nextRooms = results[3] as List<Room>;
+    _contacts.applyRelations(friends: nextFriends, pending: nextPending);
+    _rooms.replaceRooms(nextRooms);
+    _syncAvatars(<(int, String?)>[
+      ...accounts.map((Account a) => (a.accountId, a.avatar)),
+      ...nextFriends.map((Friendship f) => (f.peerAccountId, f.avatar)),
+    ]);
+    for (final Friendship f in nextFriends) {
+      _dmTitles['dm:${f.peerAccountId}'] = f.displayName;
+    }
     _dropStaleActive();
-    try {
-      // 与黑名单弹窗一致取满 100 人；服务端上限也是 100。
-      final BlocklistPage page = await api.blocklist(token: token, size: 100);
-      _blocked
-        ..clear()
-        ..addAll(page.items.map((BlocklistItem item) => item.accountId));
-    } catch (_) {
-      // 黑名单拉不到不影响主流程。
+    await _contacts.fetchAndApplyBlocklist(token, meId);
+    if (_isSessionStale(token, meId)) {
+      return;
     }
     notifyListeners();
   }
 
-  /// 会话已经不存在（被移出群、被处理掉）时把选中项放掉：
-  /// 否则窄屏会停在“列表已收起 + 一个不存在的会话”的死路上。
   void _dropStaleActive() {
     final String? key = activeConversationKey;
     if (key != null && conversationOf(key) == null) {
@@ -2045,22 +1936,13 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 关系与群列表没有推送通道（Biz 只校验不投递），只能定时重拉，
-  /// 否则别人发来的好友申请、别人建的群在这个页面上永远不出现（issue #24）。
-  void _startPolling() {
-    _timers.schedulePeriodic('poll', _pollInterval, refreshRelations);
-  }
+  void _startPolling() => _contacts.startPolling(refreshRelations);
 
-  void _stopPolling() {
-    _timers.cancel('poll');
-  }
+  void _stopPolling() => _contacts.stopPolling();
 
-  /// 轮询的一轮：只重拉会因别人操作而变化的三份列表。
-  ///
-  /// 刻意不碰 `_profiles` / `_roomDetails`：清掉它们会让已经打开的资料页停在加载态，
-  /// 而那两处的过期只在 15 秒级别，不值得每轮重建。
   Future<void> refreshRelations() async {
     final String? token = loginToken;
+    final int? meId = account?.accountId;
     if (!isReady || switching || token == null) {
       return;
     }
@@ -2077,56 +1959,29 @@ class AppState extends ChangeNotifier {
         api.friendships(token: token, status: 'pending'),
         api.rooms(token),
       ]);
+      if (_disposed || loginToken != token || account?.accountId != meId) {
+        return;
+      }
       final List<Friendship> nextFriends = results[0] as List<Friendship>;
       final List<Friendship> nextPending = (results[1] as List<Friendship>)
           .where((Friendship f) => f.incoming)
           .toList();
       final List<Room> nextRooms = results[2] as List<Room>;
-      if (_sameFriends(nextFriends, friends) &&
-          _sameFriends(nextPending, pending) &&
-          _sameRooms(nextRooms, rooms)) {
+      if (ContactsCubit.sameFriends(nextFriends, friends) &&
+          ContactsCubit.sameFriends(nextPending, pending) &&
+          RoomsCubit.sameRooms(nextRooms, rooms)) {
         return;
       }
-      friends = nextFriends;
-      pending = nextPending;
-      rooms = nextRooms;
+      _contacts.applyRelations(friends: nextFriends, pending: nextPending);
+      _rooms.replaceRooms(nextRooms);
       _syncAvatars(
         nextFriends.map((Friendship f) => (f.peerAccountId, f.avatar)),
       );
       _dropStaleActive();
       notifyListeners();
     } catch (_) {
-      // 下一轮再试。401 已由 ApiClient 统一登出，其余失败不值得每轮弹一次提示。
+      // Retry on the next poll cycle; 401 is handled by ApiClient.onUnauthenticated.
     }
-  }
-
-  static bool _sameFriends(List<Friendship> a, List<Friendship> b) {
-    if (a.length != b.length) {
-      return false;
-    }
-    for (int i = 0; i < a.length; i++) {
-      if (a[i].peerAccountId != b[i].peerAccountId ||
-          a[i].displayName != b[i].displayName ||
-          a[i].avatar != b[i].avatar ||
-          a[i].online != b[i].online) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  static bool _sameRooms(List<Room> a, List<Room> b) {
-    if (a.length != b.length) {
-      return false;
-    }
-    for (int i = 0; i < a.length; i++) {
-      if (a[i].roomId != b[i].roomId ||
-          a[i].name != b[i].name ||
-          a[i].ownerAccountId != b[i].ownerAccountId) {
-        return false;
-      }
-    }
-    return true;
   }
 
   /// 切到自己名下的另一个账号：与新登录同一条签发路径。
@@ -2138,11 +1993,9 @@ class AppState extends ChangeNotifier {
       _renewTimer?.cancel();
       _credentialTimer?.cancel();
       flushCache();
-      _members.clear();
-      _roomMemberCounts.clear();
+      _rooms.clearDetailsAndMembers();
       _messages.clear();
-      _profiles.clear();
-      _roomDetails.clear();
+      _profile.clearProfiles();
       _historyDone.clear();
       _historyLoading.clear();
       _historyFailed.clear();
@@ -2162,45 +2015,25 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 本人完整资料：编辑页回填用。登录、切账号与 `mine` 都只有列表字段。
-  Future<MyProfile> myProfile() async {
-    final String? token = loginToken;
-    if (token == null) {
-      throw ApiException(code: 'unauthenticated', message: 'signed out');
-    }
-    final MyProfile profile = await api.myProfile(token);
-    _syncAvatars(<(int, String?)>[(profile.accountId, profile.avatar)]);
-    return profile;
-  }
+  // Profile and avatars are delegated to `ProfileCubit`.
 
-  /// 改当前账号资料：`PUT` 全量提交三个字段，响应与 `GET /api/accounts/me` 同形。
+  Future<MyProfile> myProfile() => _profile.fetchMyProfile();
+
   Future<void> updateProfile({
     required String displayName,
     required String gender,
     DateTime? birthday,
   }) async {
     final Account? current = account;
-    final String? token = loginToken;
-    if (current == null || token == null) {
-      // 已经登出：让编辑器停在弹窗里报错，别把关闭弹窗当成保存成功。
+    if (current == null) {
       throw ApiException(code: 'unauthenticated', message: 'signed out');
     }
-    final MyProfile updated = await api.updateProfile(
-      token: token,
+    final MyProfile? updated = await _profile.updateProfile(
       displayName: displayName,
       gender: gender,
       birthday: birthday,
     );
-    // 契约保证 gender 一定有值；缺了就说明后端版本不对，别把保存当成功。
-    if (updated.displayName.isEmpty || updated.gender == null) {
-      throw ApiException(
-        code: 'upstream_unavailable',
-        message: 'profile fields missing',
-      );
-    }
-    // 等待期间可能已被 401 / 续期失败登出，或用户切了账号。
-    final Account? still = account;
-    if (still == null || still.accountId != current.accountId) {
+    if (updated == null) {
       return;
     }
     account = Account(
@@ -2211,14 +2044,11 @@ class AppState extends ChangeNotifier {
       gender: updated.gender,
       birthday: updated.birthday,
     );
-    _syncAvatars(<(int, String?)>[(current.accountId, updated.avatar)]);
     try {
-      // 名字变了，好友 / 群 / 会话列表里的旧名字也要跟着换。
       await refreshAll();
     } catch (_) {
-      // 资料已经保存；列表刷新失败下次 refreshAll 会补。
+      // Profile save already committed; list refresh recovers on the next poll.
     }
-    // refreshAll 可能因 401 触发 logout，或者用户切了账号：别把旧账号写回去。
     final Account? me = account;
     if (me == null || me.accountId != current.accountId) {
       return;
@@ -2229,116 +2059,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // —— 头像（服务端是真相，本机只做渲染缓存）——
-
-  String? avatarOf(int accountId) => avatars[accountId];
-
-  /// 把服务端 payload 里的头像写进本机缓存：登录、`mine`、好友、群成员、资料页、资料保存都走这里。
-  /// 返回是否有变化，调用方决定要不要 notify。
-  bool _syncAvatars(Iterable<(int, String?)> entries) {
-    final Map<int, String> next = Map<int, String>.of(avatars);
-    bool changed = false;
-    for (final (int accountId, String? key) in entries) {
-      final String? known = normalizeAvatarKey(key);
-      if (next[accountId] == known) {
-        continue;
-      }
-      if (known == null) {
-        next.remove(accountId);
-      } else {
-        next[accountId] = known;
-      }
-      changed = true;
-    }
-    if (changed) {
-      avatars = next;
-      _store.saveAvatars(next);
-    }
-    return changed;
-  }
-
-  /// 改当前账号头像：`PUT /api/accounts/me/avatar`，`null` = 清回生成的首字头像。
-  /// 服务端是真相，成功后把回显写进本机缓存。
-  Future<void> updateAvatar(String? key) async {
-    final Account? current = account;
-    final String? token = loginToken;
-    if (current == null || token == null) {
-      throw ApiException(code: 'unauthenticated', message: 'signed out');
-    }
-    final String? saved = await api.updateAvatar(token: token, avatar: key);
-    _syncAvatars(<(int, String?)>[(current.accountId, saved)]);
-    notifyListeners();
-  }
-
-  /// 头像上传三步：本地裁切压缩（512×512 WebP）+ SHA-256 → 申请凭证（命中去重则跳过 PUT）→ 确认落库。
-  /// 失败时由调用方保留本地预览重试；网络/5xx 自动退避重试 3 次，复用已压缩的字节。
+  String? avatarOf(int accountId) => _profile.avatarOf(accountId);
+  bool _syncAvatars(Iterable<(int, String?)> entries) =>
+      _profile.syncAvatars(entries);
+  Future<void> updateAvatar(String? key) => _profile.updateAvatar(key);
   Future<String> uploadAvatar({
     required Uint8List bytes,
     required String contentType,
     bool alreadyPrepared = false,
     void Function(String stage)? onStage,
-  }) async {
-    final Account? current = account;
-    final String? token = loginToken;
-    if (current == null || token == null) {
-      throw ApiException(code: 'unauthenticated', message: 'signed out');
-    }
-    final PreparedImage prepared;
-    if (alreadyPrepared) {
-      prepared = PreparedImage(
-        bytes: bytes,
-        contentType: contentType,
-        sha256: sha256Hex(bytes),
-      );
-    } else {
-      onStage?.call('正在压缩图片');
-      prepared = await prepareAvatarAsync(bytes, contentType: contentType);
-    }
-    onStage?.call('申请上传凭证');
-    final UploadTicket ticket = await _withUploadRetry(
-      () => api.createAvatarUploadTicket(
-        token: token,
-        contentType: prepared.contentType,
-        sizeBytes: prepared.bytes.length,
-        contentSha256: prepared.sha256,
-      ),
-    );
-    if (!ticket.alreadyExists) {
-      final String? uploadUrl = ticket.uploadUrl;
-      if (uploadUrl == null || uploadUrl.isEmpty) {
-        throw ApiException(
-          code: 'upload_failed',
-          message: 'missing upload_url',
-        );
-      }
-      onStage?.call('上传图片');
-      await _withUploadRetry(
-        () => api.uploadToUrl(
-          url: uploadUrl,
-          contentType: prepared.contentType,
-          bytes: prepared.bytes,
-        ),
-      );
-    }
-    onStage?.call('保存头像');
-    final String? saved = await _withUploadRetry(
-      () => api.updateAvatar(
-        token: token,
-        avatar: ticket.objectKey,
-        contentSha256: prepared.sha256,
-        contentType: prepared.contentType,
-        sizeBytes: prepared.bytes.length,
-      ),
-    );
-    if (saved == null) {
-      throw ApiException(code: 'upload_failed', message: 'avatar not saved');
-    }
-    // 写穿本地图片缓存后再通知界面，确保新头像首次渲染即命中磁盘、不再回源拉一次。
-    await MediaImageStore.putAvatar(current.accountId, saved, prepared.bytes);
-    _syncAvatars(<(int, String?)>[(current.accountId, saved)]);
-    notifyListeners();
-    return saved;
-  }
+  }) => _profile.uploadAvatar(
+    bytes: bytes,
+    contentType: contentType,
+    alreadyPrepared: alreadyPrepared,
+    onStage: onStage,
+  );
 
   static const List<Duration> _uploadRetryDelays = <Duration>[
     Duration(milliseconds: 500),
@@ -2356,14 +2091,21 @@ class AppState extends ChangeNotifier {
 
   /// 只重试网络、超时与 5xx；4xx（校验/权限/额度）重试也不会变好，直接抛给界面。
   Future<T> _withUploadRetry<T>(Future<T> Function() action) async {
+    final String? token = loginToken;
+    final int? meId = account?.accountId;
     for (int attempt = 0; ; attempt++) {
       try {
         return await action();
       } on ApiException catch (e) {
-        if (attempt >= uploadRetryDelays.length || !_retryableUpload(e)) {
+        if (_isSessionStale(token, meId) ||
+            attempt >= uploadRetryDelays.length ||
+            !_retryableUpload(e)) {
           rethrow;
         }
         await Future<void>.delayed(uploadRetryDelays[attempt]);
+        if (_isSessionStale(token, meId)) {
+          rethrow;
+        }
       }
     }
   }
@@ -2376,23 +2118,16 @@ class AppState extends ChangeNotifier {
   // Personal sticker packs are delegated to `StickersCubit`.
 
   static const int kRecentStickerLimit = StickersCubit.kRecentStickerLimit;
-
   void _restoreStickerCache(int accountId) => _stickers.restoreCache(accountId);
-
   bool primeStickerCache() => _stickers.primeCache();
-
   void noteStickerUsed(String stickerId) =>
       _stickers.noteStickerUsed(stickerId);
-
   Future<bool> loadStickerPacks({bool force = false}) =>
       _stickers.loadStickerPacks(force: force);
-
   Future<StickerPack> createStickerPack(String name) =>
       _stickers.createStickerPack(name);
-
   Future<void> renameStickerPack(int packId, String name) =>
       _stickers.renameStickerPack(packId, name);
-
   Future<void> deleteStickerPack(int packId) =>
       _stickers.deleteStickerPack(packId);
 
@@ -2451,67 +2186,62 @@ class AppState extends ChangeNotifier {
       throw ApiException(code: 'forbidden', message: 'agent 账号不能删除账号');
     }
     await api.deleteAgent(token: token, accountId: accountId);
-    _profiles.remove(accountId);
+    if (_disposed || account?.accountId != current.accountId) {
+      return;
+    }
+    _profile.removeProfile(accountId);
     _drafts.remove('dm:$accountId');
     if (activeConversationKey == 'dm:$accountId') {
       activeConversationKey = null;
     }
     accounts = accounts.where((Account a) => a.accountId != accountId).toList();
-    friends = friends
-        .where((Friendship f) => f.peerAccountId != accountId)
-        .toList();
-    pending = pending
-        .where((Friendship f) => f.peerAccountId != accountId)
-        .toList();
-    _blocked.remove(accountId);
+    _contacts.removePeer(accountId);
     _dmTitles.remove('dm:$accountId');
     _syncAvatars(<(int, String?)>[(accountId, null)]);
     notifyListeners();
     try {
       await refreshAll();
     } catch (_) {
-      // 删除已经落库；列表刷新失败由 15 秒轮询补。
+      // Deletion committed; next poll recovers if refresh fails.
     }
   }
 
-  // —— 好友 ——
+  // Contacts and rooms are delegated to `ContactsCubit` and `RoomsCubit`.
 
   Future<void> requestFriend(int peerAccountId) async {
-    await api.requestFriend(token: loginToken!, peerAccountId: peerAccountId);
-    await refreshAll();
+    if (await _contacts.requestFriend(peerAccountId)) {
+      await refreshAll();
+    }
   }
 
   Future<void> respondFriend(int peerAccountId, String action) async {
-    await api.respondFriend(
-      token: loginToken!,
-      peerAccountId: peerAccountId,
-      action: action,
-    );
-    _profiles.remove(peerAccountId);
+    final String? token = loginToken;
+    final int? meId = account?.accountId;
+    if (!await _contacts.respondFriend(peerAccountId, action)) {
+      return;
+    }
+    _profile.removeProfile(peerAccountId);
     await refreshAll();
+    if (_isSessionStale(token, meId)) {
+      return;
+    }
     if (action != 'accept') {
       return;
     }
-    Conversation? conv;
-    for (final Conversation c in conversations) {
-      if (c.key == 'dm:$peerAccountId') {
-        conv = c;
-        break;
-      }
-    }
+    final Conversation? conv = conversationOf('dm:$peerAccountId');
     if (conv == null) {
       return;
     }
     final String key = conv.key;
     try {
-      // 被加的一方同意后自动打招呼（限一次，失败不回滚好友关系）。
       await sendMessage(conv, '我们已经是好友啦，一起来聊天吧OWO');
     } catch (_) {
-      // 新好友建好后第一次发送仍可能撞上并发的会话创建：2 秒后拿同一个气泡补发一次，
-      // 仍失败就留给用户手动重试。
-      _welcomeRetryTimer?.cancel();
-      _welcomeRetryTimer = Timer(const Duration(seconds: 2), () {
-        if (_disposed) {
+      if (_isSessionStale(token, meId)) {
+        return;
+      }
+      // Retry once after friendship projection settles.
+      _contacts.scheduleWelcomeRetry(() {
+        if (_isSessionStale(token, meId)) {
           return;
         }
         final ChatMessage? msg = lastMessage(key);
@@ -2525,8 +2255,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteFriend(int peerAccountId) async {
-    await api.deleteFriend(token: loginToken!, peerAccountId: peerAccountId);
-    _profiles.remove(peerAccountId);
+    if (!await _contacts.deleteFriend(peerAccountId)) {
+      return;
+    }
+    _profile.removeProfile(peerAccountId);
     _drafts.remove('dm:$peerAccountId');
     if (activeConversationKey == 'dm:$peerAccountId') {
       activeConversationKey = null;
@@ -2534,110 +2266,70 @@ class AppState extends ChangeNotifier {
     await refreshAll();
   }
 
-  /// 对端账号可能已经注销：资料页 404 时没有「有效好友关系」也要能收尾。
-  /// 好友关系删得掉就删；删不掉就把本地私聊隐藏，别让它一直占着会话列表。
   Future<void> removeUnavailableFriend(int peerAccountId) async {
-    try {
-      await api.deleteFriend(token: loginToken!, peerAccountId: peerAccountId);
-    } on ApiException catch (e) {
-      if (!e.isNotFound) rethrow;
+    if (!await _contacts.removeUnavailableFriend(peerAccountId)) {
+      return;
     }
-    _profiles.remove(peerAccountId);
+    _profile.removeProfile(peerAccountId);
     _drafts.remove('dm:$peerAccountId');
     hideConversation('dm:$peerAccountId');
     await refreshAll();
   }
 
-  /// 删除好友并拉黑：双方均不能再发起好友申请或私聊（后端拉黑对称拦截）。
+  /// 删除好友并拉黑：双方均不能再发起好友申请或私聊。
   Future<void> deleteFriendAndBlock(int peerAccountId) async {
-    await api.deleteFriend(token: loginToken!, peerAccountId: peerAccountId);
-    try {
-      await api.blockAccount(token: loginToken!, accountId: peerAccountId);
-      _blocked.add(peerAccountId);
-    } catch (_) {
-      // 好友已经删了；拉黑失败不回滚。
+    if (!await _contacts.deleteFriendAndBlock(peerAccountId)) {
+      return;
     }
     _drafts.remove('dm:$peerAccountId');
-    _profiles.remove(peerAccountId);
+    _profile.removeProfile(peerAccountId);
     if (activeConversationKey == 'dm:$peerAccountId') {
       activeConversationKey = null;
     }
     await refreshAll();
   }
 
-  // —— 群 ——
-
   Future<Room> createRoom(String name, {String? description}) async {
-    final Room room = await api.createRoom(
-      token: loginToken!,
-      name: name,
-      description: description,
-    );
+    final String? token = loginToken;
+    final int? meId = account?.accountId;
+    final Room room = await _rooms.createRoom(name, description: description);
+    if (_isSessionStale(token, meId)) {
+      return room;
+    }
     await refreshAll();
     return room;
   }
 
-  /// 按群号搜群：只读，不写本地缓存；加入前预览用。
   Future<RoomSearchResult> searchRoom(int groupNo) =>
-      api.searchRoom(token: loginToken!, groupNo: groupNo);
+      _rooms.searchRoom(groupNo);
 
-  /// 按群号加群：成功后重拉群列表，会话列表随之多出这一条。
   Future<void> joinRoom(int roomId) async {
-    await api.joinRoom(token: loginToken!, roomId: roomId);
-    await refreshAll();
+    if (await _rooms.joinRoom(roomId)) {
+      await refreshAll();
+    }
   }
 
   Future<void> addMember(int roomId, int accountId) async {
-    await api.addMember(
-      token: loginToken!,
-      roomId: roomId,
-      accountId: accountId,
-    );
-    await loadMembers(roomId, force: true);
-    notifyListeners();
+    await _rooms.addMember(roomId, accountId);
   }
 
   Future<void> leaveRoom(int roomId) async {
-    await api.leaveRoom(token: loginToken!, roomId: roomId);
+    if (!await _rooms.leaveRoom(roomId)) {
+      return;
+    }
     if (activeConversationKey == 'room:$roomId') {
       activeConversationKey = null;
     }
-    _members.remove(roomId);
-    _roomMemberCounts.remove(roomId);
-    _roomDetails.remove(roomId);
-    // 会话行没了以后没有入口能把它清零，角标会一直挂在导航栏上。
     _states.remove('room:$roomId');
     await refreshAll();
   }
 
   Future<void> removeMember(int roomId, int accountId) async {
-    await api.removeMember(
-      token: loginToken!,
-      roomId: roomId,
-      accountId: accountId,
-    );
-    await loadMembers(roomId, force: true);
-    notifyListeners();
+    await _rooms.removeMember(roomId, accountId);
   }
 
-  Future<Paged<RoomMember>> loadMembers(
-    int roomId, {
-    bool force = false,
-  }) async {
-    if (!force && _members.containsKey(roomId)) {
-      return _members[roomId]!;
-    }
-    final Paged<RoomMember> page = await api.members(
-      token: loginToken!,
-      roomId: roomId,
-    );
-    _members[roomId] = page;
-    _roomMemberCounts[roomId] = page.total;
-    _syncAvatars(page.items.map((RoomMember m) => (m.accountId, m.avatar)));
-    // 视图读 `membersOf`，不通知的话它要等下一次无关的状态变化才会看到这批成员。
-    notifyListeners();
-    return page;
-  }
+  Future<Paged<RoomMember>> loadMembers(int roomId, {bool force = false}) =>
+      _rooms.loadMembers(roomId, force: force);
 
   // —— 发言 ——
 
@@ -2823,7 +2515,6 @@ class AppState extends ChangeNotifier {
     _credentialTimer?.cancel();
     _readTimer?.cancel();
     _reconnectTimer?.cancel();
-    _welcomeRetryTimer?.cancel();
     _stopSync();
     _clearTypingState();
     _stopPolling();
@@ -2831,6 +2522,10 @@ class AppState extends ChangeNotifier {
     _captcha.cancel();
     flushCache();
     unawaited(_stickers.close());
+    unawaited(_profile.close());
+    unawaited(_navigation.close());
+    unawaited(_contacts.close());
+    unawaited(_rooms.close());
     // 先摘掉回调再关连接：晚到的 401 或推送不能对已 dispose 的 notifier 调 notifyListeners。
     api.onUnauthenticated = null;
     unawaited(dispatch.disconnect());
