@@ -16,6 +16,30 @@
 <原因>：...
 ```
 
+### 会话陈旧判定改以账号为界，登录 JWT 续期不视为换会话
+
+2026-12-22 07:47 UTC+8   [2026-12-21 23:47 UTC]
+
+决策：修正 P2-13b 增量评审的 Blocking 回归（B1），并更正本日 07:13 条目中「真实替换路径自己会 `clearHistoryFlags`」的前提——它只对 logout 与 switchAccount 成立，而当时的 `_sessionReplaced` 还把「token 变了」当作会话已被替换：登录 JWT 例行续期（同账号、只换 `loginToken`、不清任何标记）落进 `loadHistory` 的 await 窗口时，`finally` 会跳过加载标记清理，`historyLoading` 永久卡死，该会话一直转圈、历史翻页与补拉全部失效，直到登出/切号/重启才恢复。现在「本次抓取所针对的会话已消失」的唯一定义 = cubit 已关闭，或账号已变化（`messages_cubit.dart` 的 `_sessionReplaced(me)`），全部五个使用点（补拉的两处页守卫、历史页应用守卫、catch 与 finally）共用同一判定，并以英文注释写明 token 续期不是换会话。同账号续期因此在任何一条路径都不再误伤：页照常应用、加载标记照常清理、正常路径通知（每消息一次 upsert 通知 + 一次 finally 通知）一项不少；真实替换（logout 把账号置 null、switchAccount 换 id、dispose 关闭 cubit）仍在五处全部保持完全静默。新增回归测试「login JWT renewal mid-fetch is not a session replacement」在修复前的头上必红（页被丢弃、标记卡死、0 通知），修复后 3/3 通过。
+
+原因：续期定时器在到期前约一小时轮换 token，是常规高频路径；把 token 轮换误判为换会话的代价是不可自愈的静默故障，而「丢弃旧 token 抓来的页」这种保守没有任何收益——页数据本就属于同一账号，`upsertUi` 按 `message_id` 去重，且补拉守卫此前在 13a 就与 `repairGap` 的账号级守卫并存无碍。
+
+### TimerRegistry 迁往 util 目录，loadHistory 陈旧路径完全静默（P2-13b 评审修正）
+
+2026-12-22 07:13 UTC+8   [2026-12-21 23:13 UTC]
+
+决策：按 P2-13b 对抗评审的 1 Should + 3 Nit 修正。Should：`TimerRegistry` 从 `state/timer_registry.dart` 迁到层中立的 `desktop/lib/util/timer_registry.dart`（类名、API 与行为逐字节不变），lib 侧 9 个 import 全部改指新路径，`dispatch/client.dart` 不再反向依赖 `state/`；旧路径保留一行纯 re-export，因为两个既有测试文件的 import 钉在该路径且测试零改动。Nit 1：`loadHistory` 的 `finally` 与 `catch` 在会话已被替换时不再 emit/notify——真实替换路径（logout/switchAccount）自己会 `clearHistoryFlags`，陈旧调用没有需要清理的东西，任何清理都是对新会话状态的额外写入；回归测试用通知计数与标志位断言钉死（去掉修正必红：通知 1 ≠ 0）。Nit 2：会话陈旧判定收敛为单一定义 `AuthCubit.isSessionStale`（门面异步路径与 `refreshAll` 共用；`isClosed` 与门面 `_disposed` 在 dispose 的同一同步块内翻转，行为等价），`_dropStaleActive` 两份合并为 `AuthCubit.dropStaleActive`；`MessagesCubit` 文件内 5 处陈旧检查同时收敛为 `_sessionReplaced` 助手。Nit 3：`DispatchClient` 新增 `dispose()` 处置其 `TimerRegistry`，门面 `dispose()` 在 `disconnect` 之后按 `is DispatchClient` 判定调用；测试假通道实现的是裸 `DispatchChannel` 接口，无注册表可处置、行为不变。
+
+原因：评审指出 dispatch→state 的 import 反转了分层方向、陈旧 `finally` 是对新会话的多余通知与标志写入、注册表生命周期不应长过客户端。修正后全量测试 254 通过 / 2 跳过、零既有测试改动；ratchet `app_state.dart` 上限 1113→1109，其余指标上限与实测一致。
+
+### SYNC 状态机与登录会话拆出 SyncCubit 与 AuthCubit，全部定时器收口 TimerRegistry
+
+2026-12-22 06:32 UTC+8   [2026-12-21 22:32 UTC]
+
+决策：P2-13b 把 Dispatch READY/SYNC 状态机（事件缓冲与 512 条溢出重启、基线快照编排、`_drainSyncBuffer` 归并、退避重连、Dispatch 事件处理与 `_connectDispatch`）和私聊输入提示（收发节流、2 秒显示 TTL）移入 `desktop/lib/state/sync_cubit.dart`；把登录/恢复/登出、`_openSession`（按账号先清后恢复的顺序不变）、`_persistSession`、切号、`refreshAll`、令牌字段与登录 JWT / Dispatch 凭据两个续期定时器移入 `auth_cubit.dart`（`AuthPhase` 随迁并由门面再导出）。两者与 13a 同理选 Cubit 不选 Bloc：排水循环同步消费 `applyMessage` 返回值、把事件插回缓冲头并就地 `await repairGap`，且 `syncing` 必须被其它 Cubit 的归并逻辑同步读取，事件队列会引入重排。PR #187 三条修复（陈旧已读直接丢弃、连续段末尾游标、可见性空洞指纹）的落点与注释原样保留。`AppState` 收缩到 1113 行，只剩构造接线、委托与跨领域编排（本机缓存导出/恢复、关系轮询、好友/群/agent 组合动作）。全部剩余裸 `Timer` 收口 `TimerRegistry`：同步重试与重连（`sync_retry`/`reconnect`）、凭据与登录续期（`credential`/`login_renew`）、Dispatch 客户端认证超时与心跳（`auth`/`heartbeat`）、图片索引落盘防抖（`index_persist`）、注销冷却与验证码倒计时（`countdown`/`resend_cooldown`），`desktop.timer` 11 → 2，仅剩注册表工厂自身。同时补上 13a 评审移交的 `loadHistory` 陈旧守卫：`await _api.history` 返回后重查 `isClosed`/账号/token，登出或切号期间在途的历史页不再写进新会话，配套 `desktop/test/history_staleness_test.dart` 两条回归（无守卫时必红）。
+
+原因：`app_state.dart` 仍剩 1751 行，同步引擎与认证会话是最后两块领域状态；拆出后门面不再有影子状态，`_openSession`/`logout`/`switchAccount` 的清理顺序由 `AuthCubit` 单点持有，定时器全部可在 dispose 后证明不复活。全量测试 252+2 新增通过 / 2 跳过且零既有测试改动，ratchet（`desktop.timer` 11→2、`cjkCommentLines.dart` 716→673、`app_state.dart` 上限 1751→1113、`image_cache.dart` 1260→1258）同步收紧。
+
 ### 同进程重登恢复草稿与会话标题：缓存导出改用不可变快照
 
 2026-12-22 05:41 UTC+8   [2026-12-21 21:41 UTC]

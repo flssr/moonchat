@@ -9,8 +9,8 @@ import '../api/models.dart';
 import '../i18n/moon_strings.dart';
 import '../notify.dart';
 import '../stickers.dart';
+import '../util/timer_registry.dart';
 import 'chat_models.dart';
-import 'timer_registry.dart';
 
 class ConversationsState extends Equatable {
   const ConversationsState({

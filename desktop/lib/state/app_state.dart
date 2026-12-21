@@ -16,6 +16,8 @@ import '../account_id.dart';
 import '../dispatch/client.dart';
 import '../message_cache.dart';
 import '../notify.dart';
+import '../util/timer_registry.dart';
+import 'auth_cubit.dart';
 import 'chat_models.dart';
 import 'contacts_cubit.dart';
 import 'conversations_cubit.dart';
@@ -24,31 +26,17 @@ import 'navigation_cubit.dart';
 import 'profile_cubit.dart';
 import 'rooms_cubit.dart';
 import 'stickers_cubit.dart';
-import 'timer_registry.dart';
+import 'sync_cubit.dart';
 
+export 'auth_cubit.dart' show AuthPhase;
 export 'chat_models.dart';
 
-enum AuthPhase { loggedOut, busy, ready }
-
-/// SYNC 缓冲里的事件：READY 后先缓冲，快照落地后再按版本规则归并。
-sealed class _SyncEvent {
-  const _SyncEvent();
-}
-
-class _SyncMessage extends _SyncEvent {
-  const _SyncMessage(this.message);
-  final MessageRecord message;
-}
-
-class _SyncRead extends _SyncEvent {
-  const _SyncRead(this.state);
-  final ConversationState state;
-}
-
 /// Backward-compatible facade over the domain cubits: views read it and call
-/// its actions. Conversation state lives in [ConversationsCubit] and the
-/// per-conversation message lists in [MessagesCubit]; the Dispatch sync engine
-/// and session handling stay here.
+/// its actions. Conversation state lives in [ConversationsCubit], the
+/// per-conversation message lists in [MessagesCubit], the Dispatch READY/SYNC
+/// engine and typing hints in [SyncCubit] and the session lifecycle in
+/// [AuthCubit]; what remains here is construction/wiring, delegation and the
+/// genuinely cross-cutting orchestration.
 ///
 /// Realtime events and the unread snapshot arrive via Dispatch `/im`; sending,
 /// history and read state go through Biz REST. Merge rules:
@@ -71,8 +59,7 @@ class AppState extends ChangeNotifier {
        _session = session ?? createSessionStore(),
        _cache = cache ?? const NoopMessageCacheStore(),
        _imageCache = imageCache ?? const NoopImageCache(),
-       _captcha = captcha ?? BrowserCaptchaChallenge(),
-       _now = now ?? DateTime.now {
+       _captcha = captcha ?? BrowserCaptchaChallenge() {
     // Emit synchronously so facade rebuilds stay aligned with silent resets.
     _stickers = StickersCubit(
       api: this.api,
@@ -122,8 +109,8 @@ class AppState extends ChangeNotifier {
       windowFocused: () => windowFocused,
       notifyOnMessage: () => notifyOnMessage,
       languageCode: () => languageCode,
-      isSyncing: () => _syncing,
-      isRealtimeUp: () => realtimeUp,
+      isSyncing: () => _sync.syncing,
+      isRealtimeUp: () => _sync.realtimeUp,
       catchUpToLatest: (String key) => _messages.catchUpToLatest(key),
       onCacheSave: _scheduleCacheSave,
       onLoudState: notifyListeners,
@@ -135,9 +122,41 @@ class AppState extends ChangeNotifier {
       currentAccountId: () => account?.accountId,
       activeConversationKey: () => activeConversationKey,
       windowFocused: () => windowFocused,
-      isSyncing: () => _syncing,
-      removeTypingThrottle: _typingLastSent.remove,
+      isSyncing: () => _sync.syncing,
+      removeTypingThrottle: (String key) => _sync.removeTypingThrottle(key),
       onCacheSave: _scheduleCacheSave,
+      onLoudState: notifyListeners,
+    );
+    _sync = SyncCubit(
+      api: this.api,
+      dispatch: this.dispatch,
+      conversations: _conversations,
+      messages: _messages,
+      contacts: _contacts,
+      currentToken: () => loginToken,
+      currentAccountId: () => account?.accountId,
+      currentCredential: () => credential,
+      sessionActive: () => account != null && phase != AuthPhase.loggedOut,
+      renewCredential: () => _auth.renewDispatchSession(),
+      now: now ?? DateTime.now,
+      onCacheSave: _scheduleCacheSave,
+      onLoudState: notifyListeners,
+    );
+    _auth = AuthCubit(
+      api: this.api,
+      session: _session,
+      sync: _sync,
+      conversations: _conversations,
+      messages: _messages,
+      contacts: _contacts,
+      rooms: _rooms,
+      navigation: _navigation,
+      profile: _profile,
+      stickers: _stickers,
+      flushCache: flushCache,
+      restoreCache: _restoreCache,
+      startPolling: _startPolling,
+      stopPolling: _stopPolling,
       onLoudState: notifyListeners,
     );
     // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
@@ -157,7 +176,6 @@ class AppState extends ChangeNotifier {
   final MessageCacheStore _cache;
   final LocalImageCache _imageCache;
   final CaptchaChallenge _captcha;
-  final DateTime Function() _now;
   final TimerRegistry _timers = TimerRegistry();
   late final StickersCubit _stickers;
   late final ProfileCubit _profile;
@@ -166,42 +184,14 @@ class AppState extends ChangeNotifier {
   late final RoomsCubit _rooms;
   late final ConversationsCubit _conversations;
   late final MessagesCubit _messages;
+  late final SyncCubit _sync;
+  late final AuthCubit _auth;
 
   /// 收到消息时的通知开关（设置页）；未读与列表预览不受它影响。
   bool notifyOnMessage = true;
 
   /// 窗口是否在前台；桌面壳监听焦点变化后写进来。
   bool windowFocused = true;
-
-  Set<int> get _blocked => _contacts.state.blocked;
-
-  // —— 对方正在输入（仅私聊） ——
-  /// 打开输入框或内容变化时立刻发一帧；对端 2 秒没有收到新帧就隐藏。
-  /// 发送端只做 1 秒节流，给服务端 1 秒节流留出余量，避免把最后一帧吞掉。
-  static const Duration _typingSendInterval = Duration(seconds: 1);
-  static const Duration _typingDisplayTtl = Duration(seconds: 2);
-  static const String _typingTimerPrefix = 'typing:';
-
-  final Map<String, DateTime> _typingLastSent = <String, DateTime>{};
-  final Map<String, DateTime> _incomingTypingUntil = <String, DateTime>{};
-
-  /// READY 后先缓冲事件，快照落地后再归并；溢出就关连接、重连重新同步。
-  final List<_SyncEvent> _syncBuffer = <_SyncEvent>[];
-  final Map<String, ConversationState> _syncBaseline =
-      <String, ConversationState>{};
-  bool _syncing = false;
-  int _syncRetries = 0;
-  Timer? _syncRetryTimer;
-
-  /// 会话内序号参与比较的窗口；缓冲上限按事件条数算。
-  static const int _syncBufferLimit = 512;
-
-  /// Web/桌面统一由状态层退避重连；桌面壳不再自带重连。
-  Timer? _reconnectTimer;
-  int _reconnectAttempt = 0;
-
-  /// 登录页“记住我”的选择：续期与切号要沿用，不能当成一次新的“记住”。
-  bool _rememberSession = true;
 
   /// 当前界面语言：通知正文这类没有 widget 上下文的文案按它翻译。
   String languageCode = 'zh';
@@ -225,27 +215,37 @@ class AppState extends ChangeNotifier {
   set avatars(Map<int, String> value) => _profile.replaceAvatars(value);
 
   /// Dispatch 通道是否已 READY；历史/收发都走 REST，不再以它为前置。
-  bool realtimeUp = false;
+  bool get realtimeUp => _sync.realtimeUp;
 
   /// READY 后正在等快照/归并缓冲；测试与窄屏提示可用，不作为界面开关。
-  bool get isSyncing => _syncing;
+  bool get isSyncing => _sync.syncing;
 
-  AuthPhase phase = AuthPhase.loggedOut;
+  // Session identity facade backed by `AuthCubit`; the doc for every field
+  // lives on `AuthState`.
 
-  /// 切账号进行中：外壳保持挂载，只显示忙碌态。
-  bool switching = false;
+  AuthPhase get phase => _auth.state.phase;
+  set phase(AuthPhase value) => _auth.setPhase(value);
 
-  /// 归属者的登录 JWT：切号与 `GET /api/accounts/mine` 永远用它。
-  /// 切进 agent 后 `loginToken` 会变成该 agent 的 JWT，但 agent 不能替归属者再切号。
-  String? identityToken;
+  bool get switching => _auth.state.switching;
+  set switching(bool value) => _auth.setSwitching(value);
 
-  String? loginToken;
-  DateTime? loginExpiresAt;
-  Account? account;
-  List<Account> accounts = const <Account>[];
+  String? get identityToken => _auth.state.identityToken;
+  set identityToken(String? value) => _auth.setIdentityToken(value);
 
-  /// `/im` 首帧认证与到期换新用的凭据；业务 REST 仍用 [loginToken]。
-  DispatchCredential? credential;
+  String? get loginToken => _auth.state.loginToken;
+  set loginToken(String? value) => _auth.setLoginToken(value);
+
+  DateTime? get loginExpiresAt => _auth.state.loginExpiresAt;
+  set loginExpiresAt(DateTime? value) => _auth.setLoginExpiresAt(value);
+
+  Account? get account => _auth.state.account;
+  set account(Account? value) => _auth.setAccount(value);
+
+  List<Account> get accounts => _auth.state.accounts;
+  set accounts(List<Account> value) => _auth.setAccounts(value);
+
+  DispatchCredential? get credential => _auth.state.credential;
+  set credential(DispatchCredential? value) => _auth.setCredential(value);
 
   /// Relations and rooms facades backed by [ContactsCubit] and [RoomsCubit].
   List<Friendship> get friends => _contacts.state.friends;
@@ -262,9 +262,6 @@ class AppState extends ChangeNotifier {
   bool get hasLocalStickerPacks => _stickers.state.hasCache;
   String? get stickerPacksEtag => _stickers.state.etag;
   List<String> get recentStickerIds => _stickers.state.recentIds;
-
-  Timer? _renewTimer;
-  Timer? _credentialTimer;
 
   // Navigation facade backed by `NavigationCubit`.
   String get view => _navigation.state.view;
@@ -334,11 +331,7 @@ class AppState extends ChangeNotifier {
 
   int unreadFor(String key) => _conversations.unreadFor(key);
 
-  /// 仅私聊使用；过期后即使清理定时器还没跑，也不再显示。
-  bool isTyping(String key) {
-    final DateTime? until = _incomingTypingUntil[key];
-    return until != null && _now().isBefore(until);
-  }
+  bool isTyping(String key) => _sync.isTyping(key);
 
   bool isMentioned(String key) => _conversations.isMentioned(key);
 
@@ -400,8 +393,8 @@ class AppState extends ChangeNotifier {
   void _hideBlockedConversation(int accountId) {
     final String key = 'dm:$accountId';
     _conversations.removeState(key);
-    _typingLastSent.remove(key);
-    _clearIncomingTyping(key);
+    _sync.removeTypingThrottle(key);
+    _sync.clearIncomingTyping(key);
     if (activeConversationKey == key) {
       activeConversationKey = null;
     }
@@ -415,11 +408,6 @@ class AppState extends ChangeNotifier {
   void setSelectedContact(int? id) => _navigation.setSelectedContact(id);
   void openProfile(int id) => _navigation.openProfile(id);
   void closeProfile() => _navigation.closeProfile();
-
-  void _resetNavigation() {
-    _navigation.reset();
-    _conversations.clearStates();
-  }
 
   bool _disposed = false;
 
@@ -518,133 +506,13 @@ class AppState extends ChangeNotifier {
     required String email,
     required String password,
     bool remember = true,
-  }) async {
-    phase = AuthPhase.busy;
-    notifyListeners();
-    try {
-      final LoginResult result = await api.login(
-        email: email,
-        password: password,
-      );
-      identityToken = result.token;
-      loginToken = result.token;
-      loginExpiresAt = result.expiresAt;
-      account = result.account;
-      await _openSession(result.account.accountId);
-      phase = AuthPhase.ready;
-      _scheduleLoginRenewal();
-      _rememberSession = remember;
-      _persistSession();
-      _startPolling();
-    } catch (e) {
-      // 会话可能已经建了一半（token、读通道、推送订阅）：清干净再回登录页。
-      logout();
-      rethrow;
-    } finally {
-      notifyListeners();
-    }
-  }
+  }) => _auth.login(email: email, password: password, remember: remember);
 
-  /// 用本机记住的登录态恢复会话：登录页的「记住我」卡片点登录时调用。
-  ///
-  /// 只负责把会话恢复成 `ready`；登舱过渡由登录页播完再交棒（两条入口同一条出口）。
-  /// 令牌失效时由 `ApiClient.onUnauthenticated` 统一登出并清掉本机副本；
-  /// 网络失败也回登录页，不在界面上留半截会话。
-  Future<void> restore() async {
-    final StoredSession? saved = _session.load();
-    if (saved == null || phase != AuthPhase.loggedOut) {
-      return;
-    }
-    identityToken = saved.token;
-    loginToken = saved.token;
-    phase = AuthPhase.busy;
-    notifyListeners();
-    try {
-      await _openSession(saved.accountId);
-      phase = AuthPhase.ready;
-      _scheduleLoginRenewal();
-      _rememberSession = true;
-      _persistSession();
-      _startPolling();
-    } catch (_) {
-      logout();
-    } finally {
-      notifyListeners();
-    }
-  }
+  Future<void> restore() => _auth.restore();
 
-  /// 记住当前登录态：归属者 JWT + 最后用的账号 id（切号后是 agent 的 id）。
-  void _persistSession() {
-    if (!_rememberSession) {
-      _session.clear();
-      return;
-    }
-    final String? token = identityToken;
-    final Account? me = account;
-    if (token == null || me == null) {
-      return;
-    }
-    _session.save(
-      StoredSession(
-        token: token,
-        accountId: me.accountId,
-        displayName: me.displayName,
-      ),
-    );
-  }
-
-  /// 登录页“记住我”用的本机会话；没有就还是账号密码表单。
-  StoredSession? get rememberedSession => _session.load();
-
-  /// 登录后先换账号会话与 Dispatch 凭据，再拉账号、好友、群（`docs/truth/frontend/README.md`）。
-  Future<void> _openSession(int accountId) async {
-    _conversations.cancelReadTimer();
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-    _reconnectAttempt = 0;
-    _contacts.cancelWelcomeRetry();
-    _conversations.clearPendingReadReports();
-    _messages.cancelCatchUps();
-    _stopSync();
-    _clearTypingState();
-    _conversations.clearStates();
-    // Drafts, DM titles and the blocklist of the previous account must not
-    // leak into the new one; caches restore per account.
-    _conversations.clearDrafts();
-    _conversations.clearDmTitles();
-    _contacts.clearBlocked();
-    _conversations.clearMentioned();
-    _navigation.clearPinnedAndHidden();
-    // 用归属者 JWT 换目标账号的会话；切进 agent 后仍靠它切回来。
-    final AccountSession session = await api.sessionForOwner(
-      token: identityToken!,
-      accountId: accountId,
-    );
-    final DispatchCredential? nextCredential = session.dispatch;
-    if (nextCredential == null ||
-        nextCredential.credential.isEmpty ||
-        nextCredential.gatewayUrl.isEmpty) {
-      throw ApiException(
-        code: 'upstream_unavailable',
-        message: '会话没有下发 Dispatch 凭据',
-      );
-    }
-    account = session.account;
-    _syncAvatars(<(int, String?)>[
-      (session.account.accountId, session.account.avatar),
-    ]);
-    credential = nextCredential;
-    if (session.loginToken != null) {
-      loginToken = session.loginToken;
-      loginExpiresAt = session.loginExpiresAt;
-    }
-    _restoreCache(accountId);
-    _restoreStickerCache(accountId);
-    await refreshAll();
-    // 列表只依赖好友/群数据；WS 握手放到后台，别让左侧栏陪着等。
-    unawaited(_connectDispatch());
-    _scheduleCredentialRenewal();
-  }
+  /// The remembered local session for the login page's "remember me" card;
+  /// without one the email/password form stays.
+  StoredSession? get rememberedSession => _auth.rememberedSession;
 
   /// 重登先把本机缓存的最后一段消息和上次会话铺回去，再让快照与历史覆盖。
   void _restoreCache(int accountId) {
@@ -788,406 +656,14 @@ class AppState extends ChangeNotifier {
     _cache.save(id, _exportCache());
   }
 
-  /// 登录 JWT 是 `/im` 的认证凭据；到期前换一份并重连。
-  void _scheduleCredentialRenewal() {
-    _credentialTimer?.cancel();
-    final DispatchCredential? current = credential;
-    final Account? me = account;
-    if (current?.expiresAt == null || me == null) {
-      return;
-    }
-    final Duration lead =
-        current!.expiresAt!.difference(DateTime.now().toUtc()) -
-        const Duration(minutes: 30);
-    final Duration wait = lead.isNegative ? const Duration(minutes: 5) : lead;
-    _credentialTimer = Timer(wait, () async {
-      if (await _renewDispatchSession()) {
-        await _connectDispatch();
-      } else {
-        _scheduleReconnect();
-      }
-    });
-  }
-
-  /// 重新走 `POST /api/sessions` 换一份 Dispatch 凭据；失败返回 false。
-  Future<bool> _renewDispatchSession() async {
-    final Account? me = account;
-    final String? token = identityToken ?? loginToken;
-    if (me == null || token == null) {
-      return false;
-    }
-    try {
-      final AccountSession session = await api.sessionForOwner(
-        token: token,
-        accountId: me.accountId,
-      );
-      final DispatchCredential? next = session.dispatch;
-      if (account?.accountId != me.accountId ||
-          next == null ||
-          next.credential.isEmpty) {
-        return false;
-      }
-      credential = next;
-      if (session.loginToken != null) {
-        loginToken = session.loginToken;
-        loginExpiresAt = session.loginExpiresAt;
-      }
-      _scheduleCredentialRenewal();
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> _connectDispatch() async {
-    final DispatchCredential? current = credential;
-    final Account? me = account;
-    if (current == null ||
-        current.credential.isEmpty ||
-        current.gatewayUrl.isEmpty ||
-        me == null) {
-      return;
-    }
-    try {
-      await dispatch.connect(
-        credential: current,
-        handlers: DispatchHandlers(
-          onReady: _onDispatchReady,
-          onMessage: _onDispatchMessage,
-          onRead: _onDispatchRead,
-          onTyping: _onDispatchTyping,
-          onClosed: _onDispatchClosed,
-          onProtocolError: (String code) => debugPrint('Dispatch 协议错误：$code'),
-        ),
-      );
-    } catch (error) {
-      _onDispatchClosed(error);
-    }
-  }
-
-  void _onDispatchReady(int heartbeatIntervalMs) {
-    if (_disposed) {
-      return;
-    }
-    realtimeUp = true;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-    _reconnectAttempt = 0;
-    _syncBuffer.clear();
-    _startSync();
-    notifyListeners();
-  }
-
-  void _onDispatchClosed(Object? error) {
-    if (_disposed) {
-      return;
-    }
-    realtimeUp = false;
-    _stopSync();
-    _clearTypingState();
-    notifyListeners();
-    _scheduleReconnect();
-  }
-
-  /// 断线/凭据失效统一退避加抖动；每次重连都换新凭据、重新 READY/SYNC。
-  void _scheduleReconnect() {
-    if (_disposed || account == null || phase == AuthPhase.loggedOut) {
-      return;
-    }
-    _reconnectTimer?.cancel();
-    final int seconds = 1 << (_reconnectAttempt < 5 ? _reconnectAttempt : 5);
-    final int capped = seconds > 30 ? 30 : seconds;
-    final int jitterMs = DateTime.now().microsecondsSinceEpoch % 500;
-    _reconnectAttempt++;
-    _reconnectTimer = Timer(
-      Duration(seconds: capped, milliseconds: jitterMs),
-      () {
-        if (_disposed || account == null || phase == AuthPhase.loggedOut) {
-          return;
-        }
-        unawaited(() async {
-          if (!await _renewDispatchSession()) {
-            _scheduleReconnect();
-            return;
-          }
-          await _connectDispatch();
-        }());
-      },
-    );
-  }
-
-  // —— Dispatch 同步 ——
-
-  void _startSync() {
-    _syncing = true;
-    _syncRetries = 0;
-    _syncBaseline
-      ..clear()
-      ..addAll(_conversations.states);
-    _syncRetryTimer?.cancel();
-    _syncRetryTimer = null;
-    _conversations.cancelSnapshot();
-    unawaited(_syncSnapshot());
-  }
-
-  void _stopSync() {
-    _syncing = false;
-    _syncBuffer.clear();
-    _syncBaseline.clear();
-    _syncRetryTimer?.cancel();
-    _syncRetryTimer = null;
-    _conversations.cancelSnapshot();
-  }
-
-  /// READY 后先 SYNCING，再拉完整快照；快照与缓冲按版本规则整体替换。
-  Future<void> _syncSnapshot() async {
-    if (!_syncing || _disposed) {
-      return;
-    }
-    final String? token = loginToken;
-    final int me = account?.accountId ?? 0;
-    if (token == null || me == 0) {
-      return;
-    }
-    final List<ConversationState> snapshot;
-    try {
-      snapshot = await api.unreadSnapshot(token);
-    } catch (_) {
-      _retrySync();
-      return;
-    }
-    if (!_syncing || _disposed || account?.accountId != me) {
-      return;
-    }
-    final Map<String, ConversationState> next = <String, ConversationState>{};
-    for (final ConversationState state in snapshot) {
-      final ConversationState? baseline = _syncBaseline[state.conversationKey];
-      if (baseline != null &&
-          (state.latestSeq < baseline.latestSeq ||
-              state.readSeq < baseline.readSeq)) {
-        // 任一次序后退：整体丢弃这份快照，保留缓冲重新同步。
-        _retrySync();
-        return;
-      }
-      next[state.conversationKey] = state;
-    }
-    _conversations.replaceAllStates(next);
-    if (!await _drainSyncBuffer(me)) {
-      return;
-    }
-    if (!_syncing) {
-      return;
-    }
-    _syncing = false;
-    _syncBuffer.clear();
-    // The snapshot provided unread but offline messages may not have reached
-    // the local list yet: catch up via after_seq first.
-    _conversations.promptActiveRead();
-    notifyListeners();
-    _scheduleCacheSave();
-    _conversations.scheduleSnapshot();
-  }
-
-  void _retrySync() {
-    if (!_syncing || _disposed) {
-      return;
-    }
-    _syncRetries++;
-    if (_syncRetries > 5) {
-      // 快照版本持续回退/补不齐：换一条连接重新 READY/SYNC，不能无限重试。
-      unawaited(_restartConnection());
-      return;
-    }
-    _syncRetryTimer?.cancel();
-    _syncRetryTimer = Timer(const Duration(seconds: 1), () {
-      if (_syncing) {
-        unawaited(_syncSnapshot());
-      }
-    });
-  }
-
-  /// Merges buffered events; stale reads drop, gaps repair via `after_seq`.
-  Future<bool> _drainSyncBuffer(int me) async {
-    while (_syncing && _syncBuffer.isNotEmpty) {
-      final _SyncEvent event = _syncBuffer.removeAt(0);
-      if (event is _SyncRead) {
-        // The snapshot postdates this buffered event and cursors only advance,
-        // so a rejected read never applies; retrying only churns reconnects.
-        _conversations.applyReadState(event.state);
-        continue;
-      }
-      final MessageRecord message = (event as _SyncMessage).message;
-      // MessageApply.needSync is unreachable here: the loop only runs while
-      // syncing.
-      if (_messages.applyMessage(message) == MessageApply.gap) {
-        if (!await _messages.repairGap(message.conversationKey, me)) {
-          _syncBuffer.insert(0, event);
-          _retrySync();
-          return false;
-        }
-        _syncBuffer.insert(0, event);
-      }
-    }
-    return true;
-  }
-
-  void _onDispatchMessage(MessageRecord message) {
-    if (_disposed) {
-      return;
-    }
-    if (message.senderId != (account?.accountId ?? 0)) {
-      _clearIncomingTyping(message.conversationKey);
-    }
-    if (_syncing) {
-      _bufferSync(_SyncMessage(message));
-      return;
-    }
-    final MessageApply applied = _messages.applyMessage(message);
-    if (applied != MessageApply.applied) {
-      _syncBuffer.add(_SyncMessage(message));
-      _startSync();
-    }
-  }
-
-  void _onDispatchRead(ConversationState state) {
-    if (_disposed) {
-      return;
-    }
-    if (_syncing) {
-      _bufferSync(_SyncRead(state));
-      return;
-    }
-    if (!_conversations.applyReadState(state)) {
-      _syncBuffer.add(_SyncRead(state));
-      _startSync();
-    }
-  }
-
-  void _onDispatchTyping(TypingEvent event) {
-    if (_disposed || event.senderId == (account?.accountId ?? 0)) {
-      return;
-    }
-    // 服务端只做本节点转发，不校验关系；接收端只认当前好友，挡住伪装的非好友。
-    if (_blocked.contains(event.senderId) ||
-        !friends.any((Friendship f) => f.peerAccountId == event.senderId)) {
-      return;
-    }
-    final String key = event.conversationKey;
-    if (event.sentAt != null &&
-        _hasMessageAtOrAfter(key, event.senderId, event.sentAt!)) {
-      return;
-    }
-    final int ttlMs = event.expiresInMs > 0
-        ? event.expiresInMs
-        : _typingDisplayTtl.inMilliseconds;
-    // 服务端默认给 5 秒；显示端固定最多 2 秒，输入停下 2 秒就隐藏。
-    final Duration ttl = ttlMs < _typingDisplayTtl.inMilliseconds
-        ? Duration(milliseconds: ttlMs)
-        : _typingDisplayTtl;
-    _incomingTypingUntil[key] = _now().add(ttl);
-    _timers.schedule('$_typingTimerPrefix$key', ttl, () {
-      _incomingTypingUntil.remove(key);
-      if (!_disposed) {
-        notifyListeners();
-      }
-    });
-    notifyListeners();
-  }
-
-  bool _hasMessageAtOrAfter(String key, int senderId, DateTime sentAt) {
-    final List<ChatMessage> list = _messages.messagesOf(key);
-    for (int i = list.length - 1; i >= 0; i--) {
-      final ChatMessage message = list[i];
-      if (message.senderAccountId == senderId &&
-          !message.sentAt.isBefore(sentAt)) {
-        return true;
-      }
-    }
-    final MessageRecord? latest = _conversations.stateOf(key)?.latestMessage;
-    return latest != null &&
-        latest.senderId == senderId &&
-        latest.sentAt != null &&
-        !latest.sentAt!.isBefore(sentAt);
-  }
-
-  void _clearIncomingTyping(String key) {
-    final bool removed = _incomingTypingUntil.remove(key) != null;
-    _timers.cancel('$_typingTimerPrefix$key');
-    if (removed) {
-      notifyListeners();
-    }
-  }
-
-  void _clearTypingState() {
-    _timers.cancelPrefix(_typingTimerPrefix);
-    _typingLastSent.clear();
-    _incomingTypingUntil.clear();
-  }
-
-  void _bufferSync(_SyncEvent event) {
-    if (_syncBuffer.length >= _syncBufferLimit) {
-      unawaited(_restartConnection());
-      return;
-    }
-    _syncBuffer.add(event);
-  }
-
-  /// 缓冲溢出或版本反复回退：关连接，重连带新缓冲重新同步。
-  Future<void> _restartConnection() async {
-    if (_disposed) {
-      return;
-    }
-    _stopSync();
-    _clearTypingState();
-    await dispatch.disconnect();
-    realtimeUp = false;
-    _reconnectAttempt = 0;
-    notifyListeners();
-    _scheduleReconnect();
-  }
-
   bool isHistoryLoading(String key) => _messages.isHistoryLoading(key);
   bool isHistoryDone(String key) => _messages.isHistoryDone(key);
 
   Future<void> loadHistory(Conversation conv, {bool open = false}) =>
       _messages.loadHistory(conv, open: open);
 
-  /// 清凭据回登录页。
-  void logout() {
-    flushCache();
-    _renewTimer?.cancel();
-    _credentialTimer?.cancel();
-    _conversations.cancelReadTimer();
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-    _reconnectAttempt = 0;
-    _contacts.reset();
-    _rooms.reset();
-    _conversations.clearMentioned();
-    _conversations.clearPendingReadReports();
-    _messages.cancelCatchUps();
-    _stopSync();
-    _clearTypingState();
-    _stopPolling();
-    _session.clear();
-    unawaited(dispatch.disconnect());
-    realtimeUp = false;
-    identityToken = null;
-    loginToken = null;
-    loginExpiresAt = null;
-    account = null;
-    credential = null;
-    accounts = const <Account>[];
-    _stickers.reset(clearStore: true);
-    // 退登/401 保留本地图片磁盘缓存（仅含哈希文件名与图片字节、不含 token，供重登复用）；
-    // 用户可在设置页「图片缓存 -> 清理」手动清空，注销账号也会一并清空。
-    _messages.clearMessages();
-    _profile.clearProfiles();
-    _messages.clearHistoryFlags();
-    _resetNavigation();
-    phase = AuthPhase.loggedOut;
-    notifyListeners();
-  }
+  /// Clears the credentials and returns to the login page.
+  void logout() => _auth.logout();
 
   /// 注销真人账号：密码确认成功后清掉本机会话、消息缓存与该账号头像，再统一回登录页。
   /// 服务端消息历史保留；本机不留下已注销账号的缓存。
@@ -1215,82 +691,9 @@ class AppState extends ChangeNotifier {
   /// 清空本地图片磁盘缓存与解码内存缓存（设置页「清理缓存」入口）。
   Future<void> clearImageCache() => MediaImageStore.clearAll();
 
-  void _scheduleLoginRenewal() {
-    _renewTimer?.cancel();
-    final DateTime? expires = loginExpiresAt;
-    if (expires == null) {
-      return;
-    }
-    final Duration lead =
-        expires.difference(DateTime.now().toUtc()) - const Duration(hours: 1);
-    final Duration wait = lead.isNegative ? const Duration(minutes: 5) : lead;
-    _renewTimer = Timer(wait, () async {
-      final String? token = identityToken;
-      if (token == null) {
-        return;
-      }
-      try {
-        final LoginResult r = await api.refresh(token);
-        identityToken = r.token;
-        // 当前账号就是归属者时，数据调用也跟着换成新 token；切在 agent 上时别覆盖它的 JWT。
-        if (loginToken == token) {
-          loginToken = r.token;
-        }
-        loginExpiresAt = r.expiresAt;
-        _persistSession();
-        _scheduleLoginRenewal();
-      } catch (_) {
-        logout();
-      }
-    });
-  }
-
   // —— 账号 ——
 
-  bool _isSessionStale(String? token, int? meId) =>
-      _disposed || loginToken != token || account?.accountId != meId;
-
-  Future<void> refreshAll() async {
-    final String token = loginToken!;
-    final String ownerToken = identityToken ?? token;
-    final int? meId = account?.accountId;
-    final List<Object> results = await Future.wait(<Future<Object>>[
-      // Query by owner JWT so switching into an agent can still switch back.
-      api.mine(ownerToken),
-      api.friendships(token: token, status: 'accepted'),
-      api.friendships(token: token, status: 'pending'),
-      api.rooms(token),
-    ]);
-    if (_isSessionStale(token, meId)) {
-      return;
-    }
-    accounts = results[0] as List<Account>;
-    final List<Friendship> nextFriends = results[1] as List<Friendship>;
-    final List<Friendship> nextPending = (results[2] as List<Friendship>)
-        .where((Friendship f) => f.incoming)
-        .toList();
-    final List<Room> nextRooms = results[3] as List<Room>;
-    _contacts.applyRelations(friends: nextFriends, pending: nextPending);
-    _rooms.replaceRooms(nextRooms);
-    _syncAvatars(<(int, String?)>[
-      ...accounts.map((Account a) => (a.accountId, a.avatar)),
-      ...nextFriends.map((Friendship f) => (f.peerAccountId, f.avatar)),
-    ]);
-    _conversations.applyFriendTitles(nextFriends);
-    _dropStaleActive();
-    await _contacts.fetchAndApplyBlocklist(token, meId);
-    if (_isSessionStale(token, meId)) {
-      return;
-    }
-    notifyListeners();
-  }
-
-  void _dropStaleActive() {
-    final String? key = activeConversationKey;
-    if (key != null && conversationOf(key) == null) {
-      activeConversationKey = null;
-    }
-  }
+  Future<void> refreshAll() => _auth.refreshAll();
 
   void _startPolling() => _contacts.startPolling(refreshRelations);
 
@@ -1315,7 +718,7 @@ class AppState extends ChangeNotifier {
         api.friendships(token: token, status: 'pending'),
         api.rooms(token),
       ]);
-      if (_disposed || loginToken != token || account?.accountId != meId) {
+      if (_auth.isSessionStale(token, meId)) {
         return;
       }
       final List<Friendship> nextFriends = results[0] as List<Friendship>;
@@ -1333,41 +736,14 @@ class AppState extends ChangeNotifier {
       _syncAvatars(
         nextFriends.map((Friendship f) => (f.peerAccountId, f.avatar)),
       );
-      _dropStaleActive();
+      _auth.dropStaleActive();
       notifyListeners();
     } catch (_) {
       // Retry on the next poll cycle; 401 is handled by ApiClient.onUnauthenticated.
     }
   }
 
-  /// 切到自己名下的另一个账号：与新登录同一条签发路径。
-  /// 用独立的 [switching] 而不是 `phase`，否则外壳会被拆掉、整屏跳回登录页。
-  Future<void> switchAccount(int accountId) async {
-    switching = true;
-    notifyListeners();
-    try {
-      _renewTimer?.cancel();
-      _credentialTimer?.cancel();
-      flushCache();
-      _rooms.clearDetailsAndMembers();
-      _messages.clearMessages();
-      _profile.clearProfiles();
-      _messages.clearHistoryFlags();
-      _stickers.reset();
-      _resetNavigation();
-      await _openSession(accountId);
-      _scheduleLoginRenewal();
-      phase = AuthPhase.ready;
-      _persistSession();
-    } catch (e) {
-      // 换号失败就把会话收回登录页，别把界面留在切换中。
-      logout();
-      rethrow;
-    } finally {
-      switching = false;
-      notifyListeners();
-    }
-  }
+  Future<void> switchAccount(int accountId) => _auth.switchAccount(accountId);
 
   // Profile and avatars are delegated to `ProfileCubit`.
 
@@ -1451,13 +827,13 @@ class AppState extends ChangeNotifier {
       try {
         return await action();
       } on ApiException catch (e) {
-        if (_isSessionStale(token, meId) ||
+        if (_auth.isSessionStale(token, meId) ||
             attempt >= uploadRetryDelays.length ||
             !_retryableUpload(e)) {
           rethrow;
         }
         await Future<void>.delayed(uploadRetryDelays[attempt]);
-        if (_isSessionStale(token, meId)) {
+        if (_auth.isSessionStale(token, meId)) {
           rethrow;
         }
       }
@@ -1472,7 +848,6 @@ class AppState extends ChangeNotifier {
   // Personal sticker packs are delegated to `StickersCubit`.
 
   static const int kRecentStickerLimit = StickersCubit.kRecentStickerLimit;
-  void _restoreStickerCache(int accountId) => _stickers.restoreCache(accountId);
   bool primeStickerCache() => _stickers.primeCache();
   void noteStickerUsed(String stickerId) =>
       _stickers.noteStickerUsed(stickerId);
@@ -1576,7 +951,7 @@ class AppState extends ChangeNotifier {
     }
     _profile.removeProfile(peerAccountId);
     await refreshAll();
-    if (_isSessionStale(token, meId)) {
+    if (_auth.isSessionStale(token, meId)) {
       return;
     }
     if (action != 'accept') {
@@ -1590,12 +965,12 @@ class AppState extends ChangeNotifier {
     try {
       await sendMessage(conv, '我们已经是好友啦，一起来聊天吧OWO');
     } catch (_) {
-      if (_isSessionStale(token, meId)) {
+      if (_auth.isSessionStale(token, meId)) {
         return;
       }
       // Retry once after friendship projection settles.
       _contacts.scheduleWelcomeRetry(() {
-        if (_isSessionStale(token, meId)) {
+        if (_auth.isSessionStale(token, meId)) {
           return;
         }
         final ChatMessage? msg = lastMessage(key);
@@ -1647,7 +1022,7 @@ class AppState extends ChangeNotifier {
     final String? token = loginToken;
     final int? meId = account?.accountId;
     final Room room = await _rooms.createRoom(name, description: description);
-    if (_isSessionStale(token, meId)) {
+    if (_auth.isSessionStale(token, meId)) {
       return room;
     }
     await refreshAll();
@@ -1688,28 +1063,8 @@ class AppState extends ChangeNotifier {
 
   // —— 发言 ——
 
-  /// 输入框获得焦点或内容变化时调用。私聊立刻发一帧；对端显示最多 2 秒，
-  /// 2 秒内没有新帧自动消失。`opened` 表示刚打开输入框，草稿为空也发。
-  void noteTyping(Conversation conv, {bool opened = false}) {
-    if (conv.isRoom) {
-      return;
-    }
-    final String key = conv.key;
-    if (!opened && draftFor(key).trim().isEmpty) {
-      return;
-    }
-    if (_blocked.contains(conv.targetId) ||
-        !friends.any((Friendship f) => f.peerAccountId == conv.targetId)) {
-      return;
-    }
-    final DateTime now = _now();
-    final DateTime? last = _typingLastSent[key];
-    if (last != null && now.difference(last) < _typingSendInterval) {
-      return;
-    }
-    _typingLastSent[key] = now;
-    dispatch.sendTyping('${conv.targetId}');
-  }
+  void noteTyping(Conversation conv, {bool opened = false}) =>
+      _sync.noteTyping(conv, opened: opened);
 
   Future<void> sendMessage(
     Conversation conv,
@@ -1725,12 +1080,9 @@ class AppState extends ChangeNotifier {
       return;
     }
     _disposed = true;
-    _renewTimer?.cancel();
-    _credentialTimer?.cancel();
+    unawaited(_auth.close());
     _conversations.cancelReadTimer();
-    _reconnectTimer?.cancel();
-    _stopSync();
-    _clearTypingState();
+    unawaited(_sync.close());
     _stopPolling();
     _timers.dispose();
     _captcha.cancel();
@@ -1745,6 +1097,12 @@ class AppState extends ChangeNotifier {
     // 先摘掉回调再关连接：晚到的 401 或推送不能对已 dispose 的 notifier 调 notifyListeners。
     api.onUnauthenticated = null;
     unawaited(dispatch.disconnect());
+    // The production client owns a timer registry that must not outlive it;
+    // fakes implement the bare channel interface with nothing to dispose.
+    final DispatchChannel channel = dispatch;
+    if (channel is DispatchClient) {
+      channel.dispose();
+    }
     api.close();
     super.dispose();
   }
