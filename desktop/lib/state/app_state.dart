@@ -502,6 +502,9 @@ class AppState extends ChangeNotifier {
   /// 快照回填与历史加载各拉一遍。
   final Map<String, Future<bool>> _catchUps = <String, Future<bool>>{};
 
+  /// Catch-ups blocked by a permanent visibility hole: (latestSeq, runEnd).
+  final Map<String, (int, int)> _catchUpStuck = <String, (int, int)>{};
+
   /// 一次打开最多补的页数（每页 100 条）。极端积压分多次打开收敛，
   /// 不因一条会话把打开动作放大成几十个请求。
   static const int _catchUpPageLimit = 10;
@@ -739,6 +742,7 @@ class AppState extends ChangeNotifier {
     _contacts.cancelWelcomeRetry();
     _pendingReadReports.clear();
     _catchUps.clear();
+    _catchUpStuck.clear();
     _stopSync();
     _clearTypingState();
     _states.clear();
@@ -1145,8 +1149,7 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  /// Merges buffered events one by one; stale reads drop, gaps repair via
-  /// `after_seq` and re-sync when unrepairable.
+  /// Merges buffered events; stale reads drop, gaps repair via `after_seq`.
   Future<bool> _drainSyncBuffer(int me) async {
     while (_syncing && _syncBuffer.isNotEmpty) {
       final _SyncEvent event = _syncBuffer.removeAt(0);
@@ -1157,13 +1160,8 @@ class AppState extends ChangeNotifier {
         continue;
       }
       final MessageRecord message = (event as _SyncMessage).message;
-      final _Apply applied = _applyMessage(message);
-      if (applied == _Apply.needSync) {
-        _syncBuffer.insert(0, event);
-        _retrySync();
-        return false;
-      }
-      if (applied == _Apply.gap) {
+      // _Apply.needSync is unreachable here: the loop only runs while syncing.
+      if (_applyMessage(message) == _Apply.gap) {
         if (!await _repairGap(message.conversationKey, me)) {
           _syncBuffer.insert(0, event);
           _retrySync();
@@ -1420,6 +1418,7 @@ class AppState extends ChangeNotifier {
   /// 消息落 UI：只认 [MessageRecord.messageId] 去重；自己的回声按 `client_message_id` 认领气泡。
   void _upsertUi(MessageRecord message) {
     final String key = message.conversationKey;
+    _catchUpStuck.remove(key);
     final bool active = key == activeConversationKey;
     List<ChatMessage>? list = _messages[key];
     if (list != null) {
@@ -1632,8 +1631,8 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// End of the contiguous `conv_seq` run among loaded messages; an upserted
-  /// gap message must not count as caught up or the repair fetch is skipped.
+  /// End of the contiguous `conv_seq` run in the loaded list, which writers
+  /// keep ascending by `convSeq`; gap upserts must not count as caught up.
   int _localRunEndSeq(String key) {
     final List<int> seqs = <int>[
       for (final ChatMessage message in _messages[key] ?? const <ChatMessage>[])
@@ -1673,12 +1672,13 @@ class AppState extends ChangeNotifier {
     }
     final int runEnd = _localRunEndSeq(key);
     final bool empty = runEnd == 0;
-    if (empty && state.latestSeq <= 0) {
+    if (empty ? state.latestSeq <= 0 : runEnd >= state.latestSeq) {
       return false;
     }
-    if (!empty && runEnd >= state.latestSeq) {
+    if (_catchUpStuck[key] == (state.latestSeq, runEnd)) {
       return false;
     }
+    _catchUpStuck.remove(key);
     try {
       if (empty) {
         // 本地完全没有消息：直接拿最新一页，别从最老开始翻。
@@ -1712,17 +1712,16 @@ class AppState extends ChangeNotifier {
         if (_disposed || account?.accountId != me || loginToken != token) {
           return false;
         }
-        if (page.isEmpty) {
-          break;
-        }
         for (final MessageRecord message in page) {
           _upsertUi(message);
         }
-        final int next = page.last.convSeq;
-        if (next <= cursor) {
-          break;
+        if (page.isEmpty || page.first.convSeq > cursor + 1) {
+          // conv_seq commits are serialized, so withheld seqs sit below this
+          // account's visibility floor for good; refetching never converges.
+          _catchUpStuck[key] = (target, cursor);
+          return false;
         }
-        cursor = next;
+        cursor = page.last.convSeq;
         if (page.length < 100) {
           break;
         }
@@ -1805,6 +1804,7 @@ class AppState extends ChangeNotifier {
     _mentioned.clear();
     _pendingReadReports.clear();
     _catchUps.clear();
+    _catchUpStuck.clear();
     _stopSync();
     _clearTypingState();
     _stopPolling();
@@ -2320,6 +2320,7 @@ class AppState extends ChangeNotifier {
       activeConversationKey = null;
     }
     _states.remove('room:$roomId');
+    _catchUpStuck.remove('room:$roomId');
     await refreshAll();
   }
 

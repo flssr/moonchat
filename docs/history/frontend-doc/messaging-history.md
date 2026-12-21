@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 永久可见性空洞的补拉只试一次，按 (latest_seq, 连续段末尾) 指纹抑制
+
+2026-12-22 03:39 UTC+8   [2026-12-21 19:39 UTC]
+
+决策：`_runCatchUp` 的补拉页首 `conv_seq` 越过游标后继、或游标未到 `latest_seq` 却返回空页时，判定为可见性空洞而非暂态缺口：记录 `(latest_seq, 连续段末尾)` 指纹并返回「未处理缺口」，指纹不变的后续调用直接抑制，不再发请求。指纹变化即失效重试：`latest_seq` 前进、消息列表变动（`_upsertUi` 入口清除）、退群（`leaveRoom`）、切号与登出（`_openSession`/`logout` 清空）。被抑制的会话 `loadHistory(open)` 照常走 `before_seq` 翻页并标记到底，不再被补拉短路。顺带删除两处可证不可达的守卫以守住本文件 2535 行的 ratchet 上限：`_drainSyncBuffer` 的 `needSync` 分支（循环仅在 `_syncing` 时运行，`_applyMessage` 同步调用不可能返回 `needSync`）与 `_runCatchUp` 的 `next <= cursor` 判断（`after_seq` 契约保证页内序号全部大于游标，且 10 页上限已兜住循环）。
+
+原因：退群重进后服务端把 `visibility_start_seq` 置为重进时 `last_seq + 1`（`resetRoomVisibility`），离开期间的消息永久不被 `historyAfter` 返回。连续段游标让这类会话每次打开、选中、回焦与周期快照都发一次注定空转的 `after_seq` 补拉：页内消息早被 `_upsertUi` 去重、游标永远停在前，跨调用不收敛且随缓存跨重启存在；补拉返回 true 还让 `loadHistory(open)` 永远到不了 `before_seq` 分支与到底标记。`conv_seq` 由 `conversation.last_seq` 行锁串行分配，已提交连续段不存在在途空洞，因此服务端拒绝返回的序号只可能是可见性空洞，判定一次即可安全抑制。`origin/main` 的最大序号游标在此场景零请求，本回归由连续段游标引入，对抗评审 B-1 发现。
+
 ### 补拉游标改用本地连续 `conv_seq` 段末尾，跳档消息不再挡住缺口修复
 
 2026-12-22 02:58 UTC+8   [2026-12-21 18:58 UTC]

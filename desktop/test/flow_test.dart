@@ -150,6 +150,10 @@ class _FakeBiz {
 
   final Map<String, List<_M>> threads = <String, List<_M>>{};
   final Map<String, int> readSeqs = <String, int>{};
+
+  /// Per-conversation visibility floor (`visibility_start_seq`): messages
+  /// below it are never returned by history, like after a room rejoin.
+  final Map<String, int> visibleFrom = <String, int>{};
   final List<String> historyCalls = <String>[];
   final List<int> memberCountCalls = <int>[];
   final Set<int> onlinePeers = <int>{};
@@ -266,16 +270,20 @@ class _FakeBiz {
         final int limit =
             int.tryParse(req.url.queryParameters['limit'] ?? '') ?? 50;
         historyCalls.add('$key:$before:$after');
+        final int floor = visibleFrom[key] ?? 0;
         List<_M> page;
         if (after != null) {
           page = thread
-              .where((_M m) => m.seq > int.parse(after))
+              .where((_M m) => m.seq >= floor && m.seq > int.parse(after))
               .take(limit)
               .toList();
         } else {
           final int? beforeSeq = before == null ? null : int.parse(before);
           page = thread
-              .where((_M m) => beforeSeq == null || m.seq < beforeSeq)
+              .where(
+                (_M m) =>
+                    m.seq >= floor && (beforeSeq == null || m.seq < beforeSeq),
+              )
               .toList()
               .reversed
               .take(limit)
@@ -1598,6 +1606,82 @@ void main() {
       biz.historyCalls,
       contains('dm:2:null:2'),
       reason: '补拉要从连续段末尾出发，而不是 UI 最大序号',
+    );
+  });
+
+  test('退群重进的永久可见性空洞：补拉只试一次，之后打开不再空转', () async {
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('room', '7', sender: 2, text: '离开前 1')
+      ..seedMessage('room', '7', sender: 2, text: '离开前 2');
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    state.windowFocused = false;
+    state.selectConversation('room:7');
+    await state.loadHistory(state.conversationOf('room:7')!, open: true);
+    expect(state.messagesOf('room:7'), hasLength(2));
+
+    await state.leaveRoom(7);
+    biz.seedMessage('room', '7', sender: 2, text: '离开期间 1');
+    biz.seedMessage('room', '7', sender: 2, text: '离开期间 2');
+    // Rejoin effect on the server: the visibility floor jumps past the away
+    // messages (resetRoomVisibility sets it to last_seq + 1) and membership
+    // is restored.
+    biz.visibleFrom['room:7'] = 5;
+    biz.rooms.add(<String, Object?>{
+      'room_id': 7,
+      'name': '月球基地',
+      'owner_account_id': 1,
+      'joined_at': '2026-11-09T10:00:00Z',
+    });
+    await state.refreshRelations();
+
+    final String fifth = biz.seedMessage('room', '7', sender: 2, text: '重进后 1');
+    final String sixth = biz.seedMessage('room', '7', sender: 2, text: '重进后 2');
+    dispatch.emitMessage(
+      _record(
+        type: 'room',
+        ref: '7',
+        seq: 5,
+        sender: 2,
+        text: '重进后 1',
+        id: fifth,
+      ),
+    );
+    await _settle(state);
+    dispatch.emitMessage(
+      _record(
+        type: 'room',
+        ref: '7',
+        seq: 6,
+        sender: 2,
+        text: '重进后 2',
+        id: sixth,
+      ),
+    );
+    await _settle(state);
+
+    final Conversation room = state.conversationOf('room:7')!;
+    for (int i = 0; i < 3; i++) {
+      await state.loadHistory(room, open: true);
+    }
+    expect(state.messagesOf('room:7').map((ChatMessage m) => m.text), <String>[
+      '离开前 1',
+      '离开前 2',
+      '重进后 1',
+      '重进后 2',
+    ], reason: '离开期间的消息永久不可见，可见消息必须全部展示');
+    expect(
+      biz.historyCalls.where((String c) => c == 'room:7:null:2').length,
+      1,
+      reason: '永久空洞只配一次补拉尝试，重复打开不再空转',
+    );
+    expect(
+      state.isHistoryDone('room:7'),
+      isTrue,
+      reason: '卡死的会话不能永远跳过 before_seq 翻页与到底标记',
     );
   });
 
