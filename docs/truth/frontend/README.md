@@ -9,7 +9,7 @@ MondChat 客户端只有 Windows 一个发布目标，代码与构建都在 `des
 | 应用壳与主题 | `desktop/lib/main.dart`、`desktop/lib/app.dart`、`desktop/lib/theme.dart` |
 | API 与模型 | `desktop/lib/api/` |
 | Dispatch 通道 | `desktop/lib/dispatch/`（Protobuf 帧、`dart:io` WebSocket、心跳与 READY） |
-| 全局状态 | `desktop/lib/state/app_state.dart` |
+| 全局状态 | `desktop/lib/state/`（`app_state.dart` 门面与领域 Cubit） |
 | 页面 | `desktop/lib/ui/` |
 | 头像与表情 | `desktop/lib/avatars.dart`、`desktop/lib/stickers.dart`、`desktop/lib/image_cache.dart`、`desktop/lib/ui/sticker_panel.dart` |
 | 多语言 | `desktop/lib/i18n/` |
@@ -17,7 +17,7 @@ MondChat 客户端只有 Windows 一个发布目标，代码与构建都在 `des
 | 窗口壳与更新 | `desktop/lib/shell.dart`、`desktop/lib/title_bar.dart`、`desktop/lib/updater.dart` |
 | 产品官网 | `site/`（见 [site.md](./site.md)） |
 
-`AppState` 是客户端数据与导航状态的单一写入点。页面只渲染状态并发起动作，不各自保存一份业务真相。
+`AppState` 是界面与测试面对的唯一门面，仍是客户端数据与导航状态的单一写入点。数据按领域拆进 `desktop/lib/state/` 下的 Cubit（`flutter_bloc` + `equatable`）：`ProfileCubit`、`NavigationCubit`、`ContactsCubit`、`RoomsCubit`、`StickersCubit`、`ConversationsCubit`（会话集合与排序、未读、已读上报、周期快照）与 `MessagesCubit`（消息列表、历史分页、补拉与缺口修复、发送）；Dispatch 的 READY/SYNC 缓冲与重连状态机和登录会话仍在 `app_state.dart`。会话与消息侧的定时器（已读上报合并、周期快照、私聊输入提示）统一走 `TimerRegistry`；重连与凭据/登录续期定时器随同步与会话逻辑留在 `app_state.dart`。页面只渲染状态并发起动作，不各自保存一份业务真相。
 
 ## 边界
 

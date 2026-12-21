@@ -4,11 +4,11 @@
     "jadekaninchen.useEffect": 36,
     "jadekaninchen.setTimeout": 21,
     "desktop.dynamic": 2,
-    "desktop.timer": 14,
+    "desktop.timer": 11,
     "backend.emptyCatch": 0,
     "todosAndWorkarounds": 0,
     "cjkCommentLines.java": 457,
-    "cjkCommentLines.dart": 861,
+    "cjkCommentLines.dart": 716,
     "cjkCommentLines.ts": 11,
     "dartIgnoreDirectives": 0
   },
@@ -24,7 +24,7 @@
       "desktop/lib/api/api_client.dart": 904,
       "desktop/lib/i18n/moon_strings.dart": 1168,
       "desktop/lib/image_cache.dart": 1260,
-      "desktop/lib/state/app_state.dart": 2535,
+      "desktop/lib/state/app_state.dart": 1751,
       "desktop/lib/ui/contacts_view.dart": 977,
       "desktop/lib/ui/widgets.dart": 845
     }

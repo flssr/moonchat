@@ -16,6 +16,22 @@
 <原因>：...
 ```
 
+### 同进程重登恢复草稿与会话标题：缓存导出改用不可变快照
+
+2026-12-22 05:41 UTC+8   [2026-12-21 21:41 UTC]
+
+决策：P2-13a 评审补记：`_exportCache` 交给缓存层的 `drafts`/`dm_titles` 从活引用改为不可变快照（`mentioned`/`pinned`/`messages` 本来就是拷贝）。旧实现里 `DesktopMessageCacheStore` 在内存 `_all` 中持有同一份活 map，`_openSession` 先清空本机状态再恢复，清空会连带掏空进程内缓存副本：同进程 logout → 重登同一账号时草稿与 DM 标题丢失，而磁盘文件因保存时已同步 `jsonEncode` 不受影响，重启后能恢复——进程内外不一致。新实现下同进程重登与重启一致。账号隔离复核不变：缓存按账号 id 存取，`logout` 先 `flushCache` 落到当前账号名下，`_openSession` 在 `_restoreCache` 之前清空草稿/标题/会话状态/@ 提醒/已读队列/补拉指纹，`switchAccount` 走同一条 `_openSession` 路径，任何账号私有状态都不会进入下一个账号的会话。
+
+原因：评审（P2-13a Nit 2）指出这一行为改进未被宣告；补记入史，并把「按账号隔离的缓存与一致的进程内外恢复」写进 `docs/truth/frontend/messages.md`，13b 重写会话层时以快照语义为准。
+
+### 会话与消息状态拆出两个领域 Cubit，AppState 收缩为门面
+
+2026-12-22 05:16 UTC+8   [2026-12-21 21:16 UTC]
+
+决策：P2-13a 把会话集合与排序、未读计数、草稿、DM 标题、「有人@我」、合并已读上报（200ms `read_report` 定时器）、`ConversationState` 归并（含回退拒绝与 `latest_message` 保留）与 60 秒周期快照移入 `desktop/lib/state/conversations_cubit.dart`；把消息列表、`before_seq` 历史分页、`after_seq` 补拉（连续段末尾游标与 `(latest_seq, 连续段末尾)` 指纹抑制）、缺口修复、实时归并（`applyMessage`/`upsertUi`）、200 条窗口裁剪与发送路径（含 `conflict` 认领）移入 `messages_cubit.dart`；`Conversation`/`ChatMessage`/`MessageState` 模型移入 `chat_models.dart` 并由 `app_state.dart` 再导出。`AppState` 全部公开成员名称、签名与可观察行为不变，PR #187 三条修复的不变量随注释原样搬移。已读上报、周期快照与私聊输入提示定时器改走 `TimerRegistry`（`desktop.timer` 14 → 11）。Cubit `emit` 不做相等性门控、通知仍是显式 `notifyListeners`，与拆分前时序一致。SYNC 缓冲/重连/凭据与登录会话留在 `AppState`，P2-13b 再拆 `SyncBloc` 与 `AuthCubit`。
+
+原因：`app_state.dart` 顶满 2535 行 ratchet 上限，刚修复过两处生产回归的消息同步引擎与认证、导航、表情纠缠在同一文件，改动无法圈定影响面。拆分后 `app_state.dart` 降到 1751 行，全量测试 252 通过 / 2 跳过且零测试改动，ratchet 上限与 `cjkCommentLines.dart`（861 → 716）同步收紧。
+
 ### 永久可见性空洞的补拉只试一次，按 (latest_seq, 连续段末尾) 指纹抑制
 
 2026-12-22 03:39 UTC+8   [2026-12-21 19:39 UTC]

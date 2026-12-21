@@ -1,6 +1,6 @@
 # 消息与会话
 
-客户端经 Dispatch `/im` 收实时事件，发送、历史与已读走 Biz REST；归并规则见 [Dispatch 同步契约](./dispatch-sync.md)，接入步骤见 [Dispatch 客户端接入](./dispatch-client.md)。Windows 客户端统一用 `desktop/lib/dispatch/` 的帧编解码与状态归并，平台差异只在 `dart:io` WebSocket 传输层。
+客户端经 Dispatch `/im` 收实时事件，发送、历史与已读走 Biz REST；归并规则见 [Dispatch 同步契约](./dispatch-sync.md)，接入步骤见 [Dispatch 客户端接入](./dispatch-client.md)。Windows 客户端统一用 `desktop/lib/dispatch/` 的帧编解码与状态归并，平台差异只在 `dart:io` WebSocket 传输层。状态层实现：会话集合、未读与已读上报在 `desktop/lib/state/conversations_cubit.dart`，消息列表、历史分页、补拉、缺口修复与发送在 `desktop/lib/state/messages_cubit.dart`，`desktop/lib/state/app_state.dart` 是兼容门面并承载 SYNC 缓冲状态机。
 
 ## 连接与 SYNC
 
@@ -50,7 +50,7 @@
 
 - 非当前会话或窗口不在前台时按设置弹桌面通知；登录后由快照恢复未读与预览，不逐会话补拉，也不把历史重算成未读；打开会话时才补该会话缓存尾部之后的缺口。
 - 群消息正文出现 `@我的显示名`（后面不能紧跟字母/数字/汉字）时挂「有人@我」；只对实时事件判断，打开会话清掉。
-- 客户端把每个会话最后 200 条、草稿、会话标题、@ 提醒、置顶与隐藏状态缓存到 `MondChat\cache.json`；重登先铺回缓存，再由快照与历史覆盖。
+- 客户端把每个会话最后 200 条、草稿、会话标题、@ 提醒、置顶与隐藏状态缓存到 `MondChat\cache.json`，按账号 id 分开存取；重登先清掉这些本机状态，再铺回目标账号的缓存，随后由快照与历史覆盖。缓存导出是不可变快照：同进程登出重登与重启后的恢复行为一致，上一个账号的草稿、会话标题与消息尾部不会进入下一个账号。
 - 私聊输入状态：打开输入框（获得焦点）时，或输入非空内容时，立刻发一帧；对端最多显示 2 秒，2 秒内没有新帧自动消失。提示固定在输入框上方，不占用会话标题第二行；收到对方消息立即清除。信号只走 Dispatch `/im`，不写 PG、不进未读或快照，断线丢失不补发。
 
 ## 渲染
