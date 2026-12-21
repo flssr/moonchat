@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen Rust 分层门禁复审加固：无回退与大写清单钉死、demo 降为受限层、挂载核验与跨层归因（Rune R2a 二轮）
+
+2026-12-22 06:35 CST   [2026-12-21 22:35 UTC]
+
+决策：按 R2a 对抗复审（REQUEST_CHANGES）加固分层门禁，全部为 `.mjs`/测试/文档改动，0 条 `.rs` 变更。(1) Blocking——"工作区清单缺失时静默回退到旧硬编码源码根"的变异原先全绿存活：loud-failure 测试补两个夹具钉死无回退契约（无工作区清单但旧路径存在完整树与违规时，必须只报 `Cargo workspace manifest not found`；成员声明的 `[lib] path` 缺失时，即使 `src/` 默认树存在且含违规，必须只报 `no discoverable Rust source root`，不得静默改扫 `src/`）。(2) Should——Cargo 清单子集读取器遇 CRLF 失效（JS 多行 `^`/`$` 把 `\r` 当行边界，下一节头匹配吃掉上一节末键行的 `\n`，留下悬空 `\r` 使 `(.*)$` 失配）：实测真实工作区清单（后接 `[profile.dev.package."*"]` 节）CRLF 化即报误导性的 `members is missing or empty`；且真实 `apps/jadekaninchen/Cargo.toml` 带 UTF-8 BOM。两处清单读取统一为 `readCargoManifest`（剥 BOM + `\r\n?`→`\n`），新增 BOM+CRLF 双清单夹具（含第二节与迁移 `rust/` 源码根）钉死。(3) `demo` 从组合根降为受限层（允许集 = 实测 `{forms,i18n,model,state}`）：demo 是场景夹具数据而非接线根，组合根特权属无谓放宽；根仅剩 `lib`/`main`/`app`。(4) 测试文件豁免从纯命名收紧为"命名惯例 + 确实经 `#[cfg(test)]` 挂载（`#[path]` 或同名 `mod` 声明，属性串允许 `pub`/`pub(..)` 可见性），或位于 `tests/` 目录"；未挂载的 `*_tests.rs` 按生产规则处理。(5) `#[path = "…"] mod …;` 挂载的文件按声明方所在层归因，跨层挂载不再能借文件位置洗白边（复审 A4d 攻击面关闭）。(6) 环检测独立性改为表内可构造的证明：`demo→state`（允许）+ `#[cfg(test)]` 挂载夹具 `state→demo`（额外允许）成环仍报 `demo -> state -> demo`。(7) 层间方向表迁出 `docs/truth/backend/testing.md`（该页保留门禁机制与链接），新页 `docs/truth/frontend/jadekaninchen.md` 承载客户端分层真相并登入真相索引；脚本内注释记录交接事项：测试文件边计入环图与 `--print` 矩阵（`views→demo: 9` 为测试专用），未来任何与夹具回边闭环的生产边会被如实报环。`guardrails.test.mjs` 34 → 37；变异 battery 全红验证：静默回退旧根、声明缺失时静默默认 `src/`、去掉 CRLF/BOM 归一、放行全部方向边、跳过环检测、绕过词法器、硬编码单一源码根、词法器要求 raw string 带 `#`（R1c Nit 回归）、豁免不验挂载、跳过 `#[path]` 归因，各自至少杀死一个具名测试；变异仅在 TEMP 副本进行，真实脚本 `git hash-object` 与 HEAD blob 逐一核对一致。
+
+原因：门禁的价值取决于测试能杀死什么——复审证明"发现逻辑静默回退"这类回归可以全绿存活，钉死失败路径与钉死成功路径同等重要；CRLF/BOM 是 Windows 团队真实会发生的清单形态，失效模式虽 fail-closed 但误导（members 明明存在）且成员侧会静默错扫源码根；demo 特权、纯命名豁免与文件位置归因都是能被无意触发的放宽面，按"能收紧就收紧、豁免保持为零"的原则收掉；客户端架构真相按文档分层归位前端目录，后端测试页只留跨端门禁目录与链接，符合"跨模块事实只写一次、模块文档链接引用"。
+
 ## Jadekaninchen Rust 分层表经架构论证收紧并补普通 raw string 夹具（Rune R2a 复审 / R1c Nit）
 
 2026-12-22 06:15 CST   [2026-12-21 22:15 UTC]

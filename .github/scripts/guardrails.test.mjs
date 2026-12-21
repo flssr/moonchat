@@ -693,7 +693,7 @@ describe("check-rust-layers", () => {
     ]);
   });
 
-  it("fails loudly on a missing workspace manifest, member manifest, or source root", () => {
+  it("fails loudly instead of falling back on a missing manifest, member manifest, or source root", () => {
     withTempRepo({ "README.md": "no workspace here\n" }, (tmp) => {
       const res = checkRustLayers(tmp);
       assert.deepEqual(res.violations, []);
@@ -701,6 +701,22 @@ describe("check-rust-layers", () => {
         `Cargo workspace manifest not found: ${WORKSPACE_MANIFEST}; update WORKSPACE_MANIFEST in check-rust-layers.mjs.`,
       ]);
     });
+    // A missing workspace manifest must NOT silently fall back to scanning a
+    // tree that happens to exist at the legacy hard-coded path.
+    const legacyFallback = withTempRepo(
+      {
+        "apps/jadekaninchen/apps/desktop/Cargo.toml":
+          '[package]\nname = "jadekaninchen-desktop"\nversion = "0.1.0"\nedition = "2021"\n',
+        "apps/jadekaninchen/apps/desktop/src/lib.rs": "pub mod logic;\n",
+        "apps/jadekaninchen/apps/desktop/src/logic/bad.rs":
+          "use crate::state::S;\n",
+      },
+      (tmp) => checkRustLayers(tmp),
+    );
+    assert.deepEqual(legacyFallback.errors, [
+      `Cargo workspace manifest not found: ${WORKSPACE_MANIFEST}; update WORKSPACE_MANIFEST in check-rust-layers.mjs.`,
+    ]);
+    assert.deepEqual(legacyFallback.violations, []);
     const noManifest = withTempRepo(
       {
         [WORKSPACE_MANIFEST]: '[workspace]\nmembers = ["apps/ghost"]\n',
@@ -722,6 +738,24 @@ describe("check-rust-layers", () => {
       noRoot.errors[0],
       /Workspace member "apps\/jadekaninchen\/apps\/broken" has no discoverable Rust source root: none of \[missing\/lib\.rs\] exists\./,
     );
+    // A declared-but-missing entry path must NOT silently default to src/
+    // even when a src/ tree with violations exists.
+    const silentDefault = withTempRepo(
+      {
+        [WORKSPACE_MANIFEST]: '[workspace]\nmembers = ["apps/broken"]\n',
+        "apps/jadekaninchen/apps/broken/Cargo.toml":
+          '[package]\nname = "broken"\nversion = "0.1.0"\n\n[lib]\npath = "missing/lib.rs"\n',
+        "apps/jadekaninchen/apps/broken/src/lib.rs": "pub mod logic;\n",
+        "apps/jadekaninchen/apps/broken/src/logic/bad.rs":
+          "use crate::state::S;\n",
+      },
+      (tmp) => checkRustLayers(tmp),
+    );
+    assert.match(
+      silentDefault.errors[0],
+      /Workspace member "apps\/jadekaninchen\/apps\/broken" has no discoverable Rust source root: none of \[missing\/lib\.rs\] exists\./,
+    );
+    assert.deepEqual(silentDefault.violations, []);
   });
 
   it("flags unknown top-level modules whether referenced or just present", () => {
@@ -757,6 +791,8 @@ describe("check-rust-layers", () => {
         member: "apps/desktop",
         src: {
           "lib.rs": "",
+          "views/mod.rs":
+            '#[cfg(test)]\n#[path = "v1_tests.rs"]\nmod v1_tests;\n',
           "views/v1_tests.rs":
             "use crate::demo::apply_scene;\nuse crate::shell::resolve_home_dir;",
           "views/prod.rs": "use crate::demo::apply_scene;",
@@ -766,6 +802,79 @@ describe("check-rust-layers", () => {
     assert.deepEqual(res.violations, [
       `${SRC}/views/prod.rs:1: forbidden dependency views -> demo (crate::demo). Allowed targets for views: actions, state, ui, theme, logic, forms, model, format, i18n. Move shared code down a layer or route it through an allowed module.`,
     ]);
+  });
+
+  it("denies test-file extras when a test-named file is not cfg(test)-mounted", () => {
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "views/mod.rs": "pub mod fake_tests;",
+          "views/fake_tests.rs": "use crate::demo::apply_scene;",
+        },
+      },
+    ]);
+    assert.deepEqual(res.violations, [
+      `${SRC}/views/fake_tests.rs:1: forbidden dependency views -> demo (crate::demo). Allowed targets for views: actions, state, ui, theme, logic, forms, model, format, i18n. Move shared code down a layer or route it through an allowed module.`,
+    ]);
+  });
+
+  it("attributes #[path]-mounted files to the declaring unit", () => {
+    // The file lives under views/ but model.rs mounts it, so its real module
+    // path is model::evil_mount and its edge must be judged as model -> state.
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "model.rs": '#[path = "views/evil_mount.rs"]\npub mod evil_mount;\n',
+          "state.rs": "pub struct S;",
+          "views/evil_mount.rs": "use crate::state::S;",
+        },
+      },
+    ]);
+    assert.deepEqual(res.violations, [
+      `${SRC}/views/evil_mount.rs:1: forbidden dependency model -> state (crate::state). Allowed targets for model: none (leaf layer). Move shared code down a layer or route it through an allowed module.`,
+    ]);
+  });
+
+  it("parses BOM + CRLF manifests for workspace members and moved lib paths", () => {
+    const files = rustWorkspaceFiles([
+      {
+        member: "apps/extra",
+        name: "extra-crate",
+        libPath: "rust/lib.rs",
+        src: {
+          "lib.rs": "pub mod logic;",
+          "logic/bad.rs": "use crate::state::S;",
+          "main.rs": "fn main() {}",
+        },
+      },
+    ]);
+    // Second sections after [workspace] and [lib] are what expose the
+    // dangling-\r parse failure; mirrors the real manifests' shape.
+    files[WORKSPACE_MANIFEST] =
+      `\uFEFF${files[WORKSPACE_MANIFEST]}\n[profile.dev.package."*"]\nopt-level = 2\n`;
+    const extraManifest = "apps/jadekaninchen/apps/extra/Cargo.toml";
+    files[extraManifest] =
+      `${files[extraManifest]}\n[[bin]]\nname = "extra"\npath = "rust/main.rs"\n`;
+    for (const rel of Object.keys(files)) {
+      if (rel.endsWith("Cargo.toml")) {
+        files[rel] = files[rel].replaceAll("\n", "\r\n");
+      }
+    }
+    withTempRepo(files, (tmp) => {
+      const res = checkRustLayers(tmp);
+      assert.deepEqual(res.errors, []);
+      assert.deepEqual(
+        res.crates.map((c) => [c.name, c.roots]),
+        [["extra-crate", ["rust"]]],
+      );
+      assert.deepEqual(res.violations, [
+        `apps/jadekaninchen/apps/extra/rust/logic/bad.rs:1: forbidden dependency logic -> state (crate::state). Allowed targets for logic: model, format, i18n. Move shared code down a layer or route it through an allowed module.`,
+      ]);
+    });
   });
 
   it("freezes the layer tables so they cannot silently grow", () => {
@@ -780,6 +889,7 @@ describe("check-rust-layers", () => {
       prefs: ["shell"],
       forms: ["model", "logic", "i18n"],
       state: ["forms", "model", "prefs", "shell", "format", "i18n"],
+      demo: ["forms", "i18n", "model", "state"],
       actions: [
         "state",
         "forms",
@@ -802,7 +912,7 @@ describe("check-rust-layers", () => {
         "i18n",
       ],
     });
-    assert.deepEqual(ROOT_UNITS, ["app", "demo", "lib", "main"]);
+    assert.deepEqual(ROOT_UNITS, ["app", "lib", "main"]);
     assert.deepEqual(TEST_FILE_EXTRA, ["demo", "shell"]);
   });
 
@@ -827,23 +937,24 @@ describe("check-rust-layers", () => {
   });
 
   it("fails on a cycle even when every edge is individually allowed", () => {
-    // demo is a composition root (may depend on anything) and dedicated test
-    // files may reach demo fixtures, so both edges pass the direction rules;
-    // cycle detection must still fire independently of the allowed table.
+    // demo -> state is allowed for demo and state -> demo is allowed for the
+    // cfg(test)-mounted fixture file, so only the table-independent cycle
+    // scan (which runs over the full edge set) can catch this loop.
     const res = checkLayerFixture([
       {
         member: "apps/desktop",
         src: {
           "lib.rs": "",
           "demo.rs":
-            "use crate::views::render;\npub fn apply_scene() {\n    render();\n}",
-          "views/mod.rs": "pub fn render() {}",
-          "views/v1_tests.rs": "use crate::demo::apply_scene;",
+            "use crate::state::S;\npub fn apply_scene(s: &mut S) {\n    let _ = s;\n}",
+          "state.rs": "pub struct S;",
+          "state/x.rs": '#[cfg(test)]\n#[path = "x_tests.rs"]\nmod x_tests;\n',
+          "state/x_tests.rs": "use crate::demo::apply_scene;\n",
         },
       },
     ]);
     assert.deepEqual(res.violations, [
-      "rust-layers: dependency cycle demo -> views -> demo. Break it by moving the shared code into the lowest layer that needs it.",
+      "rust-layers: dependency cycle demo -> state -> demo. Break it by moving the shared code into the lowest layer that needs it.",
     ]);
   });
 });

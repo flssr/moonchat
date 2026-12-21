@@ -71,23 +71,7 @@ flutter test test/real_backend_e2e_test.dart
 - **共享 JS/TS 词法器与跨端边界（`.github/scripts/js-lexer.mjs`、`.github/scripts/check-boundaries.mjs`）**：由共享词法器统一处理注释、单/双引号字符串、嵌套模板插值与正则字面量并输出等长偏移 `code` 与 token 流；`check-boundaries.mjs` 扫描 `apps/jadekaninchen`、`site/` 与 `.github/scripts/` 中现有 JS/TS 源码，禁止非测试源码注释中出现 `@ts-ignore`、`@ts-nocheck`、无理由 `biome-ignore`（须带规则名与具体原因）以及无注释空 `catch {}`；桌面壳与界面已为 Rust/Rune，`apps/web` 与 Electron/React renderer 约束均已移除。
 - **协议单真相源（`.github/scripts/check-proto-sync.mjs`）**：断言仓库仅存在 `backend/mondchat-common/src/main/proto/ws.proto`，并核验 Flutter `desktop/lib/dispatch/proto/ws.pb*.dart`（message/enum/field/tag 双向一致）与 Jadekaninchen `apps/jadekaninchen/packages/core/src/transport/proto.ts` + `dispatch-client.ts` 覆盖全部协议字段与枚举值。
 - **反杂草棘轮（`.github/scripts/check-ratchet.mjs` + `.github/guardrails/baseline.json`）**：对非生成源码的 10 项指标（`jadekaninchen.setTimeout`、`desktop.dynamic`、`desktop.timer`、`backend.emptyCatch`、`todosAndWorkarounds`、分语言 `cjkCommentLines.{java,dart,ts,rs}`、`dartIgnoreDirectives`）以及单文件 `800` 行上限（既有超长文件按当前行数锁定白名单）执行只降不升检查；Rust 扫描 `apps/jadekaninchen/apps/desktop/src/**/*.rs`（含测试模块）的 `cjkCommentLines.rs`、`todosAndWorkarounds` 与神文件上限，既有 6 个超 800 行文件按当前行数 954–1168 锁定白名单；超标时以退出码 `1` 失败并输出 `file:line` 与修复指引。
-- **Rust 分层边界（`.github/scripts/check-rust-layers.mjs`）**：从 `apps/jadekaninchen/Cargo.toml` 的 `workspace.members` 与各成员 `Cargo.toml` 的 `[lib]`/`[[bin]]` path（缺省 `src/lib.rs`、`src/main.rs`）推导 crate 与源码根，不硬编码单一目录；工作区清单缺失、成员缺 `Cargo.toml` 或成员无可发现源码根时以退出码 `1` 大声失败。边提取复用棘轮的 Rust 感知词法器（`scanCStyleTokens`，`allowRust: true`），字符串与注释内的路径不产生边；`crate::`、lib 名与 `super::` 路径按顶层模块归并为层间边，`super::` 解析计入内联 `mod` 嵌套，`#[path]` 挂载导致的歧义目标只在拼写无歧义（`crate::`）时报告。允许方向表冻结为 2026-12-22 实测生产图（严格下降、无环、0 豁免），并由 `guardrails.test.mjs` 的冻结断言防止静默放宽：
-
-  | 层 | 允许依赖 |
-  | --- | --- |
-  | `model` / `i18n` / `theme` | 无（叶子层） |
-  | `format` | `i18n` |
-  | `shell` | `model` |
-  | `ui` | `theme` |
-  | `logic` | `model`、`format`、`i18n` |
-  | `prefs` | `shell` |
-  | `forms` | `model`、`logic`、`i18n` |
-  | `state` | `forms`、`model`、`prefs`、`shell`、`format`、`i18n` |
-  | `actions` | `state`、`forms`、`logic`、`model`、`prefs`、`shell`、`format`、`i18n` |
-  | `views` | `actions`、`state`、`ui`、`theme`、`logic`、`forms`、`model`、`format`、`i18n` |
-  | `lib` / `main` / `app` / `demo` | 组合根，可依赖任意已分类层 |
-
-  专用测试文件（`*_tests.rs`、`tests.rs`、`tests/` 目录，`#[cfg(test)]` 挂载）在所属层的允许集之外额外允许 `demo`（场景夹具）与 `shell`（home 目录与 test-support 助手）。实测图中唯一的 `views→prefs` 边（`views/overview.rs` 对清单卡片 dismiss 标记的两处直接磁盘读写）经架构论证判定为表现层越权 IO：已按机械、行为保持的方式移入 `actions/nav.rs` 的 `ui_state_get`/`ui_state_set`，表随之收紧为 45 条层间边，0 豁免。环检测在全部边集上独立于允许方向表运行：即使环上每条边都被方向表允许（如组合根 `demo` 与 `views` 经测试夹具互引），仍报出完整环路径。未分类的顶层模块、越权方向边与任何依赖环都以退出码 `1` 报出 `file:line`、from → to 方向、所违反的允许集与一行修复提示；`--print` 输出层间矩阵 JSON 供人工核对。
+- **Rust 分层边界（`.github/scripts/check-rust-layers.mjs`）**：从 `apps/jadekaninchen/Cargo.toml` 的 `workspace.members` 与各成员 `Cargo.toml` 的 `[lib]`/`[[bin]]` path（缺省 `src/lib.rs`、`src/main.rs`）推导 crate 与源码根，不硬编码单一目录；工作区清单缺失、成员缺 `Cargo.toml`、成员无可发现源码根或声明的入口文件缺失时以退出码 `1` 大声失败，绝不静默回退默认路径；清单读取统一剥离 BOM 并归一 CRLF/CR 为 LF（Windows 工具重写清单不得造成误报或漏扫）。边提取复用棘轮的 Rust 感知词法器（`scanCStyleTokens`，`allowRust: true`），字符串与注释内的路径不产生边；`crate::`、lib 名与 `super::` 路径按顶层模块归并为层间边，`super::` 解析计入内联 `mod` 嵌套，`#[path]` 挂载导致的歧义目标只在拼写无歧义（`crate::`）时报告，`#[path]` 挂载的文件按声明方所在层归因。未分类的顶层模块、越权方向边与任何依赖环都以退出码 `1` 报出 `file:line`、from → to 方向、所违反的允许集与一行修复提示；环检测在全部边集（含测试文件边）上独立于允许方向表运行；`--print` 输出层间矩阵 JSON 供人工核对。允许方向表与专用测试文件规则的当前真相见 [Jadekaninchen 桌面壳分层边界](../frontend/jadekaninchen.md)，表冻结为实测生产图并经逐边架构论证收紧（0 豁免），由 `guardrails.test.mjs` 的冻结断言防止静默放宽。
 - **CI `guardrails` job**：在 `ubuntu-latest`（Node 22）运行 `check-boundaries.mjs`、`check-proto-sync.mjs`、`check-ratchet.mjs`、`check-rust-layers.mjs` 及自测 `node --test .github/scripts/guardrails.test.mjs`，与现有 `test`/`frontend`/`jadekaninchen`/`site`/`docs` job 并列，不改动 `cd.yml` / `site.yml` 的 `workflow_run` 触发链条。
 
 ## OpenAPI 与前端

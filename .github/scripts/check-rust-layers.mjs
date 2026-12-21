@@ -9,11 +9,12 @@ export const WORKSPACE_MANIFEST = "apps/jadekaninchen/Cargo.toml";
 
 // Allowed dependency directions, measured from the production graph on
 // 2026-12-22 (see docs/history) minus views -> prefs, which was reclassified
-// as a violation and fixed by moving persistence into actions. Every edge
-// descends the layer order model/i18n/theme -> format/shell/ui ->
-// logic/prefs -> forms -> state -> actions -> views, so the table is acyclic
-// by construction. Keep it exact: widening it is a layering decision, not a
-// gate fix.
+// as a violation and fixed by moving persistence into actions, and minus
+// demo's root privilege: demo is fixture data, not wiring, so it gets exactly
+// its measured set instead of universal access. Every edge descends the layer
+// order model/i18n/theme -> format/shell/ui -> logic/prefs -> forms -> state
+// -> demo -> actions -> views, so the table is acyclic by construction. Keep
+// it exact: widening it is a layering decision, not a gate fix.
 export const ALLOWED_EDGES = {
   model: [],
   i18n: [],
@@ -25,6 +26,7 @@ export const ALLOWED_EDGES = {
   prefs: ["shell"],
   forms: ["model", "logic", "i18n"],
   state: ["forms", "model", "prefs", "shell", "format", "i18n"],
+  demo: ["forms", "i18n", "model", "state"],
   actions: [
     "state",
     "forms",
@@ -49,10 +51,14 @@ export const ALLOWED_EDGES = {
 };
 
 // Composition roots wire the app together and may depend on any known unit.
-export const ROOT_UNITS = ["app", "demo", "lib", "main"];
+// demo is deliberately NOT a root: nothing but app and test fixtures may
+// import it, and its own dependencies stay at its measured fixture scope.
+export const ROOT_UNITS = ["app", "lib", "main"];
 
 // Dedicated test files are #[cfg(test)]-only and compose cross-layer
 // fixtures: demo provides scene data and shell provides home-dir helpers.
+// The extras require a verified #[cfg(test)] mount or tests/ placement, not
+// just the file-name convention (see collectModuleMounts).
 export const TEST_FILE_EXTRA = ["demo", "shell"];
 
 const KNOWN_UNITS = new Set([...Object.keys(ALLOWED_EDGES), ...ROOT_UNITS]);
@@ -237,6 +243,16 @@ function expandWorkspaceMember(root, member) {
   return matches.sort();
 }
 
+// Windows tools (Set-Content, Notepad) rewrite manifests with BOM/CRLF; a
+// dangling \r on a section's last key line breaks the subset reader and would
+// silently fall back to default src/ entry paths, mis-scoping moved roots.
+function readCargoManifest(file) {
+  return fs
+    .readFileSync(file, "utf8")
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n");
+}
+
 // Derives crates and their source roots from the Cargo workspace: members ->
 // per-member [lib]/[[bin]] paths (or src/ defaults) -> recursive .rs scan.
 export function discoverRustCrates(root) {
@@ -249,7 +265,7 @@ export function discoverRustCrates(root) {
     };
   }
   const workspaceDir = path.dirname(manifestRel);
-  const workspaceText = fs.readFileSync(manifestPath, "utf8");
+  const workspaceText = readCargoManifest(manifestPath);
   const workspaceSection = cargoSections(workspaceText).find(
     (s) => s.header === "[workspace]",
   );
@@ -284,7 +300,7 @@ export function discoverRustCrates(root) {
           error: `Workspace member "${member}" has no Cargo.toml.`,
         };
       }
-      const text = fs.readFileSync(memberManifest, "utf8");
+      const text = readCargoManifest(memberManifest);
       const sections = cargoSections(text);
       const packageName =
         parseTomlString(
@@ -365,6 +381,46 @@ export function discoverRustCrates(root) {
 
 // --- Graph scan ------------------------------------------------------------
 
+// Matches `mod x;` declarations preceded by an attribute run, on raw source
+// (attribute strings must survive; comment spans are excluded). Text that
+// merely looks like a mount inside a string literal is accepted as noise:
+// it can only add an allowance for a file that does not exist.
+const CFG_TEST_ATTR_RE = /#\[cfg\([^\]]*\btest\b[^\]]*\)\]/;
+const PATH_ATTR_RE = /#\[path\s*=\s*"([^"]*)"\]/;
+
+function collectModuleMounts(files, sources) {
+  const testMounted = new Set();
+  const pathMounts = new Map();
+  for (const file of files) {
+    const src = sources.get(file.full);
+    const { comments } = scanCStyleTokens(src, { allowRust: true });
+    const dir = path.posix.dirname(file.rel);
+    const declaringUnit = moduleSegments(file.rel)[0];
+    for (const m of src.matchAll(
+      /\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/g,
+    )) {
+      if (comments.some((c) => m.index >= c.start && m.index < c.end)) continue;
+      const back = src.slice(Math.max(0, m.index - 200), m.index);
+      const attrs = /((?:#\[[^\]]*\]\s*)+)$/.exec(back);
+      if (!attrs) continue;
+      const at = (rel) => path.posix.normalize(path.posix.join(dir, rel));
+      const pathAttr = PATH_ATTR_RE.exec(attrs[1]);
+      if (pathAttr) {
+        const rel = at(pathAttr[1]);
+        // A #[path] mount defines where the module really lives: attribute
+        // its edges to the declaring unit so a cross-unit mount cannot hide
+        // an edge behind the mounted file's location.
+        if (!pathMounts.has(rel)) pathMounts.set(rel, declaringUnit);
+        if (CFG_TEST_ATTR_RE.test(attrs[1])) testMounted.add(rel);
+      } else if (CFG_TEST_ATTR_RE.test(attrs[1])) {
+        testMounted.add(at(`${m[1]}.rs`));
+        testMounted.add(at(`${m[1]}/mod.rs`));
+      }
+    }
+  }
+  return { testMounted, pathMounts };
+}
+
 export function scanRustLayerGraph(root) {
   const discovery = discoverRustCrates(root);
   if (discovery.error) {
@@ -379,14 +435,27 @@ export function scanRustLayerGraph(root) {
   const discoveredUnits = new Map(); // unit -> first file repoRel (sorted input)
   for (const crate of discovery.crates) {
     const libNameRe = new RegExp(`\\b${crate.libName}::`, "g");
+    const sources = new Map();
+    for (const file of crate.files) {
+      sources.set(file.full, fs.readFileSync(file.full, "utf8"));
+    }
+    const { testMounted, pathMounts } = collectModuleMounts(
+      crate.files,
+      sources,
+    );
     for (const file of crate.files) {
       const segs = moduleSegments(file.rel);
-      const from = segs[0];
+      const from = pathMounts.get(file.rel) ?? segs[0];
       if (!discoveredUnits.has(from)) discoveredUnits.set(from, file.repoRel);
-      const src = fs.readFileSync(file.full, "utf8");
+      const src = sources.get(file.full);
       const { code } = scanCStyleTokens(src, { allowRust: true });
       const inlineMods = collectInlineModules(code);
-      const isTest = isTestModulePath(file.rel);
+      // The file-name convention alone could be faked by a production file,
+      // so the fixture extras also require a real #[cfg(test)] mount or the
+      // shared tests/ directory (whose parent chain is cfg(test)-mounted).
+      const isTest =
+        isTestModulePath(file.rel) &&
+        (testMounted.has(file.rel) || /(?:^|\/)tests\//.test(file.rel));
 
       const addEdge = (to, index, detail, ambiguous) => {
         if (to === from) return;
@@ -523,6 +592,12 @@ export function checkRustLayers(root) {
   const matrix = {};
   const adjacency = new Map();
   const graphUnits = new Set();
+  // Test-file edges join the cycle graph and the --print matrix on purpose:
+  // they are real module edges in the cargo-test build (views -> demo: 9 is
+  // test-only). Consequence for future slices: a production edge that closes
+  // a loop with test-file fixture imports (e.g. demo ever gaining a views
+  // dependency, which today's table forbids) is reported as a cycle through
+  // views/v1_tests.rs. That is deliberate; decide consciously before widening.
   for (const edge of scan.edges) {
     if (!edge.unknown) {
       const key = `${edge.from}->${edge.to}`;
