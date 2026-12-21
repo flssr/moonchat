@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { apiRequest, isElectronBridge, setStoredToken } from "./api.js";
+import { useCallback, useMemo, useState } from "react";
+import { apiRequest, isElectronBridge } from "./api.js";
 import { AppShell } from "./components/AppShell.js";
-import { AccountDetailView } from "./components/AccountDetailView.js";
+import { AuthGate } from "./components/AuthGate.js";
 import { BatchActionBar } from "./components/BatchActionBar.js";
 import {
   CommandPalette,
@@ -12,66 +12,30 @@ import {
   ConnectionDrawer,
   runConnectionAction,
 } from "./components/ConnectionDrawer.js";
-import { ConversationWorkbench } from "./components/ConversationWorkbench.js";
-import { OnboardingWizard } from "./components/OnboardingWizard.js";
-import { OverviewView } from "./components/OverviewView.js";
-import { PresetListView } from "./components/PresetListView.js";
-import { SettingsView } from "./components/SettingsView.js";
 import { LogsDrawer } from "./components/LogsDrawer.js";
-import {
-  Btn,
-  Card,
-  Field,
-  localizeHumanError,
-  type ToastAction,
-  type ToastItem,
-} from "./components/ui.js";
-import {
-  BCP47_LOCALE,
-  createTranslator,
-  detectSystemLocales,
-  normalizeLocale,
-  resolveLocale,
-  SUPPORTED_LOCALES,
-  type LocaleCode,
-} from "./locale/index.js";
-import type { DetailAnchor } from "./lib/account-detail-model.js";
-import {
-  runBatch,
-  type BatchAction,
-  type BatchProgress,
-} from "./lib/batch-runner.js";
-import {
-  closeLogsDrawer,
-  INITIAL_LOGS_DRAWER_STATE,
-  openLogsDrawerForError,
-  toggleLogsDrawer,
-  type LogsDrawerState,
-} from "./lib/log-filter.js";
-import {
-  parseViewFromHash,
-  RAIL_STORAGE_KEY,
-  readStoredView,
-  resolveInitialView,
-  viewToHash,
-  VIEW_KEYS,
-  writeRailCollapsed,
-  writeStoredView,
-  type ViewKey,
-} from "./lib/navigation.js";
+import { localizeHumanError } from "./components/ui.js";
+import { WorkspaceContent } from "./components/WorkspaceContent.js";
+import { runBatch, type BatchAction } from "./lib/batch-runner.js";
+import { RAIL_STORAGE_KEY, VIEW_KEYS, type ViewKey } from "./lib/navigation.js";
 import {
   detectPlatform,
   formatShortcutLabel,
-  matchesShortcut,
   type PlatformKind,
 } from "./lib/shortcuts.js";
+import { useDocumentLocale } from "./lib/use-document-locale.js";
+import { useGlobalShortcuts } from "./lib/use-global-shortcuts.js";
+import { useHashSync } from "./lib/use-hash-sync.js";
+import { useMediaQueryChange } from "./lib/use-media-query.js";
 import {
-  fetchStatus,
+  createTranslator,
+  normalizeLocale,
+  SUPPORTED_LOCALES,
+  type LocaleCode,
+} from "./locale/index.js";
+import {
   invalidateAccountQueries,
   invalidateCoreQueries,
-  isAuthRequiredError,
   mergeMemoryConversations,
-  queryKeys,
   useAccountConversationsQuery,
   useAccountCostQuery,
   useAccountMemoryQuery,
@@ -87,40 +51,54 @@ import {
   useStatusQuery,
   useUpdateConfigLanguageMutation,
 } from "./queries/index.js";
-import { authStore, useAuthStore } from "./stores/index.js";
-import type { HumanError } from "./types.js";
+import {
+  logsDrawerStore,
+  navigationGuardStore,
+  toastDispatcher,
+  useAuthStore,
+  useLogsDrawerStore,
+  useToastStore,
+  useWorkspaceStore,
+  workspaceStore,
+  type GuardScope,
+  type ToastAction,
+} from "./stores/index.js";
 
-const ACCOUNT_STORAGE_KEY = "jadekaninchen.account";
-const LOCALE_STORAGE_KEY = "jadekaninchen.locale";
+const pushAppToast = (
+  message: string,
+  tone?: "info" | "error",
+  action?: ToastAction,
+) => {
+  toastDispatcher.push(message, tone, action);
+};
+const closeConnectionDrawer = () =>
+  workspaceStore.getState().setConnectionDrawerOpen(false);
+const closeLogsDrawer = () => logsDrawerStore.getState().closeDrawer();
+const closeCommandPalette = () =>
+  workspaceStore.getState().setCommandOpen(false);
 
-/** A navigation request held while the account detail page still has edits. */
-type DetailPending =
-  | { kind: "view"; view: ViewKey }
-  | { kind: "account"; id: string }
-  | { kind: "summary" }
-  | { kind: "add" };
+function clearInactiveGuards(next: ViewKey): void {
+  const guards = navigationGuardStore.getState();
+  if (next !== "settings") guards.setDirty("settings", false);
+  if (next !== "overview") guards.setDirty("detail", false);
+  if (next !== "conversations") guards.setDirty("workbench", false);
+}
 
-/** A navigation request held while the conversation workbench has a memory draft. */
-type WorkbenchPending =
-  | { kind: "view"; view: ViewKey }
-  | { kind: "account"; id: string }
-  | { kind: "add" };
+function activeGuardScope(
+  view: ViewKey,
+  overviewSubView: "summary" | "detail",
+): GuardScope | undefined {
+  if (view === "settings") return "settings";
+  if (view === "conversations") return "workbench";
+  if (view === "overview" && overviewSubView === "detail") return "detail";
+  return undefined;
+}
 
-export function App() {
-  const initialStoredLocale = useMemo<LocaleCode | null>(() => {
-    try {
-      return normalizeLocale(window.localStorage.getItem(LOCALE_STORAGE_KEY));
-    } catch {
-      return null;
-    }
-  }, []);
-  const userPickedLocaleRef = useRef<boolean>(initialStoredLocale !== null);
-  const [userLocale, setUserLocale] = useState<LocaleCode>(() =>
-    resolveLocale({
-      userChoice: initialStoredLocale,
-      systemLocales: detectSystemLocales(),
-    }),
-  );
+function splitKeywords(raw: string): string[] {
+  return raw.split(/\s+/).filter(Boolean);
+}
+
+export function App({ onLock }: { onLock: () => void }) {
   const platform = useMemo<PlatformKind>(
     () =>
       detectPlatform(
@@ -128,90 +106,37 @@ export function App() {
       ),
     [],
   );
-  const commandShortcut = formatShortcutLabel("k", platform);
-
   const queryClient = useQueryClient();
+
   const authNeeded = useAuthStore((state) => state.authNeeded);
-  const authError = useAuthStore((state) => state.authError);
-  const [tokenInput, setTokenInput] = useState("");
-  const [logsDrawer, setLogsDrawer] = useState<LogsDrawerState>(
-    INITIAL_LOGS_DRAWER_STATE,
+  const storedLocale = useWorkspaceStore((state) => state.locale);
+  const userPickedLocale = useWorkspaceStore((state) => state.userPickedLocale);
+  const view = useWorkspaceStore((state) => state.view);
+  const railCollapsed = useWorkspaceStore((state) => state.railCollapsed);
+  const selectedAccountId = useWorkspaceStore(
+    (state) => state.selectedAccountId,
   );
-
-  const [view, setView] = useState<ViewKey>(() => {
-    try {
-      return resolveInitialView({
-        hash: window.location.hash,
-        stored: readStoredView(window.localStorage),
-        allowHash: !isElectronBridge(),
-      });
-    } catch {
-      return "overview";
-    }
-  });
-
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
-    try {
-      const stored = window.localStorage.getItem(RAIL_STORAGE_KEY);
-      if (stored === "1") return true;
-      if (stored === "0") return false;
-      return window.matchMedia("(max-width: 1059px)").matches;
-    } catch {
-      return false;
-    }
-  });
+  const forceOnboarding = useWorkspaceStore((state) => state.forceOnboarding);
+  const checkedAccountIds = useWorkspaceStore(
+    (state) => state.checkedAccountIds,
+  );
+  const batchProgress = useWorkspaceStore((state) => state.batchProgress);
+  const batchRunning = useWorkspaceStore((state) => state.batchRunning);
+  const createdStartError = useWorkspaceStore(
+    (state) => state.createdStartError,
+  );
+  const commandOpen = useWorkspaceStore((state) => state.commandOpen);
+  const connectionDrawerOpen = useWorkspaceStore(
+    (state) => state.connectionDrawerOpen,
+  );
+  const logsOpen = useLogsDrawerStore((state) => state.open);
+  const logsAccountFilter = useLogsDrawerStore((state) => state.accountFilter);
+  const logsPresetLevel = useLogsDrawerStore((state) => state.level);
+  const logsPresetSeq = useLogsDrawerStore((state) => state.presetSeq);
+  const toasts = useToastStore((state) => state.toasts);
 
   const [refreshing, setRefreshing] = useState(false);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const toastSeqRef = useRef(0);
-  const toastTimersRef = useRef<number[]>([]);
-
-  const [selectedAccountId, setSelectedAccountId] = useState<string>(() => {
-    try {
-      return window.localStorage.getItem(ACCOUNT_STORAGE_KEY) || "";
-    } catch {
-      return "";
-    }
-  });
-
-  const [requestedMemoryConv, setRequestedMemoryConv] = useState("");
-  const [forceOnboarding, setForceOnboarding] = useState(false);
-  // `quick-add` reuses the wizard's first two steps; the first-run flow keeps all three.
-  const [addMode, setAddMode] = useState<"onboarding" | "quick-add">(
-    "onboarding",
-  );
-  const [overviewSubView, setOverviewSubView] = useState<"summary" | "detail">(
-    "summary",
-  );
-  const [detailAnchor, setDetailAnchor] = useState<DetailAnchor>("base");
-  const [detailPending, setDetailPending] = useState<DetailPending | null>(
-    null,
-  );
-  const [checkedAccountIds, setCheckedAccountIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(
-    null,
-  );
-  const [batchRunning, setBatchRunning] = useState(false);
-  // A failed auto-start is not kept by the daemon runtime map, so memory carries it
-  // to the error banner and the activation checklist until a retry succeeds.
-  const [createdStartError, setCreatedStartError] = useState<{
-    accountId: string;
-    error: HumanError;
-  } | null>(null);
-  const [commandOpen, setCommandOpen] = useState(false);
-  const [connectionDrawerOpen, setConnectionDrawerOpen] = useState(false);
   const [retryBusy, setRetryBusy] = useState(false);
-  // Settings drafts live inside SettingsView; App only needs to know whether a
-  // view switch must be intercepted and where the user wanted to go.
-  const settingsDirtyRef = useRef(false);
-  const detailDirtyRef = useRef(false);
-  const workbenchDirtyRef = useRef(false);
-  const pendingAddAccountRef = useRef(false);
-  const [pendingView, setPendingView] = useState<ViewKey | null>(null);
-  const [workbenchPending, setWorkbenchPending] =
-    useState<WorkbenchPending | null>(null);
 
   const statusQuery = useStatusQuery(authNeeded);
   const presetsQuery = usePresetsQuery(authNeeded);
@@ -235,14 +160,16 @@ export function App() {
         ? coreError.message
         : String(coreError);
 
-  const locale = userPickedLocaleRef.current
-    ? userLocale
-    : (normalizeLocale(globalConfig?.language) ?? userLocale);
+  const locale = userPickedLocale
+    ? storedLocale
+    : (normalizeLocale(globalConfig?.language) ?? storedLocale);
   const t = useMemo(() => createTranslator(locale), [locale]);
 
   const accounts = status?.accounts ?? [];
   const currentAccount =
-    accounts.find((a) => a.id === selectedAccountId) ?? accounts[0] ?? null;
+    accounts.find((account) => account.id === selectedAccountId) ??
+    accounts[0] ??
+    null;
   const activeAccountId = currentAccount?.id ?? "";
 
   const conversationsQuery = useAccountConversationsQuery(
@@ -254,11 +181,7 @@ export function App() {
   const proactiveQuery = useAccountProactiveQuery(activeAccountId, authNeeded);
   const costQuery = useAccountCostQuery(activeAccountId, authNeeded);
   const moodQuery = useAccountMoodQuery(activeAccountId, authNeeded);
-  const logsQuery = useLogsQuery(
-    logsDrawer.accountFilter,
-    logsDrawer.open,
-    authNeeded,
-  );
+  const logsQuery = useLogsQuery(logsAccountFilter, logsOpen, authNeeded);
   const { mutateAsync: saveMood } = useSaveMoodMutation();
   const { mutate: updateConfigLanguage } = useUpdateConfigLanguageMutation();
 
@@ -278,261 +201,55 @@ export function App() {
       : String(logsQuery.error)
     : "";
 
+  // Derive visible checked ids against live accounts so deleted rows never appear selected.
+  const activeCheckedIds = useMemo(() => {
+    if (checkedAccountIds.size === 0) return checkedAccountIds;
+    const valid = new Set(
+      accounts
+        .filter((account) => checkedAccountIds.has(account.id))
+        .map((account) => account.id),
+    );
+    return valid.size === checkedAccountIds.size ? checkedAccountIds : valid;
+  }, [accounts, checkedAccountIds]);
+
   const showOnboarding =
     forceOnboarding || (status !== null && accounts.length === 0);
-  const wizardMode = accounts.length === 0 ? "onboarding" : addMode;
-  const checkedAccounts = accounts.filter((account) =>
-    checkedAccountIds.has(account.id),
-  );
-
-  const pushToast = useCallback(
-    (
-      message: string,
-      tone: "info" | "error" = "info",
-      action?: ToastAction,
-    ) => {
-      const id = toastSeqRef.current + 1;
-      toastSeqRef.current = id;
-      setToasts((prev) => [...prev.slice(-2), { id, message, tone, action }]);
-      const timer = window.setTimeout(() => {
-        setToasts((prev) => prev.filter((toast) => toast.id !== id));
-        toastTimersRef.current = toastTimersRef.current.filter(
-          (entry) => entry !== timer,
-        );
-      }, 4000);
-      toastTimersRef.current.push(timer);
-    },
-    [],
-  );
-
-  const dismissToast = useCallback((id: number) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      for (const timer of toastTimersRef.current) window.clearTimeout(timer);
-    };
-  }, []);
 
   const applyView = useCallback((next: ViewKey) => {
-    setView(next);
-    if (next !== "settings") settingsDirtyRef.current = false;
-    try {
-      writeStoredView(window.localStorage, next);
-    } catch {
-      // ignore storage errors
-    }
-    if (!isElectronBridge()) {
-      const nextHash = viewToHash(next);
-      if (window.location.hash !== nextHash) {
-        window.history.replaceState(null, "", nextHash);
-      }
-    }
+    workspaceStore.getState().applyView(next);
+    clearInactiveGuards(next);
   }, []);
 
-  const handleSettingsDirtyChange = useCallback((dirty: boolean) => {
-    settingsDirtyRef.current = dirty;
-  }, []);
-
-  const handleStayOnSettings = useCallback(() => {
-    pendingAddAccountRef.current = false;
-    setPendingView(null);
-  }, []);
-
-  const handleDiscardSettings = useCallback(() => {
-    const next = pendingView;
-    const addAccount = pendingAddAccountRef.current;
-    pendingAddAccountRef.current = false;
-    setPendingView(null);
-    if (next) applyView(next);
-    if (addAccount) {
-      setAddMode("quick-add");
-      setForceOnboarding(true);
-    }
-  }, [applyView, pendingView]);
-
-  const handleDetailDirtyChange = useCallback((dirty: boolean) => {
-    detailDirtyRef.current = dirty;
-    // Saving or reverting removes the reason for a pending leave prompt.
-    if (!dirty) setDetailPending(null);
-  }, []);
-
-  const handleWorkbenchDirtyChange = useCallback((dirty: boolean) => {
-    workbenchDirtyRef.current = dirty;
-    if (!dirty) setWorkbenchPending(null);
-  }, []);
-
-  const openQuickAdd = useCallback(() => {
-    setOverviewSubView("summary");
-    setDetailAnchor("base");
-    setAddMode("quick-add");
-    setForceOnboarding(true);
-  }, []);
-
-  const resolveWorkbenchPending = useCallback(
-    (discard: boolean) => {
-      const pending = workbenchPending;
-      setWorkbenchPending(null);
-      if (!discard || !pending) return;
-      if (pending.kind === "view") {
-        applyView(pending.view);
-        return;
-      }
-      if (pending.kind === "add") {
-        applyView("overview");
-        openQuickAdd();
-        return;
-      }
-      setRequestedMemoryConv("");
-      setSelectedAccountId(pending.id);
-    },
-    [applyView, openQuickAdd, workbenchPending],
-  );
-
-  /** Run or drop the navigation that the account detail page guarded. */
-  const resolveDetailPending = useCallback(
-    (discard: boolean) => {
-      const pending = detailPending;
-      setDetailPending(null);
-      if (!discard || !pending) return;
-      if (pending.kind === "view") {
-        applyView(pending.view);
-        return;
-      }
-      if (pending.kind === "account") {
-        setSelectedAccountId(pending.id);
-        return;
-      }
-      if (pending.kind === "add") {
-        openQuickAdd();
-        return;
-      }
-      setOverviewSubView("summary");
-      setDetailAnchor("base");
-    },
-    [applyView, detailPending, openQuickAdd],
-  );
-
-  const handleDetailBack = useCallback(() => {
-    if (detailDirtyRef.current) {
-      setDetailPending({ kind: "summary" });
-      return;
-    }
-    setOverviewSubView("summary");
-    setDetailAnchor("base");
-  }, []);
-
-  const handleOpenDetail = useCallback((anchor?: DetailAnchor) => {
-    setDetailAnchor(anchor ?? "base");
-    setOverviewSubView("detail");
-  }, []);
-
-  /** Route every user-initiated view switch through the settings/details dirty guard. */
   const requestView = useCallback(
     (next: ViewKey) => {
-      if (next === view) return;
-      if (view === "settings" && settingsDirtyRef.current) {
-        pendingAddAccountRef.current = false;
-        setPendingView(next);
+      const ws = workspaceStore.getState();
+      if (next === ws.view) return;
+      const scope = activeGuardScope(ws.view, ws.overviewSubView);
+      const run = () => applyView(next);
+      if (!scope) {
+        run();
         return;
       }
-      if (view === "conversations" && workbenchDirtyRef.current) {
-        setWorkbenchPending({ kind: "view", view: next });
-        return;
-      }
-      if (
-        view === "overview" &&
-        overviewSubView === "detail" &&
-        detailDirtyRef.current
-      ) {
-        setDetailPending({ kind: "view", view: next });
-        return;
-      }
-      applyView(next);
+      navigationGuardStore.getState().guard(run, scope);
     },
-    [applyView, overviewSubView, view],
+    [applyView],
   );
 
   const handleOpenLogs = useCallback(() => {
-    setLogsDrawer((prev) => ({ ...prev, open: true }));
+    logsDrawerStore.getState().openDrawer();
   }, []);
 
   const handleOpenLogsForError = useCallback(() => {
-    setLogsDrawer((prev) => openLogsDrawerForError(prev, activeAccountId));
+    logsDrawerStore.getState().openForError(activeAccountId);
   }, [activeAccountId]);
-
-  const handleCloseLogs = useCallback(() => {
-    setLogsDrawer(closeLogsDrawer);
-  }, []);
-
-  useEffect(() => {
-    if (isElectronBridge()) return;
-    const onHashChange = () => {
-      const parsed = parseViewFromHash(window.location.hash);
-      if (!parsed) return;
-      setView(parsed);
-      try {
-        writeStoredView(window.localStorage, parsed);
-      } catch {
-        // ignore storage errors
-      }
-    };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
-
-  useEffect(() => {
-    try {
-      writeStoredView(window.localStorage, view);
-    } catch {
-      // ignore storage errors
-    }
-  }, [view]);
-
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 1059px)");
-    const onChange = () => {
-      try {
-        // A stored 0/1 means the user chose a side explicitly; only auto-fit when absent.
-        if (window.localStorage.getItem(RAIL_STORAGE_KEY) !== null) return;
-      } catch {
-        return;
-      }
-      setRailCollapsed(query.matches);
-    };
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.lang = BCP47_LOCALE[locale];
-    document.title = t("title");
-  }, [locale, t]);
 
   const handleSelectLocale = useCallback(
     (next: LocaleCode) => {
-      userPickedLocaleRef.current = true;
-      setUserLocale(next);
-      try {
-        window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
-      } catch {
-        // ignore storage errors
-      }
+      workspaceStore.getState().setLocale(next, true);
       updateConfigLanguage(next);
     },
     [updateConfigLanguage],
   );
-
-  useEffect(() => {
-    try {
-      if (selectedAccountId) {
-        window.localStorage.setItem(ACCOUNT_STORAGE_KEY, selectedAccountId);
-      }
-    } catch {
-      // ignore
-    }
-  }, [selectedAccountId]);
 
   const handleSaveMood = useCallback(
     async (value: number, reason: string) => {
@@ -545,7 +262,7 @@ export function App() {
           reason: cleanReason,
         });
       } catch (err) {
-        pushToast(
+        toastDispatcher.push(
           t("moodUpdateFailed", {
             message: err instanceof Error ? err.message : String(err),
           }),
@@ -555,16 +272,13 @@ export function App() {
         throw err;
       }
     },
-    [activeAccountId, handleOpenLogsForError, pushToast, saveMood, t],
+    [activeAccountId, handleOpenLogsForError, saveMood, t],
   );
 
   const refreshAll = useCallback(
     async (nextSelectedId?: string) => {
       if (nextSelectedId !== undefined) {
-        if (nextSelectedId !== activeAccountId) {
-          setRequestedMemoryConv("");
-        }
-        setSelectedAccountId(nextSelectedId);
+        workspaceStore.getState().selectAccount(nextSelectedId);
       }
       const targetId =
         nextSelectedId !== undefined ? nextSelectedId : activeAccountId;
@@ -585,121 +299,57 @@ export function App() {
     }
   }, [refreshAll]);
 
-  const handleUnlock = async (e: React.FormEvent) => {
-    e.preventDefault();
-    authStore.getState().setAuthError("");
-    setStoredToken(tokenInput);
-    try {
-      await queryClient.fetchQuery({
-        queryKey: queryKeys.status,
-        queryFn: ({ signal }) => fetchStatus({ signal }),
-        staleTime: 0,
-      });
-      authStore.getState().markAuthenticated();
-      setTokenInput("");
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.presets }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.config }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.personas.samples }),
-      ]);
-    } catch (err) {
-      authStore.getState().setAuthError(
-        t("authInvalid", {
-          message: isAuthRequiredError(err)
-            ? err.message
-            : err instanceof Error
-              ? err.message
-              : String(err),
-        }),
-      );
-    }
-  };
-
-  const handleLock = () => {
-    setStoredToken("");
-    authStore.getState().lock();
-    void queryClient.cancelQueries();
-    queryClient.removeQueries({
-      predicate: (query) => query.queryKey[0] !== "desktop",
-    });
-  };
-
-  const handleSelectAccount = (id: string) => {
-    if (id === activeAccountId) return;
-    if (
-      view === "overview" &&
-      overviewSubView === "detail" &&
-      detailDirtyRef.current
-    ) {
-      setDetailPending({ kind: "account", id });
-      return;
-    }
-    if (view === "conversations" && workbenchDirtyRef.current) {
-      setWorkbenchPending({ kind: "account", id });
-      return;
-    }
-    setRequestedMemoryConv("");
-    setSelectedAccountId(id);
-  };
-
-  const handleAddAccount = () => {
-    if (view === "settings" && settingsDirtyRef.current) {
-      pendingAddAccountRef.current = true;
-      setPendingView("overview");
-      return;
-    }
-    if (view === "conversations" && workbenchDirtyRef.current) {
-      setWorkbenchPending({ kind: "add" });
-      return;
-    }
-    if (
-      view === "overview" &&
-      overviewSubView === "detail" &&
-      detailDirtyRef.current
-    ) {
-      setDetailPending({ kind: "add" });
-      return;
-    }
-    applyView("overview");
-    openQuickAdd();
-  };
-
-  const handleToggleRail = () => {
-    setRailCollapsed((prev) => {
-      const next = !prev;
-      try {
-        writeRailCollapsed(window.localStorage, next);
-      } catch {
-        // ignore storage errors
+  const handleSelectAccount = useCallback(
+    (id: string) => {
+      if (id === activeAccountId) return;
+      const ws = workspaceStore.getState();
+      const scope =
+        ws.view === "overview" && ws.overviewSubView === "detail"
+          ? "detail"
+          : ws.view === "conversations"
+            ? "workbench"
+            : undefined;
+      const run = () => {
+        workspaceStore.getState().selectAccount(id);
+        const guards = navigationGuardStore.getState();
+        guards.setDirty("detail", false);
+        guards.setDirty("workbench", false);
+      };
+      if (!scope) {
+        run();
+        return;
       }
-      return next;
-    });
-  };
+      navigationGuardStore.getState().guard(run, scope);
+    },
+    [activeAccountId],
+  );
 
-  const toggleCheckedAccount = useCallback((id: string) => {
-    setCheckedAccountIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const clearCheckedAccounts = useCallback(() => {
-    setCheckedAccountIds(new Set());
-    setBatchProgress(null);
+  const handleAddAccount = useCallback(() => {
+    const ws = workspaceStore.getState();
+    const scope = activeGuardScope(ws.view, ws.overviewSubView);
+    const run = () => {
+      workspaceStore.getState().applyView("overview");
+      workspaceStore.getState().openQuickAdd();
+      clearInactiveGuards("overview");
+      navigationGuardStore.getState().setDirty("detail", false);
+    };
+    if (!scope) {
+      run();
+      return;
+    }
+    navigationGuardStore.getState().guard(run, scope);
   }, []);
 
   const handleBatchAction = useCallback(
     async (action: BatchAction) => {
-      if (batchRunning) return;
+      const ws = workspaceStore.getState();
+      if (ws.batchRunning) return;
       const targets = accounts
-        .filter((account) => checkedAccountIds.has(account.id))
+        .filter((account) => activeCheckedIds.has(account.id))
         .map((account) => ({ id: account.id, label: account.label }));
       if (targets.length === 0) return;
 
-      setBatchRunning(true);
-      setBatchProgress({
+      ws.setBatchState(true, {
         action,
         done: 0,
         total: targets.length,
@@ -712,72 +362,37 @@ export function App() {
           async (target) => {
             await apiRequest(
               `/api/accounts/${encodeURIComponent(target.id)}/${action}`,
-              {
-                method: "POST",
-              },
+              { method: "POST" },
             );
           },
-          setBatchProgress,
+          (progress) => workspaceStore.getState().setBatchProgress(progress),
         );
-        setBatchProgress(result);
+        workspaceStore.getState().setBatchProgress(result);
         if (result.failures.length === 0) {
-          setCheckedAccountIds(new Set());
-          setBatchProgress(null);
-          pushToast(
+          workspaceStore.getState().clearCheckedAccounts();
+          toastDispatcher.push(
             t(action === "start" ? "batchStartDone" : "batchStopDone", {
               count: targets.length,
             }),
           );
         }
-        // Partial failures stay in the batch bar with per-account reasons and a logs link;
-        // a toast would cover that detail.
       } finally {
-        setBatchRunning(false);
+        workspaceStore
+          .getState()
+          .setBatchState(false, workspaceStore.getState().batchProgress);
         await refreshAll();
       }
     },
-    [accounts, batchRunning, checkedAccountIds, pushToast, refreshAll, t],
+    [accounts, activeCheckedIds, refreshAll, t],
   );
 
   const handleOpenConversation = useCallback(
     (convKey: string) => {
-      setRequestedMemoryConv(convKey);
+      workspaceStore.getState().setRequestedMemoryConv(convKey);
       requestView("conversations");
     },
     [requestView],
   );
-
-  // Removed accounts cannot stay checked; keep the same set object when nothing changed.
-  useEffect(() => {
-    setCheckedAccountIds((prev) => {
-      if (prev.size === 0) return prev;
-      const next = new Set(
-        [...prev].filter((id) => accounts.some((account) => account.id === id)),
-      );
-      return next.size === prev.size ? prev : next;
-    });
-  }, [accounts]);
-
-  useEffect(() => {
-    if (view !== "overview") {
-      setOverviewSubView("summary");
-      setDetailAnchor("base");
-      setDetailPending(null);
-    }
-    if (view !== "conversations") {
-      workbenchDirtyRef.current = false;
-      setWorkbenchPending(null);
-    }
-  }, [view]);
-
-  useEffect(() => {
-    setOverviewSubView("summary");
-    setDetailAnchor("base");
-    setDetailPending(null);
-    workbenchDirtyRef.current = false;
-    setWorkbenchPending(null);
-    setRequestedMemoryConv("");
-  }, [selectedAccountId]);
 
   const handleRetryConnection = useCallback(async () => {
     if (!currentAccount || globalError) {
@@ -791,11 +406,11 @@ export function App() {
         currentAccount.runtime.running,
         "restart",
       );
-      setCreatedStartError(null);
+      workspaceStore.getState().setCreatedStartError(null);
       await refreshAll();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      setCreatedStartError({
+      workspaceStore.getState().setCreatedStartError({
         accountId: currentAccount.id,
         error: {
           category: "connection",
@@ -804,7 +419,7 @@ export function App() {
           raw: message,
         },
       });
-      pushToast(message, "error", {
+      toastDispatcher.push(message, "error", {
         label: t("errorLogs"),
         onClick: handleOpenLogsForError,
       });
@@ -814,122 +429,56 @@ export function App() {
   }, [
     currentAccount,
     globalError,
-    handleRefresh,
     handleOpenLogsForError,
-    pushToast,
+    handleRefresh,
     refreshAll,
     t,
   ]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (authNeeded) return;
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === "Escape") {
-        // Close only the top-most overlay; stop the event so lower layers stay open.
-        if (commandOpen) {
-          event.preventDefault();
-          event.stopPropagation();
-          setCommandOpen(false);
-        } else if (connectionDrawerOpen) {
-          event.preventDefault();
-          event.stopPropagation();
-          setConnectionDrawerOpen(false);
-        } else if (
-          !logsDrawer.open &&
-          !showOnboarding &&
-          !batchRunning &&
-          checkedAccountIds.size > 0
-        ) {
-          // Never clear the selection while the logs drawer or a modal layer owns Esc.
-          event.preventDefault();
-          clearCheckedAccounts();
-        }
-        // The logs drawer handles its own Esc (search blur first, then close).
-        return;
-      }
-      const hit = (key: string) =>
-        matchesShortcut(event, { key, primary: true }, platform);
-      if (hit("k")) {
-        event.preventDefault();
-        setCommandOpen((prev) => !prev);
-        return;
-      }
-      if (hit("1")) {
-        event.preventDefault();
-        requestView("overview");
-        return;
-      }
-      if (hit("2")) {
-        event.preventDefault();
-        requestView("conversations");
-        return;
-      }
-      if (hit("3")) {
-        event.preventDefault();
-        requestView("presets");
-        return;
-      }
-      if (hit("4")) {
-        event.preventDefault();
-        requestView("settings");
-        return;
-      }
-      if (hit(",")) {
-        event.preventDefault();
-        requestView("settings");
-        return;
-      }
-      if (hit("b")) {
-        event.preventDefault();
-        handleToggleRail();
-        return;
-      }
-      if (hit("j")) {
-        event.preventDefault();
-        setLogsDrawer(toggleLogsDrawer);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [
-    applyView,
-    authNeeded,
-    batchRunning,
-    checkedAccountIds.size,
-    clearCheckedAccounts,
-    commandOpen,
-    connectionDrawerOpen,
-    logsDrawer.open,
+  useHashSync(applyView, !isElectronBridge());
+  useMediaQueryChange("(max-width: 1059px)", (matches) => {
+    try {
+      // Only auto-fit when the user has not persisted an explicit rail choice.
+      if (window.localStorage.getItem(RAIL_STORAGE_KEY) !== null) return;
+    } catch {
+      // Storage errors leave the current rail state intact.
+      return;
+    }
+    workspaceStore.getState().setRailCollapsed(matches, false);
+  });
+  useDocumentLocale(locale, t("title"));
+  useGlobalShortcuts({
     platform,
-    requestView,
     showOnboarding,
-  ]);
+    checkedCount: activeCheckedIds.size,
+    onRequestView: requestView,
+  });
+
+  if (authNeeded) {
+    return <AuthGate t={t} />;
+  }
 
   const totalUnread = conversations.reduce(
-    (sum, c) => sum + (c.unreadCount || 0),
+    (sum, item) => sum + (item.unreadCount || 0),
     0,
   );
   const pendingStartError =
     createdStartError && createdStartError.accountId === activeAccountId
       ? createdStartError.error
       : null;
-  const loading = status === null && !authNeeded && !globalError;
+  const loading = status === null && !globalError;
   const viewLabel: Record<ViewKey, string> = {
     overview: t("navOverview"),
     conversations: t("navConversations"),
     presets: t("navPresets"),
     settings: t("navSettings"),
   };
-  const splitKeywords = (raw: string): string[] =>
-    raw.split(/\s+/).filter(Boolean);
   const viewKeywords: Record<ViewKey, string[]> = {
     overview: splitKeywords(t("commandKeywordsOverview")),
     conversations: splitKeywords(t("commandKeywordsConversations")),
     presets: splitKeywords(t("commandKeywordsPresets")),
     settings: splitKeywords(t("commandKeywordsSettings")),
   };
-
   const paletteCommands: PaletteCommand[] = [
     ...accounts.map<PaletteCommand>((account) => ({
       id: `account:${account.id}`,
@@ -999,7 +548,8 @@ export function App() {
         title: t("daemonUnreachable", { message: globalError.split("\n")[0] }),
         detail: globalError,
         retrying: retryBusy,
-        onDetails: () => setConnectionDrawerOpen(true),
+        onDetails: () =>
+          workspaceStore.getState().setConnectionDrawerOpen(true),
         onLogs: handleOpenLogsForError,
         onRetry: () => void handleRetryConnection(),
       }
@@ -1012,243 +562,12 @@ export function App() {
             currentAccount?.runtime.lastError ??
             "",
           retrying: retryBusy,
-          onDetails: () => setConnectionDrawerOpen(true),
+          onDetails: () =>
+            workspaceStore.getState().setConnectionDrawerOpen(true),
           onLogs: handleOpenLogsForError,
           onRetry: () => void handleRetryConnection(),
         }
       : null;
-
-  if (authNeeded) {
-    return (
-      <div className="jk-root">
-        <div className="jk-auth-shell">
-          <Card
-            title={t("authTitle")}
-            desc={t("authDesc")}
-            highlight
-            className="jk-auth-card"
-          >
-            <form
-              id="authForm"
-              className="jk-form"
-              onSubmit={(e) => void handleUnlock(e)}
-            >
-              <Field label={t("authLabel")} wide>
-                <input
-                  className="jk-input"
-                  type="password"
-                  required
-                  value={tokenInput}
-                  placeholder={t("authPlaceholder")}
-                  onChange={(e) => setTokenInput(e.target.value)}
-                />
-              </Field>
-              <div className="jk-field wide jk-actions">
-                <Btn type="submit" kind="primary">
-                  {t("authUnlock")}
-                </Btn>
-              </div>
-            </form>
-            {authError ? <p className="jk-error">{authError}</p> : null}
-          </Card>
-        </div>
-      </div>
-    );
-  }
-
-  const emptyAccountHint =
-    accounts.length === 0 ? (
-      <Card title={viewLabel[view]} desc={t("viewEmptyNoAccount")}>
-        <div className="jk-actions">
-          <Btn kind="primary" small onClick={() => applyView("overview")}>
-            {t("goConnect")}
-          </Btn>
-        </div>
-      </Card>
-    ) : null;
-
-  const unavailableState = (
-    <div className="jk-empty-state" role="alert">
-      <div className="jk-empty-icon" aria-hidden="true">
-        !
-      </div>
-      <h2>{t("unavailableTitle")}</h2>
-      <p>{globalError || t("daemonDisconnected")}</p>
-      <Btn kind="primary" onClick={() => void handleRefresh()}>
-        {t("retry")}
-      </Btn>
-    </div>
-  );
-
-  const overviewContent = showOnboarding ? (
-    <OnboardingWizard
-      t={t}
-      locale={locale}
-      onSelectLocale={handleSelectLocale}
-      mode={wizardMode}
-      presets={presets}
-      defaultApiBase={
-        globalConfig?.defaultApiBase ?? "https://api.mondchat.com"
-      }
-      defaultWorkspaceRoot={globalConfig?.workspaceRoot ?? ""}
-      canDismiss={accounts.length > 0}
-      onDismiss={() => setForceOnboarding(false)}
-      onCreated={async (accId, startError) => {
-        setForceOnboarding(false);
-        setOverviewSubView("summary");
-        setDetailAnchor("base");
-        setDetailPending(null);
-        setCreatedStartError(
-          startError ? { accountId: accId, error: startError } : null,
-        );
-        setSelectedAccountId(accId);
-        applyView("overview");
-        pushToast(t("accountCreatedConnecting"));
-        await refreshAll(accId);
-      }}
-    />
-  ) : status === null ? (
-    unavailableState
-  ) : currentAccount ? (
-    overviewSubView === "detail" ? (
-      <AccountDetailView
-        key={currentAccount.id}
-        t={t}
-        locale={locale}
-        platform={platform}
-        account={currentAccount}
-        presets={presets}
-        personasData={personasData}
-        samplePersonas={samplePersonas}
-        proactiveData={proactiveData}
-        anchor={detailAnchor}
-        pendingLeave={detailPending !== null}
-        onDirtyChange={handleDetailDirtyChange}
-        onDiscardLeave={() => resolveDetailPending(true)}
-        onStay={() => resolveDetailPending(false)}
-        onBack={handleDetailBack}
-        onChanged={(nextId) => refreshAll(nextId)}
-        onRemoved={async () => {
-          setOverviewSubView("summary");
-          setDetailAnchor("base");
-          detailDirtyRef.current = false;
-          await refreshAll();
-          pushToast(t("accountRemoved"));
-        }}
-        onToast={(message, tone, action) => pushToast(message, tone, action)}
-        onSaveError={(message) =>
-          pushToast(message, "error", {
-            label: t("errorLogs"),
-            onClick: handleOpenLogsForError,
-          })
-        }
-      />
-    ) : (
-      <OverviewView
-        t={t}
-        locale={locale}
-        account={currentAccount}
-        presets={presets}
-        personasData={personasData}
-        conversations={conversations}
-        totalUnread={totalUnread}
-        cost={costData}
-        proactiveData={proactiveData}
-        startError={localizedStartError}
-        retrying={retryBusy}
-        batchRunning={batchRunning}
-        moodData={moodData}
-        onSaveMood={handleSaveMood}
-        onChanged={() => refreshAll()}
-        onRetry={() => void handleRetryConnection()}
-        onOpenLogs={handleOpenLogsForError}
-        onOpenDetail={handleOpenDetail}
-        onOpenConnectionDrawer={() => setConnectionDrawerOpen(true)}
-        onOpenConversation={handleOpenConversation}
-        onRefresh={() => void handleRefresh()}
-        onActionError={(message) =>
-          pushToast(message, "error", {
-            label: t("errorLogs"),
-            onClick: handleOpenLogsForError,
-          })
-        }
-      />
-    )
-  ) : null;
-
-  const conversationsContent = currentAccount ? (
-    <ConversationWorkbench
-      key={currentAccount.id}
-      t={t}
-      locale={locale}
-      platform={platform}
-      accountId={currentAccount.id}
-      conversations={conversations}
-      memoryConversations={memoryConversations}
-      requestedConvKey={requestedMemoryConv}
-      onClearRequested={() => setRequestedMemoryConv("")}
-      pendingLeave={workbenchPending !== null}
-      onDirtyChange={handleWorkbenchDirtyChange}
-      onDiscardLeave={() => resolveWorkbenchPending(true)}
-      onStay={() => resolveWorkbenchPending(false)}
-      onRefresh={() => void handleRefresh()}
-      onOpenLogs={handleOpenLogsForError}
-      onToast={pushToast}
-      moodData={moodData}
-      onSaveMood={handleSaveMood}
-    />
-  ) : (
-    emptyAccountHint
-  );
-
-  const presetsContent = (
-    <PresetListView
-      t={t}
-      locale={locale}
-      platform={platform}
-      presets={presets}
-      accounts={accounts}
-      onChanged={() => refreshAll()}
-      onToast={pushToast}
-    />
-  );
-
-  const settingsContent = (
-    <SettingsView
-      t={t}
-      locale={locale}
-      onSelectLocale={handleSelectLocale}
-      platform={platform}
-      config={globalConfig}
-      cost={currentAccount ? costData : null}
-      accountLabel={currentAccount?.label ?? null}
-      appMeta={appMeta}
-      runtimeInfo={
-        status
-          ? {
-              pid: status.pid,
-              homeDir: status.homeDir,
-              uptimeSec: status.uptimeSec,
-              version: status.version,
-            }
-          : null
-      }
-      pendingLeave={pendingView !== null}
-      onDirtyChange={handleSettingsDirtyChange}
-      onDiscardLeave={handleDiscardSettings}
-      onStay={handleStayOnSettings}
-      onAppMetaChange={(next) =>
-        queryClient.setQueryData(queryKeys.desktop.meta, next)
-      }
-      onSaved={() => invalidateCoreQueries(queryClient)}
-      onSaveError={(message) =>
-        pushToast(message, "error", {
-          label: t("errorLogs"),
-          onClick: handleOpenLogsForError,
-        })
-      }
-    />
-  );
 
   return (
     <>
@@ -1261,19 +580,23 @@ export function App() {
         currentState={currentAccount?.runtime.syncState ?? null}
         onSelectAccount={handleSelectAccount}
         onAddAccount={handleAddAccount}
-        checkedAccountIds={checkedAccountIds}
-        onToggleAccountChecked={toggleCheckedAccount}
+        checkedAccountIds={activeCheckedIds}
+        onToggleAccountChecked={(id) =>
+          workspaceStore.getState().toggleCheckedAccount(id)
+        }
         batchBar={
-          checkedAccounts.length > 0 ? (
+          activeCheckedIds.size > 0 ? (
             <BatchActionBar
               t={t}
-              selectedCount={checkedAccounts.length}
+              selectedCount={activeCheckedIds.size}
               progress={batchProgress}
               running={batchRunning}
               onStart={() => void handleBatchAction("start")}
               onStop={() => void handleBatchAction("stop")}
-              onClear={clearCheckedAccounts}
-              onDismissFailures={() => setBatchProgress(null)}
+              onClear={() => workspaceStore.getState().clearCheckedAccounts()}
+              onDismissFailures={() =>
+                workspaceStore.getState().setBatchProgress(null)
+              }
               onOpenLogs={handleOpenLogsForError}
             />
           ) : undefined
@@ -1281,39 +604,60 @@ export function App() {
         view={view}
         onViewChange={requestView}
         railCollapsed={railCollapsed}
-        onToggleRail={handleToggleRail}
+        onToggleRail={() => workspaceStore.getState().toggleRail()}
         lastUpdatedAt={lastUpdatedAt}
         refreshing={refreshing}
         onRefresh={() => void handleRefresh()}
         showLock={!isElectronBridge()}
-        onLock={handleLock}
+        onLock={onLock}
         loading={loading}
         banner={banner}
-        shortcutLabel={commandShortcut}
-        onOpenCommandPalette={() => setCommandOpen(true)}
-        onOpenConnectionDrawer={() => setConnectionDrawerOpen(true)}
+        shortcutLabel={formatShortcutLabel("k", platform)}
+        onOpenCommandPalette={() =>
+          workspaceStore.getState().setCommandOpen(true)
+        }
+        onOpenConnectionDrawer={() =>
+          workspaceStore.getState().setConnectionDrawerOpen(true)
+        }
         onOpenLogs={handleOpenLogs}
         logsShortcutLabel={formatShortcutLabel("j", platform)}
         toasts={toasts}
-        onDismissToast={dismissToast}
+        onDismissToast={(id) => toastDispatcher.dismiss(id)}
       >
         {loading ? null : (
-          <>
-            {view === "settings" ||
-            view === "overview" ||
-            view === "presets" ? null : (
-              <div className="jk-page-head">
-                <h1>{viewLabel[view]}</h1>
-              </div>
-            )}
-            {view === "overview"
-              ? overviewContent
-              : view === "conversations"
-                ? conversationsContent
-                : view === "presets"
-                  ? presetsContent
-                  : settingsContent}
-          </>
+          <WorkspaceContent
+            t={t}
+            locale={locale}
+            platform={platform}
+            viewLabel={viewLabel}
+            status={status}
+            globalConfig={globalConfig}
+            presets={presets}
+            samplePersonas={samplePersonas}
+            appMeta={appMeta}
+            accounts={accounts}
+            currentAccount={currentAccount}
+            conversations={conversations}
+            memoryConversations={memoryConversations}
+            personasData={personasData}
+            proactiveData={proactiveData}
+            costData={costData}
+            moodData={moodData}
+            totalUnread={totalUnread}
+            localizedStartError={localizedStartError}
+            globalError={globalError}
+            showOnboarding={showOnboarding}
+            retryBusy={retryBusy}
+            onSelectLocale={handleSelectLocale}
+            onApplyView={applyView}
+            onRefreshAll={refreshAll}
+            onRefresh={() => void handleRefresh()}
+            onRetryConnection={() => void handleRetryConnection()}
+            onSaveMood={handleSaveMood}
+            onOpenLogsForError={handleOpenLogsForError}
+            onOpenConversation={handleOpenConversation}
+            onToast={pushAppToast}
+          />
         )}
       </AppShell>
 
@@ -1323,33 +667,33 @@ export function App() {
         open={connectionDrawerOpen}
         account={currentAccount}
         globalError={globalError}
-        onClose={() => setConnectionDrawerOpen(false)}
+        onClose={closeConnectionDrawer}
         onChanged={() => refreshAll()}
         onOpenLogs={handleOpenLogsForError}
       />
 
       <LogsDrawer
         t={t}
-        open={logsDrawer.open}
+        open={logsOpen}
         accounts={accounts}
         logs={logs}
         error={logsError}
-        accountFilter={logsDrawer.accountFilter}
-        presetLevel={logsDrawer.levelPreset}
-        presetSeq={logsDrawer.presetSeq}
+        accountFilter={logsAccountFilter}
+        presetLevel={logsPresetLevel}
+        presetSeq={logsPresetSeq}
         onAccountFilterChange={(id) =>
-          setLogsDrawer((prev) => ({ ...prev, accountFilter: id }))
+          logsDrawerStore.getState().setFilter({ accountFilter: id })
         }
         onRefresh={() => void logsQuery.refetch()}
-        onClose={handleCloseLogs}
-        onCopied={() => pushToast(t("logCopied"))}
+        onClose={closeLogsDrawer}
+        onCopied={() => toastDispatcher.push(t("logCopied"))}
       />
 
       <CommandPalette
         t={t}
         open={commandOpen}
         commands={paletteCommands}
-        onClose={() => setCommandOpen(false)}
+        onClose={closeCommandPalette}
       />
     </>
   );

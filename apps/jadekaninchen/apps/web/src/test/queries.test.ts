@@ -3,11 +3,15 @@ import test from "node:test";
 import { AuthRequiredError } from "../api.ts";
 import {
   buildLogsPath,
+  clearAuthenticatedQueries,
   createAppQueryClient,
   createSaveMoodMutationOptions,
   createUpdateConfigLanguageMutationOptions,
+  fetchAccountMood,
   invalidateAccountQueries,
+  invalidateAuthenticatedQueries,
   invalidateCoreQueries,
+  isMoodSaveInFlight,
   mergeMemoryConversations,
   queryKeys,
 } from "../queries/index.ts";
@@ -138,29 +142,67 @@ test("saveMood mutation optimistically updates, cancels stale polls, and invalid
   assert.equal(client.getQueryState(moodKey)?.isInvalidated, true);
 });
 
-test("saveMood mutation rolls back on failure, removes absent entry, and triggers 401 lock", async () => {
+test("saveMood and updateConfigLanguage roll back non-401 errors and never repopulate evicted 401 caches", async () => {
   let authEvents = 0;
   const client = createAppQueryClient(() => {
     authEvents += 1;
+    clearAuthenticatedQueries(client);
   });
 
   const existingKey = queryKeys.accounts.detail("acc-1", "mood");
-  const previous = makeMood(55, "before");
-  client.setQueryData(existingKey, previous);
+  client.setQueryData(existingKey, makeMood(55, "before"));
+  client.setQueryData(queryKeys.config, makeConfig("en"));
 
-  const failing = client.getMutationCache().build(
+  const unauthorizedMood = client.getMutationCache().build(
     client,
     createSaveMoodMutationOptions(client, async () => {
       throw new AuthRequiredError("expired");
     }),
   );
   await assert.rejects(
-    failing.execute({ accountId: "acc-1", value: 90, reason: "manual" }),
+    unauthorizedMood.execute({
+      accountId: "acc-1",
+      value: 90,
+      reason: "manual",
+    }),
     AuthRequiredError,
   );
   assert.equal(authEvents, 1);
-  assert.deepEqual(client.getQueryData(existingKey), previous);
-  assert.equal(client.getQueryState(existingKey)?.isInvalidated, true);
+  // Mutation onError/onSettled must not restore or invalidate data evicted by 401 lock.
+  assert.equal(client.getQueryData(existingKey), undefined);
+  assert.equal(client.getQueryState(existingKey), undefined);
+
+  client.setQueryData(queryKeys.config, makeConfig("en"));
+  const unauthorizedConfig = client.getMutationCache().build(
+    client,
+    createUpdateConfigLanguageMutationOptions(client, async () => {
+      throw new AuthRequiredError("expired");
+    }),
+  );
+  await assert.rejects(unauthorizedConfig.execute("ja"), AuthRequiredError);
+  assert.equal(authEvents, 2);
+  assert.equal(client.getQueryData(queryKeys.config), undefined);
+  assert.equal(client.getQueryState(queryKeys.config), undefined);
+
+  const serverErrorKey = queryKeys.accounts.detail("acc-3", "mood");
+  const previous = makeMood(55, "before");
+  client.setQueryData(serverErrorKey, previous);
+  const failingExisting = client.getMutationCache().build(
+    client,
+    createSaveMoodMutationOptions(client, async () => {
+      throw new Error("HTTP 500");
+    }),
+  );
+  await assert.rejects(
+    failingExisting.execute({
+      accountId: "acc-3",
+      value: 90,
+      reason: "manual",
+    }),
+    /HTTP 500/,
+  );
+  assert.deepEqual(client.getQueryData(serverErrorKey), previous);
+  assert.equal(client.getQueryState(serverErrorKey)?.isInvalidated, true);
 
   const emptyKey = queryKeys.accounts.detail("acc-2", "mood");
   const failingEmpty = client.getMutationCache().build(
@@ -251,6 +293,180 @@ test("invalidation helpers scope strictly to core and target account queries", a
   assert.equal(
     client.getQueryState(queryKeys.accounts.detail("acc-2", "mood"))
       ?.isInvalidated,
+    false,
+  );
+});
+
+test("saveMood guards against slow-POST refetches and overlapping double saves", async () => {
+  const client = createAppQueryClient(() => {});
+  const moodKey = queryKeys.accounts.detail("acc-guard", "mood");
+  client.setQueryData(moodKey, makeMood(60, "baseline"));
+
+  const first = createDeferred<void>();
+  const second = createDeferred<void>();
+  const firstStarted = createDeferred<void>();
+  const secondStarted = createDeferred<void>();
+
+  const m1 = client.getMutationCache().build(
+    client,
+    createSaveMoodMutationOptions(client, () => {
+      firstStarted.resolve();
+      return first.promise;
+    }),
+  );
+  const m2 = client.getMutationCache().build(
+    client,
+    createSaveMoodMutationOptions(client, () => {
+      secondStarted.resolve();
+      return second.promise;
+    }),
+  );
+
+  const run1 = m1.execute({
+    accountId: "acc-guard",
+    value: 80,
+    reason: "first",
+  });
+  await firstStarted.promise;
+  assert.equal(isMoodSaveInFlight(client, "acc-guard"), true);
+  assert.equal(client.getQueryData<MoodResponse>(moodKey)?.mood.value, 80);
+
+  // A poll starting during the slow POST must return the optimistic snapshot.
+  const stalePoll = await fetchAccountMood(client, "acc-guard", async () =>
+    makeMood(60, "server-stale"),
+  );
+  assert.equal(stalePoll.mood.value, 80);
+
+  const run2 = m2.execute({
+    accountId: "acc-guard",
+    value: 92,
+    reason: "second",
+  });
+  await secondStarted.promise;
+  assert.equal(client.getQueryData<MoodResponse>(moodKey)?.mood.value, 92);
+
+  // Older save failing must neither clobber the newer save nor trigger early invalidation.
+  first.reject(new Error("first failed"));
+  await assert.rejects(run1, /first failed/);
+  assert.equal(client.getQueryData<MoodResponse>(moodKey)?.mood.value, 92);
+  assert.equal(isMoodSaveInFlight(client, "acc-guard"), true);
+  assert.equal(client.getQueryState(moodKey)?.isInvalidated, false);
+
+  second.resolve();
+  await run2;
+  assert.equal(isMoodSaveInFlight(client, "acc-guard"), false);
+  assert.equal(client.getQueryState(moodKey)?.isInvalidated, true);
+});
+
+test("saveMood burst double-save restores the pre-burst baseline when both saves fail", async () => {
+  const client = createAppQueryClient(() => {});
+  const moodKey = queryKeys.accounts.detail("acc-burst", "mood");
+  const baseline = makeMood(60, "baseline");
+  client.setQueryData(moodKey, baseline);
+
+  const first = createDeferred<void>();
+  const second = createDeferred<void>();
+  const firstStarted = createDeferred<void>();
+  const secondStarted = createDeferred<void>();
+
+  const m1 = client.getMutationCache().build(
+    client,
+    createSaveMoodMutationOptions(client, () => {
+      firstStarted.resolve();
+      return first.promise;
+    }),
+  );
+  const m2 = client.getMutationCache().build(
+    client,
+    createSaveMoodMutationOptions(client, () => {
+      secondStarted.resolve();
+      return second.promise;
+    }),
+  );
+
+  const run1 = m1.execute({
+    accountId: "acc-burst",
+    value: 80,
+    reason: "first",
+  });
+  await firstStarted.promise;
+  const run2 = m2.execute({
+    accountId: "acc-burst",
+    value: 92,
+    reason: "second",
+  });
+  await secondStarted.promise;
+
+  first.reject(new Error("first failed"));
+  await assert.rejects(run1, /first failed/);
+  assert.equal(client.getQueryData<MoodResponse>(moodKey)?.mood.value, 92);
+
+  second.reject(new Error("second failed"));
+  await assert.rejects(run2, /second failed/);
+  assert.deepEqual(client.getQueryData(moodKey), baseline);
+  assert.equal(isMoodSaveInFlight(client, "acc-burst"), false);
+  assert.equal(client.getQueryState(moodKey)?.isInvalidated, true);
+});
+
+test("clearAuthenticatedQueries and invalidateAuthenticatedQueries scope lock and unlock cleanly", async () => {
+  const client = createAppQueryClient(() => {});
+  const authKeys = [
+    queryKeys.status,
+    queryKeys.presets,
+    queryKeys.config,
+    queryKeys.personas.samples,
+    queryKeys.accounts.detail("acc-1", "mood"),
+    queryKeys.logs(""),
+  ];
+  for (const key of authKeys) {
+    client.setQueryData(key, { ok: true });
+  }
+  client.setQueryData(queryKeys.desktop.meta, { version: "1.0.0" });
+
+  let aborted = false;
+  const inflight = createDeferred<unknown>();
+  const pendingFetch = client
+    .fetchQuery({
+      queryKey: queryKeys.accounts.detail("acc-1", "cost"),
+      queryFn: ({ signal }) => {
+        signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+        return inflight.promise;
+      },
+      staleTime: 0,
+    })
+    .catch(() => undefined);
+
+  clearAuthenticatedQueries(client);
+  inflight.resolve({ cost: null });
+  await pendingFetch;
+
+  assert.equal(aborted, true);
+  for (const key of authKeys) {
+    assert.equal(client.getQueryData(key), undefined);
+  }
+  assert.deepEqual(client.getQueryData(queryKeys.desktop.meta), {
+    version: "1.0.0",
+  });
+
+  // Unlock invalidates core, account, and log caches together.
+  const unlockKeys = [
+    queryKeys.presets,
+    queryKeys.config,
+    queryKeys.personas.samples,
+    queryKeys.accounts.detail("acc-1", "mood"),
+    queryKeys.logs("acc-1"),
+  ];
+  for (const key of unlockKeys) {
+    client.setQueryData(key, { ok: true });
+  }
+  await invalidateAuthenticatedQueries(client);
+  for (const key of unlockKeys) {
+    assert.equal(client.getQueryState(key)?.isInvalidated, true);
+  }
+  assert.equal(
+    client.getQueryState(queryKeys.desktop.meta)?.isInvalidated,
     false,
   );
 });

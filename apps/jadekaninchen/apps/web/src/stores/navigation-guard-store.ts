@@ -43,12 +43,18 @@ export function createNavigationGuardStore() {
     pending: null,
 
     setDirty: (scope, dirty) =>
-      set((state) => ({
-        dirty: { ...state.dirty, [scope]: dirty },
-        // Clearing dirtiness removes the reason for a pending leave prompt.
-        pending:
-          !dirty && state.pending?.scope === scope ? null : state.pending,
-      })),
+      set((state) => {
+        const nextPending =
+          !dirty && state.pending?.scope === scope ? null : state.pending;
+        if (state.dirty[scope] === dirty && nextPending === state.pending) {
+          return state;
+        }
+        return {
+          dirty: { ...state.dirty, [scope]: dirty },
+          // Clearing dirtiness removes the reason for a pending leave prompt.
+          pending: nextPending,
+        };
+      }),
 
     guard: (action, scope) => {
       const { dirty } = get();
@@ -82,6 +88,14 @@ export function createNavigationGuardStore() {
 }
 
 export const navigationGuardStore = createNavigationGuardStore();
+
+// Referentially stable callbacks so child effects never re-run or clear leave prompts on rerender.
+export const setSettingsDirty = (dirty: boolean) =>
+  navigationGuardStore.getState().setDirty("settings", dirty);
+export const setDetailDirty = (dirty: boolean) =>
+  navigationGuardStore.getState().setDirty("detail", dirty);
+export const setWorkbenchDirty = (dirty: boolean) =>
+  navigationGuardStore.getState().setDirty("workbench", dirty);
 
 export function useNavigationGuardStore<T>(
   selector: (state: NavigationGuardStore) => T,

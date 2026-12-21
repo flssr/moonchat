@@ -7,7 +7,6 @@ import {
   MOOD_MAX,
   MOOD_MIN,
   moodLevelOf,
-  runOptimisticMoodUpdate,
 } from "../lib/mood-model.ts";
 import { DICTS } from "../locale/index.ts";
 import type { MoodResponse } from "../types.ts";
@@ -87,70 +86,6 @@ test("optimistic history keeps the newest 20 entries and starts from baseline wh
   assert.equal(fromNull.mood.value, 90);
   assert.equal(fromNull.history.length, 1);
   assert.equal(fromNull.history[0].delta, 30);
-});
-
-test("failed mood requests roll back to the previous snapshot exactly", async () => {
-  const previous = moodAt(68, [
-    {
-      at: NOW - 60_000,
-      delta: 8,
-      value: 68,
-      reason: "warm",
-      source: "keyword",
-    },
-  ]);
-  const seen: MoodResponse[] = [];
-  let rolledBack: MoodResponse | null | undefined;
-
-  await assert.rejects(
-    runOptimisticMoodUpdate(previous, 78, "manual adjustment", {
-      request: async () => {
-        throw new Error("network down");
-      },
-      onOptimistic: (next) => {
-        seen.push(next);
-      },
-      onRollback: (restored) => {
-        rolledBack = restored;
-      },
-    }),
-    /network down/,
-  );
-
-  assert.equal(seen.length, 1);
-  assert.equal(seen[0].mood.value, 78);
-  assert.equal(rolledBack, previous);
-  assert.deepEqual(rolledBack, previous);
-});
-
-test("successful mood requests keep the optimistic snapshot", async () => {
-  const previous = moodAt(60);
-  const seen: MoodResponse[] = [];
-  let rollbackCalled = false;
-  let sent: { value: number; reason: string } | null = null;
-
-  const result: MoodResponse = await runOptimisticMoodUpdate(
-    previous,
-    71,
-    "coffee",
-    {
-      request: async (value, reason) => {
-        sent = { value, reason };
-      },
-      onOptimistic: (next) => {
-        seen.push(next);
-      },
-      onRollback: () => {
-        rollbackCalled = true;
-      },
-    },
-  );
-
-  assert.deepEqual(sent, { value: 71, reason: "coffee" });
-  assert.equal(rollbackCalled, false);
-  assert.equal(seen.length, 1);
-  assert.deepEqual(result, seen[0]);
-  assert.equal(result.mood.value, 71);
 });
 
 test("zh and en dictionaries expose exactly the same key set", () => {

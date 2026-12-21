@@ -1,5 +1,6 @@
 export {
   ACCOUNT_POLL_MS,
+  fetchAccountMood,
   invalidateAccountQueries,
   mergeMemoryConversations,
   useAccountConversationsQuery,
@@ -11,7 +12,9 @@ export {
 } from "./account.ts";
 export {
   bindVisibilityFocus,
+  clearAuthenticatedQueries,
   createAppQueryClient,
+  invalidateAuthenticatedQueries,
   isAuthRequiredError,
   shouldRetryQuery,
 } from "./client.ts";
@@ -39,6 +42,8 @@ export {
 export {
   createSaveMoodMutationOptions,
   createUpdateConfigLanguageMutationOptions,
+  getMoodSaveSeq,
+  isMoodSaveInFlight,
   type SaveMoodContext,
   type SaveMoodVariables,
   useSaveMoodMutation,

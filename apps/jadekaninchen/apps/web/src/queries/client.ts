@@ -5,6 +5,7 @@ import {
   QueryClient,
 } from "@tanstack/react-query";
 import { AuthRequiredError } from "../api.ts";
+import { queryKeys } from "./keys.ts";
 
 export function isAuthRequiredError(
   error: unknown,
@@ -19,6 +20,29 @@ export function shouldRetryQuery(
   // Auth failures must lock the UI immediately instead of retrying with a bad token.
   if (isAuthRequiredError(error)) return false;
   return failureCount < 1;
+}
+
+function isNonDesktopQuery(query: { queryKey: readonly unknown[] }): boolean {
+  return query.queryKey[0] !== "desktop";
+}
+
+/** Cancels and evicts authenticated data while keeping Electron desktop metadata. */
+export function clearAuthenticatedQueries(queryClient: QueryClient): void {
+  void queryClient.cancelQueries({ predicate: isNonDesktopQuery });
+  queryClient.removeQueries({ predicate: isNonDesktopQuery });
+}
+
+/** Refreshes core, account, and log caches after a successful unlock. */
+export function invalidateAuthenticatedQueries(
+  queryClient: QueryClient,
+): Promise<void> {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.presets }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.config }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.personas.samples }),
+    queryClient.invalidateQueries({ queryKey: ["accounts"] }),
+    queryClient.invalidateQueries({ queryKey: ["logs"] }),
+  ]).then(() => undefined);
 }
 
 export function createAppQueryClient(onAuthRequired: () => void): QueryClient {
