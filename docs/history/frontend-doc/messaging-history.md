@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### TimerRegistry 迁往 util 目录，loadHistory 陈旧路径完全静默（P2-13b 评审修正）
+
+2026-12-22 07:13 UTC+8   [2026-12-21 23:13 UTC]
+
+决策：按 P2-13b 对抗评审的 1 Should + 3 Nit 修正。Should：`TimerRegistry` 从 `state/timer_registry.dart` 迁到层中立的 `desktop/lib/util/timer_registry.dart`（类名、API 与行为逐字节不变），lib 侧 9 个 import 全部改指新路径，`dispatch/client.dart` 不再反向依赖 `state/`；旧路径保留一行纯 re-export，因为两个既有测试文件的 import 钉在该路径且测试零改动。Nit 1：`loadHistory` 的 `finally` 与 `catch` 在会话已被替换时不再 emit/notify——真实替换路径（logout/switchAccount）自己会 `clearHistoryFlags`，陈旧调用没有需要清理的东西，任何清理都是对新会话状态的额外写入；回归测试用通知计数与标志位断言钉死（去掉修正必红：通知 1 ≠ 0）。Nit 2：会话陈旧判定收敛为单一定义 `AuthCubit.isSessionStale`（门面异步路径与 `refreshAll` 共用；`isClosed` 与门面 `_disposed` 在 dispose 的同一同步块内翻转，行为等价），`_dropStaleActive` 两份合并为 `AuthCubit.dropStaleActive`；`MessagesCubit` 文件内 5 处陈旧检查同时收敛为 `_sessionReplaced` 助手。Nit 3：`DispatchClient` 新增 `dispose()` 处置其 `TimerRegistry`，门面 `dispose()` 在 `disconnect` 之后按 `is DispatchClient` 判定调用；测试假通道实现的是裸 `DispatchChannel` 接口，无注册表可处置、行为不变。
+
+原因：评审指出 dispatch→state 的 import 反转了分层方向、陈旧 `finally` 是对新会话的多余通知与标志写入、注册表生命周期不应长过客户端。修正后全量测试 254 通过 / 2 跳过、零既有测试改动；ratchet `app_state.dart` 上限 1113→1109，其余指标上限与实测一致。
+
 ### SYNC 状态机与登录会话拆出 SyncCubit 与 AuthCubit，全部定时器收口 TimerRegistry
 
 2026-12-22 06:32 UTC+8   [2026-12-21 22:32 UTC]

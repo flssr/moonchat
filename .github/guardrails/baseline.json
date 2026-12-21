@@ -24,7 +24,7 @@
       "desktop/lib/api/api_client.dart": 904,
       "desktop/lib/i18n/moon_strings.dart": 1168,
       "desktop/lib/image_cache.dart": 1258,
-      "desktop/lib/state/app_state.dart": 1113,
+      "desktop/lib/state/app_state.dart": 1109,
       "desktop/lib/ui/contacts_view.dart": 977,
       "desktop/lib/ui/widgets.dart": 845
     }
