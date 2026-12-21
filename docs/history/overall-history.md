@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 将 Rust 纳入棘轮并清理 Electron 遗留指标（Rune R1c）
+
+2026-12-22 04:42 CST   [2026-12-21 20:42 UTC]
+
+决策：在 `.github/scripts/check-ratchet.mjs` 中把 `apps/jadekaninchen/apps/desktop/src/**/*.rs` 纳入反杂草棘轮（共享 `scanCStyleTokens` 增加 Rust 模式，处理 raw string、字符/字节字面量与生命周期、嵌套块注释），新增 `cjkCommentLines.rs` 指标（当前 0），把 `.rs` 的 `TODO`/`FIXME`/`HACK`/`workaround` 注释并入既有 `todosAndWorkarounds`（当前 0），并将 6 个超过 800 行上限的 `.rs` 文件按当前真实行数写入 `.github/guardrails/baseline.json` 白名单（`views/account_detail.rs` 1168、`views/overview.rs` 1162、`views/shell.rs` 1100、`views/presets.rs` 1034、`views/onboarding.rs` 1005、`views/settings.rs` 954）；删除已随 `apps/web` 与 Electron 移除而永久为零的 `jadekaninchen.useEffect` 指标、其修复指引与 `apps/jadekaninchen/apps/web/src/` 特判分支，其余仍覆盖现存 TS/Dart/Java 源码的指标与既有 10 个白名单条目保留并核对当前行数无改善。同步在 `.github/scripts/guardrails.test.mjs` 增加 Rust 指标采集、`.rs` 神文件超限/命中上限/白名单文件失效提示及 web 遗留清除回归测试（15 → 18），并更新 `AGENTS.md`、`docs/truth/backend/testing.md`、`docs/truth/deployment.md` 的门禁清单。
+
+原因：Rust 桌面壳是主要新增代码面，但此前棘轮只扫描 Java/Dart/JS/TS，800 行上限、CJK 注释与 TODO 约束对它完全不生效；`apps/jadekaninchen/apps/web` 删除后 `jadekaninchen.useEffect` 永远为 0 且保留与现行架构矛盾的 Zustand/TanStack 指引，属于死指标；同时补齐已接入 CI 的 `cargo fmt`/`cargo clippy` 门禁文档，避免新人只能从代码猜门禁。
+
 ## Rune 客户端接入 cargo fmt 与 clippy CI 门禁（R1a / R1b）
 
 2026-12-22 04:26 CST   [2026-12-21 20:26 UTC]

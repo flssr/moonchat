@@ -18,12 +18,33 @@ import {
 import {
   countLines,
   evaluateRatchet,
+  METRIC_GUIDANCE,
   scanCStyleTokens,
+  scanMetrics,
 } from "./check-ratchet.mjs";
 import { scanJsSource } from "./js-lexer.mjs";
 
 const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPTS_DIR, "../..");
+const RUST_SRC_DIR = "apps/jadekaninchen/apps/desktop/src";
+
+function withTempRepo(files, fn) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "guardrails-"));
+  try {
+    for (const [rel, content] of Object.entries(files)) {
+      const full = path.join(tmp, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content);
+    }
+    return fn(tmp);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+function rustLines(count) {
+  return `${Array.from({ length: count }, () => "let _ = 0;").join("\n")}\n`;
+}
 
 describe("js-lexer", () => {
   it("handles nested template interpolations containing backticks, regexes, and braces", () => {
@@ -211,23 +232,17 @@ describe("check-proto-sync", () => {
   });
 
   it("rejects duplicate ws.proto copies", () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "proto-sync-"));
-    try {
-      const canonical = path.join(
-        tmp,
-        "backend/mondchat-common/src/main/proto/ws.proto",
-      );
-      const dup = path.join(tmp, "desktop/ws.proto");
-      fs.mkdirSync(path.dirname(canonical), { recursive: true });
-      fs.mkdirSync(path.dirname(dup), { recursive: true });
-      fs.writeFileSync(canonical, 'syntax = "proto3";');
-      fs.writeFileSync(dup, 'syntax = "proto3";');
-      const res = runProtoSyncCheck(tmp);
-      assert.equal(res.errors.length, 1);
-      assert.match(res.errors[0], /Expected exactly one ws\.proto/);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
+    withTempRepo(
+      {
+        "backend/mondchat-common/src/main/proto/ws.proto": 'syntax = "proto3";',
+        "desktop/ws.proto": 'syntax = "proto3";',
+      },
+      (tmp) => {
+        const res = runProtoSyncCheck(tmp);
+        assert.equal(res.errors.length, 1);
+        assert.match(res.errors[0], /Expected exactly one ws\.proto/);
+      },
+    );
   });
 });
 
@@ -288,5 +303,104 @@ describe("check-ratchet", () => {
     assert.equal(lowerable.length, 2);
     assert.match(lowerable[0], /improved 10 -> 8/);
     assert.match(lowerable[1], /shrank 900 -> 880/);
+  });
+
+  it("collects Rust god files, CJK comments, and TODOs under apps/desktop/src", () => {
+    const bigRel = `${RUST_SRC_DIR}/views/big.rs`;
+    const smallRel = `${RUST_SRC_DIR}/views/small.rs`;
+    const commentsRel = `${RUST_SRC_DIR}/logic/sample.rs`;
+    const commentsSrc = [
+      "// 中文说明",
+      "/* TODO: clean up",
+      "   nested /* block */ marker */",
+      'let url = "https://中文中文"; // keep CJK in a string out of comments',
+      'let raw = r#"// TODO 中文 raw string"#;',
+      'let life: &\'static str = "ok"; // plain english',
+    ].join("\n");
+    withTempRepo(
+      {
+        [bigRel]: rustLines(801),
+        [smallRel]: rustLines(800),
+        [commentsRel]: `${commentsSrc}\n`,
+      },
+      (tmp) => {
+        const current = scanMetrics(tmp, 800);
+        assert.equal(current.largeFiles[bigRel], 801);
+        assert.equal(Object.hasOwn(current.largeFiles, smallRel), false);
+        assert.equal(current.counts["cjkCommentLines.rs"], 1);
+        assert.deepEqual(current.hits["cjkCommentLines.rs"], [
+          `${commentsRel}:1`,
+        ]);
+        assert.equal(current.counts.todosAndWorkarounds, 1);
+        assert.deepEqual(current.hits.todosAndWorkarounds, [
+          `${commentsRel}:2`,
+        ]);
+      },
+    );
+  });
+
+  it("enforces Rust god-file caps and reports vanished allowlist entries", () => {
+    const rel = `${RUST_SRC_DIR}/views/at_cap.rs`;
+    const deleted = `${RUST_SRC_DIR}/views/deleted.rs`;
+    withTempRepo({ [rel]: rustLines(801) }, (tmp) => {
+      const current = scanMetrics(tmp, 800);
+      assert.equal(current.largeFiles[rel], 801);
+
+      const over = evaluateRatchet(
+        {
+          metrics: {},
+          godFiles: { maxLines: 800, allowlist: { [rel]: 800 } },
+        },
+        current,
+      );
+      assert.equal(over.failures.length, 1);
+      assert.match(over.failures[0], /at_cap\.rs grew from 800 to 801 lines/);
+
+      const atCap = evaluateRatchet(
+        {
+          metrics: {},
+          godFiles: {
+            maxLines: 800,
+            allowlist: { [rel]: 801, [deleted]: 900 },
+          },
+        },
+        current,
+      );
+      assert.deepEqual(atCap.failures, []);
+      assert.equal(atCap.lowerable.length, 1);
+      assert.match(
+        atCap.lowerable[0],
+        /deleted\.rs is now <= 800 lines \(or removed\)/,
+      );
+    });
+  });
+
+  it("keeps dead Electron/web ratchet entries purged", () => {
+    const baseline = JSON.parse(
+      fs.readFileSync(
+        path.join(REPO_ROOT, ".github/guardrails/baseline.json"),
+        "utf8",
+      ),
+    );
+    assert.equal(
+      Object.hasOwn(baseline.metrics, "jadekaninchen.useEffect"),
+      false,
+    );
+    assert.equal(Object.hasOwn(baseline.metrics, "cjkCommentLines.rs"), true);
+    assert.ok(
+      !Object.keys(baseline.godFiles.allowlist).some((rel) =>
+        rel.startsWith("apps/jadekaninchen/apps/web/"),
+      ),
+    );
+    assert.equal(
+      Object.hasOwn(METRIC_GUIDANCE, "jadekaninchen.useEffect"),
+      false,
+    );
+    const script = fs.readFileSync(
+      path.join(SCRIPTS_DIR, "check-ratchet.mjs"),
+      "utf8",
+    );
+    assert.equal(script.includes("apps/jadekaninchen/apps/web"), false);
+    assert.equal(script.includes("jadekaninchen.useEffect"), false);
   });
 });
