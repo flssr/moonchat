@@ -539,5 +539,7 @@
   "refusedNonHttpsUrl": "HTTPS 以外の外部 URL は拒否されました: {url}",
   "recoveryDetailCrash": "バックグラウンドサービスが予期せず終了しました（code={code}, signal={signal}）",
   "dialogPickWorkspace": "ワークスペースフォルダーを選択",
-  "dialogExportLogs": "ログをエクスポート"
+  "dialogExportLogs": "ログをエクスポート",
+  "trayOpen": "メインウィンドウを開く",
+  "trayQuit": "終了（管理デーモンを停止）"
 }

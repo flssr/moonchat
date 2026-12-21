@@ -1,6 +1,6 @@
-# Jadekaninchen 桌面壳（Rust/Rune）分层边界
+# Jadekaninchen 桌面壳（Rust/Rune）
 
-Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块划分层，`node .github/scripts/check-rust-layers.mjs` 静态强制层间方向；门禁机制、CI 位置与其余跨端护栏见 [测试与验证](../backend/testing.md)。
+Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块划分层，`node .github/scripts/check-rust-layers.mjs` 静态强制层间方向；门禁机制、CI 位置与其余跨端护栏见 [测试与验证](../backend/testing.md)。客户端行为事实（托盘本地化、账户数据轮询错误状态）见本页后两节。
 
 ## 允许方向表
 
@@ -32,3 +32,7 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 未分类的顶层模块（无论是否被引用）、越权方向边与任何依赖环都以退出码 `1` 报出 `file:line`、from → to、所违反的允许集与一行修复提示。环检测在全部边集（含测试文件边与组合根边）上独立于允许方向表运行：即使环上每条边各自被允许（如 `demo→state` 加测试夹具 `state→demo`），仍报完整环路径。测试文件边因此计入 `--print` 矩阵与环图（当前 `views→demo: 9` 全部来自 `views/v1_tests.rs`）：未来任何与测试夹具回边闭合成环的生产边都会被如实报环，属有意行为。
 
 `#[path = "…"] mod …;` 挂载的文件按声明方所在层归因（跨层挂载不能借文件位置洗白边）；crate 与源码根由 Cargo 工作区清单推导，清单缺失、成员缺 `Cargo.toml` 或成员无可发现源码根时大声失败，绝不回退到硬编码目录。
+
+## 托盘菜单本地化
+
+托盘两项菜单文案经四语言字典键 `trayOpen`/`trayQuit` 解析（`i18n::tray_labels`），`app.rs` 无硬编码文案；菜单由 `state::tray_menu(locale)` 构建，动作 id（`open-main`/`quit`）与事件处理保持稳定。安装在 on ready 时机、首个状态更新入队之前，此时无法同步读取 `State`（Rune `AppHandle::update` 是排队闭包），故经 `state::startup_locale()` 取语言：持久化用户选择优先、否则跟随系统语言，与 `State::new` 的水合同用同一函数防止两处漂移。`Tray` 句柄存放于 `State.tray`（不再有进程级静态槽位），运行期语言写入统一走 `State::apply_locale` 唯一入口：更新 `locale` 后立即 `Tray::set_menu` 重建已安装菜单（Rune 文档允许任意线程调用），设置页切换语言、跟随 daemon 配置语言（`apply_core_result`）与语言保存失败回滚（`update_config_language_with_previous`）三条路径均即时生效。headless 不安装托盘，重标即空操作；`i18n` 内联测试钉死四语言字典各自定义两个 tray 键且解析结果与期望译文完全一致（缺失键沿用既有 `t()` 回退：先英文后键名）。

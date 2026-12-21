@@ -3,17 +3,14 @@
 
 use crate::actions;
 use crate::forms::SettingsTab;
-use crate::state::State;
+use crate::state::{self, State, TRAY_OPEN_ACTION, TRAY_QUIT_ACTION};
 use crate::views;
 use rune::{
     App, AppHandle, AppSpec, CloseResponse, Key, KeyEvent, QuitCleanup, QuitResponse, Tray,
-    TrayEvent, TrayIcon, TrayItem, TraySpec, Tx, WindowHandle,
+    TrayEvent, TrayIcon, TraySpec, Tx, WindowHandle,
 };
-use std::sync::Mutex;
 
 pub const APP_ID: &str = "com.mondchat.jadekaninchen";
-pub const TRAY_OPEN_LABEL: &str = "打开主界面";
-pub const TRAY_QUIT_LABEL: &str = "退出（停止托管守护进程）";
 pub const WINDOW_TITLE: &str = "Jadekaninchen";
 pub const WINDOW_SIZE: (f32, f32) = (1140.0, 780.0);
 pub const MIN_WINDOW_SIZE: (f32, f32) = (880.0, 600.0);
@@ -61,28 +58,22 @@ fn tray_icon() -> TrayIcon {
     TrayIcon::rgba(size, size, pixels)
 }
 
-fn handle_tray_slot() -> &'static Mutex<Option<Tray>> {
-    static SLOT: std::sync::OnceLock<Mutex<Option<Tray>>> = std::sync::OnceLock::new();
-    SLOT.get_or_init(|| Mutex::new(None))
-}
-
 fn install_tray(handle: AppHandle<State>) {
+    // The ready hook runs before any queued state update, so labels resolve
+    // from the same persisted-or-system locale that State::new hydrates.
+    let (locale, _) = state::startup_locale();
     let spec = TraySpec::new(APP_ID, WINDOW_TITLE, tray_icon())
         .tooltip(WINDOW_TITLE)
-        .menu(vec![
-            TrayItem::action("open-main", TRAY_OPEN_LABEL),
-            TrayItem::Separator,
-            TrayItem::action("quit", TRAY_QUIT_LABEL),
-        ]);
+        .menu(state::tray_menu(locale));
     let tray_handle = handle.clone();
     match Tray::new(spec, move |event: TrayEvent| match event {
         TrayEvent::Activate { .. } => {
             tray_handle.open();
         }
-        TrayEvent::Menu(id) if id == "open-main" => {
+        TrayEvent::Menu(id) if id == TRAY_OPEN_ACTION => {
             tray_handle.open();
         }
-        TrayEvent::Menu(id) if id == "quit" => {
+        TrayEvent::Menu(id) if id == TRAY_QUIT_ACTION => {
             tray_handle.update(|s, _| {
                 s.quitting = true;
             });
@@ -90,11 +81,9 @@ fn install_tray(handle: AppHandle<State>) {
         }
         _ => {}
     }) {
-        Ok(tray) => {
-            if let Ok(mut slot) = handle_tray_slot().lock() {
-                *slot = Some(tray);
-            }
-        }
+        // State owns the live tray so a locale change can relabel the menu;
+        // dropping State at app teardown removes the icon.
+        Ok(tray) => handle.update(move |s, _| s.tray = Some(tray)),
         Err(err) => {
             eprintln!("jadekaninchen: tray unavailable: {err}");
         }
@@ -287,8 +276,4 @@ pub fn run() {
     })
     .on_ready(on_ready_hook(ready_handle))
     .run();
-
-    if let Ok(mut slot) = handle_tray_slot().lock() {
-        slot.take();
-    }
 }

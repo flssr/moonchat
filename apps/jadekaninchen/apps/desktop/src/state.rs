@@ -3,7 +3,7 @@
 use crate::forms::*;
 use crate::i18n::{self, Locale};
 use crate::model::*;
-use rune::{AppHandle, TextEdit, WindowHandle};
+use rune::{AppHandle, TextEdit, Tray, TrayItem, WindowHandle};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -267,6 +267,7 @@ pub struct State {
     pub toasts: Vec<Toast>,
     pub next_toast_id: u64,
     pub daemon: Option<crate::shell::DaemonHandle>,
+    pub tray: Option<Tray>,
 }
 
 pub const PREF_VIEW: &str = "jadekaninchen.view";
@@ -274,17 +275,37 @@ pub const PREF_RAIL: &str = "jadekaninchen.railCollapsed";
 pub const PREF_ACCOUNT: &str = "jadekaninchen.account";
 pub const PREF_LOCALE: &str = "jadekaninchen.locale";
 
+/// Tray menu action ids shared by the composition-root event handler and `tray_menu`.
+pub const TRAY_OPEN_ACTION: &str = "open-main";
+pub const TRAY_QUIT_ACTION: &str = "quit";
+
+/// Tray menu for a locale. The native menu is built once at install time, so
+/// `apply_locale` rebuilds it from these labels whenever the active language changes.
+pub fn tray_menu(locale: Locale) -> Vec<TrayItem> {
+    let (open, quit) = i18n::tray_labels(locale);
+    vec![
+        TrayItem::action(TRAY_OPEN_ACTION, open),
+        TrayItem::Separator,
+        TrayItem::action(TRAY_QUIT_ACTION, quit),
+    ]
+}
+
+/// The locale a fresh `State` hydrates: the persisted user pick when present,
+/// else the system language. The tray installer reads this before the first
+/// queued state update can run, so it must match `State::new`'s resolution.
+pub fn startup_locale() -> (Locale, bool) {
+    match crate::prefs::get(PREF_LOCALE).and_then(|code| Locale::from_code(&code)) {
+        Some(locale) => (locale, true),
+        None => (
+            i18n::resolve_locale(None, &i18n::detect_system_locales()),
+            false,
+        ),
+    }
+}
+
 impl State {
     pub fn new() -> Self {
-        let persisted_locale =
-            crate::prefs::get(PREF_LOCALE).and_then(|code| Locale::from_code(&code));
-        let (locale, user_picked_locale) = match persisted_locale {
-            Some(locale) => (locale, true),
-            None => (
-                i18n::resolve_locale(None, &i18n::detect_system_locales()),
-                false,
-            ),
-        };
+        let (locale, user_picked_locale) = startup_locale();
         let view = crate::prefs::get(PREF_VIEW)
             .and_then(|raw| ViewKey::from_code(&raw))
             .unwrap_or(ViewKey::Overview);
@@ -371,6 +392,7 @@ impl State {
             toasts: Vec::new(),
             next_toast_id: 1,
             daemon: None,
+            tray: None,
         }
     }
 
@@ -530,14 +552,26 @@ impl State {
         self.poll_shared.set_account(id);
     }
 
+    /// Single write path for the active locale: the tray menu is native and
+    /// built once, so a language change must relabel it explicitly.
+    pub fn apply_locale(&mut self, locale: Locale) {
+        if self.locale == locale {
+            return;
+        }
+        self.locale = locale;
+        if let Some(tray) = &self.tray {
+            tray.set_menu(tray_menu(locale));
+        }
+    }
+
     pub fn set_locale(&mut self, locale: Locale, user_picked: bool) {
         if user_picked {
             self.user_picked_locale = true;
-            self.locale = locale;
             crate::prefs::set(PREF_LOCALE, locale.code());
-        } else if !self.user_picked_locale {
-            self.locale = locale;
+        } else if self.user_picked_locale {
+            return;
         }
+        self.apply_locale(locale);
     }
 }
 

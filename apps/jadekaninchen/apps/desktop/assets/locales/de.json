@@ -539,5 +539,7 @@
   "refusedNonHttpsUrl": "Nicht-HTTPS-externe URL abgelehnt: {url}",
   "recoveryDetailCrash": "Hintergrunddienst unerwartet beendet (code={code}, signal={signal})",
   "dialogPickWorkspace": "Arbeitsbereichsordner auswählen",
-  "dialogExportLogs": "Protokolle exportieren"
+  "dialogExportLogs": "Protokolle exportieren",
+  "trayOpen": "Hauptfenster öffnen",
+  "trayQuit": "Beenden (verwalteten Daemon stoppen)"
 }

@@ -31,5 +31,5 @@
 - [联系人与群](./frontend/social.md)
 - [资料、设置与多语言](./frontend/profile-settings.md)
 - [视觉与交互基准](./frontend/design.md)
-- [Jadekaninchen 桌面壳分层边界](./frontend/jadekaninchen.md)
+- [Jadekaninchen 桌面壳](./frontend/jadekaninchen.md)
 - [产品官网](./frontend/site.md)

@@ -539,5 +539,7 @@
   "refusedNonHttpsUrl": "已拒绝非 HTTPS 外部链接：{url}",
   "recoveryDetailCrash": "后台服务意外退出（code={code}, signal={signal}）",
   "dialogPickWorkspace": "选择工作区根目录",
-  "dialogExportLogs": "导出日志"
+  "dialogExportLogs": "导出日志",
+  "trayOpen": "打开主界面",
+  "trayQuit": "退出（停止托管守护进程）"
 }

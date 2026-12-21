@@ -100,7 +100,7 @@ fn apply_core_result(s: &mut State, result: Result<CoreData, ControlError>, tx: 
             s.daemon_phase = DaemonPhase::Running;
             if !s.user_picked_locale {
                 if let Some(locale) = crate::format::normalize_locale(Some(&data.config.language)) {
-                    s.locale = locale;
+                    s.apply_locale(locale);
                 }
             }
             if !had_config || !settings_dirty_before {

@@ -124,7 +124,7 @@ pub fn update_config_language_with_previous(
                 {
                     config.language = previous;
                 }
-                s.locale = previous_locale;
+                s.apply_locale(previous_locale);
                 s.user_picked_locale = previous_user_picked;
                 s.settings.language = previous_settings_language;
                 if previous_user_picked {

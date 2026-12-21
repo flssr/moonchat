@@ -148,6 +148,15 @@ pub fn t(locale: Locale, key: &str) -> String {
     key.to_string()
 }
 
+pub const TRAY_OPEN_KEY: &str = "trayOpen";
+pub const TRAY_QUIT_KEY: &str = "trayQuit";
+
+/// Tray menu labels for a locale; the native menu is built from these instead
+/// of compile-time text so every locale sees its own language.
+pub fn tray_labels(locale: Locale) -> (String, String) {
+    (t(locale, TRAY_OPEN_KEY), t(locale, TRAY_QUIT_KEY))
+}
+
 pub fn tf(locale: Locale, key: &str, params: &[(&str, &str)]) -> String {
     let raw = t(locale, key);
     let bytes = raw.as_bytes();
@@ -341,6 +350,55 @@ mod tests {
                     locale.code()
                 );
             }
+        }
+    }
+
+    #[test]
+    fn tray_keys_exist_non_empty_in_every_dictionary() {
+        // Presence must be per-dictionary: the English fallback in `t` would
+        // otherwise hide a missing translation as a silent English tray.
+        for locale in Locale::ALL {
+            for key in [TRAY_OPEN_KEY, TRAY_QUIT_KEY] {
+                let value = dict(locale)
+                    .get(key)
+                    .unwrap_or_else(|| panic!("{} missing tray key {key}", locale.code()));
+                assert!(
+                    !value.trim().is_empty(),
+                    "{} tray key {key} is empty",
+                    locale.code()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tray_label_set_is_complete_and_localized() {
+        let expected = [
+            (Locale::Zh, "打开主界面", "退出（停止托管守护进程）"),
+            (
+                Locale::En,
+                "Open main window",
+                "Quit (stop the managed daemon)",
+            ),
+            (
+                Locale::Ja,
+                "メインウィンドウを開く",
+                "終了（管理デーモンを停止）",
+            ),
+            (
+                Locale::De,
+                "Hauptfenster öffnen",
+                "Beenden (verwalteten Daemon stoppen)",
+            ),
+        ];
+        assert_eq!(expected.len(), Locale::ALL.len());
+        for (locale, open, quit) in expected {
+            assert_eq!(
+                tray_labels(locale),
+                (open.to_string(), quit.to_string()),
+                "tray labels differ for {}",
+                locale.code()
+            );
         }
     }
 }
