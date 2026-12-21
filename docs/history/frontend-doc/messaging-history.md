@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 会话陈旧判定改以账号为界，登录 JWT 续期不视为换会话
+
+2026-12-22 07:47 UTC+8   [2026-12-21 23:47 UTC]
+
+决策：修正 P2-13b 增量评审的 Blocking 回归（B1），并更正本日 07:13 条目中「真实替换路径自己会 `clearHistoryFlags`」的前提——它只对 logout 与 switchAccount 成立，而当时的 `_sessionReplaced` 还把「token 变了」当作会话已被替换：登录 JWT 例行续期（同账号、只换 `loginToken`、不清任何标记）落进 `loadHistory` 的 await 窗口时，`finally` 会跳过加载标记清理，`historyLoading` 永久卡死，该会话一直转圈、历史翻页与补拉全部失效，直到登出/切号/重启才恢复。现在「本次抓取所针对的会话已消失」的唯一定义 = cubit 已关闭，或账号已变化（`messages_cubit.dart` 的 `_sessionReplaced(me)`），全部五个使用点（补拉的两处页守卫、历史页应用守卫、catch 与 finally）共用同一判定，并以英文注释写明 token 续期不是换会话。同账号续期因此在任何一条路径都不再误伤：页照常应用、加载标记照常清理、正常路径通知（每消息一次 upsert 通知 + 一次 finally 通知）一项不少；真实替换（logout 把账号置 null、switchAccount 换 id、dispose 关闭 cubit）仍在五处全部保持完全静默。新增回归测试「login JWT renewal mid-fetch is not a session replacement」在修复前的头上必红（页被丢弃、标记卡死、0 通知），修复后 3/3 通过。
+
+原因：续期定时器在到期前约一小时轮换 token，是常规高频路径；把 token 轮换误判为换会话的代价是不可自愈的静默故障，而「丢弃旧 token 抓来的页」这种保守没有任何收益——页数据本就属于同一账号，`upsertUi` 按 `message_id` 去重，且补拉守卫此前在 13a 就与 `repairGap` 的账号级守卫并存无碍。
+
 ### TimerRegistry 迁往 util 目录，loadHistory 陈旧路径完全静默（P2-13b 评审修正）
 
 2026-12-22 07:13 UTC+8   [2026-12-21 23:13 UTC]

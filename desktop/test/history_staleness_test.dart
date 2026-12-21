@@ -8,12 +8,15 @@ import 'package:mondchat/state/app_state.dart';
 
 import 'property_helpers.dart';
 
-/// Regression for the P2-13a review hand-off (Nit 4) and the P2-13b review
-/// Nit 1: `loadHistory` awaits the history page, and a logout / account
-/// switch landing inside that await gap must not let the stale result touch
-/// the fresh session's state — no page, no flag emit, no notification.
+/// Regression for the P2-13a review hand-off (Nit 4), the P2-13b review
+/// Nit 1 and its Blocking follow-up B1: `loadHistory` awaits the history
+/// page, and a logout / account switch landing inside that await gap must
+/// not let the stale result touch the fresh session's state — no page, no
+/// flag emit, no notification. A plain login-JWT renewal, on the other hand,
+/// is NOT a session replacement: the page must land and the loading flag
+/// must clear, or the conversation's history is stranded forever.
 
-Map<String, Object?> _staleMessage() => <String, Object?>{
+Map<String, Object?> _peerMessage() => <String, Object?>{
   'message_id': 'dm-2-7',
   'conversation_id': 'c-dm-2',
   'conv_seq': '7',
@@ -24,8 +27,8 @@ Map<String, Object?> _staleMessage() => <String, Object?>{
   'conversation_ref': '$peerAccountId',
 };
 
-http.Response _stalePage() => jsonResponse(<String, Object?>{
-  'messages': <Map<String, Object?>>[_staleMessage()],
+http.Response _historyPage() => jsonResponse(<String, Object?>{
+  'messages': <Map<String, Object?>>[_peerMessage()],
 });
 
 /// Signed-in state whose history endpoint stays pending until the test
@@ -70,7 +73,7 @@ void main() {
 
       state.logout();
       notifications = 0;
-      gate.complete(_stalePage());
+      gate.complete(_historyPage());
       await loading;
 
       expect(
@@ -107,8 +110,9 @@ void main() {
       await pumpEventQueue();
       expect(historyRequests, 1, reason: 'the fetch must be inside the await');
 
-      // The account switch lands inside the await gap: a different token and
-      // a different account id take over the very fields the guard re-checks.
+      // The account switch lands inside the await gap: a different account
+      // id takes over — the identity the guard re-checks. A token-only
+      // rotation is NOT a replacement (third test).
       state
         ..loginToken = 'login-jwt-2'
         ..account = const Account(
@@ -116,7 +120,7 @@ void main() {
           type: 'human',
           displayName: 'Other',
         );
-      gate.complete(_stalePage());
+      gate.complete(_historyPage());
       await loading;
 
       expect(
@@ -144,4 +148,50 @@ void main() {
       );
     },
   );
+
+  test('login JWT renewal mid-fetch is not a session replacement', () async {
+    final Completer<http.Response> gate = Completer<http.Response>();
+    int historyRequests = 0;
+    final AppState state = _stateWithGatedHistory(
+      gate,
+      () => historyRequests++,
+    );
+    addTearDown(state.dispose);
+    final Conversation dm = _dm();
+    int notifications = 0;
+    state.addListener(() => notifications++);
+
+    final Future<void> loading = state.loadHistory(dm);
+    await pumpEventQueue();
+    expect(historyRequests, 1, reason: 'the fetch must be inside the await');
+
+    // Routine login-JWT renewal (`_scheduleLoginRenewal` shape): the same
+    // account keeps its session, only the token rotates.
+    state.loginToken = 'renewed-jwt';
+    gate.complete(_historyPage());
+    await loading;
+
+    expect(
+      state.messagesOf(dm.key),
+      hasLength(1),
+      reason:
+          'the page was fetched for this very account; a token rotation '
+          'must not drop it',
+    );
+    expect(
+      state.isHistoryLoading(dm.key),
+      isFalse,
+      reason:
+          'the renewal must not strand the loading flag (B1: silent '
+          'permanent spinner, history paging and catch-up dead)',
+    );
+    expect(
+      notifications,
+      2,
+      reason:
+          'normal-path discipline: one upsert notification for the applied '
+          'page plus exactly one finally-cleanup notification; the B1 '
+          'regression produced none and stranded the flag',
+    );
+  });
 }
