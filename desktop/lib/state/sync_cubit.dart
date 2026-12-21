@@ -7,8 +7,11 @@ import 'package:flutter/foundation.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../dispatch/client.dart';
+import 'chat_models.dart';
+import 'contacts_cubit.dart';
 import 'conversations_cubit.dart';
 import 'messages_cubit.dart';
+import 'timer_registry.dart';
 
 /// Events held in the SYNC buffer: after READY they queue until the snapshot
 /// lands, then merge under the version rules.
@@ -48,7 +51,8 @@ class SyncState extends Equatable {
 
 /// Owns the Dispatch READY/SYNC state machine: connection lifecycle with
 /// backoff reconnect, event buffering until the unread snapshot lands, the
-/// drain with inline gap repair, and the 512-event overflow restart rule.
+/// drain with inline gap repair, the 512-event overflow restart rule, and
+/// the DM typing hints that live and die with the realtime channel.
 ///
 /// A Cubit, not a Bloc, for the same reason as [MessagesCubit]: the drain
 /// loop consumes `applyMessage`'s return value synchronously, re-inserts the
@@ -62,14 +66,13 @@ class SyncCubit extends Cubit<SyncState> {
     required this._dispatch,
     required this._conversations,
     required this._messages,
+    required this._contacts,
     required this._currentToken,
     required this._currentAccountId,
     required this._currentCredential,
     required this._sessionActive,
     required this._renewCredential,
-    required this._onTypingEvent,
-    required this._clearTypingState,
-    required this._clearIncomingTyping,
+    required this._now,
     required this._onCacheSave,
     required this._onLoudState,
   }) : super(const SyncState());
@@ -78,14 +81,13 @@ class SyncCubit extends Cubit<SyncState> {
   final DispatchChannel _dispatch;
   final ConversationsCubit _conversations;
   final MessagesCubit _messages;
+  final ContactsCubit _contacts;
   final String? Function() _currentToken;
   final int? Function() _currentAccountId;
   final DispatchCredential? Function() _currentCredential;
   final bool Function() _sessionActive;
   final Future<bool> Function() _renewCredential;
-  final void Function(TypingEvent event) _onTypingEvent;
-  final void Function() _clearTypingState;
-  final void Function(String key) _clearIncomingTyping;
+  final DateTime Function() _now;
   final void Function() _onCacheSave;
   final void Function() _onLoudState;
 
@@ -102,6 +104,20 @@ class SyncCubit extends Cubit<SyncState> {
   /// the desktop shell does not reconnect on its own.
   Timer? _reconnectTimer;
   int _reconnectAttempt = 0;
+
+  // —— Peer typing (DMs only) ——
+  /// One frame goes out immediately when the input opens or its content
+  /// changes; the peer hides the hint after 2s without a fresh frame. The
+  /// sender throttles at 1s, leaving headroom for the server-side 1s
+  /// throttle so the last frame is never swallowed.
+  static const Duration _typingSendInterval = Duration(seconds: 1);
+  static const Duration _typingDisplayTtl = Duration(seconds: 2);
+  static const String _typingTimerPrefix = 'typing:';
+
+  final Map<String, DateTime> _typingLastSent = <String, DateTime>{};
+  final Map<String, DateTime> _incomingTypingUntil = <String, DateTime>{};
+
+  final TimerRegistry _timers = TimerRegistry();
 
   bool get realtimeUp => state.realtimeUp;
 
@@ -149,7 +165,7 @@ class SyncCubit extends Cubit<SyncState> {
           onReady: _onReady,
           onMessage: _onMessage,
           onRead: _onRead,
-          onTyping: _onTypingEvent,
+          onTyping: _onTyping,
           onClosed: _onClosed,
           onProtocolError: (String code) => debugPrint('Dispatch 协议错误：$code'),
         ),
@@ -176,7 +192,7 @@ class SyncCubit extends Cubit<SyncState> {
     }
     _emitNext(state.copyWith(realtimeUp: false));
     stop();
-    _clearTypingState();
+    clearTyping();
     _notify();
     scheduleReconnect();
   }
@@ -331,7 +347,7 @@ class SyncCubit extends Cubit<SyncState> {
       return;
     }
     if (message.senderId != (_currentAccountId() ?? 0)) {
-      _clearIncomingTyping(message.conversationKey);
+      clearIncomingTyping(message.conversationKey);
     }
     if (state.syncing) {
       _bufferSync(_SyncMessage(message));
@@ -373,7 +389,7 @@ class SyncCubit extends Cubit<SyncState> {
       return;
     }
     stop();
-    _clearTypingState();
+    clearTyping();
     await _dispatch.disconnect();
     _emitNext(state.copyWith(realtimeUp: false));
     _reconnectAttempt = 0;
@@ -381,11 +397,111 @@ class SyncCubit extends Cubit<SyncState> {
     scheduleReconnect();
   }
 
+  /// Called when the input gains focus or its content changes. DMs send one
+  /// frame immediately; the peer shows it for at most 2s and it disappears
+  /// without fresh frames. [opened] means the input just opened: send even
+  /// when the draft is empty.
+  void noteTyping(Conversation conv, {bool opened = false}) {
+    if (conv.isRoom) {
+      return;
+    }
+    final String key = conv.key;
+    if (!opened && _conversations.draftFor(key).trim().isEmpty) {
+      return;
+    }
+    if (_contacts.state.blocked.contains(conv.targetId) ||
+        !_contacts.state.friends.any(
+          (Friendship f) => f.peerAccountId == conv.targetId,
+        )) {
+      return;
+    }
+    final DateTime now = _now();
+    final DateTime? last = _typingLastSent[key];
+    if (last != null && now.difference(last) < _typingSendInterval) {
+      return;
+    }
+    _typingLastSent[key] = now;
+    _dispatch.sendTyping('${conv.targetId}');
+  }
+
+  /// DMs only; past the expiry the hint stays hidden even when the cleanup
+  /// timer has not run yet.
+  bool isTyping(String key) {
+    final DateTime? until = _incomingTypingUntil[key];
+    return until != null && _now().isBefore(until);
+  }
+
+  void _onTyping(TypingEvent event) {
+    if (isClosed || event.senderId == (_currentAccountId() ?? 0)) {
+      return;
+    }
+    // The server only forwards within this node and never checks relations;
+    // the receiver trusts current friends only, blocking spoofed non-friends.
+    if (_contacts.state.blocked.contains(event.senderId) ||
+        !_contacts.state.friends.any(
+          (Friendship f) => f.peerAccountId == event.senderId,
+        )) {
+      return;
+    }
+    final String key = event.conversationKey;
+    if (event.sentAt != null &&
+        _hasMessageAtOrAfter(key, event.senderId, event.sentAt!)) {
+      return;
+    }
+    final int ttlMs = event.expiresInMs > 0
+        ? event.expiresInMs
+        : _typingDisplayTtl.inMilliseconds;
+    // The server defaults to 5s; the display caps at 2s so the hint hides
+    // 2s after typing stops.
+    final Duration ttl = ttlMs < _typingDisplayTtl.inMilliseconds
+        ? Duration(milliseconds: ttlMs)
+        : _typingDisplayTtl;
+    _incomingTypingUntil[key] = _now().add(ttl);
+    _timers.schedule('$_typingTimerPrefix$key', ttl, () {
+      _incomingTypingUntil.remove(key);
+      _notify();
+    });
+    _notify();
+  }
+
+  bool _hasMessageAtOrAfter(String key, int senderId, DateTime sentAt) {
+    final List<ChatMessage> list = _messages.messagesOf(key);
+    for (int i = list.length - 1; i >= 0; i--) {
+      final ChatMessage message = list[i];
+      if (message.senderAccountId == senderId &&
+          !message.sentAt.isBefore(sentAt)) {
+        return true;
+      }
+    }
+    final MessageRecord? latest = _conversations.stateOf(key)?.latestMessage;
+    return latest != null &&
+        latest.senderId == senderId &&
+        latest.sentAt != null &&
+        !latest.sentAt!.isBefore(sentAt);
+  }
+
+  void clearIncomingTyping(String key) {
+    final bool removed = _incomingTypingUntil.remove(key) != null;
+    _timers.cancel('$_typingTimerPrefix$key');
+    if (removed) {
+      _notify();
+    }
+  }
+
+  void removeTypingThrottle(String key) => _typingLastSent.remove(key);
+
+  void clearTyping() {
+    _timers.cancelPrefix(_typingTimerPrefix);
+    _typingLastSent.clear();
+    _incomingTypingUntil.clear();
+  }
+
   @override
   Future<void> close() {
     _reconnectTimer?.cancel();
     stop();
-    _clearTypingState();
+    clearTyping();
+    _timers.dispose();
     return super.close();
   }
 }
