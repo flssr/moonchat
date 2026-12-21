@@ -6,7 +6,7 @@ use rune::{row, text, Color, Cursor, El, TextStyle, Tx, TxHandler};
 
 use crate::theme::{self, Palette, RADIUS_MD, RADIUS_SM, SPACE_2};
 
-type SelectHandler<S> = Rc<dyn Fn(&mut S, &mut Tx, &str)>;
+type TabsSelectHandler<S> = Rc<dyn Fn(&mut S, &mut Tx, &str)>;
 
 fn tab_font(active: bool) -> TextStyle {
     TextStyle::new(13.0, if active { 600.0 } else { 500.0 }).lh(18.0)
@@ -21,7 +21,7 @@ pub fn tabs<S: 'static, I: AsRef<str>, L: AsRef<str>>(
     active_id: &str,
     on_select: impl Fn(&mut S, &mut Tx, &str) + 'static,
 ) -> El {
-    let select: SelectHandler<S> = Rc::new(on_select);
+    let select: TabsSelectHandler<S> = Rc::new(on_select);
     let mut bar = row()
         .key(key)
         .role("tablist")
@@ -87,7 +87,7 @@ pub fn segmented_control<S: 'static, I: AsRef<str>, L: AsRef<str>>(
     active_id: &str,
     on_select: impl Fn(&mut S, &mut Tx, &str) + 'static,
 ) -> El {
-    let select: SelectHandler<S> = Rc::new(on_select);
+    let select: TabsSelectHandler<S> = Rc::new(on_select);
     let mut group = row()
         .key(key)
         .role("radiogroup")

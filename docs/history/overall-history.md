@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Rune 客户端接入 cargo fmt 与 clippy CI 门禁（R1a / R1b）
+
+2026-12-22 04:26 CST   [2026-12-21 20:26 UTC]
+
+决策：在 `.github/workflows/ci.yml` 的 `jadekaninchen` job 中，Rust 工具链与缓存之后、依赖安装与编译之前依次执行 `cargo fmt --all --check` 与 `cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings`（job 的 `working-directory` 为 `apps/jadekaninchen`）；`dtolnay/rust-toolchain@stable` 显式声明 `components: rustfmt, clippy`，因为该 action 默认只装 minimal profile，不声明时两项门禁依赖的 `rustfmt` 与 `clippy` 只能碰巧来自 runner 镜像；R1a 的纯 rustfmt 与 BOM 清理提交 `0174363dc90d3cad56adcfb1763efea6bd0878ee` 已记入 `.git-blame-ignore-revs`。
+
+原因：Rust 桌面壳此前没有任何格式与 lint 门禁，存量 68 条 lib 警告与 5 条 test-only 警告无人拦截；把两项检查固定在 `jadekaninchen` job 前置步骤可尽快失败并在干净 runner 上始终具备所需组件，而将纯格式化提交排除出 blame 可避免业务修改归属被大规模格式 diff 淹没。
+
 ## Jadekaninchen 桌面壳与 UI 改写为 Rune 原生应用（Headless UI 视觉风格）
 
 2026-12-22 00:39 CST   [2026-12-21 16:39 UTC]

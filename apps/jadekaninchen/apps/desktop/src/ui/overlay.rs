@@ -11,8 +11,8 @@ use crate::theme::{
 use super::buttons::{button, button_children, icon_button, ButtonSize, ButtonVariant};
 use super::feedback::spinner_colored;
 
-type TxCallback<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
-type BoxedTxCallback<S> = Box<dyn Fn(&mut S, &mut Tx)>;
+type OverlayTxCallback<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+type BoxedOverlayTxCallback<S> = Box<dyn Fn(&mut S, &mut Tx)>;
 
 fn header_title(p: &Palette, key: &str, title: &str) -> El {
     text(title)
@@ -63,7 +63,7 @@ fn modal_inner<S: 'static>(
     key: &str,
     open: bool,
     title: &str,
-    on_close: Option<BoxedTxCallback<S>>,
+    on_close: Option<BoxedOverlayTxCallback<S>>,
     body: El,
     footer: Option<El>,
 ) -> El {
@@ -71,7 +71,8 @@ fn modal_inner<S: 'static>(
     if !open {
         return el().key(overlay_key).hidden(true).a11y_hidden();
     }
-    let close: Option<TxCallback<S>> = on_close.map(|handler| Rc::from(handler) as TxCallback<S>);
+    let close: Option<OverlayTxCallback<S>> =
+        on_close.map(|handler| Rc::from(handler) as OverlayTxCallback<S>);
     let title_key = format!("{key}-title");
     let mut header = row()
         .key("header")
@@ -171,7 +172,7 @@ pub fn drawer<S: 'static>(
     } else {
         420.0
     };
-    let close: TxCallback<S> = Rc::new(on_close);
+    let close: OverlayTxCallback<S> = Rc::new(on_close);
     let close_modal = Rc::clone(&close);
     let close_escape = Rc::clone(&close);
     let close_scrim = Rc::clone(&close);
@@ -303,7 +304,7 @@ pub fn popover_at<S: 'static>(
     if !open {
         return el().key(key).hidden(true).a11y_hidden();
     }
-    let close: TxCallback<S> = Rc::new(on_close);
+    let close: OverlayTxCallback<S> = Rc::new(on_close);
     let close_modal = Rc::clone(&close);
     let close_escape = Rc::clone(&close);
     col()
