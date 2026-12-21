@@ -1,4 +1,8 @@
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { apiRequest } from "../api.ts";
 import type {
   ConversationItem,
@@ -8,6 +12,7 @@ import type {
   ProactiveResponse,
 } from "../types.ts";
 import { queryKeys } from "./keys.ts";
+import { getMoodSaveSeq, isMoodSaveInFlight } from "./mutations.ts";
 
 export const ACCOUNT_POLL_MS = 5_000;
 
@@ -104,15 +109,38 @@ export function useAccountCostQuery(accountId: string, authNeeded: boolean) {
   });
 }
 
+/** Drops mood snapshots fetched across or during an optimistic save. */
+export async function fetchAccountMood(
+  queryClient: QueryClient,
+  accountId: string,
+  fetcher: () => Promise<MoodResponse>,
+): Promise<MoodResponse> {
+  const key = queryKeys.accounts.detail(accountId, "mood");
+  const seqBefore = getMoodSaveSeq(queryClient, accountId);
+  const fresh = await fetcher();
+  if (
+    isMoodSaveInFlight(queryClient, accountId) ||
+    getMoodSaveSeq(queryClient, accountId) !== seqBefore
+  ) {
+    return queryClient.getQueryData<MoodResponse>(key) ?? fresh;
+  }
+  return fresh;
+}
+
 export function useAccountMoodQuery(accountId: string, authNeeded: boolean) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: queryKeys.accounts.detail(accountId, "mood"),
     queryFn: ({ signal }) =>
-      apiRequest<MoodResponse>(`${accountBasePath(accountId)}/mood`, {
-        signal,
-      }),
+      fetchAccountMood(queryClient, accountId, () =>
+        apiRequest<MoodResponse>(`${accountBasePath(accountId)}/mood`, {
+          signal,
+        }),
+      ),
     enabled: !authNeeded && Boolean(accountId),
-    refetchInterval: ACCOUNT_POLL_MS,
+    refetchInterval: () =>
+      isMoodSaveInFlight(queryClient, accountId) ? false : ACCOUNT_POLL_MS,
+    refetchOnWindowFocus: () => !isMoodSaveInFlight(queryClient, accountId),
   });
 }
 

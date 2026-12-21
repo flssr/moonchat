@@ -9,6 +9,7 @@ import {
   resolveInitialView,
   type StorageLike,
   type ViewKey,
+  viewToHash,
   writeRailCollapsed,
   writeStoredView,
 } from "../lib/navigation.ts";
@@ -156,11 +157,21 @@ function resolveInitialRail(
   return preferCollapsed;
 }
 
+function replaceViewHash(view: ViewKey, allowHash: boolean): void {
+  if (!allowHash || typeof window === "undefined") return;
+  if (typeof window.history?.replaceState !== "function") return;
+  const nextHash = viewToHash(view);
+  if (window.location.hash !== nextHash) {
+    window.history.replaceState(null, "", nextHash);
+  }
+}
+
 export function createWorkspaceStore(
   options: CreateWorkspaceStoreOptions = {},
 ) {
   const storage =
     options.storage !== undefined ? options.storage : defaultStorage();
+  const allowHash = options.allowHash ?? defaultAllowHash();
   const initialStoredLocale = normalizeLocale(
     safeGet(storage, LOCALE_STORAGE_KEY),
   );
@@ -171,7 +182,7 @@ export function createWorkspaceStore(
   const initialView = resolveInitialView({
     hash: options.hash !== undefined ? options.hash : defaultHash(),
     stored: readStoredView(storage),
-    allowHash: options.allowHash ?? defaultAllowHash(),
+    allowHash,
   });
   const initialRailCollapsed = resolveInitialRail(
     storage,
@@ -200,13 +211,23 @@ export function createWorkspaceStore(
 
     setLocale: (next, userPicked = true) => {
       if (!userPicked && get().userPickedLocale) return;
-      safeSet(storage, LOCALE_STORAGE_KEY, next);
-      set({ locale: next, userPickedLocale: true });
+      if (userPicked) {
+        safeSet(storage, LOCALE_STORAGE_KEY, next);
+      }
+      set({
+        locale: next,
+        userPickedLocale: userPicked ? true : get().userPickedLocale,
+      });
     },
 
     applyView: (next) => {
       writeStoredView(storage, next);
-      set({ view: next });
+      replaceViewHash(next, allowHash);
+      set(
+        next === "overview"
+          ? { view: next }
+          : { view: next, overviewSubView: "summary", detailAnchor: "base" },
+      );
     },
 
     setRailCollapsed: (collapsed, persist = true) => {
@@ -225,6 +246,8 @@ export function createWorkspaceStore(
       if (id) safeSet(storage, ACCOUNT_STORAGE_KEY, id);
       set({
         selectedAccountId: id,
+        overviewSubView: "summary",
+        detailAnchor: "base",
         requestedMemoryConv: "",
         globalError: "",
       });
@@ -234,7 +257,13 @@ export function createWorkspaceStore(
 
     openConversation: (convKey) => {
       writeStoredView(storage, "conversations");
-      set({ requestedMemoryConv: convKey, view: "conversations" });
+      replaceViewHash("conversations", allowHash);
+      set({
+        requestedMemoryConv: convKey,
+        view: "conversations",
+        overviewSubView: "summary",
+        detailAnchor: "base",
+      });
     },
 
     openDetail: (anchor = "base") =>

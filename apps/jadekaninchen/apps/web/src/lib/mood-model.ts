@@ -64,30 +64,3 @@ export function buildOptimisticMood(
     history: [...base.history, entry].slice(-MOOD_HISTORY_LIMIT),
   };
 }
-
-export interface MoodUpdateHooks {
-  request: (value: number, reason: string) => Promise<unknown>;
-  onOptimistic: (next: MoodResponse) => void;
-  onRollback: (previous: MoodResponse | null) => void;
-}
-
-/**
- * Optimistic save with a single rollback point. The caller owns the network
- * request and state setters; this keeps the failure path identical everywhere.
- */
-export async function runOptimisticMoodUpdate(
-  previous: MoodResponse | null,
-  nextValue: number,
-  reason: string,
-  hooks: MoodUpdateHooks,
-): Promise<MoodResponse> {
-  const optimistic = buildOptimisticMood(previous, nextValue, reason);
-  hooks.onOptimistic(optimistic);
-  try {
-    await hooks.request(optimistic.mood.value, reason);
-    return optimistic;
-  } catch (error) {
-    hooks.onRollback(previous);
-    throw error;
-  }
-}

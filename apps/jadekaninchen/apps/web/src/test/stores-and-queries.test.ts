@@ -18,6 +18,7 @@ import {
   createAuthStore,
   createLogsDrawerStore,
   createNavigationGuardStore,
+  createToastDispatcher,
   createToastStore,
   createWorkspaceStore,
   LOCALE_STORAGE_KEY,
@@ -407,4 +408,82 @@ test("workspace-store hydrates browser hash and matchMedia safely when omitted",
       Reflect.deleteProperty(globalThis, "window");
     }
   }
+});
+
+test("workspace-store keeps auto-locale unpersisted and resets detail substate on view/account changes", () => {
+  const storage = createMemoryStorage();
+  const store = createWorkspaceStore({ storage, systemLocales: ["en-US"] });
+
+  assert.equal(store.getState().userPickedLocale, false);
+  store.getState().setLocale("de", false);
+  assert.equal(store.getState().locale, "de");
+  assert.equal(store.getState().userPickedLocale, false);
+  assert.equal(storage.data.get(LOCALE_STORAGE_KEY), undefined);
+
+  store.getState().setLocale("ja", true);
+  assert.equal(store.getState().userPickedLocale, true);
+  assert.equal(storage.data.get(LOCALE_STORAGE_KEY), "ja");
+
+  store.getState().openDetail("policy");
+  store.getState().applyView("presets");
+  assert.equal(store.getState().overviewSubView, "summary");
+  assert.equal(store.getState().detailAnchor, "base");
+
+  store.getState().openDetail("credentials");
+  store.getState().selectAccount("acc-2");
+  assert.equal(store.getState().overviewSubView, "summary");
+  assert.equal(store.getState().detailAnchor, "base");
+});
+
+test("toastDispatcher cancels evicted, dismissed, and cleared auto-dismiss timers", () => {
+  const store = createToastStore();
+  let nextHandle = 1;
+  const scheduled = new Map<number, () => void>();
+  const cancelled: number[] = [];
+
+  const dispatcher = createToastDispatcher<number>(store, {
+    durationMs: 4_000,
+    scheduler: {
+      schedule: (cb) => {
+        const handle = nextHandle++;
+        scheduled.set(handle, () => {
+          scheduled.delete(handle);
+          cb();
+        });
+        return handle;
+      },
+      cancel: (handle) => {
+        cancelled.push(handle);
+        scheduled.delete(handle);
+      },
+    },
+  });
+
+  const id1 = dispatcher.push("one");
+  const id2 = dispatcher.push("two");
+  const id3 = dispatcher.push("three");
+  const id4 = dispatcher.push("four");
+  assert.equal(id1, 1);
+  // Pushing the fourth toast evicts id1 and cancels its timer.
+  assert.deepEqual(cancelled, [1]);
+  assert.equal(scheduled.size, 3);
+
+  dispatcher.dismiss(id2);
+  assert.deepEqual(cancelled, [1, 2]);
+  assert.equal(scheduled.size, 2);
+
+  // Triggering an active timer dismisses its toast automatically.
+  const cb3 = scheduled.get(3);
+  assert.ok(cb3);
+  cb3();
+  assert.deepEqual(
+    store.getState().toasts.map((item) => item.id),
+    [id4],
+  );
+
+  dispatcher.clearAll();
+  assert.deepEqual(cancelled, [1, 2, 4]);
+  assert.equal(scheduled.size, 0);
+  assert.deepEqual(store.getState().toasts, []);
+  assert.ok(id3 > 0);
 });

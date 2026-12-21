@@ -3,11 +3,15 @@ import test from "node:test";
 import { AuthRequiredError } from "../api.ts";
 import {
   buildLogsPath,
+  clearAuthenticatedQueries,
   createAppQueryClient,
   createSaveMoodMutationOptions,
   createUpdateConfigLanguageMutationOptions,
+  fetchAccountMood,
   invalidateAccountQueries,
+  invalidateAuthenticatedQueries,
   invalidateCoreQueries,
+  isMoodSaveInFlight,
   mergeMemoryConversations,
   queryKeys,
 } from "../queries/index.ts";
@@ -251,6 +255,130 @@ test("invalidation helpers scope strictly to core and target account queries", a
   assert.equal(
     client.getQueryState(queryKeys.accounts.detail("acc-2", "mood"))
       ?.isInvalidated,
+    false,
+  );
+});
+
+test("saveMood guards against slow-POST refetches and overlapping double saves", async () => {
+  const client = createAppQueryClient(() => {});
+  const moodKey = queryKeys.accounts.detail("acc-guard", "mood");
+  client.setQueryData(moodKey, makeMood(60, "baseline"));
+
+  const first = createDeferred<void>();
+  const second = createDeferred<void>();
+  const firstStarted = createDeferred<void>();
+  const secondStarted = createDeferred<void>();
+
+  const m1 = client.getMutationCache().build(
+    client,
+    createSaveMoodMutationOptions(client, () => {
+      firstStarted.resolve();
+      return first.promise;
+    }),
+  );
+  const m2 = client.getMutationCache().build(
+    client,
+    createSaveMoodMutationOptions(client, () => {
+      secondStarted.resolve();
+      return second.promise;
+    }),
+  );
+
+  const run1 = m1.execute({
+    accountId: "acc-guard",
+    value: 80,
+    reason: "first",
+  });
+  await firstStarted.promise;
+  assert.equal(isMoodSaveInFlight(client, "acc-guard"), true);
+  assert.equal(client.getQueryData<MoodResponse>(moodKey)?.mood.value, 80);
+
+  // A poll starting during the slow POST must return the optimistic snapshot.
+  const stalePoll = await fetchAccountMood(client, "acc-guard", async () =>
+    makeMood(60, "server-stale"),
+  );
+  assert.equal(stalePoll.mood.value, 80);
+
+  const run2 = m2.execute({
+    accountId: "acc-guard",
+    value: 92,
+    reason: "second",
+  });
+  await secondStarted.promise;
+  assert.equal(client.getQueryData<MoodResponse>(moodKey)?.mood.value, 92);
+
+  // Older save failing must neither clobber the newer save nor trigger early invalidation.
+  first.reject(new Error("first failed"));
+  await assert.rejects(run1, /first failed/);
+  assert.equal(client.getQueryData<MoodResponse>(moodKey)?.mood.value, 92);
+  assert.equal(isMoodSaveInFlight(client, "acc-guard"), true);
+  assert.equal(client.getQueryState(moodKey)?.isInvalidated, false);
+
+  second.resolve();
+  await run2;
+  assert.equal(isMoodSaveInFlight(client, "acc-guard"), false);
+  assert.equal(client.getQueryState(moodKey)?.isInvalidated, true);
+});
+
+test("clearAuthenticatedQueries and invalidateAuthenticatedQueries scope lock and unlock cleanly", async () => {
+  const client = createAppQueryClient(() => {});
+  const authKeys = [
+    queryKeys.status,
+    queryKeys.presets,
+    queryKeys.config,
+    queryKeys.personas.samples,
+    queryKeys.accounts.detail("acc-1", "mood"),
+    queryKeys.logs(""),
+  ];
+  for (const key of authKeys) {
+    client.setQueryData(key, { ok: true });
+  }
+  client.setQueryData(queryKeys.desktop.meta, { version: "1.0.0" });
+
+  let aborted = false;
+  const inflight = createDeferred<unknown>();
+  const pendingFetch = client
+    .fetchQuery({
+      queryKey: queryKeys.accounts.detail("acc-1", "cost"),
+      queryFn: ({ signal }) => {
+        signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+        return inflight.promise;
+      },
+      staleTime: 0,
+    })
+    .catch(() => undefined);
+
+  clearAuthenticatedQueries(client);
+  inflight.resolve({ cost: null });
+  await pendingFetch;
+
+  assert.equal(aborted, true);
+  for (const key of authKeys) {
+    assert.equal(client.getQueryData(key), undefined);
+  }
+  assert.deepEqual(client.getQueryData(queryKeys.desktop.meta), {
+    version: "1.0.0",
+  });
+
+  // Unlock invalidates core, account, and log caches together.
+  const unlockKeys = [
+    queryKeys.presets,
+    queryKeys.config,
+    queryKeys.personas.samples,
+    queryKeys.accounts.detail("acc-1", "mood"),
+    queryKeys.logs("acc-1"),
+  ];
+  for (const key of unlockKeys) {
+    client.setQueryData(key, { ok: true });
+  }
+  await invalidateAuthenticatedQueries(client);
+  for (const key of unlockKeys) {
+    assert.equal(client.getQueryState(key)?.isInvalidated, true);
+  }
+  assert.equal(
+    client.getQueryState(queryKeys.desktop.meta)?.isInvalidated,
     false,
   );
 });
