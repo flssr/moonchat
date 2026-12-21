@@ -337,8 +337,25 @@ fn account_body(s: &State, p: &Palette, account: &AccountItem, busy: &str) -> El
             &runtime.sync_state,
             &s.tf("stateSyncLabel", &[("state", &runtime.sync_state)]),
         ))
-        .child(error_section)
-        .child(kv);
+        .child(error_section);
+    // The platform connection can be healthy while the account-data polls
+    // fail; show the degraded data channel beside the connection error.
+    if let Some(text) = s
+        .account_data_error
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    {
+        body = body.child(error_box(
+            p,
+            "connection-account-data-error",
+            None,
+            &s.t("accountDataErrorTitle"),
+            "",
+            text,
+            None,
+        ));
+    }
+    body = body.child(kv);
     if !s.connection_error.trim().is_empty() {
         body = body.child(
             text(s.connection_error.clone())

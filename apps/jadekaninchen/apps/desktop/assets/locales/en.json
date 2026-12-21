@@ -541,5 +541,7 @@
   "dialogPickWorkspace": "Select workspace folder",
   "dialogExportLogs": "Export logs",
   "trayOpen": "Open main window",
-  "trayQuit": "Quit (stop the managed daemon)"
+  "trayQuit": "Quit (stop the managed daemon)",
+  "accountDataErrorToast": "Account data refresh failed: {error}",
+  "accountDataErrorTitle": "Account data could not be refreshed"
 }

@@ -234,6 +234,7 @@ pub struct State {
     pub control_url: String,
     pub control_token: String,
     pub api_error: Option<String>,
+    pub account_data_error: Option<String>,
     pub last_updated_at: Option<i64>,
     pub refreshing: bool,
     pub retry_busy: bool,
@@ -354,6 +355,7 @@ impl State {
             control_url: String::new(),
             control_token: String::new(),
             api_error: None,
+            account_data_error: None,
             last_updated_at: None,
             refreshing: false,
             retry_busy: false,
@@ -526,6 +528,7 @@ impl State {
         self.proactive = None;
         self.cost = None;
         self.mood = None;
+        self.account_data_error = None;
         self.mood_form = MoodForm::default();
         self.requested_memory_conv.clear();
         self.workbench = WorkbenchForm {

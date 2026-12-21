@@ -708,3 +708,25 @@ fn connection_drawer_and_unavailable_state() {
     );
     assert_a11y(&rt);
 }
+
+#[test]
+fn connection_drawer_shows_account_data_error() {
+    let mut state = State::new();
+    crate::demo::apply_scene(&mut state, "connection");
+    state.locale = crate::i18n::Locale::En;
+    state.account_data_error = Some("HTTP 500 get_mood".into());
+    let mut rt = runtime(state);
+    assert_a11y(&rt);
+    // The platform connection stays healthy while the data channel degrades.
+    assert_has(
+        &rt,
+        &[
+            "connection-drawer",
+            "connection-no-error",
+            "connection-account-data-error",
+        ],
+    );
+    rt.update(|s, _| s.account_data_error = None);
+    rt.frame(0.0);
+    assert!(!has(&rt, "connection-account-data-error"));
+}

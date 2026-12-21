@@ -593,7 +593,7 @@ export function checkRustLayers(root) {
   const adjacency = new Map();
   const graphUnits = new Set();
   // Test-file edges join the cycle graph and the --print matrix on purpose:
-  // they are real module edges in the cargo-test build (views -> demo: 9 is
+  // they are real module edges in the cargo-test build (views -> demo: 10 is
   // test-only). Consequence for future slices: a production edge that closes
   // a loop with test-file fixture imports (e.g. demo ever gaining a views
   // dependency, which today's table forbids) is reported as a cycle through

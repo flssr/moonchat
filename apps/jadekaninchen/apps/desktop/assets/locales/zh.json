@@ -541,5 +541,7 @@
   "dialogPickWorkspace": "选择工作区根目录",
   "dialogExportLogs": "导出日志",
   "trayOpen": "打开主界面",
-  "trayQuit": "退出（停止托管守护进程）"
+  "trayQuit": "退出（停止托管守护进程）",
+  "accountDataErrorToast": "账户数据刷新失败：{error}",
+  "accountDataErrorTitle": "账户数据无法刷新"
 }

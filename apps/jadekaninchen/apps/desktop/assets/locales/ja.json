@@ -541,5 +541,7 @@
   "dialogPickWorkspace": "ワークスペースフォルダーを選択",
   "dialogExportLogs": "ログをエクスポート",
   "trayOpen": "メインウィンドウを開く",
-  "trayQuit": "終了（管理デーモンを停止）"
+  "trayQuit": "終了（管理デーモンを停止）",
+  "accountDataErrorToast": "アカウントデータの更新に失敗しました：{error}",
+  "accountDataErrorTitle": "アカウントデータを更新できません"
 }

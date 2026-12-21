@@ -206,7 +206,7 @@ fn apply_logs_result(s: &mut State, result: Result<LogsResponse, ControlError>, 
     }
 }
 
-fn apply_account_result(s: &mut State, account_id: &str, data: AccountData, tx: &mut Tx) {
+fn apply_account_result(s: &mut State, account_id: &str, data: AccountData) {
     if s.active_account_id() != account_id {
         return;
     }
@@ -236,9 +236,7 @@ fn apply_account_result(s: &mut State, account_id: &str, data: AccountData, tx: 
             s.mood = Some(mood);
         }
     }
-    if data.error.is_some() && s.api_error.is_none() && s.status.is_none() {
-        s.api_error = data.error;
-    }
+    apply_account_data_error(s, data.error);
     if let Some(account) = s.current_account().cloned() {
         if !detail_is_dirty(s) {
             let proactive = proactive_config(s).cloned();
@@ -247,7 +245,24 @@ fn apply_account_result(s: &mut State, account_id: &str, data: AccountData, tx: 
     }
     sync_persona_form(s);
     sync_workbench(s);
-    let _ = tx;
+}
+
+/// Records the account fetch failure so a healthy core status cannot hide
+/// stale account data. The fixed 2s poller re-delivers an ongoing failure
+/// every tick, so the toast fires only when entering the error state or when
+/// the text changes; repeats of the same text stay silent.
+fn apply_account_data_error(s: &mut State, error: Option<String>) {
+    let Some(text) = error else {
+        s.account_data_error = None;
+        return;
+    };
+    let changed = s.account_data_error.as_deref() != Some(text.as_str());
+    s.account_data_error = Some(text.clone());
+    if !changed {
+        return;
+    }
+    let message = s.tf("accountDataErrorToast", &[("error", &text)]);
+    toast_error(s, message);
 }
 
 pub(super) fn active_persona_signature(resp: &PersonasResponse) -> Option<String> {
@@ -379,8 +394,8 @@ pub fn start_poller(
                 let data = fetch_account_data(&client, &target.account_id);
                 let account_id = target.account_id.clone();
                 let account_handle = handle.clone();
-                account_handle.update(move |s, tx| {
-                    apply_account_result(s, &account_id, data, tx);
+                account_handle.update(move |s, _| {
+                    apply_account_result(s, &account_id, data);
                 });
             }
             tick = tick.wrapping_add(1);
@@ -415,7 +430,7 @@ pub fn refresh_all_with(s: &mut State, client: Option<ControlClient>) {
         handle.update(move |s, tx| {
             apply_core_result(s, core, tx);
             if let Some((id, data)) = account {
-                apply_account_result(s, &id, data, tx);
+                apply_account_result(s, &id, data);
             }
             s.refreshing = false;
         });
@@ -446,8 +461,8 @@ pub fn refresh_account_now(s: &mut State) {
     };
     spawn("refresh account", move || {
         let data = fetch_account_data(&client, &account_id);
-        handle.update(move |s, tx| {
-            apply_account_result(s, &account_id, data, tx);
+        handle.update(move |s, _| {
+            apply_account_result(s, &account_id, data);
         });
     });
 }
@@ -475,4 +490,81 @@ pub fn set_logs_filter(s: &mut State, level: LogLevel, account_filter: String, k
     s.poll_shared
         .set_logs(s.logs_form.open, &s.logs_form.account_filter);
     refresh_logs_now(s);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::Locale;
+
+    fn state_with_account(id: &str) -> State {
+        let account = AccountItem {
+            id: id.to_string(),
+            ..AccountItem::default()
+        };
+        let status = StatusResponse {
+            accounts: vec![account],
+            ..StatusResponse::default()
+        };
+        let mut s = State::new();
+        s.status = Some(status);
+        s.selected_account_id = id.to_string();
+        s.locale = Locale::En;
+        s
+    }
+
+    fn account_data(error: Option<&str>) -> AccountData {
+        AccountData {
+            conversations: None,
+            memory: None,
+            personas: None,
+            proactive: None,
+            cost: None,
+            mood: None,
+            error: error.map(str::to_string),
+        }
+    }
+
+    fn error_toast_texts(s: &State) -> Vec<String> {
+        s.toasts
+            .iter()
+            .filter(|toast| toast.tone == ToastTone::Error)
+            .map(|toast| toast.message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn account_data_error_surfaces_dedupes_and_clears() {
+        let mut s = state_with_account("acc-1");
+        apply_account_result(&mut s, "acc-1", account_data(Some("HTTP 500 get_mood")));
+        assert_eq!(s.account_data_error.as_deref(), Some("HTTP 500 get_mood"));
+        assert_eq!(
+            error_toast_texts(&s),
+            vec!["Account data refresh failed: HTTP 500 get_mood".to_string()]
+        );
+
+        apply_account_result(&mut s, "acc-1", account_data(Some("HTTP 500 get_mood")));
+        assert_eq!(error_toast_texts(&s).len(), 1, "repeat tick re-notified");
+
+        apply_account_result(&mut s, "acc-1", account_data(Some("HTTP 503 get_cost")));
+        assert_eq!(s.account_data_error.as_deref(), Some("HTTP 503 get_cost"));
+        assert_eq!(error_toast_texts(&s).len(), 2, "changed text stayed silent");
+
+        apply_account_result(&mut s, "acc-1", account_data(None));
+        assert_eq!(s.account_data_error, None);
+        assert_eq!(error_toast_texts(&s).len(), 2, "recovery notified");
+    }
+
+    #[test]
+    fn account_data_error_ignores_stale_session_and_resets() {
+        let mut s = state_with_account("acc-2");
+        apply_account_result(&mut s, "acc-1", account_data(Some("boom")));
+        assert_eq!(s.account_data_error, None);
+        assert!(s.toasts.is_empty());
+
+        apply_account_result(&mut s, "acc-2", account_data(Some("boom")));
+        assert_eq!(s.account_data_error.as_deref(), Some("boom"));
+        s.reset_account_scoped_state();
+        assert_eq!(s.account_data_error, None);
+    }
 }

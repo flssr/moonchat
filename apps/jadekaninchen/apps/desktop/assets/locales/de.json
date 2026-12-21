@@ -541,5 +541,7 @@
   "dialogPickWorkspace": "Arbeitsbereichsordner auswählen",
   "dialogExportLogs": "Protokolle exportieren",
   "trayOpen": "Hauptfenster öffnen",
-  "trayQuit": "Beenden (verwalteten Daemon stoppen)"
+  "trayQuit": "Beenden (verwalteten Daemon stoppen)",
+  "accountDataErrorToast": "Aktualisierung der Kontodaten fehlgeschlagen: {error}",
+  "accountDataErrorTitle": "Kontodaten konnten nicht aktualisiert werden"
 }
