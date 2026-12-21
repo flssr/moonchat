@@ -500,7 +500,9 @@ class AuthCubit extends Cubit<AuthState> {
     });
   }
 
-  bool _isStale(String? token, int? meId) =>
+  /// The single definition of a dead session, shared by [refreshAll] and the
+  /// facade's async paths: the cubit closed, or token/account moved on.
+  bool isSessionStale(String? token, int? meId) =>
       isClosed || state.loginToken != token || state.account?.accountId != meId;
 
   Future<void> refreshAll() async {
@@ -514,7 +516,7 @@ class AuthCubit extends Cubit<AuthState> {
       _api.friendships(token: token, status: 'pending'),
       _api.rooms(token),
     ]);
-    if (_isStale(token, meId)) {
+    if (isSessionStale(token, meId)) {
       return;
     }
     final List<Account> nextAccounts = results[0] as List<Account>;
@@ -533,15 +535,16 @@ class AuthCubit extends Cubit<AuthState> {
       ...nextFriends.map((Friendship f) => (f.peerAccountId, f.avatar)),
     ]);
     _conversations.applyFriendTitles(nextFriends);
-    _dropStaleActive();
+    dropStaleActive();
     await _contacts.fetchAndApplyBlocklist(token, meId);
-    if (_isStale(token, meId)) {
+    if (isSessionStale(token, meId)) {
       return;
     }
     _notify();
   }
 
-  void _dropStaleActive() {
+  /// Clears the open conversation when the refresh proved it no longer exists.
+  void dropStaleActive() {
     final String? key = _navigation.state.activeConversationKey;
     if (key != null && _conversations.conversationOf(key) == null) {
       _navigation.setActiveConversationKey(null, silent: true);

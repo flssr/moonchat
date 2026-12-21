@@ -102,6 +102,11 @@ class DispatchClient implements DispatchChannel {
     await _transport.close();
   }
 
+  /// Ends timer ownership; the client must not be reused afterwards. Kept
+  /// off the [DispatchChannel] interface because test fakes implement the
+  /// bare interface and own no timers.
+  void dispose() => _timers.dispose();
+
   void _send(pb.ClientFrame frame) {
     if (_terminated) {
       return;

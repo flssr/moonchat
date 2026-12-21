@@ -693,17 +693,7 @@ class AppState extends ChangeNotifier {
 
   // —— 账号 ——
 
-  bool _isSessionStale(String? token, int? meId) =>
-      _disposed || loginToken != token || account?.accountId != meId;
-
   Future<void> refreshAll() => _auth.refreshAll();
-
-  void _dropStaleActive() {
-    final String? key = activeConversationKey;
-    if (key != null && conversationOf(key) == null) {
-      activeConversationKey = null;
-    }
-  }
 
   void _startPolling() => _contacts.startPolling(refreshRelations);
 
@@ -728,7 +718,7 @@ class AppState extends ChangeNotifier {
         api.friendships(token: token, status: 'pending'),
         api.rooms(token),
       ]);
-      if (_disposed || loginToken != token || account?.accountId != meId) {
+      if (_auth.isSessionStale(token, meId)) {
         return;
       }
       final List<Friendship> nextFriends = results[0] as List<Friendship>;
@@ -746,7 +736,7 @@ class AppState extends ChangeNotifier {
       _syncAvatars(
         nextFriends.map((Friendship f) => (f.peerAccountId, f.avatar)),
       );
-      _dropStaleActive();
+      _auth.dropStaleActive();
       notifyListeners();
     } catch (_) {
       // Retry on the next poll cycle; 401 is handled by ApiClient.onUnauthenticated.
@@ -837,13 +827,13 @@ class AppState extends ChangeNotifier {
       try {
         return await action();
       } on ApiException catch (e) {
-        if (_isSessionStale(token, meId) ||
+        if (_auth.isSessionStale(token, meId) ||
             attempt >= uploadRetryDelays.length ||
             !_retryableUpload(e)) {
           rethrow;
         }
         await Future<void>.delayed(uploadRetryDelays[attempt]);
-        if (_isSessionStale(token, meId)) {
+        if (_auth.isSessionStale(token, meId)) {
           rethrow;
         }
       }
@@ -961,7 +951,7 @@ class AppState extends ChangeNotifier {
     }
     _profile.removeProfile(peerAccountId);
     await refreshAll();
-    if (_isSessionStale(token, meId)) {
+    if (_auth.isSessionStale(token, meId)) {
       return;
     }
     if (action != 'accept') {
@@ -975,12 +965,12 @@ class AppState extends ChangeNotifier {
     try {
       await sendMessage(conv, '我们已经是好友啦，一起来聊天吧OWO');
     } catch (_) {
-      if (_isSessionStale(token, meId)) {
+      if (_auth.isSessionStale(token, meId)) {
         return;
       }
       // Retry once after friendship projection settles.
       _contacts.scheduleWelcomeRetry(() {
-        if (_isSessionStale(token, meId)) {
+        if (_auth.isSessionStale(token, meId)) {
           return;
         }
         final ChatMessage? msg = lastMessage(key);
@@ -1032,7 +1022,7 @@ class AppState extends ChangeNotifier {
     final String? token = loginToken;
     final int? meId = account?.accountId;
     final Room room = await _rooms.createRoom(name, description: description);
-    if (_isSessionStale(token, meId)) {
+    if (_auth.isSessionStale(token, meId)) {
       return room;
     }
     await refreshAll();
@@ -1107,6 +1097,12 @@ class AppState extends ChangeNotifier {
     // 先摘掉回调再关连接：晚到的 401 或推送不能对已 dispose 的 notifier 调 notifyListeners。
     api.onUnauthenticated = null;
     unawaited(dispatch.disconnect());
+    // The production client owns a timer registry that must not outlive it;
+    // fakes implement the bare channel interface with nothing to dispose.
+    final DispatchChannel channel = dispatch;
+    if (channel is DispatchClient) {
+      channel.dispose();
+    }
     api.close();
     super.dispose();
   }

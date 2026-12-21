@@ -8,9 +8,10 @@ import 'package:mondchat/state/app_state.dart';
 
 import 'property_helpers.dart';
 
-/// Regression for the P2-13a review hand-off (Nit 4): `loadHistory` awaits
-/// the history page, and a logout / account switch landing inside that await
-/// gap must not let the stale page mutate the fresh session's state.
+/// Regression for the P2-13a review hand-off (Nit 4) and the P2-13b review
+/// Nit 1: `loadHistory` awaits the history page, and a logout / account
+/// switch landing inside that await gap must not let the stale result touch
+/// the fresh session's state — no page, no flag emit, no notification.
 
 Map<String, Object?> _staleMessage() => <String, Object?>{
   'message_id': 'dm-2-7',
@@ -60,12 +61,15 @@ void main() {
       );
       addTearDown(state.dispose);
       final Conversation dm = _dm();
+      int notifications = 0;
+      state.addListener(() => notifications++);
 
       final Future<void> loading = state.loadHistory(dm);
       await pumpEventQueue();
       expect(historyRequests, 1, reason: 'the fetch must be inside the await');
 
       state.logout();
+      notifications = 0;
       gate.complete(_stalePage());
       await loading;
 
@@ -75,6 +79,13 @@ void main() {
         reason: 'a page fetched for the old session must not land after logout',
       );
       expect(state.isHistoryLoading(dm.key), isFalse);
+      expect(
+        notifications,
+        0,
+        reason:
+            'the stale fetch must not notify the fresh session; logout '
+            'itself already cleared the history flags',
+      );
     },
   );
 
@@ -89,6 +100,8 @@ void main() {
       );
       addTearDown(state.dispose);
       final Conversation dm = _dm();
+      int notifications = 0;
+      state.addListener(() => notifications++);
 
       final Future<void> loading = state.loadHistory(dm);
       await pumpEventQueue();
@@ -113,7 +126,22 @@ void main() {
             'a page fetched for the old session must not land after a '
             'switch to another account',
       );
-      expect(state.isHistoryLoading(dm.key), isFalse);
+      expect(
+        notifications,
+        0,
+        reason:
+            'the stale fetch must not emit or notify against the fresh '
+            'session',
+      );
+      expect(
+        state.isHistoryLoading(dm.key),
+        isTrue,
+        reason:
+            'the stale call leaves the flags exactly as this raw '
+            'field-swap replacement left them; real replacements clear the '
+            'history flags themselves, and any cleanup here would be an emit '
+            'into the fresh session state',
+      );
     },
   );
 }

@@ -119,6 +119,11 @@ class MessagesCubit extends Cubit<MessagesState> {
 
   bool isHistoryDone(String key) => state.historyDone.contains(key);
 
+  /// Single definition of "the session this call started under is gone":
+  /// the cubit closed, or token/account moved on mid-flight.
+  bool _sessionReplaced(String? token, int? me) =>
+      isClosed || _currentAccountId() != me || _currentToken() != token;
+
   void clearHistoryFailure(String key) {
     if (!state.historyFailed.contains(key)) {
       return;
@@ -414,7 +419,7 @@ class MessagesCubit extends Cubit<MessagesState> {
           conversationRef: convState.conversationRef,
           limit: 100,
         );
-        if (isClosed || _currentAccountId() != me || _currentToken() != token) {
+        if (_sessionReplaced(token, me)) {
           return false;
         }
         for (final MessageRecord message in page) {
@@ -436,7 +441,7 @@ class MessagesCubit extends Cubit<MessagesState> {
           afterSeq: cursor,
           limit: 100,
         );
-        if (isClosed || _currentAccountId() != me || _currentToken() != token) {
+        if (_sessionReplaced(token, me)) {
           return false;
         }
         for (final MessageRecord message in page) {
@@ -504,7 +509,7 @@ class MessagesCubit extends Cubit<MessagesState> {
         conversationRef: '${conv.targetId}',
         beforeSeq: before,
       );
-      if (isClosed || _currentAccountId() != me || _currentToken() != token) {
+      if (_sessionReplaced(token, me)) {
         return;
       }
       final int beforeCount = existing.length;
@@ -524,26 +529,33 @@ class MessagesCubit extends Cubit<MessagesState> {
       }
     } catch (_) {
       // Stop on failure instead of hammering inside scroll; reopening the
-      // conversation clears the mark.
-      _emitNext(
-        state.copyWith(
-          historyFailed: Set<String>.unmodifiable(<String>{
-            ...state.historyFailed,
-            conv.key,
-          }),
-        ),
-      );
-    } finally {
-      final Set<String> nextLoading = <String>{...state.historyLoading}
-        ..remove(conv.key);
-      _emitNext(
-        state.copyWith(historyLoading: Set<String>.unmodifiable(nextLoading)),
-      );
-      if (conv.key == _activeConversationKey() &&
-          _conversations.unreadFor(conv.key) > 0) {
-        _conversations.scheduleReadReport(conv.key);
+      // conversation clears the mark. A replaced session never inherits it.
+      if (!_sessionReplaced(token, me)) {
+        _emitNext(
+          state.copyWith(
+            historyFailed: Set<String>.unmodifiable(<String>{
+              ...state.historyFailed,
+              conv.key,
+            }),
+          ),
+        );
       }
-      _notify();
+    } finally {
+      // A stale fetch leaves nothing to clean up: every real session
+      // replacement clears the history flags itself, and emitting or
+      // notifying here would touch state the fresh session never asked for.
+      if (!_sessionReplaced(token, me)) {
+        final Set<String> nextLoading = <String>{...state.historyLoading}
+          ..remove(conv.key);
+        _emitNext(
+          state.copyWith(historyLoading: Set<String>.unmodifiable(nextLoading)),
+        );
+        if (conv.key == _activeConversationKey() &&
+            _conversations.unreadFor(conv.key) > 0) {
+          _conversations.scheduleReadReport(conv.key);
+        }
+        _notify();
+      }
     }
   }
 
