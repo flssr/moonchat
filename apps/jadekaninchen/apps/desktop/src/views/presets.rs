@@ -34,7 +34,7 @@ fn presets_header(s: &State, p: &Palette) -> El {
         .min_w(0.0)
         .gap(SPACE_1)
         .child(
-            text(&s.t("navPresets"))
+            text(s.t("navPresets"))
                 .key("presets-title")
                 .role("heading")
                 .level(1)
@@ -42,7 +42,7 @@ fn presets_header(s: &State, p: &Palette) -> El {
                 .color(p.text),
         )
         .child(
-            text(&s.t("presetsDesc"))
+            text(s.t("presetsDesc"))
                 .key("presets-desc")
                 .font(theme::small())
                 .color(p.text_secondary)
@@ -106,7 +106,7 @@ fn empty_state(s: &State, p: &Palette) -> El {
         .border(1.0, p.border)
         .shadow(1.0, 2.0, p.shadow)
         .child(
-            text(&s.t("presetEmptyTitle"))
+            text(s.t("presetEmptyTitle"))
                 .key("preset-empty-title")
                 .role("heading")
                 .level(2)
@@ -115,7 +115,7 @@ fn empty_state(s: &State, p: &Palette) -> El {
         )
         .child(
             col().key("preset-empty-text").max_w(440.0).child(
-                text(&s.t("presetEmptyDesc"))
+                text(s.t("presetEmptyDesc"))
                     .key("preset-empty-desc")
                     .font(theme::small())
                     .color(p.text_secondary)
@@ -324,7 +324,7 @@ fn preset_group_section(
                 .gap(SPACE_2)
                 .center_y()
                 .child(
-                    text(&s.t(group.title_key))
+                    text(s.t(group.title_key))
                         .key(format!("preset-group-title-{slug}"))
                         .role("heading")
                         .level(2)
@@ -337,7 +337,7 @@ fn preset_group_section(
                 ),
         )
         .child(
-            text(&s.t(group.desc_key))
+            text(s.t(group.desc_key))
                 .key(format!("preset-group-desc-{slug}"))
                 .font(theme::small())
                 .color(p.text_secondary)
@@ -352,7 +352,7 @@ fn preset_group_section(
             .fill(p.subtle)
             .border(1.0, p.border)
             .child(
-                text(&s.t("presetGroupEmpty"))
+                text(s.t("presetGroupEmpty"))
                     .key("text")
                     .font(theme::small())
                     .color(p.text_tertiary)
@@ -624,7 +624,7 @@ fn preset_drawer(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
                 .border(1.0, p.warn_border)
                 .child(ui::icon_colored("alert", 16.0, p.warn).key("icon"))
                 .child(
-                    text(&s.t("presetPassEnvWarning"))
+                    text(s.t("presetPassEnvWarning"))
                         .key("text")
                         .font(theme::small())
                         .color(p.text)
@@ -740,7 +740,7 @@ fn preset_drawer(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
                 .center_y()
                 .gap(SPACE_2)
                 .child(
-                    text(&s.t("presetApiKey"))
+                    text(s.t("presetApiKey"))
                         .key("name")
                         .font(theme::label())
                         .color(p.text),
@@ -808,9 +808,9 @@ fn preset_drawer(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
                     true,
                     (),
                 )
-                .label(&s.t("presetApiKey"));
+                .label(s.t("presetApiKey"));
                 key_col = key_col.child(key_input).child(
-                    text(&s.t("presetApiKeyHint"))
+                    text(s.t("presetApiKeyHint"))
                         .key("preset-api-key-input-hint")
                         .font(theme::small())
                         .color(p.text_secondary)
@@ -897,7 +897,7 @@ fn preset_drawer(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
                         .a11y_hidden(),
                 )
                 .child(
-                    text(&s.t("settingsUnsaved"))
+                    text(s.t("settingsUnsaved"))
                         .key("preset-unsaved-label")
                         .font(theme::label())
                         .color(p.text),
@@ -910,7 +910,7 @@ fn preset_drawer(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
                 .min_w(0.0)
                 .center_y()
                 .child(
-                    text(&s.t("presetDrawerHint"))
+                    text(s.t("presetDrawerHint"))
                         .key("preset-drawer-hint")
                         .font(theme::small())
                         .color(p.text_secondary)
@@ -1023,7 +1023,7 @@ pub fn presets_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
     col()
         .key("presets-view")
         .role("region")
-        .label(&s.t("navPresets"))
+        .label(s.t("navPresets"))
         .w_full()
         .h_full()
         .scroll(ScrollSpec {

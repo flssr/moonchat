@@ -29,10 +29,7 @@ pub(crate) fn is_http_url(value: &str) -> bool {
     } else {
         return false;
     };
-    let authority = rest
-        .split(|ch| ch == '/' || ch == '?' || ch == '#')
-        .next()
-        .unwrap_or("");
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.is_empty() {
         return false;
     }

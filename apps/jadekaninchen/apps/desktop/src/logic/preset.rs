@@ -236,7 +236,7 @@ pub fn parse_pass_env(text: &str) -> Vec<String> {
 }
 
 pub fn parse_args(text: &str) -> Vec<String> {
-    text.trim().split_whitespace().map(str::to_string).collect()
+    text.split_whitespace().map(str::to_string).collect()
 }
 
 pub fn preset_command_line(preset: &PresetItem) -> String {

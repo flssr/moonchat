@@ -681,7 +681,7 @@ fn spawn_line_reader(
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
                     let line = String::from_utf8_lossy(&buffer);
-                    let trimmed = line.trim_end_matches(|c| c == '\r' || c == '\n');
+                    let trimmed = line.trim_end_matches(['\r', '\n']);
                     on_line(trimmed);
                 }
             }

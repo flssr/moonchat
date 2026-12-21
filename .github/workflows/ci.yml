@@ -79,6 +79,8 @@ jobs:
           workspaces: apps/jadekaninchen
       # Fail fast on Rust formatting violations before installing dependencies or compiling.
       - run: cargo fmt --all --check
+      # Fail fast on Rust lint violations alongside formatting before installing dependencies or compiling.
+      - run: cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings
       - name: Install Linux build dependencies
         run: sudo apt-get update && sudo apt-get install -y clang libxkbcommon-dev libwayland-dev libx11-dev pkg-config
       - run: pnpm install --frozen-lockfile

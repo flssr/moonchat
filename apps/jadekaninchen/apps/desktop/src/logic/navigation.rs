@@ -97,7 +97,7 @@ pub fn parse_view_from_hash(hash: Option<&str>) -> Option<ViewKey> {
     let raw = hash?.trim();
     let raw = raw.strip_prefix('#').unwrap_or(raw);
     let raw = raw.strip_prefix('/').unwrap_or(raw);
-    let cut = match raw.find(|ch| ch == '/' || ch == '?' || ch == '#') {
+    let cut = match raw.find(['/', '?', '#']) {
         Some(index) => &raw[..index],
         None => raw,
     };

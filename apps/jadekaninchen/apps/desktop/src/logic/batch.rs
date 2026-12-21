@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(result.failures.len(), 1);
         assert_eq!(result.failures[0].error, "plain failure");
         assert_eq!(batch_error_message("boom"), "boom");
-        let io_error = std::io::Error::new(std::io::ErrorKind::Other, "io boom");
+        let io_error = std::io::Error::other("io boom");
         assert_eq!(batch_error_message(io_error), "io boom");
     }
 }

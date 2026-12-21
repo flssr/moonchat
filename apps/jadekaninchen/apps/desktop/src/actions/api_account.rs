@@ -253,10 +253,7 @@ pub fn onboarding_submit(s: &mut State) {
         .unwrap_or_default();
     let workspace_changed = draft.workspace_root.trim() != default_workspace.trim();
     let workspace_root = draft.workspace_root.trim().to_string();
-    let mode = match draft.work_mode {
-        onboarding_logic::WorkMode::Acp => onboarding_logic::WorkMode::Acp,
-        onboarding_logic::WorkMode::DirectLlm => onboarding_logic::WorkMode::DirectLlm,
-    };
+    let mode = draft.work_mode;
     let selected_preset = onboarding_logic::effective_preset_id(mode, &s.presets, &draft.preset_id)
         .unwrap_or_else(|| "opencode-acp".into());
     spawn("create account", move || {
@@ -370,13 +367,13 @@ pub fn save_account_detail(s: &mut State) {
         if !patch.is_empty() {
             if let Err(err) = client.update_account(&account_id, &patch) {
                 let msg = error_text(&err);
-                failures.push(format!("{msg}"));
+                failures.push(msg);
             }
         }
         if let Some(proactive) = &proactive_patch {
             if let Err(err) = client.update_proactive(&account_id, proactive) {
                 let msg = error_text(&err);
-                failures.push(format!("{msg}"));
+                failures.push(msg);
             }
         }
         handle.update(move |s, _| {

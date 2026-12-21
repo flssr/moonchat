@@ -275,6 +275,8 @@ fn panel_errors(s: &State) -> Vec<SettingsFieldError> {
     }
 }
 
+// Immediate-mode view helper passes each primitive directly; a parameter struct would churn every call site.
+#[allow(clippy::too_many_arguments)]
 fn input_field(
     p: &Palette,
     key: &str,

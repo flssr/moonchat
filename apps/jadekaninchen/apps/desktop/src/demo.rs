@@ -167,9 +167,10 @@ fn sample_account_bundle(s: &mut State) {
         accounts: vec![account.clone()],
     });
     s.presets = sample_presets();
-    let mut config = GlobalConfig::default();
-    config.language = "zh".into();
-    s.config = Some(config);
+    s.config = Some(GlobalConfig {
+        language: "zh".into(),
+        ..GlobalConfig::default()
+    });
     s.conversations = sample_conversations();
     s.memory_conversations = vec!["dm:100000004".into(), "dm:100000009".into()];
     s.proactive = Some(ProactiveResponse {

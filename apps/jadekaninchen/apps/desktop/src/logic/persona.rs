@@ -82,7 +82,7 @@ pub fn parse_persona_tags(raw: &str) -> Vec<String> {
     let stripped = raw.strip_prefix('[').unwrap_or(raw);
     let stripped = stripped.strip_suffix(']').unwrap_or(stripped);
     stripped
-        .split(|ch| ch == ',' || ch == '，')
+        .split([',', '，'])
         .map(str::trim)
         .filter(|tag| !tag.is_empty())
         .map(str::to_string)
@@ -128,10 +128,7 @@ fn split_header(rest: &str) -> Option<(&str, usize)> {
             };
             return Some((&rest[..capture_end], body_start));
         }
-        match newline_pos {
-            Some(pos) => line_start = pos + 1,
-            None => return None,
-        }
+        line_start = newline_pos? + 1;
     }
 }
 

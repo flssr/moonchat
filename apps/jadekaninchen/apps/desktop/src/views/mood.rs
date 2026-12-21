@@ -159,7 +159,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
         .center_y()
         .gap(SPACE_2)
         .child(
-            text(&s.t("moodAccount"))
+            text(s.t("moodAccount"))
                 .key("mood-popover-title")
                 .font(theme::label())
                 .color(p.text)
@@ -329,7 +329,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
         false,
         (),
     )
-    .label(&s.t("moodDirectLabel"))
+    .label(s.t("moodDirectLabel"))
     .on_input_change(|s: &mut State, _tx: &mut Tx| {
         if let Ok(parsed) = s.mood_form.value_text.text.trim().parse::<i32>() {
             s.mood_form.value = mood::clamp_mood(f64::from(parsed));
@@ -346,7 +346,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
                 .center_y()
                 .gap(SPACE_2)
                 .child(
-                    text(&s.t("moodDirectLabel"))
+                    text(s.t("moodDirectLabel"))
                         .key("mood-direct-label")
                         .font(theme::label())
                         .color(p.text)
@@ -355,7 +355,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
                         .wrap(),
                 )
                 .child(
-                    text(&s.mood_form.value.to_string())
+                    text(s.mood_form.value.to_string())
                         .key("mood-form-value")
                         .font(theme::label())
                         .color(p.accent_text),
@@ -415,14 +415,14 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
         .map(|resp| resp.history.iter().rev().take(5).collect())
         .unwrap_or_default();
     let mut history_col = col().key("mood-history").w_full().gap(SPACE_2).child(
-        text(&s.t("moodHistory"))
+        text(s.t("moodHistory"))
             .key("mood-history-title")
             .font(theme::label())
             .color(p.text),
     );
     if history.is_empty() {
         history_col = history_col.child(
-            text(&s.t("moodHistoryEmpty"))
+            text(s.t("moodHistoryEmpty"))
                 .key("mood-history-empty")
                 .font(theme::small())
                 .color(p.text_secondary)

@@ -130,6 +130,8 @@ fn stat_card(p: &Palette, key: &str, value: String, label: String) -> El {
         )
 }
 
+// Immediate-mode view helper passes each primitive directly; a parameter struct would churn every call site.
+#[allow(clippy::too_many_arguments)]
 fn conn_button(
     p: &Palette,
     key: &str,
@@ -1069,7 +1071,7 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
         );
 
     let mut recent: Vec<ConversationItem> = s.conversations.clone();
-    recent.sort_by(|a, b| activity_ms(b).cmp(&activity_ms(a)));
+    recent.sort_by_key(|item| std::cmp::Reverse(activity_ms(item)));
     recent.truncate(5);
     let recent_children = if recent.is_empty() {
         vec![row()

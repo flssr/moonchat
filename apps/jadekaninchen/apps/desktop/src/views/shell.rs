@@ -273,19 +273,17 @@ fn error_banner(s: &State, p: &Palette) -> Option<El> {
                 runtime.last_error.clone().unwrap_or_default()
             };
             (localized.title, detail, false, account.id.clone())
-        } else if let Some(last) = runtime
-            .last_error
-            .as_deref()
-            .filter(|text| !text.trim().is_empty())
-        {
+        } else {
+            let last = runtime
+                .last_error
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())?;
             (
                 first_line(last),
                 last.to_string(),
                 false,
                 account.id.clone(),
             )
-        } else {
-            return None;
         }
     };
 
@@ -370,6 +368,8 @@ fn error_banner(s: &State, p: &Palette) -> Option<El> {
     )
 }
 
+// Immediate-mode view helper passes each primitive directly; a parameter struct would churn every call site.
+#[allow(clippy::too_many_arguments)]
 fn rail_item(
     p: &Palette,
     key: String,

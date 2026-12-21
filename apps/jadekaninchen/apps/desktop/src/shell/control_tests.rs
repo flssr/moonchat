@@ -54,7 +54,7 @@ fn handle_connection(mut stream: TcpStream, status: u16, body: &str) -> String {
     };
     let response = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.as_bytes().len()
+        body.len()
     );
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();

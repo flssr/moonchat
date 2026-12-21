@@ -320,12 +320,12 @@ fn every_icon_path_parses_and_renders() {
     }
     let mut rt = Runtime::new((), view, (640.0, 360.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    for i in 0..NAMES.len() {
+    for (i, name) in NAMES.iter().enumerate() {
         let info = element_by_key(&rt, &format!("i{i}"));
         assert!(
             info.rect[2] > 0.0 && info.rect[3] > 0.0,
             "icon {} rendered",
-            NAMES[i]
+            name
         );
     }
 }

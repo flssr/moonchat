@@ -137,7 +137,7 @@ fn detail_header(s: &State, p: &Palette, account: &AccountItem, dirty: bool) -> 
     let anchors = row()
         .key("detail-anchors")
         .role("navigation")
-        .label(&s.t("detailAnchorsLabel"))
+        .label(s.t("detailAnchorsLabel"))
         .w_full()
         .gap(SPACE_2)
         .children(DetailAnchor::ALL.into_iter().map(|anchor| {
@@ -282,7 +282,7 @@ fn base_section(
         false,
         (),
     )
-    .label(&s.t("accountApiBase"));
+    .label(s.t("accountApiBase"));
     let api_row = row()
         .key("detail-api-base-row")
         .w_full()
@@ -479,7 +479,7 @@ fn policy_section(
         .w_full()
         .gap(SPACE_3)
         .child(
-            text(&s.t("chatTitle"))
+            text(s.t("chatTitle"))
                 .key("detail-policy-groups-title")
                 .role("heading")
                 .level(3)
@@ -487,7 +487,7 @@ fn policy_section(
                 .color(p.text),
         )
         .child(
-            text(&s.t("chatDesc"))
+            text(s.t("chatDesc"))
                 .key("detail-policy-groups-desc")
                 .font(theme::small())
                 .color(p.text_secondary)
@@ -598,7 +598,7 @@ fn policy_section(
         .w_full()
         .gap(SPACE_3)
         .child(
-            text(&s.t("proactiveTitle"))
+            text(s.t("proactiveTitle"))
                 .key("detail-proactive-title")
                 .role("heading")
                 .level(3)
@@ -606,7 +606,7 @@ fn policy_section(
                 .color(p.text),
         )
         .child(
-            text(&s.t("proactiveDesc"))
+            text(s.t("proactiveDesc"))
                 .key("detail-proactive-desc")
                 .font(theme::small())
                 .color(p.text_secondary)
@@ -959,7 +959,7 @@ fn credentials_section(s: &State, p: &Palette, account: &AccountItem) -> El {
         .fill(p.danger_soft)
         .border(1.0, p.danger_border)
         .child(
-            text(&s.t("dangerZoneTitle"))
+            text(s.t("dangerZoneTitle"))
                 .key("detail-danger-title")
                 .role("heading")
                 .level(3)
@@ -967,7 +967,7 @@ fn credentials_section(s: &State, p: &Palette, account: &AccountItem) -> El {
                 .color(p.danger),
         )
         .child(
-            text(&s.t("dangerZoneDesc"))
+            text(s.t("dangerZoneDesc"))
                 .key("detail-danger-desc")
                 .font(theme::small())
                 .color(p.text_secondary)
@@ -1094,7 +1094,7 @@ pub fn account_detail_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
             })
             .padding(SPACE_6)
             .child(
-                text(&s.t("viewEmptyNoAccount"))
+                text(s.t("viewEmptyNoAccount"))
                     .key("account-detail-empty")
                     .font(theme::body())
                     .color(p.text_secondary)
@@ -1157,7 +1157,7 @@ pub fn account_detail_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
     col()
         .key("account-detail")
         .role("region")
-        .label(&s.tf("detailPageLabel", &[("label", &account.label)]))
+        .label(s.tf("detailPageLabel", &[("label", &account.label)]))
         .w_full()
         .h_full()
         .scroll(ScrollSpec {

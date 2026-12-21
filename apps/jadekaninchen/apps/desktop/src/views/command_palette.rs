@@ -190,7 +190,7 @@ pub fn command_palette(s: &State, p: &Palette) -> Option<El> {
     let input = text_input(&s.command_query, theme::body())
         .key("command-input")
         .label(s.t("commandOpen"))
-        .placeholder(&s.t("commandPlaceholder"), p.text_tertiary)
+        .placeholder(s.t("commandPlaceholder"), p.text_tertiary)
         .color(p.text)
         .caret(p.accent, p.accent.alpha(0.25))
         .single_line()

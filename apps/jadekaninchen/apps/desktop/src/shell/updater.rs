@@ -124,7 +124,7 @@ pub fn check_for_updates(current_version: &str, feed_url: Option<&str>) -> Updat
         None,
         feed_url,
         env_feed.as_deref(),
-        |url, user_agent| fetch_update_feed(url, user_agent),
+        fetch_update_feed,
     )
 }
 

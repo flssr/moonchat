@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Locale {
     Zh,
+    #[default]
     En,
     Ja,
     De,
@@ -56,17 +57,8 @@ impl Locale {
         if clean.is_empty() {
             return None;
         }
-        let primary = clean
-            .split(|ch| ch == '-' || ch == '_')
-            .next()
-            .unwrap_or("");
+        let primary = clean.split(['-', '_']).next().unwrap_or("");
         Locale::from_code(primary)
-    }
-}
-
-impl Default for Locale {
-    fn default() -> Self {
-        Locale::En
     }
 }
 

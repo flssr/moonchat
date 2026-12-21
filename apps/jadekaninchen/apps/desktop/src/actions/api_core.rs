@@ -359,7 +359,7 @@ pub fn start_poller(
                 break;
             }
             let target = shared.snapshot();
-            if tick % 2 == 0 {
+            if tick.is_multiple_of(2) {
                 let result = fetch_core(&client);
                 let core_handle = handle.clone();
                 core_handle.update(move |s, tx| {

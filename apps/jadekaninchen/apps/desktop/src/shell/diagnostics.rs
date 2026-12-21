@@ -169,9 +169,7 @@ fn format_timestamp_utc(now: OffsetDateTime) -> String {
 }
 
 fn format_crash_stamp(now: OffsetDateTime) -> String {
-    format_timestamp_utc(now)
-        .replace(':', "-")
-        .replace('.', "-")
+    format_timestamp_utc(now).replace([':', '.'], "-")
 }
 
 #[cfg(test)]

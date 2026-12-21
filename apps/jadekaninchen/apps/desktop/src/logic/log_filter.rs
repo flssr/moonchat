@@ -4,8 +4,9 @@ pub use crate::format::format_log_time;
 use crate::model::LogEntry;
 use std::collections::HashMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LogLevelFilter {
+    #[default]
     All,
     Debug,
     Info,
@@ -22,12 +23,6 @@ impl LogLevelFilter {
             LogLevelFilter::Warn => "warn",
             LogLevelFilter::Error => "error",
         }
-    }
-}
-
-impl Default for LogLevelFilter {
-    fn default() -> Self {
-        LogLevelFilter::All
     }
 }
 
@@ -311,18 +306,20 @@ fn llm_keyword_end(bytes: &[u8], pos: usize) -> Option<usize> {
     while cursor < bytes.len() && bytes[cursor].is_ascii_alphabetic() {
         cursor += 1;
     }
-    if cursor < bytes.len() && (bytes[cursor] == b'_' || bytes[cursor] == b'-') {
-        if starts_with_ci(bytes, cursor + 1, "key") {
-            let end = cursor + 4;
-            if is_boundary_after(bytes, end) {
-                return Some(end);
-            }
+    if cursor < bytes.len()
+        && (bytes[cursor] == b'_' || bytes[cursor] == b'-')
+        && starts_with_ci(bytes, cursor + 1, "key")
+    {
+        let end = cursor + 4;
+        if is_boundary_after(bytes, end) {
+            return Some(end);
         }
     }
-    if cursor >= pos + 6 && starts_with_ci(bytes, cursor - 3, "key") {
-        if is_boundary_after(bytes, cursor) {
-            return Some(cursor);
-        }
+    if cursor >= pos + 6
+        && starts_with_ci(bytes, cursor - 3, "key")
+        && is_boundary_after(bytes, cursor)
+    {
+        return Some(cursor);
     }
     None
 }
@@ -631,7 +628,7 @@ mod tests {
 
     #[test]
     fn level_and_keyword_filters_combine() {
-        let rows = vec![
+        let rows = [
             log("error", "transport", "dispatch websocket closed"),
             log("error", "account-manager", "auth failed"),
             log("info", "transport", "dispatch connected"),

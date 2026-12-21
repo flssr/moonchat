@@ -163,6 +163,8 @@ fn kv_block(p: &Palette, key: &str, label: String, value: String, mono: bool) ->
         )
 }
 
+// Immediate-mode view helper passes each primitive directly; a parameter struct would churn every call site.
+#[allow(clippy::too_many_arguments)]
 fn action_button(
     p: &Palette,
     key: &str,

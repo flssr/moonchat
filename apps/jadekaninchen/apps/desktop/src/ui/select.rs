@@ -13,6 +13,9 @@ use crate::theme::{
 
 use super::icons::icon_colored;
 
+type ActionHandler<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+type ChoiceHandler<S> = Rc<dyn Fn(&mut S, &mut Tx, &str)>;
+
 /// Composable select field. The caller owns the open flag and passes `overlay` (a root-level
 /// overlay list appended after the main view) so the dropdown escapes clipping ancestors.
 ///
@@ -36,9 +39,9 @@ pub fn select_field<S: 'static, I: AsRef<str>, L: AsRef<str>>(
     overlay: &mut Vec<El>,
 ) -> El {
     let listbox_key = format!("{key}-listbox");
-    let toggle: Rc<dyn Fn(&mut S, &mut Tx)> = Rc::new(on_toggle);
-    let choose: Rc<dyn Fn(&mut S, &mut Tx, &str)> = Rc::new(on_choose);
-    let close: Rc<dyn Fn(&mut S, &mut Tx)> = Rc::new(on_close);
+    let toggle: ActionHandler<S> = Rc::new(on_toggle);
+    let choose: ChoiceHandler<S> = Rc::new(on_choose);
+    let close: ActionHandler<S> = Rc::new(on_close);
 
     let toggle_press = Rc::clone(&toggle);
     let toggle_key = Rc::clone(&toggle);
@@ -220,7 +223,7 @@ pub fn radio_group<S: 'static, I: AsRef<str>, L: AsRef<str>>(
     selected_id: &str,
     on_select: impl Fn(&mut S, &mut Tx, &str) + 'static,
 ) -> El {
-    let select: Rc<dyn Fn(&mut S, &mut Tx, &str)> = Rc::new(on_select);
+    let select: ChoiceHandler<S> = Rc::new(on_select);
     let mut group = col()
         .key(key)
         .role("radiogroup")
