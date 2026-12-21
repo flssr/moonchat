@@ -180,10 +180,10 @@ class AppState extends ChangeNotifier {
   /// 发送端只做 1 秒节流，给服务端 1 秒节流留出余量，避免把最后一帧吞掉。
   static const Duration _typingSendInterval = Duration(seconds: 1);
   static const Duration _typingDisplayTtl = Duration(seconds: 2);
+  static const String _typingTimerPrefix = 'typing:';
 
   final Map<String, DateTime> _typingLastSent = <String, DateTime>{};
   final Map<String, DateTime> _incomingTypingUntil = <String, DateTime>{};
-  final Map<String, Timer> _incomingTypingTimers = <String, Timer>{};
 
   /// READY 后先缓冲事件，快照落地后再归并；溢出就关连接、重连重新同步。
   final List<_SyncEvent> _syncBuffer = <_SyncEvent>[];
@@ -1085,10 +1085,8 @@ class AppState extends ChangeNotifier {
         ? Duration(milliseconds: ttlMs)
         : _typingDisplayTtl;
     _incomingTypingUntil[key] = _now().add(ttl);
-    _incomingTypingTimers.remove(key)?.cancel();
-    _incomingTypingTimers[key] = Timer(ttl, () {
+    _timers.schedule('$_typingTimerPrefix$key', ttl, () {
       _incomingTypingUntil.remove(key);
-      _incomingTypingTimers.remove(key);
       if (!_disposed) {
         notifyListeners();
       }
@@ -1114,19 +1112,16 @@ class AppState extends ChangeNotifier {
 
   void _clearIncomingTyping(String key) {
     final bool removed = _incomingTypingUntil.remove(key) != null;
-    _incomingTypingTimers.remove(key)?.cancel();
+    _timers.cancel('$_typingTimerPrefix$key');
     if (removed) {
       notifyListeners();
     }
   }
 
   void _clearTypingState() {
-    for (final Timer timer in _incomingTypingTimers.values) {
-      timer.cancel();
-    }
+    _timers.cancelPrefix(_typingTimerPrefix);
     _typingLastSent.clear();
     _incomingTypingUntil.clear();
-    _incomingTypingTimers.clear();
   }
 
   void _bufferSync(_SyncEvent event) {
