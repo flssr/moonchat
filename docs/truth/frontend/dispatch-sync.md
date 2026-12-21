@@ -18,7 +18,7 @@ SYNC 基线取已提交基线，不能被缓冲事件推进。重试保留原缓
 
 快照仅在 `snapshot.latest_seq >= baseline.latest_seq` 且 `snapshot.read_seq >= baseline.read_seq` 时整体替换会话。任一次序后退则整体丢弃该会话快照，保留缓冲并重新同步；不拼接不同版本的计数与位置。
 
-`ConversationRead` 仅在 `event.read_seq >= local.read_seq` 且 `event.latest_seq >= local.latest_seq` 时整体替换；否则丢弃整个状态并重新同步。
+`ConversationRead` 仅在 `event.read_seq >= local.read_seq` 且 `event.latest_seq >= local.latest_seq` 时整体替换；否则丢弃整个状态并重新同步。快照落地后缓冲里仍后退的 `ConversationRead` 是陈旧事件：直接丢弃并继续归并，不得为它反复重试或重连。
 
 ## MessageCreated 归并
 

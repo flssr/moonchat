@@ -1602,6 +1602,38 @@ void main() {
     expect(state.unreadFor('dm:2'), 0);
   });
 
+  test('后退的 ConversationRead 触发的重同步一次收敛，不空转也不重连', () async {
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '在吗');
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    expect(state.unreadFor('dm:2'), 1);
+    expect(dispatch.connects, 1);
+
+    dispatch.emitRead(
+      const ConversationState(
+        conversationId: 'c-dm-2',
+        readSeq: 0,
+        latestSeq: 0,
+        unreadCount: 0,
+        conversationType: 'dm',
+        conversationRef: '2',
+      ),
+    );
+
+    // One reconcile snapshot is the contract; the stale event must be dropped
+    // there instead of looping 1s retries until the connection restarts.
+    await _settle(state);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    expect(state.isSyncing, isFalse, reason: '陈旧已读不该让同步空转');
+    expect(state.realtimeUp, isTrue);
+    expect(dispatch.connects, 1, reason: '不该为陈旧事件重连');
+    expect(state.unreadFor('dm:2'), 1, reason: '陈旧已读不能改未读');
+  });
+
   test('打开输入框就发输入状态，1 秒内连续输入只发一帧，之后仍可重新发', () async {
     DateTime now = DateTime.utc(2026, 12, 6, 12);
     final _FakeBiz biz = _FakeBiz()

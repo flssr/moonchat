@@ -1145,16 +1145,15 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  /// 缓冲逐条归并；缺口用 `after_seq` 补齐，补不齐就重新同步。
+  /// Merges buffered events one by one; stale reads drop, gaps repair via
+  /// `after_seq` and re-sync when unrepairable.
   Future<bool> _drainSyncBuffer(int me) async {
     while (_syncing && _syncBuffer.isNotEmpty) {
       final _SyncEvent event = _syncBuffer.removeAt(0);
       if (event is _SyncRead) {
-        if (!_applyReadState(event.state)) {
-          _syncBuffer.insert(0, event);
-          _retrySync();
-          return false;
-        }
+        // The snapshot postdates this buffered event and cursors only advance,
+        // so a rejected read never applies; retrying only churns reconnects.
+        _applyReadState(event.state);
         continue;
       }
       final MessageRecord message = (event as _SyncMessage).message;
