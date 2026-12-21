@@ -7,11 +7,11 @@ import 'package:flutter/foundation.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../dispatch/client.dart';
+import '../util/timer_registry.dart';
 import 'chat_models.dart';
 import 'contacts_cubit.dart';
 import 'conversations_cubit.dart';
 import 'messages_cubit.dart';
-import 'timer_registry.dart';
 
 /// Events held in the SYNC buffer: after READY they queue until the snapshot
 /// lands, then merge under the version rules.

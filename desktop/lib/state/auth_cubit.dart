@@ -6,6 +6,7 @@ import 'package:equatable/equatable.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../session/session_store.dart';
+import '../util/timer_registry.dart';
 import 'contacts_cubit.dart';
 import 'conversations_cubit.dart';
 import 'messages_cubit.dart';
@@ -14,7 +15,6 @@ import 'profile_cubit.dart';
 import 'rooms_cubit.dart';
 import 'stickers_cubit.dart';
 import 'sync_cubit.dart';
-import 'timer_registry.dart';
 
 enum AuthPhase { loggedOut, busy, ready }
 

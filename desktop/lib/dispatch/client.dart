@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../api/models.dart';
-import '../state/timer_registry.dart';
+import '../util/timer_registry.dart';
 import 'proto/ws.pb.dart' as pb;
 import 'transport.dart';
 import 'wire.dart';

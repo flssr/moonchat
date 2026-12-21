@@ -9,7 +9,7 @@ import 'package:path_provider_windows/path_provider_windows.dart';
 
 import 'api/json.dart';
 import 'avatars.dart';
-import 'state/timer_registry.dart';
+import 'util/timer_registry.dart';
 
 /// 默认磁盘图片缓存上限：200 MB。
 /// 依据：头像经本地压缩后通常 20–60 KB（上限 2 MB）、表情通常 30–300 KB（上限 1 MB），

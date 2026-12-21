@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
-import '../state/timer_registry.dart';
 import '../theme.dart';
+import '../util/timer_registry.dart';
 import 'widgets.dart';
 
 /// 注销账号：警告弹窗 + 当前密码确认 + 确认键 5 秒冷却（设置 → 隐私 → 注销账号）。

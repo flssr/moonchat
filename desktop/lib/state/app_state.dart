@@ -16,6 +16,7 @@ import '../account_id.dart';
 import '../dispatch/client.dart';
 import '../message_cache.dart';
 import '../notify.dart';
+import '../util/timer_registry.dart';
 import 'auth_cubit.dart';
 import 'chat_models.dart';
 import 'contacts_cubit.dart';
@@ -26,7 +27,6 @@ import 'profile_cubit.dart';
 import 'rooms_cubit.dart';
 import 'stickers_cubit.dart';
 import 'sync_cubit.dart';
-import 'timer_registry.dart';
 
 export 'auth_cubit.dart' show AuthPhase;
 export 'chat_models.dart';

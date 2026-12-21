@@ -5,7 +5,7 @@ import 'package:equatable/equatable.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
-import 'timer_registry.dart';
+import '../util/timer_registry.dart';
 
 class ContactsState extends Equatable {
   const ContactsState({
