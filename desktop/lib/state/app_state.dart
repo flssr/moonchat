@@ -19,6 +19,7 @@ import '../notify.dart';
 import 'chat_models.dart';
 import 'contacts_cubit.dart';
 import 'conversations_cubit.dart';
+import 'messages_cubit.dart';
 import 'navigation_cubit.dart';
 import 'profile_cubit.dart';
 import 'rooms_cubit.dart';
@@ -44,12 +45,14 @@ class _SyncRead extends _SyncEvent {
   final ConversationState state;
 }
 
-enum _Apply { applied, gap, needSync }
-
-/// 客户端唯一的可变状态源。视图只读它、只调它的动作。
+/// Backward-compatible facade over the domain cubits: views read it and call
+/// its actions. Conversation state lives in [ConversationsCubit] and the
+/// per-conversation message lists in [MessagesCubit]; the Dispatch sync engine
+/// and session handling stay here.
 ///
-/// 实时事件与未读快照来自 Dispatch `/im`；发送、历史与已读走 Biz REST，
-/// 归并规则见 `docs/truth/frontend/dispatch-sync.md`。
+/// Realtime events and the unread snapshot arrive via Dispatch `/im`; sending,
+/// history and read state go through Biz REST. Merge rules:
+/// `docs/truth/frontend/dispatch-sync.md`.
 class AppState extends ChangeNotifier {
   AppState({
     ApiClient? api,
@@ -111,8 +114,8 @@ class AppState extends ChangeNotifier {
       rooms: () => _rooms.state.rooms,
       blocked: () => _contacts.state.blocked,
       roomMemberCountOf: _rooms.memberCountOf,
-      messageKeys: () => _messages.keys,
-      messagesOf: messagesOf,
+      messageKeys: () => _messages.conversationKeys,
+      messagesOf: (String key) => _messages.messagesOf(key),
       isHiddenAt: _navigation.isHidden,
       activeConversationKey: () => activeConversationKey,
       isMessagesView: () => view == 'messages',
@@ -121,7 +124,19 @@ class AppState extends ChangeNotifier {
       languageCode: () => languageCode,
       isSyncing: () => _syncing,
       isRealtimeUp: () => realtimeUp,
-      catchUpToLatest: _catchUpToLatest,
+      catchUpToLatest: (String key) => _messages.catchUpToLatest(key),
+      onCacheSave: _scheduleCacheSave,
+      onLoudState: notifyListeners,
+    );
+    _messages = MessagesCubit(
+      api: this.api,
+      conversations: _conversations,
+      currentToken: () => loginToken,
+      currentAccountId: () => account?.accountId,
+      activeConversationKey: () => activeConversationKey,
+      windowFocused: () => windowFocused,
+      isSyncing: () => _syncing,
+      removeTypingThrottle: _typingLastSent.remove,
       onCacheSave: _scheduleCacheSave,
       onLoudState: notifyListeners,
     );
@@ -150,6 +165,7 @@ class AppState extends ChangeNotifier {
   late final ContactsCubit _contacts;
   late final RoomsCubit _rooms;
   late final ConversationsCubit _conversations;
+  late final MessagesCubit _messages;
 
   /// 收到消息时的通知开关（设置页）；未读与列表预览不受它影响。
   bool notifyOnMessage = true;
@@ -247,9 +263,6 @@ class AppState extends ChangeNotifier {
   String? get stickerPacksEtag => _stickers.state.etag;
   List<String> get recentStickerIds => _stickers.state.recentIds;
 
-  final Map<String, List<ChatMessage>> _messages =
-      <String, List<ChatMessage>>{};
-
   Timer? _renewTimer;
   Timer? _credentialTimer;
 
@@ -296,11 +309,11 @@ class AppState extends ChangeNotifier {
     bool mentionCleared = false;
     if (key != null) {
       mentionCleared = _conversations.clearMention(key);
-      _historyFailed.remove(key);
+      _messages.clearHistoryFailure(key);
       if (_conversations.unreadFor(key) > 0) {
         _conversations.scheduleReadReport(key);
       }
-      unawaited(_catchUpToLatest(key));
+      unawaited(_messages.catchUpToLatest(key));
       if (key.startsWith('room:')) {
         final int? roomId = int.tryParse(key.substring('room:'.length));
         if (roomId != null) {
@@ -408,22 +421,6 @@ class AppState extends ChangeNotifier {
     _conversations.clearStates();
   }
 
-  /// 历史翻页的运行状态：同一个会话不并发拉；空页即到底；失败后先不重试。
-  final Set<String> _historyLoading = <String>{};
-  final Set<String> _historyDone = <String>{};
-  final Set<String> _historyFailed = <String>{};
-
-  /// 正在把本地会话补齐到最新：同一会话复用同一个 Future，避免选中、
-  /// 快照回填与历史加载各拉一遍。
-  final Map<String, Future<bool>> _catchUps = <String, Future<bool>>{};
-
-  /// Catch-ups blocked by a permanent visibility hole: (latestSeq, runEnd).
-  final Map<String, (int, int)> _catchUpStuck = <String, (int, int)>{};
-
-  /// 一次打开最多补的页数（每页 100 条）。极端积压分多次打开收敛，
-  /// 不因一条会话把打开动作放大成几十个请求。
-  static const int _catchUpPageLimit = 10;
-
   bool _disposed = false;
 
   bool get isReady => phase == AuthPhase.ready;
@@ -478,8 +475,7 @@ class AppState extends ChangeNotifier {
   Future<void> loadRoomMemberCount(int roomId) =>
       _rooms.loadRoomMemberCount(roomId);
 
-  List<ChatMessage> messagesOf(String key) =>
-      _messages[key] ?? const <ChatMessage>[];
+  List<ChatMessage> messagesOf(String key) => _messages.messagesOf(key);
 
   List<Conversation> get conversations => _conversations.conversations;
 
@@ -608,8 +604,7 @@ class AppState extends ChangeNotifier {
     _reconnectAttempt = 0;
     _contacts.cancelWelcomeRetry();
     _conversations.clearPendingReadReports();
-    _catchUps.clear();
-    _catchUpStuck.clear();
+    _messages.cancelCatchUps();
     _stopSync();
     _clearTypingState();
     _conversations.clearStates();
@@ -694,7 +689,8 @@ class AppState extends ChangeNotifier {
     );
     final JsonMap? rawMessages = asJsonMap(data['messages']);
     if (rawMessages != null) {
-      _messages.clear();
+      final Map<String, List<ChatMessage>> restored =
+          <String, List<ChatMessage>>{};
       rawMessages.forEach((String key, Object? list) {
         if (list is! JsonList) {
           return;
@@ -732,10 +728,10 @@ class AppState extends ChangeNotifier {
           );
         }
         if (parsed.isNotEmpty) {
-          parsed.sort(_compareMessages);
-          _messages[key] = parsed;
+          restored[key] = parsed;
         }
       });
+      _messages.restoreMessages(restored);
     }
     final Object? active = data['active'];
     if (active is String &&
@@ -748,7 +744,7 @@ class AppState extends ChangeNotifier {
 
   JsonMap _exportCache() {
     final JsonMap messages = <String, Object?>{};
-    _messages.forEach((String key, List<ChatMessage> list) {
+    _messages.byConversation.forEach((String key, List<ChatMessage> list) {
       final int start = list.length > 200 ? list.length - 200 : 0;
       messages[key] = <JsonMap>[
         for (final ChatMessage m in list.skip(start))
@@ -1021,9 +1017,10 @@ class AppState extends ChangeNotifier {
         continue;
       }
       final MessageRecord message = (event as _SyncMessage).message;
-      // _Apply.needSync is unreachable here: the loop only runs while syncing.
-      if (_applyMessage(message) == _Apply.gap) {
-        if (!await _repairGap(message.conversationKey, me)) {
+      // MessageApply.needSync is unreachable here: the loop only runs while
+      // syncing.
+      if (_messages.applyMessage(message) == MessageApply.gap) {
+        if (!await _messages.repairGap(message.conversationKey, me)) {
           _syncBuffer.insert(0, event);
           _retrySync();
           return false;
@@ -1032,41 +1029,6 @@ class AppState extends ChangeNotifier {
       }
     }
     return true;
-  }
-
-  /// 从本地 `latest_seq` 往后补缺口；补不动就交给下一次快照。
-  Future<bool> _repairGap(String key, int me) async {
-    final String? token = loginToken;
-    final ConversationState? before = _conversations.stateOf(key);
-    if (token == null || before == null) {
-      return false;
-    }
-    final List<MessageRecord> page;
-    try {
-      page = await api.history(
-        token: token,
-        conversationType: before.conversationType,
-        conversationRef: before.conversationRef,
-        afterSeq: before.latestSeq,
-        limit: 100,
-      );
-    } catch (_) {
-      return false;
-    }
-    if (account?.accountId != me || !_syncing) {
-      return false;
-    }
-    for (final MessageRecord message in page) {
-      if (message.convSeq <= (_conversations.stateOf(key)?.latestSeq ?? 0)) {
-        _upsertUi(message);
-        continue;
-      }
-      if (_applyMessage(message, fromHistory: true) == _Apply.gap) {
-        return false;
-      }
-    }
-    final ConversationState? after = _conversations.stateOf(key);
-    return after != null && after.latestSeq > before.latestSeq;
   }
 
   void _onDispatchMessage(MessageRecord message) {
@@ -1080,8 +1042,8 @@ class AppState extends ChangeNotifier {
       _bufferSync(_SyncMessage(message));
       return;
     }
-    final _Apply applied = _applyMessage(message);
-    if (applied != _Apply.applied) {
+    final MessageApply applied = _messages.applyMessage(message);
+    if (applied != MessageApply.applied) {
       _syncBuffer.add(_SyncMessage(message));
       _startSync();
     }
@@ -1135,14 +1097,12 @@ class AppState extends ChangeNotifier {
   }
 
   bool _hasMessageAtOrAfter(String key, int senderId, DateTime sentAt) {
-    final List<ChatMessage>? list = _messages[key];
-    if (list != null) {
-      for (int i = list.length - 1; i >= 0; i--) {
-        final ChatMessage message = list[i];
-        if (message.senderAccountId == senderId &&
-            !message.sentAt.isBefore(sentAt)) {
-          return true;
-        }
+    final List<ChatMessage> list = _messages.messagesOf(key);
+    for (int i = list.length - 1; i >= 0; i--) {
+      final ChatMessage message = list[i];
+      if (message.senderAccountId == senderId &&
+          !message.sentAt.isBefore(sentAt)) {
+        return true;
       }
     }
     final MessageRecord? latest = _conversations.stateOf(key)?.latestMessage;
@@ -1191,296 +1151,11 @@ class AppState extends ChangeNotifier {
     _scheduleReconnect();
   }
 
-  /// 归并一条实时/补拉消息；返回 `gap` 时调用方先补 `after_seq`，不应用未读增量。
-  _Apply _applyMessage(MessageRecord message, {bool fromHistory = false}) {
-    final String key = message.conversationKey;
-    final int me = account?.accountId ?? 0;
-    final bool mine = message.senderId == me;
-    final ConversationState? current = _conversations.stateOf(key);
-    if (current == null) {
-      if (!_syncing) {
-        // 先认领本地气泡/落在当前会话的 UI 上，再重新同步拿权威状态。
-        _upsertUi(message);
-        return _Apply.needSync;
-      }
-      _conversations.putState(
-        ConversationState(
-          conversationId: message.conversationId,
-          readSeq: 0,
-          latestSeq: message.convSeq,
-          unreadCount: mine ? 0 : (fromHistory ? 1 : message.unreadDelta),
-          conversationType: message.conversationType,
-          conversationRef: message.conversationRef,
-          latestMessage: message,
-        ),
-      );
-      _upsertUi(message);
-      if (!mine) {
-        _conversations.afterPeerMessage(key, message);
-      }
-      return _Apply.applied;
-    }
-    if (message.convSeq <= current.latestSeq) {
-      // 重复/回填：只按 message_id upsert UI，不调整未读。
-      _upsertUi(message);
-      return _Apply.applied;
-    }
-    if (message.convSeq > current.latestSeq + 1) {
-      _upsertUi(message);
-      return _Apply.gap;
-    }
-    final int delta = mine
-        ? 0
-        : (fromHistory
-              ? 1
-              : (message.unreadDelta < 0 ? 0 : message.unreadDelta));
-    _conversations.putState(
-      ConversationState(
-        conversationId: message.conversationId.isEmpty
-            ? current.conversationId
-            : message.conversationId,
-        readSeq: current.readSeq,
-        latestSeq: message.convSeq,
-        unreadCount: current.unreadCount + delta,
-        conversationType: message.conversationType,
-        conversationRef: message.conversationRef,
-        latestMessage: message,
-      ),
-    );
-    _upsertUi(message);
-    if (!mine) {
-      _conversations.afterPeerMessage(key, message);
-    }
-    return _Apply.applied;
-  }
+  bool isHistoryLoading(String key) => _messages.isHistoryLoading(key);
+  bool isHistoryDone(String key) => _messages.isHistoryDone(key);
 
-  /// 消息落 UI：只认 [MessageRecord.messageId] 去重；自己的回声按 `client_message_id` 认领气泡。
-  void _upsertUi(MessageRecord message) {
-    final String key = message.conversationKey;
-    _catchUpStuck.remove(key);
-    final bool active = key == activeConversationKey;
-    List<ChatMessage>? list = _messages[key];
-    if (list != null) {
-      for (final ChatMessage known in list) {
-        if (known.serverIdText == message.messageId) {
-          return;
-        }
-        if (known.serverIdText == null &&
-            known.mine &&
-            message.clientMessageId != null &&
-            known.clientMessageId == message.clientMessageId) {
-          known
-            ..serverIdText = message.messageId
-            ..convSeq = message.convSeq
-            ..sentAt = message.sentAt ?? known.sentAt
-            ..state = MessageState.sent
-            ..replyTo = message.replyTo ?? known.replyTo;
-          list.sort(_compareMessages);
-          _scheduleCacheSave();
-          notifyListeners();
-          return;
-        }
-      }
-    }
-    list ??= _messages[key] = <ChatMessage>[];
-    list.add(
-      ChatMessage(
-        localId: 'srv:${message.messageId}',
-        conversationKey: key,
-        text: message.text,
-        sentAt: message.sentAt ?? DateTime.now().toUtc(),
-        state: MessageState.sent,
-        mine: message.senderId == account?.accountId,
-        senderAccountId: message.senderId,
-        serverIdText: message.messageId.isEmpty ? null : message.messageId,
-        convSeq: message.convSeq,
-        clientMessageId: message.clientMessageId,
-        replyTo: message.replyTo,
-      ),
-    );
-    list.sort(_compareMessages);
-    // 没打开的会话只留最后一屏，别让实时事件把整场会话攒进内存。
-    if (!active && list.length > 200) {
-      list.removeRange(0, list.length - 200);
-    }
-    _scheduleCacheSave();
-    notifyListeners();
-    // 消息刚到、会话正开着且窗口在前台：已读窗口（200ms）可能在历史到达前就过了，
-    // 这里补一次；后台窗口不该在此时静默上报已读。
-    if (active && windowFocused && _conversations.unreadFor(key) > 0) {
-      _conversations.scheduleReadReport(key);
-    }
-  }
-
-  static int _compareMessages(ChatMessage a, ChatMessage b) {
-    final int? sa = a.convSeq;
-    final int? sb = b.convSeq;
-    if (sa != null && sb != null && sa != sb) {
-      return sa.compareTo(sb);
-    }
-    return a.sentAt.compareTo(b.sentAt);
-  }
-
-  /// End of the contiguous `conv_seq` run in the loaded list, which writers
-  /// keep ascending by `convSeq`; gap upserts must not count as caught up.
-  int _localRunEndSeq(String key) {
-    final List<int> seqs = <int>[
-      for (final ChatMessage message in _messages[key] ?? const <ChatMessage>[])
-        if (message.convSeq != null) message.convSeq!,
-    ];
-    int i = 1;
-    while (i < seqs.length && seqs[i] <= seqs[i - 1] + 1) {
-      i += 1;
-    }
-    return seqs.isEmpty ? 0 : seqs[i - 1];
-  }
-
-  /// 同一会话只补一次；并发调用共享同一个 Future。
-  Future<bool> _catchUpToLatest(String key) {
-    final Future<bool>? running = _catchUps[key];
-    if (running != null) {
-      return running;
-    }
-    late final Future<bool> future;
-    future = _runCatchUp(key).whenComplete(() {
-      if (identical(_catchUps[key], future)) {
-        _catchUps.remove(key);
-      }
-    });
-    _catchUps[key] = future;
-    return future;
-  }
-
-  /// 从本地尾部用 `after_seq` 补到 `latest_seq`（本地为空时取最新一页）。
-  /// 返回是否处理了缺口；本地已是最新时一次请求都不发。
-  Future<bool> _runCatchUp(String key) async {
-    final ConversationState? state = _conversations.stateOf(key);
-    final String? token = loginToken;
-    final int me = account?.accountId ?? 0;
-    if (state == null || token == null || _disposed) {
-      return false;
-    }
-    final int runEnd = _localRunEndSeq(key);
-    final bool empty = runEnd == 0;
-    if (empty ? state.latestSeq <= 0 : runEnd >= state.latestSeq) {
-      return false;
-    }
-    if (_catchUpStuck[key] == (state.latestSeq, runEnd)) {
-      return false;
-    }
-    _catchUpStuck.remove(key);
-    try {
-      if (empty) {
-        // 本地完全没有消息：直接拿最新一页，别从最老开始翻。
-        final List<MessageRecord> page = await api.history(
-          token: token,
-          conversationType: state.conversationType,
-          conversationRef: state.conversationRef,
-          limit: 100,
-        );
-        if (_disposed || account?.accountId != me || loginToken != token) {
-          return false;
-        }
-        for (final MessageRecord message in page) {
-          _upsertUi(message);
-        }
-        return true;
-      }
-      int cursor = runEnd;
-      for (int pageIndex = 0; pageIndex < _catchUpPageLimit; pageIndex++) {
-        final int target =
-            _conversations.stateOf(key)?.latestSeq ?? state.latestSeq;
-        if (cursor >= target) {
-          break;
-        }
-        final List<MessageRecord> page = await api.history(
-          token: token,
-          conversationType: state.conversationType,
-          conversationRef: state.conversationRef,
-          afterSeq: cursor,
-          limit: 100,
-        );
-        if (_disposed || account?.accountId != me || loginToken != token) {
-          return false;
-        }
-        for (final MessageRecord message in page) {
-          _upsertUi(message);
-        }
-        if (page.isEmpty || page.first.convSeq > cursor + 1) {
-          // conv_seq commits are serialized, so withheld seqs sit below this
-          // account's visibility floor for good; refetching never converges.
-          _catchUpStuck[key] = (target, cursor);
-          return false;
-        }
-        cursor = page.last.convSeq;
-        if (page.length < 100) {
-          break;
-        }
-      }
-      return true;
-    } catch (_) {
-      // 补拉失败不改变未读；下次打开或快照再试。
-      return false;
-    }
-  }
-
-  /// 打开会话时往回翻一页：游标取已加载消息的最小 `conv_seq`。
-  /// 反复调用就是持续往前翻，翻到空页或没有新消息就认为到底了。
-  /// [open] 为 true 时先把本地尾部之后的缺口补到最新；补到了就不再翻旧页。
-  Future<void> loadHistory(Conversation conv, {bool open = false}) async {
-    final String? token = loginToken;
-    if (token == null ||
-        _disposed ||
-        _historyLoading.contains(conv.key) ||
-        (!open && _historyDone.contains(conv.key)) ||
-        _historyFailed.contains(conv.key)) {
-      return;
-    }
-    _historyLoading.add(conv.key);
-    try {
-      if (open && await _catchUpToLatest(conv.key)) {
-        return;
-      }
-      if (_historyDone.contains(conv.key)) {
-        return;
-      }
-      final List<ChatMessage> existing =
-          _messages[conv.key] ?? const <ChatMessage>[];
-      int? before;
-      for (final ChatMessage message in existing) {
-        final int? seq = message.convSeq;
-        if (seq != null && (before == null || seq < before)) {
-          before = seq;
-        }
-      }
-      final List<MessageRecord> page = await api.history(
-        token: token,
-        conversationType: conv.type,
-        conversationRef: '${conv.targetId}',
-        beforeSeq: before,
-      );
-      final int beforeCount = existing.length;
-      for (final MessageRecord message in page) {
-        _upsertUi(message);
-      }
-      if (page.isEmpty || (_messages[conv.key]?.length ?? 0) == beforeCount) {
-        _historyDone.add(conv.key);
-      }
-    } catch (_) {
-      // 失败就停手，别在滚动里反复打；重新打开会话会清掉这个标记。
-      _historyFailed.add(conv.key);
-    } finally {
-      _historyLoading.remove(conv.key);
-      if (conv.key == activeConversationKey &&
-          _conversations.unreadFor(conv.key) > 0) {
-        _conversations.scheduleReadReport(conv.key);
-      }
-      notifyListeners();
-    }
-  }
-
-  bool isHistoryLoading(String key) => _historyLoading.contains(key);
-  bool isHistoryDone(String key) => _historyDone.contains(key);
+  Future<void> loadHistory(Conversation conv, {bool open = false}) =>
+      _messages.loadHistory(conv, open: open);
 
   /// 清凭据回登录页。
   void logout() {
@@ -1495,8 +1170,7 @@ class AppState extends ChangeNotifier {
     _rooms.reset();
     _conversations.clearMentioned();
     _conversations.clearPendingReadReports();
-    _catchUps.clear();
-    _catchUpStuck.clear();
+    _messages.cancelCatchUps();
     _stopSync();
     _clearTypingState();
     _stopPolling();
@@ -1512,11 +1186,9 @@ class AppState extends ChangeNotifier {
     _stickers.reset(clearStore: true);
     // 退登/401 保留本地图片磁盘缓存（仅含哈希文件名与图片字节、不含 token，供重登复用）；
     // 用户可在设置页「图片缓存 -> 清理」手动清空，注销账号也会一并清空。
-    _messages.clear();
+    _messages.clearMessages();
     _profile.clearProfiles();
-    _historyDone.clear();
-    _historyLoading.clear();
-    _historyFailed.clear();
+    _messages.clearHistoryFlags();
     _resetNavigation();
     phase = AuthPhase.loggedOut;
     notifyListeners();
@@ -1683,11 +1355,9 @@ class AppState extends ChangeNotifier {
       _credentialTimer?.cancel();
       flushCache();
       _rooms.clearDetailsAndMembers();
-      _messages.clear();
+      _messages.clearMessages();
       _profile.clearProfiles();
-      _historyDone.clear();
-      _historyLoading.clear();
-      _historyFailed.clear();
+      _messages.clearHistoryFlags();
       _stickers.reset();
       _resetNavigation();
       await _openSession(accountId);
@@ -2010,7 +1680,7 @@ class AppState extends ChangeNotifier {
       activeConversationKey = null;
     }
     _conversations.removeState('room:$roomId');
-    _catchUpStuck.remove('room:$roomId');
+    _messages.clearCatchUpStuck('room:$roomId');
     await refreshAll();
   }
 
@@ -2046,136 +1716,14 @@ class AppState extends ChangeNotifier {
     dispatch.sendTyping('${conv.targetId}');
   }
 
-  /// 本地先插「发送中」，REST 返回已提交消息后落定；失败保留正文可重试。
   Future<void> sendMessage(
     Conversation conv,
     String text, {
     ChatMessage? replyTo,
-  }) async {
-    final String body = text.trim();
-    if (body.isEmpty) {
-      return;
-    }
-    // 发出去后对端会立刻清掉输入提示；下一条消息重新输入时不用再等节流。
-    _typingLastSent.remove(conv.key);
-    _conversations.removeDraft(conv.key);
-    final int stamp = DateTime.now().microsecondsSinceEpoch;
-    // 只引用已落定到服务端的消息；本地「发送中」还没有 message_id。
-    final MessageReply? reply = replyTo == null || replyTo.serverIdText == null
-        ? null
-        : MessageReply(
-            messageId: replyTo.serverIdText!,
-            senderId: replyTo.senderAccountId,
-            text: replyTo.text,
-          );
-    final ChatMessage local = ChatMessage(
-      localId: '$stamp-${conv.key}',
-      conversationKey: conv.key,
-      text: body,
-      sentAt: DateTime.now().toUtc(),
-      state: MessageState.sending,
-      mine: true,
-      senderAccountId: account?.accountId ?? 0,
-      clientMessageId: '$stamp-${conv.key}',
-      replyTo: reply,
-    );
-    _append(local);
-    await _writeMessage(conv, local);
-  }
+  }) => _messages.sendMessage(conv, text, replyTo: replyTo);
 
-  Future<void> retryMessage(Conversation conv, ChatMessage message) async {
-    message.state = MessageState.sending;
-    notifyListeners();
-    await _writeMessage(conv, message);
-  }
-
-  /// 发消息走 Biz REST；重试复用同一个 `client_message_id`，服务端按它防重。
-  Future<void> _writeMessage(Conversation conv, ChatMessage message) async {
-    final String? token = loginToken;
-    try {
-      if (token == null) {
-        throw ApiException(code: 'unauthenticated', message: 'signed out');
-      }
-      final String clientMessageId = message.clientMessageId ??=
-          '${DateTime.now().microsecondsSinceEpoch}-${conv.key}';
-      final MessageRecord sent = await api.sendMessage(
-        token: token,
-        conversationType: conv.type,
-        conversationRef: '${conv.targetId}',
-        text: message.text,
-        clientMessageId: clientMessageId,
-        replyToMessageId: message.replyTo?.messageId,
-      );
-      _upsertUi(sent);
-      message
-        ..state = MessageState.sent
-        ..serverIdText ??= sent.messageId
-        ..convSeq ??= sent.convSeq
-        ..sentAt = sent.sentAt ?? message.sentAt
-        ..replyTo = sent.replyTo ?? message.replyTo;
-      _conversations.bumpAfterOwnSend(conv.key, sent);
-    } on ApiException catch (error) {
-      if (error.code == 'conflict' && await _claimSentConflict(conv, message)) {
-        return;
-      }
-      message.state = MessageState.failed;
-      rethrow;
-    } catch (_) {
-      message.state = MessageState.failed;
-      rethrow;
-    } finally {
-      notifyListeners();
-      _scheduleCacheSave();
-    }
-  }
-
-  /// 重试撞上「已提交」：从最新一页里按 `client_message_id` 认回那条消息。
-  Future<bool> _claimSentConflict(
-    Conversation conv,
-    ChatMessage message,
-  ) async {
-    final String? token = loginToken;
-    if (token == null) {
-      return false;
-    }
-    try {
-      final List<MessageRecord> page = await api.history(
-        token: token,
-        conversationType: conv.type,
-        conversationRef: '${conv.targetId}',
-      );
-      for (final MessageRecord sent in page) {
-        if (sent.clientMessageId != message.clientMessageId) {
-          continue;
-        }
-        _upsertUi(sent);
-        message
-          ..state = MessageState.sent
-          ..serverIdText ??= sent.messageId
-          ..convSeq ??= sent.convSeq
-          ..sentAt = sent.sentAt ?? message.sentAt
-          ..replyTo = sent.replyTo ?? message.replyTo;
-        _conversations.bumpAfterOwnSend(conv.key, sent);
-        notifyListeners();
-        _scheduleCacheSave();
-        return true;
-      }
-    } catch (_) {
-      // 认不回来就留成失败，让用户手动重试。
-    }
-    return false;
-  }
-
-  void _append(ChatMessage message) {
-    final List<ChatMessage> list = _messages.putIfAbsent(
-      message.conversationKey,
-      () => <ChatMessage>[],
-    );
-    list.add(message);
-    notifyListeners();
-    _scheduleCacheSave();
-  }
-
+  Future<void> retryMessage(Conversation conv, ChatMessage message) =>
+      _messages.retryMessage(conv, message);
   @override
   void dispose() {
     if (_disposed) {
@@ -2198,6 +1746,7 @@ class AppState extends ChangeNotifier {
     unawaited(_contacts.close());
     unawaited(_rooms.close());
     unawaited(_conversations.close());
+    unawaited(_messages.close());
     // 先摘掉回调再关连接：晚到的 401 或推送不能对已 dispose 的 notifier 调 notifyListeners。
     api.onUnauthenticated = null;
     unawaited(dispatch.disconnect());
