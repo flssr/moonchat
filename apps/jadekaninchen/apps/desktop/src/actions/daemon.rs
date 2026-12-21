@@ -396,3 +396,7 @@ pub fn apply_log_level_preset(s: &mut State) {
     s.logs_form.level = LogLevel::Error;
     s.logs_form.limit = 80;
 }
+
+#[cfg(test)]
+#[path = "daemon_tests.rs"]
+mod tests;

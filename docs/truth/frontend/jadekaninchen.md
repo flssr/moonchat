@@ -1,6 +1,6 @@
 # Jadekaninchen 桌面壳（Rust/Rune）
 
-Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块划分层，`node .github/scripts/check-rust-layers.mjs` 静态强制层间方向；门禁机制、CI 位置与其余跨端护栏见 [测试与验证](../backend/testing.md)。客户端行为事实（托盘本地化、账户数据轮询错误状态）见本页后两节。
+Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块划分层，`node .github/scripts/check-rust-layers.mjs` 静态强制层间方向；门禁机制、CI 位置与其余跨端护栏见 [测试与验证](../backend/testing.md)。客户端行为事实（托盘本地化、账户数据轮询错误状态、关窗/崩溃恢复/单实例测试覆盖）见本页后三节。
 
 ## 允许方向表
 
@@ -36,6 +36,10 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 ## 托盘菜单本地化
 
 托盘两项菜单文案经四语言字典键 `trayOpen`/`trayQuit` 解析（`i18n::tray_labels`），`app.rs` 无硬编码文案；菜单由 `state::tray_menu(locale)` 构建，动作 id（`open-main`/`quit`）与事件处理保持稳定。安装在 on ready 时机、首个状态更新入队之前，此时无法同步读取 `State`（Rune `AppHandle::update` 是排队闭包），故经 `state::startup_locale()` 取语言：持久化用户选择优先、否则跟随系统语言，与 `State::new` 的水合同用同一函数防止两处漂移。`Tray` 句柄存放于 `State.tray`（不再有进程级静态槽位），运行期语言写入统一走 `State::apply_locale` 唯一入口：更新 `locale` 后立即 `Tray::set_menu` 重建已安装菜单（Rune 文档允许任意线程调用），设置页切换语言、跟随 daemon 配置语言（`apply_core_result`）与语言保存失败回滚（`update_config_language_with_previous`）三条路径均即时生效。headless 不安装托盘，重标即空操作；`i18n` 内联测试钉死四语言字典各自定义两个 tray 键且解析结果与期望译文完全一致（缺失键沿用既有 `t()` 回退：先英文后键名）。
+
+## 关窗 / 崩溃恢复 / 单实例测试事实
+
+关窗到托盘、崩溃恢复、自动启动与关停清理的活实现全在 `actions/daemon.rs`（`shell/lifecycle.rs` 的并行双胞胎 API 已删除，该文件只剩标记路径助手与自动启动平台判定），headless 测试挂载于三处：`actions/daemon_tests.rs`（关窗决策矩阵、`background-close-confirmed` 标记的写入位置与 `format_iso_utc` 定宽格式三重钉死、存在性-only 语义——内容从不解析且无过期、生产无标记清理路径、崩溃恢复视图与 crash log 落盘一致性、双守卫、自动启动平台判定、两个关停钩子）、`app_tests.rs`（组合根：`APP_ID` 单实例身份与 `on_close_request`/`on_reopen`/`on_quit_request` 钩子路由）、`views/v1_tests.rs`（关窗确认对话框接线：最小化真实写盘、退出经 headless `Runtime.shell_request==Some(Shell::Quit)` 可观察）。复钉的三处常量：`BACKGROUND_CLOSE_MARKER_FILE`、`app.rs` 的 `APP_ID`、`format_clock_time` 非零数位补零（`format.rs` 内联测试直接断言）。全部测试以唯一 temp dir + 从未启动的 `DaemonHandle` 定位 home 目录（`data_dir()` 是这些流程的唯一 home 来源），不用进程级 env；`shell::test_support` 为 `pub(crate)`（`cfg(test)` 下才编译）供跨层测试文件复用。明确不覆盖（真实 OS 副作用，非缺口遗漏）：`boot_daemon` 与 `recovery_retry` 完整路径（真实 spawn）、`recovery_open_log` 的 `rune::open_path` 成功路径、`rune::single_instance` 认领与第二实例进程交接（属 pin 死的 rune 依赖，机器级实例锁不可在测试进程安全认领）。
 
 ## 账户数据轮询错误状态
 

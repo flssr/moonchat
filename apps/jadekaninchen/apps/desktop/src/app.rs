@@ -277,3 +277,7 @@ pub fn run() {
     .on_ready(on_ready_hook(ready_handle))
     .run();
 }
+
+#[cfg(test)]
+#[path = "app_tests.rs"]
+mod tests;

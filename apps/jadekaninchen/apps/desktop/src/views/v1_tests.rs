@@ -4,7 +4,7 @@
 use crate::forms::*;
 use crate::state::*;
 use crate::views;
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Shell};
 
 fn press_key<S: 'static>(rt: &mut Runtime<S>, key: Key) {
     rt.key(KeyEvent {
@@ -729,4 +729,61 @@ fn connection_drawer_shows_account_data_error() {
     rt.update(|s, _| s.account_data_error = None);
     rt.frame(0.0);
     assert!(!has(&rt, "connection-account-data-error"));
+}
+
+// The minimize choice writes the consent marker into the daemon home, so the
+// close dialog tests point the daemon at a temp dir, never the real profile.
+fn close_confirm_state(home: &std::path::Path) -> State {
+    let mut state = State::new();
+    state.locale = crate::i18n::Locale::En;
+    state.daemon = Some(crate::shell::DaemonHandle::new(
+        crate::shell::DaemonLauncherOptions {
+            home_dir: Some(home.to_path_buf()),
+            ..Default::default()
+        },
+    ));
+    state.close_confirm = true;
+    state
+}
+
+#[test]
+fn close_confirm_dialog_minimize_writes_background_marker() {
+    let home = crate::shell::test_support::temp_dir("dialog-minimize");
+    let mut rt = runtime(close_confirm_state(&home));
+    assert_has(
+        &rt,
+        &[
+            "close-confirm-modal",
+            "close-confirm-quit",
+            "close-confirm-minimize",
+        ],
+    );
+    rt.click("close-confirm-minimize");
+    rt.frame(0.0);
+    assert!(!rt.state.close_confirm);
+    assert!(!has(&rt, "close-confirm-modal"));
+    let content = std::fs::read_to_string(home.join("background-close-confirmed"))
+        .expect("minimize choice writes the consent marker");
+    let stamp = content
+        .strip_suffix('\n')
+        .expect("marker ends with newline");
+    let ms = crate::format::parse_ts_ms(stamp).expect("marker timestamp parses");
+    assert_eq!(crate::format::format_iso_utc(ms), stamp);
+    crate::shell::test_support::cleanup(&home);
+}
+
+#[test]
+fn close_confirm_dialog_quit_requests_app_quit() {
+    let home = crate::shell::test_support::temp_dir("dialog-quit");
+    let mut rt = runtime(close_confirm_state(&home));
+    rt.click("close-confirm-quit");
+    rt.frame(0.0);
+    assert!(rt.state.quitting);
+    assert!(!rt.state.close_confirm);
+    assert_eq!(rt.shell_request, Some(Shell::Quit));
+    assert!(
+        !home.join("background-close-confirmed").exists(),
+        "quit must not store background-close consent"
+    );
+    crate::shell::test_support::cleanup(&home);
 }

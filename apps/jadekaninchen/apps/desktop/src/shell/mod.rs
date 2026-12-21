@@ -13,8 +13,10 @@ pub mod updater;
 mod launcher_assets;
 mod launcher_handle;
 
+// Test-only visibility: dedicated test files outside shell (actions, app,
+// views) reuse these home-dir helpers instead of duplicating fixtures.
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 pub use control::{
     encode_uri_component, is_loopback_host, ControlClient, ControlError, ControlResult,
