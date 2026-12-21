@@ -22,6 +22,13 @@ import {
   scanCStyleTokens,
   scanMetrics,
 } from "./check-ratchet.mjs";
+import {
+  ALLOWED_EDGES,
+  checkRustLayers,
+  ROOT_UNITS,
+  TEST_FILE_EXTRA,
+  WORKSPACE_MANIFEST,
+} from "./check-rust-layers.mjs";
 import { scanJsSource } from "./js-lexer.mjs";
 
 const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -51,6 +58,41 @@ function scanRustFixture(lines, rel = `${RUST_SRC_DIR}/logic/fixture.rs`) {
     current: scanMetrics(tmp, 800),
     rel,
   }));
+}
+
+// Builds a Cargo workspace temp repo for check-rust-layers fixtures. Each
+// crate spec: { member, name?, libPath?, src: { relFromSourceRoot: string | lines[] } }.
+function rustWorkspaceFiles(crates) {
+  const members = crates.map((c) => `"${c.member}"`).join(", ");
+  const files = {
+    [WORKSPACE_MANIFEST]: `[workspace]\nresolver = "2"\nmembers = [${members}]\n`,
+  };
+  for (const crate of crates) {
+    const name = crate.name ?? crate.member.split("/").pop();
+    let manifest = `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n`;
+    if (crate.libPath) {
+      manifest += `\n[lib]\nname = "${name.replaceAll("-", "_")}"\npath = "${crate.libPath}"\n`;
+    }
+    const wsDir = WORKSPACE_MANIFEST.slice(
+      0,
+      WORKSPACE_MANIFEST.lastIndexOf("/"),
+    );
+    files[`${wsDir}/${crate.member}/Cargo.toml`] = manifest;
+    const sourceRoot = crate.libPath
+      ? crate.libPath.slice(0, crate.libPath.lastIndexOf("/"))
+      : "src";
+    for (const [rel, content] of Object.entries(crate.src ?? {})) {
+      const text = Array.isArray(content) ? `${content.join("\n")}\n` : content;
+      files[`${wsDir}/${crate.member}/${sourceRoot}/${rel}`] = text;
+    }
+  }
+  return files;
+}
+
+function checkLayerFixture(crates) {
+  return withTempRepo(rustWorkspaceFiles(crates), (tmp) =>
+    checkRustLayers(tmp),
+  );
 }
 
 describe("js-lexer", () => {
@@ -470,5 +512,305 @@ describe("check-ratchet", () => {
     );
     assert.equal(script.includes("apps/jadekaninchen/apps/web"), false);
     assert.equal(script.includes("jadekaninchen.useEffect"), false);
+  });
+});
+
+describe("check-rust-layers", () => {
+  const SRC = "apps/jadekaninchen/apps/desktop/src";
+
+  it("passes a minimal layered graph and reports the exact edge matrix", () => {
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "pub mod actions;\npub mod logic;\npub mod model;",
+          "model.rs": "pub struct M;",
+          "logic/mod.rs": "use crate::model::M;\npub fn f() -> M {\n    M\n}",
+          "actions/mod.rs":
+            "use crate::logic::f;\nuse crate::model::M;\npub fn g() -> M {\n    f()\n}",
+        },
+      },
+    ]);
+    assert.deepEqual(res.errors, []);
+    assert.deepEqual(res.violations, []);
+    assert.deepEqual(
+      res.crates.map((c) => [c.name, c.roots, c.files]),
+      [["desktop", ["src"], 4]],
+    );
+    assert.deepEqual(res.matrix, {
+      "actions->logic": 1,
+      "actions->model": 1,
+      "logic->model": 1,
+    });
+  });
+
+  it("flags an upward logic -> state edge with rule and hint", () => {
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "state.rs": "pub struct S;",
+          "logic/bad.rs": "use crate::state::S;",
+        },
+      },
+    ]);
+    assert.deepEqual(res.violations, [
+      `${SRC}/logic/bad.rs:1: forbidden dependency logic -> state (crate::state). Allowed targets for logic: model, format, i18n. Move shared code down a layer or route it through an allowed module.`,
+    ]);
+  });
+
+  it("flags any dependency leaving the model leaf layer", () => {
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "model.rs": "use crate::logic::f;",
+          "logic/mod.rs": "pub fn f() {}",
+        },
+      },
+    ]);
+    assert.deepEqual(res.violations, [
+      `${SRC}/model.rs:1: forbidden dependency model -> logic (crate::logic). Allowed targets for model: none (leaf layer). Move shared code down a layer or route it through an allowed module.`,
+    ]);
+  });
+
+  it("names the whole cycle path", () => {
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "forms.rs": "use crate::state::S;",
+          "state.rs": "use crate::forms::F;",
+        },
+      },
+    ]);
+    assert.equal(res.violations.length, 2);
+    assert.match(
+      res.violations[0],
+      new RegExp(
+        `^${SRC.replaceAll("/", "\\/")}\\/forms\\.rs:1: forbidden dependency forms -> state`,
+      ),
+    );
+    assert.equal(
+      res.violations[1],
+      "rust-layers: dependency cycle forms -> state -> forms. Break it by moving the shared code into the lowest layer that needs it.",
+    );
+  });
+
+  it("does not count edges inside strings, raw strings, or comments", () => {
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "logic/tricky.rs": [
+            'const A: &str = "use crate::state::S;";',
+            'const B: &str = r#"crate::views is not a dependency"#;',
+            "// use crate::actions;",
+            "/* crate::ui::button() */",
+            'const C: &[u8] = b"crate::forms";',
+            "pub fn f() {}",
+          ],
+        },
+      },
+    ]);
+    assert.deepEqual(res.errors, []);
+    assert.deepEqual(res.violations, []);
+    assert.deepEqual(res.matrix, {});
+  });
+
+  it("resolves super:: through inline modules and file position", () => {
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "state.rs": "pub struct S;",
+          // Inline test module: super::helper stays inside the logic unit.
+          "logic/mod.rs": [
+            "pub fn helper() {}",
+            "",
+            "#[cfg(test)]",
+            "mod tests {",
+            "    use super::helper;",
+            "",
+            "    #[test]",
+            "    fn t() {",
+            "        helper();",
+            "    }",
+            "}",
+          ],
+          // Two supers from a child file reach the crate root.
+          "logic/up.rs": "use super::super::state::S;",
+          // One super from a directory mod.rs already is the crate root.
+          "views/mod.rs": "use super::state::S;",
+        },
+      },
+    ]);
+    assert.deepEqual(res.violations, [
+      `${SRC}/logic/up.rs:1: forbidden dependency logic -> state (super::state). Allowed targets for logic: model, format, i18n. Move shared code down a layer or route it through an allowed module.`,
+    ]);
+    assert.deepEqual(res.matrix, { "logic->state": 1, "views->state": 1 });
+  });
+
+  it("discovers a second crate with a moved source root", () => {
+    const res = checkLayerFixture([
+      { member: "apps/desktop", src: { "lib.rs": "" } },
+      {
+        member: "apps/extra",
+        name: "extra-crate",
+        libPath: "rust/lib.rs",
+        src: {
+          "lib.rs": "",
+          "logic/bad.rs": "use crate::state::S;",
+        },
+      },
+    ]);
+    assert.deepEqual(
+      res.crates.map((c) => [c.name, c.member, c.roots]),
+      [
+        ["desktop", "apps/jadekaninchen/apps/desktop", ["src"]],
+        ["extra-crate", "apps/jadekaninchen/apps/extra", ["rust"]],
+      ],
+    );
+    assert.deepEqual(res.violations, [
+      `apps/jadekaninchen/apps/extra/rust/logic/bad.rs:1: forbidden dependency logic -> state (crate::state). Allowed targets for logic: model, format, i18n. Move shared code down a layer or route it through an allowed module.`,
+    ]);
+  });
+
+  it("fails loudly on a missing workspace manifest, member manifest, or source root", () => {
+    withTempRepo({ "README.md": "no workspace here\n" }, (tmp) => {
+      const res = checkRustLayers(tmp);
+      assert.deepEqual(res.violations, []);
+      assert.deepEqual(res.errors, [
+        `Cargo workspace manifest not found: ${WORKSPACE_MANIFEST}; update WORKSPACE_MANIFEST in check-rust-layers.mjs.`,
+      ]);
+    });
+    const noManifest = withTempRepo(
+      {
+        [WORKSPACE_MANIFEST]: '[workspace]\nmembers = ["apps/ghost"]\n',
+      },
+      (tmp) => checkRustLayers(tmp),
+    );
+    assert.match(
+      noManifest.errors[0],
+      /Workspace member "apps\/jadekaninchen\/apps\/ghost" has no Cargo\.toml\./,
+    );
+    const noRoot = checkLayerFixture([
+      {
+        member: "apps/broken",
+        libPath: "missing/lib.rs",
+        src: {},
+      },
+    ]);
+    assert.match(
+      noRoot.errors[0],
+      /Workspace member "apps\/jadekaninchen\/apps\/broken" has no discoverable Rust source root: none of \[missing\/lib\.rs\] exists\./,
+    );
+  });
+
+  it("flags unknown top-level modules whether referenced or just present", () => {
+    const referenced = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "logic/x.rs": "use crate::widgets::W;",
+        },
+      },
+    ]);
+    assert.deepEqual(referenced.violations, [
+      `${SRC}/logic/x.rs:1: unknown top-level module "widgets" referenced from "logic" (crate::widgets). Classify it in ALLOWED_EDGES or ROOT_UNITS of .github/scripts/check-rust-layers.mjs before depending on it.`,
+    ]);
+    const present = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "pub mod widgets;",
+          "widgets/w.rs": "pub fn w() {}",
+        },
+      },
+    ]);
+    assert.deepEqual(present.violations, [
+      `${SRC}/widgets/w.rs:1: top-level module "widgets" is not classified. Add it to ALLOWED_EDGES or ROOT_UNITS of .github/scripts/check-rust-layers.mjs with an explicit layer rank.`,
+    ]);
+  });
+
+  it("lets dedicated test files reach demo and shell fixtures but not production files", () => {
+    const res = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "",
+          "views/v1_tests.rs":
+            "use crate::demo::apply_scene;\nuse crate::shell::resolve_home_dir;",
+          "views/prod.rs": "use crate::demo::apply_scene;",
+        },
+      },
+    ]);
+    assert.deepEqual(res.violations, [
+      `${SRC}/views/prod.rs:1: forbidden dependency views -> demo (crate::demo). Allowed targets for views: actions, state, ui, theme, logic, forms, model, format, i18n, prefs. Move shared code down a layer or route it through an allowed module.`,
+    ]);
+  });
+
+  it("freezes the layer tables so they cannot silently grow", () => {
+    assert.deepEqual(ALLOWED_EDGES, {
+      model: [],
+      i18n: [],
+      theme: [],
+      format: ["i18n"],
+      shell: ["model"],
+      ui: ["theme"],
+      logic: ["model", "format", "i18n"],
+      prefs: ["shell"],
+      forms: ["model", "logic", "i18n"],
+      state: ["forms", "model", "prefs", "shell", "format", "i18n"],
+      actions: [
+        "state",
+        "forms",
+        "logic",
+        "model",
+        "prefs",
+        "shell",
+        "format",
+        "i18n",
+      ],
+      views: [
+        "actions",
+        "state",
+        "ui",
+        "theme",
+        "logic",
+        "forms",
+        "model",
+        "format",
+        "i18n",
+        "prefs",
+      ],
+    });
+    assert.deepEqual(ROOT_UNITS, ["app", "demo", "lib", "main"]);
+    assert.deepEqual(TEST_FILE_EXTRA, ["demo", "shell"]);
+  });
+
+  it("passes on the real repository tree with the measured graph", () => {
+    const res = checkRustLayers(REPO_ROOT);
+    assert.deepEqual(res.errors, []);
+    assert.deepEqual(res.violations, []);
+    assert.deepEqual(
+      res.crates.map((c) => c.name),
+      ["jadekaninchen-desktop"],
+    );
+    assert.ok(res.fileCount >= 80);
+    assert.ok(res.matrix["views->actions"] >= 14);
+    assert.equal(res.matrix["main->app"], 1);
+    assert.equal(
+      Object.keys(res.matrix).some((k) => k.startsWith("model->")),
+      false,
+    );
+    assert.equal(res.matrix["logic->state"], undefined);
+    assert.equal(res.matrix["views->demo"], 9);
   });
 });

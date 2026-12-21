@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 新增 Rust 分层边界门禁并按 Cargo 工作区发现源码根（Rune R2a）
+
+2026-12-22 05:45 CST   [2026-12-21 21:45 UTC]
+
+决策：新增 `.github/scripts/check-rust-layers.mjs`（纯 Node、零新依赖），把 Rune 桌面壳的模块分层从约定升级为确定性静态门禁，并接入 CI `guardrails` job（位于 `check-ratchet.mjs` 之后、脚本自测之前）。crate 与源码根不再硬编码 `apps/jadekaninchen/apps/desktop/src`，而是从 `apps/jadekaninchen/Cargo.toml` 的 `workspace.members`（支持通配符展开）与各成员 `Cargo.toml` 的 `[lib]`/`[[bin]]` path（缺省 `src/lib.rs`、`src/main.rs`）推导；工作区清单缺失、成员缺 `Cargo.toml` 或成员无可发现源码根时以退出码 1 大声失败。边提取复用棘轮的 Rust 感知词法器（`scanCStyleTokens`，`allowRust: true`），字符串、raw string 与注释中的 `crate::…` 不产生边；`super::` 按文件模块路径加内联 `mod` 嵌套解析，`#[path]` 挂载测试模块导致的歧义目标只在 `crate::` 无歧义拼写下报告；bin 目标经 lib 名（如 `jadekaninchen_desktop::app`）的引用按内部边处理，跨 crate 引用交给 Cargo 边界不重复判定。施工前先实测真实图：82 个 `.rs`、312 条路径引用归并为 46 条层间边、0 环，允许方向表即冻结为该实测集（`model`/`i18n`/`theme` 叶子；`format→i18n`；`shell→model`；`ui→theme`；`logic→{model,format,i18n}`；`prefs→shell`；`forms→{model,logic,i18n}`；`state→{forms,model,prefs,shell,format,i18n}`；`actions→{state,forms,logic,model,prefs,shell,format,i18n}`；`views→{actions,state,ui,theme,logic,forms,model,format,i18n,prefs}`；`lib`/`main`/`app`/`demo` 为组合根可依赖任意层），与任务假设的偏差按实测修正：`prefs` 为假设中不存在的真实层（仅依赖 `shell`），`forms` 实测不依赖 `ui`/`state`（比假设更薄），`state` 实测不依赖 `logic` 但依赖 `forms`/`prefs`/`shell`/`format`/`i18n`，`views` 对 `demo`（场景夹具）与 `shell`（home 目录助手）的 9+1 条边全部来自 `#[cfg(test)]` 挂载的专用测试文件 `views/v1_tests.rs`，故按“专用测试文件（`*_tests.rs`、`tests.rs`、`tests/`）额外允许 `demo` 与 `shell`”的规则收窄而非放宽生产层。当前 0 豁免、0 条 `.rs` 改动；未分类顶层模块、越权方向边与环均报 `file:line`、from → to、允许集与一行修复提示，环报完整路径，`--print` 输出层间矩阵 JSON。`guardrails.test.mjs` 新增 12 个判别性测试（21 → 33，复用 `withTempRepo` 并新增 `rustWorkspaceFiles`/`checkLayerFixture` 助手）覆盖合法图、各越权方向、环命名、字符串/注释/raw string 不算边、`super::` 内联模块解析、第二 crate 与迁移源码根发现、三类大声失败、未分类模块、测试文件夹具边与规则表冻结断言；并在 TEMP 脚手架副本上做 4 组变异验证（放行全部方向边 6 测失败、跳过环检测 1 测失败、去掉词法器 1 测失败、硬编码单一源码根 2 测失败），变异后真实仓库文件 `git hash-object` 逐一核对未变。同步更新 `AGENTS.md` 与 `docs/truth/backend/testing.md` 的门禁清单及允许方向表。
+
+原因：Rune 桌面壳约 1.9 万行 Rust 的分层此前只靠约定与编译器可见性维持，任何上行依赖（如 `logic` 反向引 `state`/`views`）、新 god module 或模块环都能无声进入主分支；实测图恰为严格下降的无环 DAG，因此把允许表冻结为实测集可以做到 0 豁免、0 行为改动，之后新增顶层模块或跨层依赖必须显式改表（冻结断言再挡一层），符合宪章“经典分层、薄层、无环、无 god module”的目标。硬编码单一源码根是 R1c 交接时明确的缺口：按 Cargo 工作区发现后，新增第二个 crate、迁移 `src/` 或重命名成员都仍被扫描，且清单异变时失败信息可操作。门禁为纯 Node 确定性脚本，放在 `guardrails` job 而非 `jadekaninchen` job，保持平台无关与秒级耗时，不触碰 Rust 工具链步骤。
+
 ## Jadekaninchen 将 Rust 纳入棘轮并清理 Electron 遗留指标（Rune R1c）
 
 2026-12-22 04:42 CST   [2026-12-21 20:42 UTC]

@@ -124,10 +124,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # Enforce JS/TS boundary hygiene, ws.proto single source of truth, anti-weed ratchets, and script self-tests.
+      # Enforce JS/TS boundary hygiene, Rust layer boundaries, ws.proto single source of truth, anti-weed ratchets, and script self-tests.
       - run: node .github/scripts/check-boundaries.mjs
       - run: node .github/scripts/check-proto-sync.mjs
       - run: node .github/scripts/check-ratchet.mjs
+      - run: node .github/scripts/check-rust-layers.mjs
       - run: node --test .github/scripts/guardrails.test.mjs
 
   # Windows 构建与绿色包发布：PR 不构建，避免每次 push 都烧一台 windows-latest。
