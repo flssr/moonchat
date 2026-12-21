@@ -77,6 +77,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/jadekaninchen
+      # Fail fast on Rust formatting violations before installing dependencies or compiling.
+      - run: cargo fmt --all --check
       - name: Install Linux build dependencies
         run: sudo apt-get update && sudo apt-get install -y clang libxkbcommon-dev libwayland-dev libx11-dev pkg-config
       - run: pnpm install --frozen-lockfile

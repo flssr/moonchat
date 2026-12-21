@@ -3,3 +3,6 @@
 
 # Phase 1A: mechanical repository-wide formatting (PR #171 squash merge on main).
 bdc94e3d46ce7d689f46750400e3c4731fa8facf
+
+# Rune R1a: rustfmt formatting and BOM removal for the Rune desktop client.
+0174363dc90d3cad56adcfb1763efea6bd0878ee
