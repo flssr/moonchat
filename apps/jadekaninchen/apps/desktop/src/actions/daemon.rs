@@ -5,7 +5,7 @@ use crate::forms::LogLevel;
 use crate::shell::{
     background_close_marker_path, check_for_updates, resolve_home_dir, resolve_runtime_assets,
     write_crash_diagnostic_log, CrashDiagnosticInput, CrashPhase, DaemonHandle,
-    DaemonLauncherOptions, ExitInfo, LauncherError, DEFAULT_STARTUP_TIMEOUT,
+    DaemonLauncherOptions, ExitInfo, DEFAULT_STARTUP_TIMEOUT,
 };
 use crate::state::*;
 use rune::{CloseResponse, QuitCleanup};
@@ -373,10 +373,6 @@ pub fn check_updates_now(s: &mut State) {
             s.settings.update_result = Some(result);
         });
     });
-}
-
-pub fn launcher_error_phase(err: &LauncherError) -> CrashPhase {
-    err.phase()
 }
 
 pub fn open_external_url(s: &mut State, tx: &mut Tx, raw: &str) {

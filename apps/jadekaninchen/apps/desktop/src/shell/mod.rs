@@ -34,10 +34,7 @@ pub use launcher::{
 };
 pub use launcher_handle::DaemonHandle;
 pub use lifecycle::{
-    background_close_marker_path, decide_single_instance, handle_window_close_to_tray,
-    has_background_close_marker, is_auto_launch_supported, is_auto_launch_supported_for_platform,
-    recovery_action, resolve_open_log_target, CloseOutcome, ClosePromptChoice, RecoveryAction,
-    RecoveryChoice, RecoveryInfo, SingleInstanceDecision, APP_ID, BACKGROUND_CLOSE_MARKER_FILE,
+    background_close_marker_path, has_background_close_marker, is_auto_launch_supported,
 };
 pub use updater::{
     check_for_updates, check_for_updates_with, compare_semver, evaluate_manifest,

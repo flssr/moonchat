@@ -52,7 +52,6 @@ pub fn save_settings(s: &mut State) {
             s.settings.saving = false;
             match result {
                 Ok(res) => {
-                    let language = res.config.language.clone();
                     s.config = Some(res.config.clone());
                     if let Some(locale) = next_locale {
                         s.set_locale(locale, true);
@@ -65,7 +64,6 @@ pub fn save_settings(s: &mut State) {
                     s.settings.notice = s.t("settingsSaved");
                     let message = s.t("settingsSaved");
                     toast_info(s, message);
-                    let _ = language;
                     refresh_core_now(s);
                     refresh_account_now(s);
                 }

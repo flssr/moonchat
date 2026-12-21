@@ -26,6 +26,14 @@
 
 原因：Rust 桌面壳此前没有任何格式与 lint 门禁，存量 68 条 lib 警告与 5 条 test-only 警告无人拦截；把两项检查固定在 `jadekaninchen` job 前置步骤可尽快失败并在干净 runner 上始终具备所需组件，而将纯格式化提交排除出 blame 可避免业务修改归属被大规模格式 diff 淹没。
 
+## Jadekaninchen Rune 客户端删除死代码与仅自证的测试（Rune R1d）
+
+2026-12-22 04:20 CST   [2026-12-21 20:20 UTC]
+
+决策：删除 `apps/jadekaninchen/apps/desktop/src` 中生产零调用的死代码：整个 `logic/navigation.rs`（Web hash 路由化石，含与 `state.rs` 重复的 `ViewKey`、`StorageLike`/`MemoryStorage` 与 hash/localStorage 读写助手）；`shell/lifecycle.rs` 中仅被自测引用的并行 close/single-instance/recovery API（`handle_window_close_to_tray`、`write_background_close_marker`、`decide_single_instance`、`recovery_action`、`resolve_open_log_target`、`RecoveryChoice`/`RecoveryInfo`/`RecoveryAction`、`CloseOutcome`/`ClosePromptChoice`/`SingleInstanceDecision` 与重复的 `APP_ID`），该文件只保留生产在用的 `background_close_marker_path`/`has_background_close_marker`/`is_auto_launch_supported(_for_platform)`；`logic/shortcuts.rs` 的 DOM 时代半边（`detect_platform`、`ShortcutDefinition`、`ShortcutEvent`、`EditableTarget`、`is_editable_target`、`is_composing_event`、`matches_shortcut`）；`actions/daemon.rs` 的 `launcher_error_phase` 直通函数；`actions/api_settings.rs` 中克隆后即丢弃的 `language` 变量。同步删除上述死代码的 21 个仅自证测试（navigation 10、lifecycle 6、shortcuts 5），`cargo test` 由 186 降为 165 通过；行为零变化。
+
+原因：全仓检索证实这些 API 在生产代码中零调用——`navigation.rs` 无任何外部引用（存活的 `ViewKey` 是 `state.rs` 的那份，视图持久化走 `prefs.rs`）；`lifecycle.rs` 的并行 API 只被 `lifecycle_tests.rs` 与 `shell/mod.rs` 再导出引用，真实关窗到托盘、崩溃恢复与单实例由 `actions/daemon.rs`（`request_window_close`/`confirm_close_minimize`/`confirm_close_quit`/`recovery_retry`/`recovery_copy_diag`/`recovery_open_log`/`recovery_quit`）、`app.rs`（`rune::single_instance`）与 `views/mod.rs` 恢复视图实现；`shortcuts.rs` 死半边是浏览器 UA/DOM 事件模型残留，原生按键在 `app.rs::on_key` 直接匹配 `rune::Key`。双胞胎实现已经分叉（后台关闭标记时间戳：`daemon.rs` 用 `format_iso_utc`，`lifecycle.rs` 用 RFC3339），死代码与其测试只制造虚假信心。真实 close/recovery/single-instance 流程的 headless 测试由后续切片（R2b）针对 `actions/daemon.rs` 补齐。
+
 ## Jadekaninchen 桌面壳与 UI 改写为 Rune 原生应用（Headless UI 视觉风格）
 
 2026-12-22 00:39 CST   [2026-12-21 16:39 UTC]

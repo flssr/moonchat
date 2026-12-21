@@ -5,7 +5,6 @@ pub mod batch;
 pub mod log_filter;
 pub mod memory;
 pub mod mood;
-pub mod navigation;
 pub mod onboarding;
 pub mod persona;
 pub mod preset;
