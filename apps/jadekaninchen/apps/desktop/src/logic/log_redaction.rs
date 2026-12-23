@@ -31,8 +31,15 @@ fn is_key_start(bytes: &[u8], index: usize) -> bool {
     if prev.is_ascii_alphanumeric() || prev == b'_' {
         return false;
     }
-    // Allow CLI flags like --api-key=val without re-entering mid-identifier after a hyphen.
-    !(prev == b'-' && index >= 2 && bytes[index - 2].is_ascii_alphanumeric())
+    // Allow CLI flags like --api-key=val without re-entering mid-identifier after -- or _-.
+    if prev == b'-' {
+        let mut before = index - 1;
+        while before > 0 && matches!(bytes[before - 1], b'-' | b'_') {
+            before -= 1;
+        }
+        return before == 0 || !bytes[before - 1].is_ascii_alphanumeric();
+    }
+    true
 }
 
 fn starts_with_ci(bytes: &[u8], pos: usize, needle: &str) -> bool {
@@ -195,25 +202,39 @@ fn is_metadata_suffix(seg: &[u8]) -> bool {
     )
 }
 
-fn is_sensitive_key(key: &[u8]) -> bool {
+enum KeySensitivity {
+    Always,
+    NonBoolean,
+}
+
+enum CredentialScan {
+    NoKey,
+    SkipTo(usize),
+    Match {
+        value_start: usize,
+        value_end: usize,
+    },
+}
+
+fn is_boolean_literal(value: &[u8]) -> bool {
+    matches_any_ci(value, &["true", "false", "0", "1", "yes", "no"])
+}
+
+fn is_sensitive_key(key: &[u8]) -> Option<KeySensitivity> {
     let segs: Vec<&[u8]> = key
         .split(|&byte| byte == b'_' || byte == b'-')
         .filter(|seg| !seg.is_empty())
         .collect();
-    let Some(&last) = segs.last() else {
-        return false;
-    };
+    let &last = segs.last()?;
     // Process isolation treats every JK_SECRET_* env var as secret regardless of suffix.
     if segs
         .windows(2)
         .any(|pair| pair[0].eq_ignore_ascii_case(b"jk") && pair[1].eq_ignore_ascii_case(b"secret"))
     {
-        return true;
+        return Some(KeySensitivity::Always);
     }
-    if segs.len() >= 2 && segs[0].eq_ignore_ascii_case(b"has") {
-        return false;
-    }
-    if matches_any_ci(
+    let has_prefix = segs.len() >= 2 && segs[0].eq_ignore_ascii_case(b"has");
+    let matched = matches_any_ci(
         last,
         &[
             "token",
@@ -228,39 +249,44 @@ fn is_sensitive_key(key: &[u8]) -> bool {
             "controltoken",
         ],
     ) || is_llm_compact_key(last)
-    {
-        return true;
+        || (last.eq_ignore_ascii_case(b"key")
+            && segs.len() >= 2
+            && (matches_any_ci(segs[segs.len() - 2], &["api", "account", "secret"])
+                || is_llm_prefix(segs[segs.len() - 2])))
+        // Mask prefixed secret env vars like MY_SECRET_VALUE while keeping metadata readable.
+        || (segs.len() >= 2
+            && segs.iter().any(|seg| seg.eq_ignore_ascii_case(b"secret"))
+            && !is_metadata_suffix(last));
+    if !matched {
+        return None;
     }
-    if last.eq_ignore_ascii_case(b"key") && segs.len() >= 2 {
-        let prev = segs[segs.len() - 2];
-        if matches_any_ci(prev, &["api", "account", "secret"]) || is_llm_prefix(prev) {
-            return true;
-        }
+    if has_prefix {
+        Some(KeySensitivity::NonBoolean)
+    } else {
+        Some(KeySensitivity::Always)
     }
-    // Mask prefixed secret env vars like MY_SECRET_VALUE while keeping metadata readable.
-    segs.len() >= 2
-        && segs.iter().any(|seg| seg.eq_ignore_ascii_case(b"secret"))
-        && !is_metadata_suffix(last)
 }
 
-fn try_credential_match(text: &str, start: usize) -> Option<(usize, usize)> {
+fn try_credential_match(text: &str, start: usize) -> CredentialScan {
     let bytes = text.as_bytes();
     if !is_key_start(bytes, start) {
-        return None;
+        return CredentialScan::NoKey;
     }
     let mut keyword_end = start;
     while keyword_end < bytes.len() && is_key_byte(bytes[keyword_end]) {
         keyword_end += 1;
     }
     if keyword_end == start || !bytes[keyword_end - 1].is_ascii_alphanumeric() {
-        return None;
+        return CredentialScan::SkipTo(keyword_end);
     }
     let mut cursor = keyword_end;
     if cursor < bytes.len() && (bytes[cursor] == b'"' || bytes[cursor] == b'\'') {
         cursor += 1;
     }
     while cursor < bytes.len() {
-        let ch = text[cursor..].chars().next()?;
+        let Some(ch) = text[cursor..].chars().next() else {
+            return CredentialScan::SkipTo(keyword_end);
+        };
         if ch.is_whitespace() {
             cursor += ch.len_utf8();
         } else {
@@ -268,15 +294,17 @@ fn try_credential_match(text: &str, start: usize) -> Option<(usize, usize)> {
         }
     }
     if cursor >= bytes.len() || (bytes[cursor] != b':' && bytes[cursor] != b'=') {
-        return None;
+        return CredentialScan::SkipTo(keyword_end);
     }
     // Classify only after finding a separator so prose words avoid segment allocation.
-    if !is_sensitive_key(&bytes[start..keyword_end]) {
-        return None;
-    }
+    let Some(sensitivity) = is_sensitive_key(&bytes[start..keyword_end]) else {
+        return CredentialScan::SkipTo(keyword_end);
+    };
     cursor += 1;
     while cursor < bytes.len() {
-        let ch = text[cursor..].chars().next()?;
+        let Some(ch) = text[cursor..].chars().next() else {
+            return CredentialScan::SkipTo(keyword_end);
+        };
         if ch.is_whitespace() {
             cursor += ch.len_utf8();
         } else {
@@ -288,16 +316,27 @@ fn try_credential_match(text: &str, start: usize) -> Option<(usize, usize)> {
     }
     let value_start = cursor;
     while cursor < bytes.len() {
-        let ch = text[cursor..].chars().next()?;
+        let Some(ch) = text[cursor..].chars().next() else {
+            break;
+        };
         if ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | '}' | ']') {
             break;
         }
         cursor += ch.len_utf8();
     }
     if cursor == value_start {
-        return None;
+        return CredentialScan::SkipTo(keyword_end);
     }
-    Some((value_start, cursor))
+    // Only exempt has_* presence flags when the value is boolean-like.
+    if matches!(sensitivity, KeySensitivity::NonBoolean)
+        && is_boolean_literal(&bytes[value_start..cursor])
+    {
+        return CredentialScan::SkipTo(keyword_end);
+    }
+    CredentialScan::Match {
+        value_start,
+        value_end: cursor,
+    }
 }
 
 fn redact_credentials(text: &str) -> String {
@@ -306,12 +345,23 @@ fn redact_credentials(text: &str) -> String {
     let mut last = 0usize;
     let mut index = 0usize;
     while index < bytes.len() {
-        if let Some((value_start, value_end)) = try_credential_match(text, index) {
-            out.push_str(&text[last..value_start]);
-            out.push_str("***");
-            last = value_end;
-            index = value_end;
-            continue;
+        match try_credential_match(text, index) {
+            CredentialScan::Match {
+                value_start,
+                value_end,
+            } => {
+                out.push_str(&text[last..value_start]);
+                out.push_str("***");
+                last = value_end;
+                index = value_end;
+                continue;
+            }
+            CredentialScan::SkipTo(next) => {
+                // Jump past the entire scanned identifier run so repeated --/_- stays O(n).
+                index = next;
+                continue;
+            }
+            CredentialScan::NoKey => {}
         }
         index += char_len_at(text, index);
     }
