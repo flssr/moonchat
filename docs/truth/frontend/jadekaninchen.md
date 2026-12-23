@@ -44,3 +44,15 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 ## 账户数据轮询错误状态
 
 固定 2s tick 的账户数据轮询（会话/记忆/人格/主动配置/成本/心情六端点）失败时，首个错误文本写入 `State.account_data_error`、下次成功即清空，核心状态健康也不再静默展示陈旧账户数据。写入点 `apply_account_data_error`（`actions/api_core.rs`）只在转入错误态或错误文本变化时发一条 `toast_error`（键 `accountDataErrorToast`，`{error}` 占位，带「查看日志」动作）；同一文本随后续 tick 重复送达不再通知，无计数器与状态增长，轮询契约（固定 2s tick、`stop` 标志、守护进程意外退出即 break、无重试退避）不变。陈旧守卫沿用 `apply_account_result` 入口既有的 `active_account_id() != account_id` 判定：登出、切号或会话替换后迟到的结果整体丢弃；`reset_account_scoped_state` 同步清除该字段。界面呈现为「连接详情」抽屉账户主体内的独立警告框（`connection-account-data-error`，复用 `error_box`，标题键 `accountDataErrorTitle`），与平台连接错误区并存，连接健康而数据通道降级时两者同时可见。旧的 `s.status.is_none()` 门槛分支已删除：账户轮询仅在核心轮询成功并设置 `poll_shared.account_id` 后才会发起，该分支在生产路径不可达，实际效果只是吞错。
+
+## Windows 发布与手工冒烟清单
+
+`jadekaninchen-release`（[`ci.yml`](../../../.github/workflows/ci.yml)）在 `windows-latest` 上自动化覆盖打包布局校验、`THIRD-PARTY-NOTICES.txt` 校验、无窗口 `--scene overview --tree` 输出校验与内置 `node.exe` + daemon 的健康/鉴权/优雅关停冒烟。以下带真实 OS 副作用的路径无法在无窗口 CI 覆盖，发版或合并前需在 Windows 真机逐项确认：
+
+1. **非中文系统托盘文案**：在 `en` / `ja` / `de` 语言下首次启动解压后的 `Jadekaninchen.exe`，右键系统托盘图标，确认两项菜单文案与当前语言一致（非中文硬编码）。
+2. **运行中热切换语言重标**：不重启应用，在设置页或命令面板切换语言，立即右键托盘确认两项菜单文字即时更新。
+3. **托盘两项动作生效**：点击「打开主界面」能恢复并聚焦隐藏的窗口；点击「退出（停止托管守护进程）」后主进程退出，且任务管理器/`tasklist` 中无残留托管 `node.exe` 守护进程或子进程。
+4. **首次关窗确认与记住选择**：无 `background-close-confirmed` 标记时点关窗弹出确认框；选最小化会写入标记并隐藏到托盘，再次关窗直接隐藏。
+5. **单实例交接**：应用运行或最小化到托盘时再次双击 `Jadekaninchen.exe`，不出现第二个窗口/托盘图标，而是唤起并聚焦已有窗口。
+6. **在线更新检查**：打开「设置 → 桌面」，点击「检查更新」，确认针对 `https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json` 返回正确的「已是最新」或「发现新版本」（不再是 404）；出现可用更新时点击下载链接可在系统浏览器打开 HTTPS 地址。
+7. **崩溃恢复「查看日志」**：触发或模拟恢复对话框时，点击「查看日志」能由系统默认程序打开对应日志或数据目录。

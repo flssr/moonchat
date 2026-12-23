@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateDesktopIcons } from "./generate-icons.mjs";
+import { generateThirdPartyNotices } from "./generate-third-party-notices.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESKTOP_DIR = path.resolve(__dirname, "..");
@@ -168,12 +169,19 @@ function verifyNodeExecutable(candidate, source) {
   }
   const probe = spawnSync(candidate, ["--version"], { encoding: "utf8" });
   const version = (probe.stdout ?? "").trim();
-  if (probe.error || probe.status !== 0 || !/^v\d+\.\d+\.\d+/.test(version)) {
+  const match = version.match(/^v(\d+)\.\d+\.\d+/);
+  if (probe.error || probe.status !== 0 || !match) {
     throw new Error(
       `Node runtime failed verification from ${source}: ${candidate}${probe.error ? ` (${probe.error.message})` : ""}`,
     );
   }
-  return candidate;
+  const major = Number.parseInt(match[1], 10);
+  if (major < 22) {
+    throw new Error(
+      `Node runtime must be >= v22.0.0 (got ${version}) from ${source}: ${candidate}`,
+    );
+  }
+  return { path: candidate, version };
 }
 
 export function resolveNodeExecutable() {
@@ -208,7 +216,8 @@ export function resolveNodeExecutable() {
 export function prepareResources() {
   const version = verifyVersionLockstep();
   const icons = generateDesktopIcons();
-  const nodeExecutable = resolveNodeExecutable();
+  const nodeRuntime = resolveNodeExecutable();
+  const nodeExecutable = nodeRuntime.path;
 
   const daemonDir = path.join(WORKSPACE_ROOT, "apps", "daemon");
   const daemonDist = path.join(daemonDir, "dist");
@@ -296,10 +305,20 @@ export function prepareResources() {
     copyRealDir(realDir, targetDir);
   }
 
+  // 5. Third-party license notices generated from live staged node_modules + Cargo.lock + pinned Node MIT text.
+  const notices = generateThirdPartyNotices({
+    outPath: path.join(STAGED_DIR, "THIRD-PARTY-NOTICES.txt"),
+    stagedDir: STAGED_DIR,
+    nodeVersion: nodeRuntime.version,
+    strictStaged: true,
+  });
+
   return {
     version,
     stagedDir: STAGED_DIR,
     nodeExecutable,
+    nodeVersion: nodeRuntime.version,
+    noticesPath: notices.outPath,
     runtimeDeps: [...runtimeDeps.keys()].sort(),
   };
 }

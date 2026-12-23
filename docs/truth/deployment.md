@@ -90,7 +90,7 @@ location /im {
 
 ## 持续交付
 
-[`ci.yml`](../../.github/workflows/ci.yml) 在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`（含 TS 测试、Rust Rune 桌面 `cargo fmt --all --check`、`cargo clippy --all-targets -- -D warnings` 与 `cargo build/test`）、`site`、`docs` 与 `guardrails` 校验；`desktop` 只在 `main` 或手动触发构建。`push` 到 `main` 的 CI 成功后，[`cd.yml`](../../.github/workflows/cd.yml) 由 `workflow_run` 监听 `CI` 的 `completed` 触发部署：仅当结论为 `success`、事件为 `push` 且 `head_branch` 为 `main` 时执行，PR 的 CI 通过不会触发生产部署；`workflow_dispatch` 保留手动应急触发，直接部署当前 ref。
+[`ci.yml`](../../.github/workflows/ci.yml) 在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`（含 TS 测试、Rust Rune 桌面 `cargo fmt --all --check`、`cargo clippy --all-targets -- -D warnings` 与 `cargo build/test`）、`site`、`docs` 与 `guardrails` 校验；`desktop` 与 `jadekaninchen-release` 只在 `main` 或手动触发构建发布。`push` 到 `main` 的 CI 成功后，[`cd.yml`](../../.github/workflows/cd.yml) 由 `workflow_run` 监听 `CI` 的 `completed` 触发部署：仅当结论为 `success`、事件为 `push` 且 `head_branch` 为 `main` 时执行，PR 的 CI 通过不会触发生产部署；`workflow_dispatch` 保留手动应急触发，直接部署当前 ref。
 
 部署 checkout 与镜像构建、上机 `MONDCHAT_BIZ_TAG` 统一使用 CI 的 `workflow_run.head_sha`（手动触发用 `github.sha`），不混用可能指向默认分支最新提交的 `GITHUB_SHA`。
 
@@ -116,6 +116,14 @@ Windows 客户端不靠安装包升级：[`ci.yml`](../../.github/workflows/ci.y
 - 客户端内也有入口：设置 → 版本，显示当前版本与「检查更新 / 立即更新」。检查只读同一份清单（`desktop/lib/update_channel.dart` 定义接口，`desktop/lib/updater.dart` 实现）；点「立即更新」拉起同一个脚本后进程退出，脚本等它真的退出再覆盖并重启。
 - 安装包只服务两件事：全新安装，以及旧更新器（下载安装包静默重装那版）迁移一次。用 `desktop\installer\build.ps1 -PayloadDir <CI 的 Release 产物> -Version <版本> -Build <build>` 出包（Inno Setup 6；payload 里混进本机 `MondChat\` 数据目录时脚本直接报错），产物 `MondChat-Setup-<版本>.exe` 用 `gh release upload preview` 传到同一个 release；卸载器是自绘的 `desktop\installer\uninstaller\uninstall.exe`（带 logo 与二次确认）。
 - PowerShell 5.1 的两个硬约束：`.ps1` 必须带 UTF-8 BOM，否则中文按 ANSI 解析直接语法错；Release 资产按 `octet-stream` 下发，`Invoke-WebRequest` 的 `Content` 是 `byte[]`，要先按 UTF-8 解码再 `ConvertFrom-Json`。
+
+Jadekaninchen（Rune 桌面端）使用独立更新通道，不抢占 `preview` 的 GitHub Latest 标记：
+
+- [`ci.yml`](../../.github/workflows/ci.yml) 的 `jadekaninchen-release` job（`windows-latest`，仅 `main` push 或手动 `workflow_dispatch`，`permissions: contents: write`）先运行 `pnpm install --frozen-lockfile` 与 `pnpm run build:headless`（避免重复编译 debug Rust），再运行 `node apps/desktop/scripts/pack-win.mjs`（生成图标、暂存解引用 `node_modules` 与 Node `>= 22` 的 `node.exe`、生成 `THIRD-PARTY-NOTICES.txt`、编译 `cargo build --release`、校验资源布局并强制用 `tar.exe` 打出 `Jadekaninchen-win.zip`）。
+- 打包后依次运行：第三方许可声明核对（仓库与打包产物一致，含 `node.exe` MIT 原文、实时 staged `node_modules` `license` 与 `Cargo.lock` 计数）、打包冒烟（`smoke-package.mjs`：无窗口运行 `Jadekaninchen.exe --scene overview --tree` 校验退出码 0 与非空 JSON，并拉起内置 `node.exe` + daemon 校验 `/api/health`、`/api/status` 鉴权、`daemon.pid` 不含令牌与 `/api/shutdown` 优雅退出）、清单生成（`write-update-manifest.mjs` 输出 `Jadekaninchen-win.zip.sha256` 与 `latest.json`）。
+- 发布到预发布 Release `jadekaninchen-latest`（不存在时以 `--prerelease` 自动创建，随后 `gh release upload ... --clobber` 覆盖三份资产）；清单地址：`https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json`。
+- 更新清单采用**仅 semver 契约**：字段为 `version`（来自锁步的 `apps/jadekaninchen/package.json`）、`sha256`、`size`、`url`（不含 `build`）。客户端只提示下载链接、不做原地静默替换，界面只展示版本号，因此移除 `shell/updater.rs` 中不可达的 `has_newer_build` 分支；仍强制 HTTPS 与 10 跳重定向上限，遇到包含未知 `build` 字段的旧清单也只会安全忽略。
+- 许可与声明：仓库根目录为 [`LICENSE`](../../LICENSE)（MIT，`Copyright (c) 2026 flssr`），`apps/jadekaninchen` 各 `package.json` 与 `apps/desktop/Cargo.toml` 均声明 `MIT`；所钉 `anomalyco/rune`（`c43facd477adbae0c5ea95717e046e9df0780620`）为 MIT（其中 `rune-svg` 为 `MIT AND BSD-3-Clause`，`rune-text-fonts` 为 `MIT AND OFL-1.1`），与 MIT 分发兼容。根目录 [`THIRD-PARTY-NOTICES.txt`](../../THIRD-PARTY-NOTICES.txt) 与包内同名文件由 `generate-third-party-notices.mjs` 汇总生成。
 
 ## 本地开发
 

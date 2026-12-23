@@ -61,8 +61,9 @@ pnpm run package:dir
 打包流程由 `apps/desktop/scripts/prepare-resources.mjs` 与 `apps/desktop/scripts/pack-win.mjs` 驱动：
 1. 校验 workspace 各包版本号与根 `package.json`、`apps/desktop/Cargo.toml` 严格一致。
 2. 从 `apps/desktop/assets/icon.svg` 自动生成 `apps/desktop/build/icon.png`（256×256）与多分辨率 `apps/desktop/build/icon.ico`。
-3. 暂存 `resources/`：`daemon/dist`、`packages/*/dist` 与解引用后的运行期 `node_modules`、`proto/ws.proto`、`assets/icon.png`，以及内置 Node 运行时 `node/node.exe`（来自当前 `node.exe` 或 `JK_NODE_PATH`，已验证可执行）。`pnpm run build` 会把 `packages/companion/personas/*.md` 复制到 `packages/companion/dist/personas/`，保证示例人格仍能按语言读取。
-4. 调用 `cargo build --release --manifest-path apps/jadekaninchen/Cargo.toml`，把 `target/release/jadekaninchen.exe` 复制为 `release/win-unpacked/Jadekaninchen.exe`，附带 `resources/` 与 `Start Jadekaninchen.cmd`；可用时用系统 `tar.exe` 生成 `release/Jadekaninchen-win.zip`。
+3. 暂存 `resources/`：`daemon/dist`、`packages/*/dist` 与解引用后的运行期 `node_modules`、`proto/ws.proto`、`assets/icon.png`，内置 Node 运行时 `node/node.exe`（来自当前 `node.exe` 或 `JK_NODE_PATH`，要求 Node `>= 22.0.0` 并验证可执行），以及由 `generate-third-party-notices.mjs` 生成的 `THIRD-PARTY-NOTICES.txt`（含钉死的 Node.js MIT 原文、实时 `node_modules` `license` 与 `Cargo.lock` 依赖清单）。`pnpm run build` 会把 `packages/companion/personas/*.md` 复制到 `packages/companion/dist/personas/`，保证示例人格仍能按语言读取。
+4. 调用 `cargo build --release --manifest-path apps/jadekaninchen/Cargo.toml`（尊重 `CARGO_TARGET_DIR`），把 `release/jadekaninchen.exe` 复制为 `release/win-unpacked/Jadekaninchen.exe`，附带 `resources/`、`THIRD-PARTY-NOTICES.txt` 与 `Start Jadekaninchen.cmd`；非 `--dir` 模式下强制调用系统 `tar.exe` 生成 `release/Jadekaninchen-win.zip`（缺失 `tar.exe` 时直接报错退出）。
+5. CI 的 `jadekaninchen-release` job（仅 `main` / 手动触发）进一步运行 `smoke-package.mjs`、`write-update-manifest.mjs`（生成仅 semver 的 `latest.json` 与 `.sha256`）并覆盖上传到 `jadekaninchen-latest` 预发布 Release。
 
 ## 开发调试与 headless 验证（非必需入口）
 

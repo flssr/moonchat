@@ -12,8 +12,9 @@ const RELEASE_DIR = path.join(WORKSPACE_ROOT, "release");
 const UNPACKED_DIR = path.join(RELEASE_DIR, "win-unpacked");
 const ZIP_PATH = path.join(RELEASE_DIR, "Jadekaninchen-win.zip");
 const RELEASE_BINARY = path.join(
-  WORKSPACE_ROOT,
-  "target",
+  process.env.CARGO_TARGET_DIR
+    ? path.resolve(WORKSPACE_ROOT, process.env.CARGO_TARGET_DIR)
+    : path.join(WORKSPACE_ROOT, "target"),
   "release",
   "jadekaninchen.exe",
 );
@@ -90,6 +91,11 @@ function assembleUnpacked(stagedDir) {
     );
   }
 
+  fs.copyFileSync(
+    path.join(stagedDir, "THIRD-PARTY-NOTICES.txt"),
+    path.join(UNPACKED_DIR, "THIRD-PARTY-NOTICES.txt"),
+  );
+
   const cmdPath = path.join(UNPACKED_DIR, "Start Jadekaninchen.cmd");
   fs.writeFileSync(
     cmdPath,
@@ -119,6 +125,7 @@ function verifyPackagedResources() {
     path.join(resDir, "node", "node.exe"),
     path.join(resDir, "proto", "ws.proto"),
     path.join(resDir, "assets", "icon.png"),
+    path.join(UNPACKED_DIR, "THIRD-PARTY-NOTICES.txt"),
   ];
   for (const file of required) {
     if (!fs.existsSync(file)) {
@@ -127,11 +134,13 @@ function verifyPackagedResources() {
   }
 }
 
-function createZipIfAvailable() {
+function createZipArchive() {
   const probe = spawnSync("tar.exe", ["--version"], { encoding: "utf8" });
   if (probe.error || probe.status !== 0) {
-    console.warn("[pack-win] tar.exe not available; skipping zip archive.");
-    return null;
+    // Fail loudly so a missing tar.exe can never silently pass packaging without a zip artifact.
+    throw new Error(
+      `tar.exe is required to build ${ZIP_PATH} (use --dir to assemble win-unpacked only)`,
+    );
   }
   fs.rmSync(ZIP_PATH, { force: true });
   const entries = fs.readdirSync(UNPACKED_DIR);
@@ -152,7 +161,7 @@ function createZipIfAvailable() {
 function main() {
   const prep = prepareResources();
   console.log(
-    `[pack-win] Staged v${prep.version} resources (${prep.runtimeDeps.length} runtime deps).`,
+    `[pack-win] Staged v${prep.version} resources (${prep.runtimeDeps.length} runtime deps, node ${prep.nodeVersion}).`,
   );
 
   buildReleaseBinary();
@@ -161,10 +170,8 @@ function main() {
   console.log(`[pack-win] win-unpacked assembled at: ${unpackedDir}`);
 
   if (!DIR_ONLY) {
-    const zipPath = createZipIfAvailable();
-    if (zipPath) {
-      console.log(`[pack-win] Zip archive created at: ${zipPath}`);
-    }
+    const zipPath = createZipArchive();
+    console.log(`[pack-win] Zip archive created at: ${zipPath}`);
   }
 }
 

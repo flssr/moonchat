@@ -30,6 +30,11 @@ import {
   WORKSPACE_MANIFEST,
 } from "./check-rust-layers.mjs";
 import { scanJsSource } from "./js-lexer.mjs";
+import {
+  parseCargoLock,
+  parsePnpmRuntimeDeps,
+} from "../../apps/jadekaninchen/apps/desktop/scripts/generate-third-party-notices.mjs";
+import { writeUpdateManifest } from "../../apps/jadekaninchen/apps/desktop/scripts/write-update-manifest.mjs";
 
 const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPTS_DIR, "../..");
@@ -956,5 +961,78 @@ describe("check-rust-layers", () => {
     assert.deepEqual(res.violations, [
       "rust-layers: dependency cycle demo -> state -> demo. Break it by moving the shared code into the lowest layer that needs it.",
     ]);
+  });
+});
+
+describe("release notices and update manifest", () => {
+  it("extracts only production runtime npm deps from pnpm-lock.yaml", () => {
+    const lock = fs.readFileSync(
+      path.join(REPO_ROOT, "apps/jadekaninchen/pnpm-lock.yaml"),
+      "utf8",
+    );
+    const deps = parsePnpmRuntimeDeps(lock);
+    const names = deps.map((d) => d.name);
+    assert.equal(deps.length, 12);
+    assert.ok(names.includes("protobufjs"));
+    assert.ok(names.includes("ws"));
+    assert.ok(names.includes("long"));
+    assert.ok(!names.some((n) => n.startsWith("@jadekaninchen/")));
+    assert.ok(!names.some((n) => n.startsWith("@types/")));
+    assert.ok(!names.includes("typescript"));
+    assert.ok(!names.includes("fast-check"));
+    assert.ok(!names.includes("@biomejs/biome"));
+  });
+
+  it("parses Cargo.lock external and local packages consistently", () => {
+    const lock = fs.readFileSync(
+      path.join(REPO_ROOT, "apps/jadekaninchen/Cargo.lock"),
+      "utf8",
+    );
+    const parsed = parseCargoLock(lock);
+    assert.equal(parsed.total, parsed.external.length + parsed.local.length);
+    assert.ok(parsed.external.length > 100);
+    assert.equal(parsed.local.length, 1);
+    assert.equal(parsed.local[0].name, "jadekaninchen-desktop");
+  });
+
+  it("writes a valid semver-only latest.json manifest and sha256 sidecar", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-manifest-"));
+    try {
+      const zipPath = path.join(dir, "Jadekaninchen-win.zip");
+      fs.writeFileSync(zipPath, "fake-zip-payload");
+      const { manifest, manifestPath, shaPath } = writeUpdateManifest({
+        releaseDir: dir,
+        version: "0.2.0",
+      });
+      assert.equal(manifest.version, "0.2.0");
+      assert.equal("build" in manifest, false);
+      assert.equal(manifest.size, Buffer.byteLength("fake-zip-payload"));
+      assert.match(manifest.sha256, /^[0-9a-f]{64}$/);
+      assert.equal(
+        manifest.url,
+        "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/Jadekaninchen-win.zip",
+      );
+      assert.equal(
+        JSON.parse(fs.readFileSync(manifestPath, "utf8")).version,
+        "0.2.0",
+      );
+      assert.equal(
+        fs.readFileSync(shaPath, "utf8").trim(),
+        `${manifest.sha256}  Jadekaninchen-win.zip`,
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails loudly when generating a manifest for a missing or empty zip", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-manifest-empty-"));
+    try {
+      assert.throws(() => writeUpdateManifest({ releaseDir: dir }), /missing/);
+      fs.writeFileSync(path.join(dir, "Jadekaninchen-win.zip"), "");
+      assert.throws(() => writeUpdateManifest({ releaseDir: dir }), /empty/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
