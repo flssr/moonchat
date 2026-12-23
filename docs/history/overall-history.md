@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 补拉全部 Rust 依赖缓存并消除第三方声明 `not-cached-on-host` 失配
+
+2026-12-24 02:52 CST   [2026-12-23 18:52 UTC]
+
+决策：针对 `main` 分支 CI `51410216884`（`jadekaninchen-release` 在 `windows-latest` 上校验 `3c7dcb34` 时报 `js-sys 0.3.107` 的 `notices="not-cached-on-host", Cargo.toml="MIT OR Apache-2.0"`），保持 `generate-third-party-notices.mjs --check` 严格比对逻辑不变，通过 `cargo fetch --manifest-path apps/jadekaninchen/Cargo.toml --locked` 拉齐 `Cargo.lock` 全部外部 crate 缓存，并重新生成 `THIRD-PARTY-NOTICES.txt`（`notCachedRust` 由 `26` 降至 `0`）。逐条审计新增的 26 个外部 crate 许可均为宽松许可（24 个为 `MIT OR Apache-2.0` / `Apache-2.0 OR MIT`，`slab 0.4.12` 为 `MIT`，`wasi 0.11.1+wasi-snapshot-preview1` 为 `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`），零 copyleft、零 `UNVERIFIED`。
+
+原因：此前本机未缓存跨平台与可选目标 crate，生成器写入了 `not-cached-on-host` 占位值，而 `windows-latest` CI 环境缓存了 `js-sys 0.3.107` 后触发严格校验拦截；补齐缓存并固化真实许可可消除跨平台校验失配，无需弱化门禁。
+
 ## Jadekaninchen 修复日志脱敏 O(n) 扫描退化、收紧 `has_*` 豁免并拒绝重复许可条目（Item 25 复审修复）
 
 2026-12-24 02:22 CST   [2026-12-23 18:22 UTC]
