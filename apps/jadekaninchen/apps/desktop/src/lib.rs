@@ -14,3 +14,13 @@ pub mod state;
 pub mod theme;
 pub mod ui;
 pub mod views;
+
+#[cfg(test)]
+#[path = "domain_property_tests.rs"]
+mod domain_property_tests;
+#[cfg(test)]
+#[path = "property_tests.rs"]
+mod property_tests;
+#[cfg(test)]
+#[path = "test_rng.rs"]
+mod test_rng;

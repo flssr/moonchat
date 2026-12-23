@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 落地零依赖种子属性测试并修复 `llm_api_key` 脱敏漏洞（Rune R2d）
+
+2026-12-24 00:17 CST   [2026-12-23 16:17 UTC]
+
+决策：不引入 `proptest` 等新依赖，在 `apps/jadekaninchen/apps/desktop/src/` 新增 `#[cfg(test)] #[path]` 挂载于 `lib.rs` 组合根的三个测试文件：`test_rng.rs`（xorshift64 确定性 PRNG 与 `check_prop`/`check_eq`/`check_true` 共享助手，失败必打印种子与迭代号）、`property_tests.rs`（12 测：脱敏、分页、日志键/计数/筛选单调性、列表与数字/货币/相对时间格式化、ISO-UTC 往返、`compare_semver` 序公理与噪声容错、`encode_uri_component` 往返）与 `domain_property_tests.rs`（10 测：`filter_commands` 单调性、`clamp_mood` 边界/幂等/单调、`build_optimistic_mood` 上限与增量、`persona` 序列化往返/幂等/标签、`preset` 环境行/透传去重/参数/分组、URL 与时区守卫），每测 300–600 次固定种子迭代，总计 22 个属性测试。首轮属性测试即捕获真实生产缺陷：`redact_secrets_masks_generated_bearer_sk_jwt_and_kv`（`seed=0x0000a11ce0000001, iter=70`）发现 `llm_api_key`、`llm-api-key` 与仓库实际环境变量名 `JADEKANINCHEN_LLM_API_KEY` 完全绕过 `logic/log_filter.rs::redact_secrets`（`llm_keyword_end` 扫字母遇到首个下划线即停且只认 `[_-]key`，`api_key` 又被 `is_word_boundary` 把 `_` 当词字符拦下）。按独立安全修复提交落地最小修复：`llm_keyword_end` 显式兼容 `llm[_-]api[_-]?key`，`credential_keyword_end` 固定关键词补 `jadekaninchen_llm_api_key`，并在 `log_filter.rs` 内联回归测试钉死三者（文件 777→788 行，未超 800 上限）；未改写 `check-rust-layers.mjs`、`guardrails.test.mjs` 或棘轮上限。`OPENAI_API_KEY`、`GEMINI_API_KEY`、`MONDCHAT_ACCOUNT_KEY`、`JK_CONTROL_TOKEN` 等相邻环境变量未在本切片扩面，留作后续评估。
+
+原因：遵循零新依赖与确定性复现原则，复用 `lib.rs` 既有的 `#[path]` 归因机制避免放宽分层门禁；属性测试直接暴露示例测试漏掉的 snake_case/kebab-case 凭证脱敏盲区，独立提交修复便于审计与按需 cherry-pick。
+
 ## Jadekaninchen 补齐真实关窗/崩溃恢复/单实例流程测试并复钉三处常量（Rune R2b）
 
 2026-12-22 07:45 CST   [2026-12-21 23:45 UTC]
