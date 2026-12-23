@@ -11,6 +11,8 @@ pub mod memory;
 pub mod mood;
 pub mod onboarding;
 pub mod overview;
+mod overview_cards;
+mod overview_checklist;
 pub mod persona;
 pub mod presets;
 pub mod settings;

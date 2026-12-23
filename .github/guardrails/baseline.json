@@ -17,7 +17,6 @@
     "allowlist": {
       "apps/jadekaninchen/apps/daemon/src/control-server.ts": 915,
       "apps/jadekaninchen/apps/desktop/src/views/onboarding.rs": 1005,
-      "apps/jadekaninchen/apps/desktop/src/views/overview.rs": 1154,
       "apps/jadekaninchen/apps/desktop/src/views/presets.rs": 1034,
       "apps/jadekaninchen/apps/desktop/src/views/settings.rs": 954,
       "apps/jadekaninchen/apps/desktop/src/views/shell.rs": 1100,
