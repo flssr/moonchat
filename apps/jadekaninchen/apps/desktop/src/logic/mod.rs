@@ -3,6 +3,7 @@
 pub mod account_detail;
 pub mod batch;
 pub mod log_filter;
+mod log_redaction;
 pub mod memory;
 pub mod mood;
 pub mod onboarding;
