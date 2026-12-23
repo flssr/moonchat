@@ -1,6 +1,8 @@
 //! View composition: chooses the active view, mounts overlays and modals.
 
 pub mod account_detail;
+mod account_detail_credentials;
+mod account_detail_policy;
 pub mod command_palette;
 pub mod connection;
 pub mod conversations;
