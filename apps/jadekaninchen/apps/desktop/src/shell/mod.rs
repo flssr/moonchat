@@ -1,4 +1,4 @@
-﻿//! UI-agnostic desktop shell services.
+//! UI-agnostic desktop shell services.
 //!
 //! The shell keeps daemon process management, Control API access, crash
 //! diagnostics, lifecycle decisions and update checks independent from Rune so
@@ -12,11 +12,16 @@ pub mod updater;
 
 mod launcher_assets;
 mod launcher_handle;
+mod launcher_types;
 
+// Test-only visibility: dedicated test files outside shell (actions, app,
+// views) reuse these home-dir helpers instead of duplicating fixtures.
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
-pub use control::{encode_uri_component, is_loopback_host, ControlClient, ControlError, ControlResult};
+pub use control::{
+    encode_uri_component, is_loopback_host, ControlClient, ControlError, ControlResult,
+};
 pub use diagnostics::{
     format_crash_diagnostic_report, write_crash_diagnostic_log, write_crash_diagnostic_log_at,
     CrashDiagnosticInput, CrashDiagnosticResult, CrashPhase,
@@ -32,10 +37,7 @@ pub use launcher::{
 };
 pub use launcher_handle::DaemonHandle;
 pub use lifecycle::{
-    background_close_marker_path, decide_single_instance, handle_window_close_to_tray,
-    has_background_close_marker, is_auto_launch_supported, is_auto_launch_supported_for_platform,
-    recovery_action, resolve_open_log_target, APP_ID, BACKGROUND_CLOSE_MARKER_FILE, CloseOutcome,
-    ClosePromptChoice, RecoveryAction, RecoveryChoice, RecoveryInfo, SingleInstanceDecision,
+    background_close_marker_path, has_background_close_marker, is_auto_launch_supported,
 };
 pub use updater::{
     check_for_updates, check_for_updates_with, compare_semver, evaluate_manifest,

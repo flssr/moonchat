@@ -75,7 +75,11 @@ impl std::fmt::Debug for OnboardingDraft {
             .field("label", &self.label)
             .field(
                 "account_key",
-                &if self.account_key.is_empty() { "" } else { "<redacted>" },
+                &if self.account_key.is_empty() {
+                    ""
+                } else {
+                    "<redacted>"
+                },
             )
             .field("api_base", &self.api_base)
             .field("work_mode", &self.work_mode)
@@ -83,7 +87,11 @@ impl std::fmt::Debug for OnboardingDraft {
             .field("preset_id", &self.preset_id)
             .field(
                 "llm_api_key",
-                &if self.llm_api_key.is_empty() { "" } else { "<redacted>" },
+                &if self.llm_api_key.is_empty() {
+                    ""
+                } else {
+                    "<redacted>"
+                },
             )
             .finish()
     }
@@ -270,10 +278,7 @@ pub fn visible_credential_errors(state: &OnboardingState) -> Vec<CredentialError
         .collect()
 }
 
-fn mark_edited(
-    edited: &BTreeSet<CredentialField>,
-    field: TextField,
-) -> BTreeSet<CredentialField> {
+fn mark_edited(edited: &BTreeSet<CredentialField>, field: TextField) -> BTreeSet<CredentialField> {
     let mut next = edited.clone();
     match field {
         TextField::Label => {

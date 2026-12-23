@@ -1,11 +1,12 @@
-﻿//! Supported locales, dictionary loading and placeholder interpolation.
+//! Supported locales, dictionary loading and placeholder interpolation.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Locale {
     Zh,
+    #[default]
     En,
     Ja,
     De,
@@ -56,22 +57,14 @@ impl Locale {
         if clean.is_empty() {
             return None;
         }
-        let primary = clean
-            .split(|ch| ch == '-' || ch == '_')
-            .next()
-            .unwrap_or("");
+        let primary = clean.split(['-', '_']).next().unwrap_or("");
         Locale::from_code(primary)
     }
 }
 
-impl Default for Locale {
-    fn default() -> Self {
-        Locale::En
-    }
-}
-
 fn load_dict(raw: &str) -> HashMap<String, String> {
-    serde_json::from_str::<HashMap<String, String>>(raw).expect("embedded locale dictionary is valid")
+    serde_json::from_str::<HashMap<String, String>>(raw)
+        .expect("embedded locale dictionary is valid")
 }
 
 pub static ZH_DICT: LazyLock<HashMap<String, String>> =
@@ -155,6 +148,15 @@ pub fn t(locale: Locale, key: &str) -> String {
     key.to_string()
 }
 
+pub const TRAY_OPEN_KEY: &str = "trayOpen";
+pub const TRAY_QUIT_KEY: &str = "trayQuit";
+
+/// Tray menu labels for a locale; the native menu is built from these instead
+/// of compile-time text so every locale sees its own language.
+pub fn tray_labels(locale: Locale) -> (String, String) {
+    (t(locale, TRAY_OPEN_KEY), t(locale, TRAY_QUIT_KEY))
+}
+
 pub fn tf(locale: Locale, key: &str, params: &[(&str, &str)]) -> String {
     let raw = t(locale, key);
     let bytes = raw.as_bytes();
@@ -163,9 +165,7 @@ pub fn tf(locale: Locale, key: &str, params: &[(&str, &str)]) -> String {
     while index < bytes.len() {
         if bytes[index] == b'{' {
             let mut end = index + 1;
-            while end < bytes.len()
-                && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
-            {
+            while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
                 end += 1;
             }
             if end > index + 1 && end < bytes.len() && bytes[end] == b'}' {
@@ -177,7 +177,10 @@ pub fn tf(locale: Locale, key: &str, params: &[(&str, &str)]) -> String {
                 continue;
             }
         }
-        let ch = raw[index..].chars().next().expect("index is on a char boundary");
+        let ch = raw[index..]
+            .chars()
+            .next()
+            .expect("index is on a char boundary");
         out.push(ch);
         index += ch.len_utf8();
     }
@@ -236,15 +239,28 @@ mod tests {
     fn all_four_dictionaries_share_keys_values_and_placeholders() {
         let base = dict(Locale::En);
         let keys: Vec<&String> = base.keys().collect();
-        assert!(keys.len() >= 300, "expected full dictionary, got {}", keys.len());
+        assert!(
+            keys.len() >= 300,
+            "expected full dictionary, got {}",
+            keys.len()
+        );
         for locale in Locale::ALL {
             let current = dict(locale);
-            assert_eq!(current.len(), base.len(), "key count differs for {}", locale.code());
+            assert_eq!(
+                current.len(),
+                base.len(),
+                "key count differs for {}",
+                locale.code()
+            );
             for (key, en_value) in base {
                 let value = current
                     .get(key)
                     .unwrap_or_else(|| panic!("{} missing key {key}", locale.code()));
-                assert!(!value.trim().is_empty(), "{} key {key} is empty", locale.code());
+                assert!(
+                    !value.trim().is_empty(),
+                    "{} key {key} is empty",
+                    locale.code()
+                );
                 assert_eq!(
                     placeholders(value),
                     placeholders(en_value),
@@ -270,10 +286,7 @@ mod tests {
             resolve_locale(Some("ja"), &sys(&["de-DE", "zh-CN"])),
             Locale::Ja
         );
-        assert_eq!(
-            resolve_locale(None, &sys(&["fr-FR", "de-DE"])),
-            Locale::De
-        );
+        assert_eq!(resolve_locale(None, &sys(&["fr-FR", "de-DE"])), Locale::De);
         assert_eq!(resolve_locale(Some(""), &sys(&["zh-Hans-CN"])), Locale::Zh);
         assert_eq!(
             resolve_locale(Some("invalid"), &sys(&["es-ES"])),
@@ -294,7 +307,10 @@ mod tests {
     #[test]
     fn translator_falls_back_to_english_then_key() {
         let en_refresh = dict(Locale::En).get("refresh").cloned().unwrap();
-        assert_eq!(t(Locale::De, "refresh"), *dict(Locale::De).get("refresh").unwrap());
+        assert_eq!(
+            t(Locale::De, "refresh"),
+            *dict(Locale::De).get("refresh").unwrap()
+        );
         assert_eq!(t(Locale::De, "nonExistentTestKey"), "nonExistentTestKey");
         assert_eq!(t(Locale::En, "refresh"), en_refresh);
         let state_key = t(Locale::En, "stateSyncLabel");
@@ -302,7 +318,10 @@ mod tests {
             tf(Locale::En, "stateSyncLabel", &[("state", "LIVE")]),
             state_key.replace("{state}", "LIVE")
         );
-        assert_eq!(tf(Locale::En, "stateSyncLabel", &[("other", "x")]), state_key.replace("{state}", ""));
+        assert_eq!(
+            tf(Locale::En, "stateSyncLabel", &[("other", "x")]),
+            state_key.replace("{state}", "")
+        );
         assert_eq!(tf(Locale::En, "refresh", &[("state", "LIVE")]), en_refresh);
     }
 
@@ -331,6 +350,55 @@ mod tests {
                     locale.code()
                 );
             }
+        }
+    }
+
+    #[test]
+    fn tray_keys_exist_non_empty_in_every_dictionary() {
+        // Presence must be per-dictionary: the English fallback in `t` would
+        // otherwise hide a missing translation as a silent English tray.
+        for locale in Locale::ALL {
+            for key in [TRAY_OPEN_KEY, TRAY_QUIT_KEY] {
+                let value = dict(locale)
+                    .get(key)
+                    .unwrap_or_else(|| panic!("{} missing tray key {key}", locale.code()));
+                assert!(
+                    !value.trim().is_empty(),
+                    "{} tray key {key} is empty",
+                    locale.code()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tray_label_set_is_complete_and_localized() {
+        let expected = [
+            (Locale::Zh, "打开主界面", "退出（停止托管守护进程）"),
+            (
+                Locale::En,
+                "Open main window",
+                "Quit (stop the managed daemon)",
+            ),
+            (
+                Locale::Ja,
+                "メインウィンドウを開く",
+                "終了（管理デーモンを停止）",
+            ),
+            (
+                Locale::De,
+                "Hauptfenster öffnen",
+                "Beenden (verwalteten Daemon stoppen)",
+            ),
+        ];
+        assert_eq!(expected.len(), Locale::ALL.len());
+        for (locale, open, quit) in expected {
+            assert_eq!(
+                tray_labels(locale),
+                (open.to_string(), quit.to_string()),
+                "tray labels differ for {}",
+                locale.code()
+            );
         }
     }
 }

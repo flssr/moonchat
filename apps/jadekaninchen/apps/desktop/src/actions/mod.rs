@@ -1,4 +1,4 @@
-﻿//! UI actions: the only place links between Rune handlers and background API work.
+//! UI actions: the only place links between Rune handlers and background API work.
 
 use crate::model::HumanError;
 use crate::shell::{ControlClient, ControlError};
@@ -105,6 +105,3 @@ pub(crate) fn spawn(name: &'static str, f: impl FnOnce() + Send + 'static) {
         eprintln!("jadekaninchen: task {name} failed to spawn: {err}");
     }
 }
-
-
-

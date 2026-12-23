@@ -1,4 +1,4 @@
-﻿//! Locale-aware formatting, timestamp parsing and clock helpers.
+//! Locale-aware formatting, timestamp parsing and clock helpers.
 
 use crate::i18n::Locale;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -544,8 +544,7 @@ mod tests {
 
     fn local_ms(year: i32, month: u8, day: u8, h: u8, m: u8, s: u8) -> i64 {
         let offset = local_offset_or_utc();
-        let date =
-            Date::from_calendar_date(year, Month::try_from(month).unwrap(), day).unwrap();
+        let date = Date::from_calendar_date(year, Month::try_from(month).unwrap(), day).unwrap();
         let time = Time::from_hms(h, m, s).unwrap();
         let dt = PrimitiveDateTime::new(date, time).assume_offset(offset);
         dt.unix_timestamp() * 1000 + dt.millisecond() as i64
@@ -555,13 +554,22 @@ mod tests {
     fn parses_iso_timestamps_and_formats_iso_utc() {
         assert_eq!(parse_ts_ms("1970-01-01T00:00:00.000Z"), Some(0));
         assert_eq!(parse_ts_ms("1970-01-01T00:00:01.500Z"), Some(1500));
-        assert_eq!(parse_ts_ms("2026-12-11T12:00:00.000Z"), Some(1_796_990_400_000));
-        assert_eq!(parse_ts_ms("2026-12-11T20:00:00+08:00"), Some(1_796_990_400_000));
+        assert_eq!(
+            parse_ts_ms("2026-12-11T12:00:00.000Z"),
+            Some(1_796_990_400_000)
+        );
+        assert_eq!(
+            parse_ts_ms("2026-12-11T20:00:00+08:00"),
+            Some(1_796_990_400_000)
+        );
         assert_eq!(parse_ts_ms("2026-12-11 12:00:00"), Some(1_796_990_400_000));
         assert_eq!(parse_ts_ms("2026-12-11"), Some(1_796_947_200_000));
         assert_eq!(parse_ts_ms("not-a-date"), None);
         assert_eq!(parse_ts_ms(""), None);
-        assert_eq!(format_iso_utc(1_796_990_400_000), "2026-12-11T12:00:00.000Z");
+        assert_eq!(
+            format_iso_utc(1_796_990_400_000),
+            "2026-12-11T12:00:00.000Z"
+        );
         assert!(now_ms() > 1_600_000_000_000);
     }
 
@@ -599,6 +607,28 @@ mod tests {
     }
 
     #[test]
+    fn clock_time_pads_every_field_to_two_digits() {
+        // Direct zero-padding pin for format_clock_time: single-digit hours,
+        // minutes and seconds must not collapse the fixed-width clock face.
+        assert_eq!(
+            format_clock_time(local_ms(2026, 12, 11, 3, 4, 5)),
+            "03:04:05"
+        );
+        assert_eq!(
+            format_clock_time(local_ms(2026, 12, 11, 0, 0, 0)),
+            "00:00:00"
+        );
+        assert_eq!(
+            format_clock_time(local_ms(2026, 12, 11, 9, 8, 7)),
+            "09:08:07"
+        );
+        assert_eq!(
+            format_clock_time(local_ms(2026, 12, 11, 23, 59, 59)),
+            "23:59:59"
+        );
+    }
+
+    #[test]
     fn log_time_is_local_clock_with_millis() {
         let offset = local_offset_or_utc();
         let date = Date::from_calendar_date(2026, Month::December, 11).unwrap();
@@ -614,9 +644,18 @@ mod tests {
     fn relative_time_and_duration_match_old_tests() {
         let now = local_ms(2026, 12, 11, 12, 0, 0);
         assert_eq!(format_relative_time(now - 20_000, Locale::Zh, now), "刚刚");
-        assert_eq!(format_relative_time(now - 20_000, Locale::En, now), "just now");
-        assert_eq!(format_relative_time(now - 20_000, Locale::Ja, now), "たった今");
-        assert_eq!(format_relative_time(now - 20_000, Locale::De, now), "gerade eben");
+        assert_eq!(
+            format_relative_time(now - 20_000, Locale::En, now),
+            "just now"
+        );
+        assert_eq!(
+            format_relative_time(now - 20_000, Locale::Ja, now),
+            "たった今"
+        );
+        assert_eq!(
+            format_relative_time(now - 20_000, Locale::De, now),
+            "gerade eben"
+        );
         let three_min_ago = now - 3 * 60_000;
         for locale in Locale::ALL {
             assert!(format_relative_time(three_min_ago, locale, now).contains('3'));

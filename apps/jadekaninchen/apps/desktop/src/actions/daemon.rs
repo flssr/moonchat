@@ -5,7 +5,7 @@ use crate::forms::LogLevel;
 use crate::shell::{
     background_close_marker_path, check_for_updates, resolve_home_dir, resolve_runtime_assets,
     write_crash_diagnostic_log, CrashDiagnosticInput, CrashPhase, DaemonHandle,
-    DaemonLauncherOptions, ExitInfo, LauncherError, DEFAULT_STARTUP_TIMEOUT,
+    DaemonLauncherOptions, ExitInfo, DEFAULT_STARTUP_TIMEOUT,
 };
 use crate::state::*;
 use rune::{CloseResponse, QuitCleanup};
@@ -19,9 +19,7 @@ fn platform_string() -> String {
 fn detected_locale_code() -> String {
     crate::prefs::get(PREF_LOCALE)
         .and_then(|code| crate::i18n::Locale::from_code(&code))
-        .unwrap_or_else(|| {
-            crate::i18n::resolve_locale(None, &crate::i18n::detect_system_locales())
-        })
+        .unwrap_or_else(|| crate::i18n::resolve_locale(None, &crate::i18n::detect_system_locales()))
         .code()
         .to_string()
 }
@@ -177,7 +175,10 @@ pub fn confirm_close_minimize(s: &mut State) {
     if let Some(parent) = marker.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = std::fs::write(&marker, format!("{}\n", crate::format::format_iso_utc(now_ms())));
+    let _ = std::fs::write(
+        &marker,
+        format!("{}\n", crate::format::format_iso_utc(now_ms())),
+    );
     s.close_confirm = false;
     if let Some(handle) = &s.app_handle {
         handle.hide();
@@ -374,10 +375,6 @@ pub fn check_updates_now(s: &mut State) {
     });
 }
 
-pub fn launcher_error_phase(err: &LauncherError) -> CrashPhase {
-    err.phase()
-}
-
 pub fn open_external_url(s: &mut State, tx: &mut Tx, raw: &str) {
     let trimmed = raw.trim();
     if !crate::logic::is_https_url(trimmed) {
@@ -399,3 +396,7 @@ pub fn apply_log_level_preset(s: &mut State) {
     s.logs_form.level = LogLevel::Error;
     s.logs_form.limit = 80;
 }
+
+#[cfg(test)]
+#[path = "daemon_tests.rs"]
+mod tests;

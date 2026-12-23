@@ -32,12 +32,7 @@ pub fn conversations_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El 
     let selected = merged
         .iter()
         .find(|row| row.key == s.workbench.selected_key);
-    let mut root = row()
-        .key("workbench")
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .gap(0.0);
+    let mut root = row().key("workbench").w_full().h_full().min_h(0.0).gap(0.0);
     if !s.workbench.list_collapsed {
         root = root.child(conversation_list(s, p, &merged));
     }
@@ -95,9 +90,7 @@ fn conversation_list(s: &State, p: &Palette, merged: &[WorkbenchConversation]) -
                 .font(theme::subheading())
                 .color(p.text),
         )
-        .child(
-            ui::badge(p, &count, BadgeTone::Neutral).key("conv-count"),
-        )
+        .child(ui::badge(p, &count, BadgeTone::Neutral).key("conv-count"))
         .child(el().key("spacer").grow(1.0))
         .child(ui::icon_button(
             p,
@@ -236,11 +229,7 @@ fn conversation_row(s: &State, p: &Palette, item: &WorkbenchConversation, now: i
     let key_for_press = key.clone();
     let row_key = format!("conv-row-{}", key_token(&item.key));
     let visible_key = memory_logic::ellipsize_key(&key);
-    let mut label_parts = vec![
-        type_label.clone(),
-        visible_key,
-        relative.clone(),
-    ];
+    let mut label_parts = vec![type_label.clone(), visible_key, relative.clone()];
     if item.unread_count > 0 {
         label_parts.push(format::format_number(item.unread_count as f64, s.locale));
     }
@@ -333,14 +322,12 @@ fn row_badges(s: &State, p: &Palette, item: &WorkbenchConversation) -> El {
         );
     }
     if item.in_flight {
-        badges = badges.child(
-            ui::badge(p, &s.t("convInFlightShort"), BadgeTone::Success).key("in-flight"),
-        );
+        badges = badges
+            .child(ui::badge(p, &s.t("convInFlightShort"), BadgeTone::Success).key("in-flight"));
     }
     if item.is_backlog {
-        badges = badges.child(
-            ui::badge(p, &s.t("convBacklogShort"), BadgeTone::Warn).key("backlog"),
-        );
+        badges =
+            badges.child(ui::badge(p, &s.t("convBacklogShort"), BadgeTone::Warn).key("backlog"));
     }
     badges
 }
@@ -417,11 +404,7 @@ fn confirm_strip(confirm: El) -> El {
         .child(confirm)
 }
 
-fn detail_head(
-    s: &State,
-    p: &Palette,
-    selected: Option<&WorkbenchConversation>,
-) -> El {
+fn detail_head(s: &State, p: &Palette, selected: Option<&WorkbenchConversation>) -> El {
     let selected_key = s.workbench.selected_key.clone();
     let raw_count = s
         .workbench
@@ -515,8 +498,7 @@ fn detail_head(
 
     if s.workbench.is_dirty() {
         actions_row = actions_row.child(
-            el()
-                .key("conv-dirty-dot")
+            el().key("conv-dirty-dot")
                 .role("status")
                 .label(s.t("settingsUnsaved"))
                 .size(8.0, 8.0)
@@ -605,12 +587,7 @@ fn detail_body(s: &State, p: &Palette) -> El {
             .center()
             .gap(10.0)
             .padding(SPACE_5)
-            .child(
-                text(message)
-                    .font(theme::small())
-                    .color(p.danger)
-                    .wrap(),
-            )
+            .child(text(message).font(theme::small()).color(p.danger).wrap())
             .child(ui::button(
                 p,
                 "conv-load-retry",

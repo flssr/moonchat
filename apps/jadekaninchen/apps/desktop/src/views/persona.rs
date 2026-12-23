@@ -26,10 +26,7 @@ fn persona_select(s: &State, p: &Palette, personas: &[crate::model::PersonaItem]
         } else {
             persona.name.clone()
         };
-        options.push((
-            persona.id.clone(),
-            format!("{name} ({})", persona.id),
-        ));
+        options.push((persona.id.clone(), format!("{name} ({})", persona.id)));
     }
     let current_label = options
         .iter()
@@ -334,13 +331,7 @@ pub fn persona_section(s: &State, p: &Palette) -> El {
         .w_full()
         .gap(SPACE_4)
         .child(persona_select(s, p, personas))
-        .child(ui::field(
-            p,
-            &s.t("personaId"),
-            None,
-            id_error,
-            id_input,
-        ))
+        .child(ui::field(p, &s.t("personaId"), None, id_error, id_input))
         .child(ui::field(
             p,
             &s.t("personaName"),
@@ -412,11 +403,8 @@ pub fn persona_section(s: &State, p: &Palette) -> El {
         |s: &mut State, _: &mut Tx| actions::fill_persona_template(s),
     );
     let draft_id = form.persona_id.text.trim().to_string();
-    let delete_disabled = busy
-        || creating
-        || draft_id.is_empty()
-        || draft_id == "default"
-        || draft_id == current_id;
+    let delete_disabled =
+        busy || creating || draft_id.is_empty() || draft_id == "default" || draft_id == current_id;
     let delete_btn = ui::button(
         p,
         "persona-delete",

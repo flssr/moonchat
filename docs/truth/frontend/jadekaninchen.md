@@ -1,0 +1,58 @@
+# Jadekaninchen 桌面壳（Rust/Rune）
+
+Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块划分层，`node .github/scripts/check-rust-layers.mjs` 静态强制层间方向；门禁机制、CI 位置与其余跨端护栏见 [测试与验证](../backend/testing.md)。客户端行为事实（托盘本地化、账户数据轮询错误状态、关窗/崩溃恢复/单实例测试覆盖）见本页后三节。
+
+## 允许方向表
+
+规则表冻结为 2026-12-22 实测生产图（经逐边架构论证收紧：`views→prefs` 已改经 `actions` 持久化，`demo` 从组合根降为受限层），每条边严格下降，表本身无环；`guardrails.test.mjs` 的冻结断言防止静默放宽：
+
+| 层 | 允许依赖 |
+| --- | --- |
+| `model` / `i18n` / `theme` | 无（叶子层） |
+| `format` | `i18n` |
+| `shell` | `model` |
+| `ui` | `theme` |
+| `logic` | `model`、`format`、`i18n` |
+| `prefs` | `shell` |
+| `forms` | `model`、`logic`、`i18n` |
+| `state` | `forms`、`model`、`prefs`、`shell`、`format`、`i18n` |
+| `demo` | `forms`、`i18n`、`model`、`state` |
+| `actions` | `state`、`forms`、`logic`、`model`、`prefs`、`shell`、`format`、`i18n` |
+| `views` | `actions`、`state`、`ui`、`theme`、`logic`、`forms`、`model`、`format`、`i18n` |
+| `lib` / `main` / `app` | 组合根，可依赖任意已分类层 |
+
+`demo` 是 13 个 headless 场景的夹具数据，不是接线根：只有 `app.rs`（注册场景）与专用测试文件可以引用它，它自身只允许操作 `State` 与领域数据；给它组合根特权属于无谓放宽，已收回。
+
+## 专用测试文件
+
+按仓库惯例命名（`*_tests.rs`、`tests.rs`、`tests/` 目录）且确实经 `#[cfg(test)]` 挂载（`#[path]` 或同名 `mod` 声明，含 `tests/` 目录位置兜底）的文件，在所属层允许集之外额外允许 `demo`（场景夹具）与 `shell`（home 目录与 test-support 助手）。生产文件同名不挂载不获得豁免；`views→demo`、`views→shell` 在生产 `views/*` 中仍会报错。
+
+## 违规与环
+
+未分类的顶层模块（无论是否被引用）、越权方向边与任何依赖环都以退出码 `1` 报出 `file:line`、from → to、所违反的允许集与一行修复提示。环检测在全部边集（含测试文件边与组合根边）上独立于允许方向表运行：即使环上每条边各自被允许（如 `demo→state` 加测试夹具 `state→demo`），仍报完整环路径。测试文件边因此计入 `--print` 矩阵与环图（当前 `views→demo: 10` 全部来自 `views/v1_tests.rs`）：未来任何与测试夹具回边闭合成环的生产边都会被如实报环，属有意行为。
+
+`#[path = "…"] mod …;` 挂载的文件按声明方所在层归因（跨层挂载不能借文件位置洗白边）；crate 与源码根由 Cargo 工作区清单推导，清单缺失、成员缺 `Cargo.toml` 或成员无可发现源码根时大声失败，绝不回退到硬编码目录。
+
+## 托盘菜单本地化
+
+托盘两项菜单文案经四语言字典键 `trayOpen`/`trayQuit` 解析（`i18n::tray_labels`），`app.rs` 无硬编码文案；菜单由 `state::tray_menu(locale)` 构建，动作 id（`open-main`/`quit`）与事件处理保持稳定。安装在 on ready 时机、首个状态更新入队之前，此时无法同步读取 `State`（Rune `AppHandle::update` 是排队闭包），故经 `state::startup_locale()` 取语言：持久化用户选择优先、否则跟随系统语言，与 `State::new` 的水合同用同一函数防止两处漂移。`Tray` 句柄存放于 `State.tray`（不再有进程级静态槽位），运行期语言写入统一走 `State::apply_locale` 唯一入口：更新 `locale` 后立即 `Tray::set_menu` 重建已安装菜单（Rune 文档允许任意线程调用），设置页切换语言、跟随 daemon 配置语言（`apply_core_result`）与语言保存失败回滚（`update_config_language_with_previous`）三条路径均即时生效。headless 不安装托盘，重标即空操作；`i18n` 内联测试钉死四语言字典各自定义两个 tray 键且解析结果与期望译文完全一致（缺失键沿用既有 `t()` 回退：先英文后键名）。
+
+## 关窗 / 崩溃恢复 / 单实例测试事实
+
+关窗到托盘、崩溃恢复、自动启动与关停清理的活实现全在 `actions/daemon.rs`（`shell/lifecycle.rs` 的并行双胞胎 API 已删除，该文件只剩标记路径助手与自动启动平台判定），headless 测试挂载于三处：`actions/daemon_tests.rs`（关窗决策矩阵、`background-close-confirmed` 标记的写入位置与 `format_iso_utc` 定宽格式三重钉死、存在性-only 语义——内容从不解析且无过期、生产无标记清理路径、崩溃恢复视图与 crash log 落盘一致性、双守卫、自动启动平台判定、两个关停钩子）、`app_tests.rs`（组合根：`APP_ID` 单实例身份与 `on_close_request`/`on_reopen`/`on_quit_request` 钩子路由）、`views/v1_tests.rs`（关窗确认对话框接线：最小化真实写盘、退出经 headless `Runtime.shell_request==Some(Shell::Quit)` 可观察）。复钉的三处常量：`BACKGROUND_CLOSE_MARKER_FILE`、`app.rs` 的 `APP_ID`、`format_clock_time` 非零数位补零（`format.rs` 内联测试直接断言）。全部测试以唯一 temp dir + 从未启动的 `DaemonHandle` 定位 home 目录（`data_dir()` 是这些流程的唯一 home 来源），不用进程级 env；`shell::test_support` 为 `pub(crate)`（`cfg(test)` 下才编译）供跨层测试文件复用。明确不覆盖（真实 OS 副作用，非缺口遗漏）：`boot_daemon` 与 `recovery_retry` 完整路径（真实 spawn）、`recovery_open_log` 的 `rune::open_path` 成功路径、`rune::single_instance` 认领与第二实例进程交接（属 pin 死的 rune 依赖，机器级实例锁不可在测试进程安全认领）。
+
+## 账户数据轮询错误状态
+
+固定 2s tick 的账户数据轮询（会话/记忆/人格/主动配置/成本/心情六端点）失败时，首个错误文本写入 `State.account_data_error`、下次成功即清空，核心状态健康也不再静默展示陈旧账户数据。写入点 `apply_account_data_error`（`actions/api_core.rs`）只在转入错误态或错误文本变化时发一条 `toast_error`（键 `accountDataErrorToast`，`{error}` 占位，带「查看日志」动作）；同一文本随后续 tick 重复送达不再通知，无计数器与状态增长，轮询契约（固定 2s tick、`stop` 标志、守护进程意外退出即 break、无重试退避）不变。陈旧守卫沿用 `apply_account_result` 入口既有的 `active_account_id() != account_id` 判定：登出、切号或会话替换后迟到的结果整体丢弃；`reset_account_scoped_state` 同步清除该字段。界面呈现为「连接详情」抽屉账户主体内的独立警告框（`connection-account-data-error`，复用 `error_box`，标题键 `accountDataErrorTitle`），与平台连接错误区并存，连接健康而数据通道降级时两者同时可见。旧的 `s.status.is_none()` 门槛分支已删除：账户轮询仅在核心轮询成功并设置 `poll_shared.account_id` 后才会发起，该分支在生产路径不可达，实际效果只是吞错。
+
+## Windows 发布与手工冒烟清单
+
+`jadekaninchen-release`（[`ci.yml`](../../../.github/workflows/ci.yml)）在 `windows-latest` 上自动化覆盖打包布局校验、`THIRD-PARTY-NOTICES.txt` 校验、无窗口 `--scene overview --tree` 输出校验与内置 `node.exe` + daemon 的健康/鉴权/优雅关停冒烟。以下带真实 OS 副作用的路径无法在无窗口 CI 覆盖，发版或合并前需在 Windows 真机逐项确认：
+
+1. **非中文系统托盘文案**：在 `en` / `ja` / `de` 语言下首次启动解压后的 `Jadekaninchen.exe`，右键系统托盘图标，确认两项菜单文案与当前语言一致（非中文硬编码）。
+2. **运行中热切换语言重标**：不重启应用，在设置页或命令面板切换语言，立即右键托盘确认两项菜单文字即时更新。
+3. **托盘两项动作生效**：点击「打开主界面」能恢复并聚焦隐藏的窗口；点击「退出（停止托管守护进程）」后主进程退出，且任务管理器/`tasklist` 中无残留托管 `node.exe` 守护进程或子进程。
+4. **首次关窗确认与记住选择**：无 `background-close-confirmed` 标记时点关窗弹出确认框；选最小化会写入标记并隐藏到托盘，再次关窗直接隐藏。
+5. **单实例交接**：应用运行或最小化到托盘时再次双击 `Jadekaninchen.exe`，不出现第二个窗口/托盘图标，而是唤起并聚焦已有窗口。
+6. **在线更新检查**：打开「设置 → 桌面」，点击「检查更新」，确认针对 `https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json` 返回正确的「已是最新」或「发现新版本」（不再是 404）；出现可用更新时点击下载链接可在系统浏览器打开 HTTPS 地址。
+7. **崩溃恢复「查看日志」**：触发或模拟恢复对话框时，点击「查看日志」能由系统默认程序打开对应日志或数据目录。

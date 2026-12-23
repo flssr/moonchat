@@ -3,9 +3,7 @@
 use crate::actions;
 use crate::format::format_log_time;
 use crate::forms::LogLevel;
-use crate::logic::log_filter::{
-    self, LogFilter, LogLevelFilter, LOG_FILTER_LEVELS, LOG_PAGE_SIZE,
-};
+use crate::logic::log_filter::{self, LogFilter, LogLevelFilter, LOG_FILTER_LEVELS, LOG_PAGE_SIZE};
 use crate::state::{State, ToastTone};
 use crate::theme::{self, Palette, RADIUS_MD, RADIUS_SM};
 use crate::ui::{self, ButtonSize, ButtonVariant};
@@ -104,7 +102,11 @@ fn level_segments(s: &State, p: &Palette, counts: &log_filter::LogLevelCounts) -
             .gap(4.0)
             .center_y()
             .radius(RADIUS_SM)
-            .fill(if active { p.surface } else { Color::TRANSPARENT })
+            .fill(if active {
+                p.surface
+            } else {
+                Color::TRANSPARENT
+            })
             .hover_fill(if active { p.surface } else { p.hover })
             .press_fill(p.active)
             .focus_ring(2.0, 1.0, p.focus)
@@ -119,7 +121,11 @@ fn level_segments(s: &State, p: &Palette, counts: &log_filter::LogLevelCounts) -
                 text(count.to_string())
                     .key("count")
                     .font(theme::mono_small())
-                    .color(if disabled { p.text_tertiary } else { p.text_secondary })
+                    .color(if disabled {
+                        p.text_tertiary
+                    } else {
+                        p.text_secondary
+                    })
                     .a11y_hidden(),
             );
         if active {
@@ -128,10 +134,12 @@ fn level_segments(s: &State, p: &Palette, counts: &log_filter::LogLevelCounts) -
         if disabled {
             seg = seg.dim(0.55);
         } else {
-            seg = seg.cursor(Cursor::Pointer).on_press(move |s: &mut State, _tx: &mut Tx| {
-                s.logs_form.level = level;
-                s.logs_form.limit = 80;
-            });
+            seg = seg
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut State, _tx: &mut Tx| {
+                    s.logs_form.level = level;
+                    s.logs_form.limit = 80;
+                });
         }
         segments = segments.child(seg);
     }
@@ -379,7 +387,11 @@ fn log_row(s: &State, p: &Palette, item: &log_filter::KeyedLogEntry) -> El {
         )
         .child(
             ui::icon_colored(
-                if expanded { "chevron-up" } else { "chevron-down" },
+                if expanded {
+                    "chevron-up"
+                } else {
+                    "chevron-down"
+                },
                 14.0,
                 p.text_tertiary,
             )
@@ -393,40 +405,41 @@ fn log_row(s: &State, p: &Palette, item: &log_filter::KeyedLogEntry) -> El {
         .child(line_button);
     if expanded {
         let copy_line = line.clone();
-        row_col = row_col
-            .child(
-                col().key(format!("log-raw-{item_slug}"))
-                    .w_full()
-                    .gap(6.0)
-                    .px(12.0)
-                    .py(8.0)
-                    .fill(p.code_bg)
-                    .child(
-                        text(line)
-                            .key("raw-line")
-                            .font(theme::code())
-                            .color(p.code_text)
-                            .wrap_anywhere(),
-                    )
-                    .child(
-                        row().key("log-detail-actions")
-                            .w_full()
-                            .justify_end()
-                            .child(ui::button(
-                                p,
-                                &format!("log-copy-{item_slug}"),
-                                &s.t("logCopyLine"),
-                                ButtonVariant::Secondary,
-                                ButtonSize::Sm,
-                                true,
-                                move |s: &mut State, tx: &mut Tx| {
-                                    tx.copy(copy_line.clone());
-                                    let message = s.t("logCopied");
-                                    s.push_toast(message, ToastTone::Info, None);
-                                },
-                            )),
-                    ),
-            );
+        row_col = row_col.child(
+            col()
+                .key(format!("log-raw-{item_slug}"))
+                .w_full()
+                .gap(6.0)
+                .px(12.0)
+                .py(8.0)
+                .fill(p.code_bg)
+                .child(
+                    text(line)
+                        .key("raw-line")
+                        .font(theme::code())
+                        .color(p.code_text)
+                        .wrap_anywhere(),
+                )
+                .child(
+                    row()
+                        .key("log-detail-actions")
+                        .w_full()
+                        .justify_end()
+                        .child(ui::button(
+                            p,
+                            &format!("log-copy-{item_slug}"),
+                            &s.t("logCopyLine"),
+                            ButtonVariant::Secondary,
+                            ButtonSize::Sm,
+                            true,
+                            move |s: &mut State, tx: &mut Tx| {
+                                tx.copy(copy_line.clone());
+                                let message = s.t("logCopied");
+                                s.push_toast(message, ToastTone::Info, None);
+                            },
+                        )),
+                ),
+        );
     }
     row_col
 }
@@ -534,7 +547,8 @@ pub fn logs_drawer(s: &State, p: &Palette) -> Option<El> {
         ));
 
     let list_body = if !s.logs_error.trim().is_empty() {
-        col().key("logs-error")
+        col()
+            .key("logs-error")
             .role("alert")
             .w_full()
             .center()
@@ -609,7 +623,8 @@ pub fn logs_drawer(s: &State, p: &Palette) -> Option<El> {
         let mut rows = col().key("logs-rows").w_full().gap(0.0);
         if page.hidden > 0 {
             rows = rows.child(
-                row().key("logs-load-older-wrap")
+                row()
+                    .key("logs-load-older-wrap")
                     .w_full()
                     .justify_center()
                     .py(6.0)

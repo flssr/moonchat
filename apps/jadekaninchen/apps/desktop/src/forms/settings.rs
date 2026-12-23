@@ -82,12 +82,7 @@ impl SettingsForm {
         crate::logic::settings::is_settings_dirty(&draft, Some(config), locale)
     }
 
-    pub fn is_tab_dirty(
-        &self,
-        config: &GlobalConfig,
-        tab: SettingsTab,
-        locale: Locale,
-    ) -> bool {
+    pub fn is_tab_dirty(&self, config: &GlobalConfig, tab: SettingsTab, locale: Locale) -> bool {
         let draft = self.to_draft();
         let logic_tab = match self.tab {
             SettingsTab::General => crate::logic::settings::SettingsTab::General,

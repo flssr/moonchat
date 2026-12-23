@@ -11,11 +11,13 @@ pub const DEFAULT_UPDATE_FEED_URL: &str =
 const FALLBACK_DOWNLOAD_URL: &str = "https://github.com/flssr/moonchat/releases";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Semver-only manifest contract: Jadekaninchen only links to GitHub Releases
+/// without in-place patching and renders version strings only, so build numbers
+/// are intentionally excluded to avoid same-version update prompts.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UpdateFeedManifest {
     pub version: Option<String>,
-    pub build: Option<u64>,
     pub url: Option<String>,
     pub sha256: Option<String>,
     pub size: Option<u64>,
@@ -121,16 +123,14 @@ pub fn check_for_updates(current_version: &str, feed_url: Option<&str>) -> Updat
     let env_feed = std::env::var("JK_UPDATE_FEED_URL").ok();
     check_for_updates_with(
         current_version,
-        None,
         feed_url,
         env_feed.as_deref(),
-        |url, user_agent| fetch_update_feed(url, user_agent),
+        fetch_update_feed,
     )
 }
 
 pub fn check_for_updates_with<F>(
     current_version: &str,
-    current_build: Option<u64>,
     feed_url: Option<&str>,
     env_feed_url: Option<&str>,
     fetch: F,
@@ -162,12 +162,7 @@ where
             return Err(format!("HTTP {}", response.status));
         }
         let manifest = parse_update_manifest(&response.body)?;
-        Ok(evaluate_manifest(
-            current,
-            current_build,
-            &manifest,
-            &checked_at,
-        ))
+        Ok(evaluate_manifest(current, &manifest, &checked_at))
     })();
 
     match outcome {
@@ -182,7 +177,6 @@ where
 
 pub fn evaluate_manifest(
     current_version: &str,
-    current_build: Option<u64>,
     manifest: &UpdateFeedManifest,
     checked_at: &str,
 ) -> UpdateCheckResult {
@@ -203,13 +197,7 @@ pub fn evaluate_manifest(
     }
 
     let cmp = compare_semver(&latest, current);
-    let has_newer_build = cmp == 0
-        && matches!(
-            (manifest.build, current_build),
-            (Some(latest_build), Some(current_build_value)) if latest_build > current_build_value
-        );
-
-    if cmp > 0 || has_newer_build {
+    if cmp > 0 {
         let download_url = manifest
             .url
             .as_deref()
@@ -263,9 +251,7 @@ pub fn fetch_update_feed(url: &str, user_agent: &str) -> Result<FeedResponse, St
                     current = resolve_update_redirect(&current, &location)?;
                     continue;
                 }
-                let body = response
-                    .into_string()
-                    .map_err(|error| error.to_string())?;
+                let body = response.into_string().map_err(|error| error.to_string())?;
                 return Ok(FeedResponse { status, body });
             }
             Err(ureq::Error::Status(status, response)) => {
@@ -287,7 +273,9 @@ fn resolve_update_redirect(base: &str, location: &str) -> Result<String, String>
         return Ok(location.to_string());
     }
     if location.starts_with("http://") {
-        return Err(format!("Update feed redirect must stay on https://: {location}"));
+        return Err(format!(
+            "Update feed redirect must stay on https://: {location}"
+        ));
     }
     if location.starts_with('/') && !location.starts_with("//") {
         if let Some(scheme_end) = base.find("://") {
@@ -299,7 +287,9 @@ fn resolve_update_redirect(base: &str, location: &str) -> Result<String, String>
             return Ok(format!("{}{}", &base[..authority_end], location));
         }
     }
-    Err(format!("Update feed redirect must stay on https://: {location}"))
+    Err(format!(
+        "Update feed redirect must stay on https://: {location}"
+    ))
 }
 
 fn append_cache_buster(feed: &str) -> String {

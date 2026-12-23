@@ -77,9 +77,7 @@ fn writes_crash_file_under_logs_directory() {
     input.daemon_pid = Some(20);
 
     let result = write_crash_diagnostic_log_at(&input, fixed_time());
-    let expected_path = home
-        .join("logs")
-        .join("crash-2023-11-14T22-13-20-000Z.log");
+    let expected_path = home.join("logs").join("crash-2023-11-14T22-13-20-000Z.log");
     assert_eq!(result.file_path, expected_path);
     assert!(result.file_path.is_file());
     let written = std::fs::read_to_string(&result.file_path).expect("crash log readable");

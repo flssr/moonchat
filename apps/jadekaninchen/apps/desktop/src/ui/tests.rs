@@ -260,7 +260,7 @@ fn switch_toggles_and_exposes_checked_state() {
     assert!(has_state(sw, "checked"));
 
     // Whole-row switch: clicking the row label toggles and the row is the single switch node.
-    assert_eq!(rt.find_by_role("switch", "Auto start").is_ok(), true);
+    assert!(rt.find_by_role("switch", "Auto start").is_ok());
     rt.click("auto-row");
     rt.frame(0.0);
     assert!(!rt.state.on);

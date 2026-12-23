@@ -171,7 +171,10 @@ impl ControlClient {
     }
 
     pub fn delete_preset(&self, id: &str) -> ControlResult<Value> {
-        self.send_empty("DELETE", &format!("/api/presets/{}", encode_uri_component(id)))
+        self.send_empty(
+            "DELETE",
+            &format!("/api/presets/{}", encode_uri_component(id)),
+        )
     }
 
     pub fn account_conversations(&self, account_id: &str) -> ControlResult<ConversationsResponse> {
@@ -204,10 +207,7 @@ impl ControlClient {
         self.get_typed(&format!("{}/cost", account_path(account_id)))
     }
 
-    pub fn list_memory_conversations(
-        &self,
-        account_id: &str,
-    ) -> ControlResult<MemoryListResponse> {
+    pub fn list_memory_conversations(&self, account_id: &str) -> ControlResult<MemoryListResponse> {
         self.get_typed(&format!("{}/memory", account_path(account_id)))
     }
 
@@ -235,11 +235,7 @@ impl ControlClient {
         query: &str,
         limit: u32,
     ) -> ControlResult<RecallResponse> {
-        let query_string = format!(
-            "?q={}&limit={}",
-            encode_uri_component(query),
-            limit
-        );
+        let query_string = format!("?q={}&limit={}", encode_uri_component(query), limit);
         self.get_typed(&format!(
             "{}/recall{}",
             memory_path(account_id, conv_key),
@@ -313,11 +309,7 @@ impl ControlClient {
         )?)
     }
 
-    pub fn get_logs(
-        &self,
-        limit: u32,
-        account_id: Option<&str>,
-    ) -> ControlResult<LogsResponse> {
+    pub fn get_logs(&self, limit: u32, account_id: Option<&str>) -> ControlResult<LogsResponse> {
         let mut path = format!("/api/logs?limit={}", limit);
         if let Some(account_id) = account_id.map(str::trim).filter(|id| !id.is_empty()) {
             path.push_str("&accountId=");
@@ -348,12 +340,7 @@ impl ControlClient {
         self.execute(method, api_path, payload)
     }
 
-    fn execute(
-        &self,
-        method: &str,
-        api_path: &str,
-        body: Option<String>,
-    ) -> ControlResult<Value> {
+    fn execute(&self, method: &str, api_path: &str, body: Option<String>) -> ControlResult<Value> {
         self.execute_with_timeout(method, api_path, body, self.timeout)
     }
 

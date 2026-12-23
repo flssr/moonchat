@@ -1,4 +1,4 @@
-﻿//! Editable form state. Every text input owns a Rune `TextEdit` so focus,
+//! Editable form state. Every text input owns a Rune `TextEdit` so focus,
 //! selection, IME and undo stay native while the rest of the draft stays plain.
 
 use rune::TextEdit;
@@ -157,17 +157,17 @@ impl LogLevel {
     }
 }
 
+mod account_detail;
+mod mood;
 mod onboarding;
 mod persona;
-mod account_detail;
-mod settings;
 mod preset;
+mod settings;
 mod workbench;
-mod mood;
+pub use account_detail::*;
+pub use mood::*;
 pub use onboarding::*;
 pub use persona::*;
-pub use account_detail::*;
-pub use settings::*;
 pub use preset::*;
+pub use settings::*;
 pub use workbench::*;
-pub use mood::*;

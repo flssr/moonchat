@@ -333,10 +333,14 @@ pub fn select_locale(s: &mut State, locale: crate::i18n::Locale) {
     let previous_locale = s.locale;
     let previous_user_picked = s.user_picked_locale;
     s.set_locale(locale, true);
-    update_config_language_with_previous(
-        s,
-        locale.code(),
-        previous_locale,
-        previous_user_picked,
-    );
+    update_config_language_with_previous(s, locale.code(), previous_locale, previous_user_picked);
+}
+
+// Persistence is an action-layer concern so views never perform disk IO directly.
+pub fn ui_state_get(key: &str) -> Option<String> {
+    crate::prefs::get(key)
+}
+
+pub fn ui_state_set(key: &str, value: &str) {
+    crate::prefs::set(key, value);
 }

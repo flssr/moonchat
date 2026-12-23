@@ -118,7 +118,10 @@ impl AccountDetailForm {
         let signature = Self::signature(account, proactive);
         let secrets_open = self.account_key_replacing && !self.account_key.text.trim().is_empty()
             || self.llm_api_key_replacing && !self.llm_api_key.text.trim().is_empty();
-        if !force && (self.account_id == account.id && (self.loaded_signature == signature || secrets_open)) {
+        if !force
+            && (self.account_id == account.id
+                && (self.loaded_signature == signature || secrets_open))
+        {
             return;
         }
         self.account_id = account.id.clone();
@@ -130,8 +133,13 @@ impl AccountDetailForm {
             .replace_text(account.group_policy.allowed_room_ids.join(", "));
         self.ignore_senders
             .replace_text(account.group_policy.ignore_sender_ids.join(", "));
-        self.max_replies
-            .replace_text(account.group_policy.max_consecutive_auto_replies.max(1).to_string());
+        self.max_replies.replace_text(
+            account
+                .group_policy
+                .max_consecutive_auto_replies
+                .max(1)
+                .to_string(),
+        );
         self.cooldown_min.replace_text(
             (account.group_policy.cooldown_ms.max(60_000) / 60_000)
                 .max(1)
@@ -141,7 +149,8 @@ impl AccountDetailForm {
             Some(config) => {
                 self.proactive_enabled = config.enabled;
                 self.quiet_hours.replace_text(config.quiet_hours.clone());
-                self.idle_minutes.replace_text(config.idle_minutes.max(1).to_string());
+                self.idle_minutes
+                    .replace_text(config.idle_minutes.max(1).to_string());
                 self.max_per_hour_conv
                     .replace_text(config.max_per_hour_per_conv.max(1).to_string());
                 self.max_per_day_conv
@@ -157,7 +166,8 @@ impl AccountDetailForm {
                 if !self.proactive_loaded {
                     self.proactive_enabled = defaults.enabled;
                     self.quiet_hours.replace_text(defaults.quiet_hours);
-                    self.idle_minutes.replace_text(defaults.idle_minutes.to_string());
+                    self.idle_minutes
+                        .replace_text(defaults.idle_minutes.to_string());
                     self.max_per_hour_conv
                         .replace_text(defaults.max_per_hour_per_conv.to_string());
                     self.max_per_day_conv
@@ -189,18 +199,8 @@ impl AccountDetailForm {
                 require_mention: self.require_mention,
                 whitelist_text: self.whitelist.text.clone(),
                 ignore_senders_text: self.ignore_senders.text.clone(),
-                max_replies: self
-                    .max_replies
-                    .text
-                    .trim()
-                    .parse::<i64>()
-                    .unwrap_or(-1),
-                cooldown_min: self
-                    .cooldown_min
-                    .text
-                    .trim()
-                    .parse::<i64>()
-                    .unwrap_or(-1),
+                max_replies: self.max_replies.text.trim().parse::<i64>().unwrap_or(-1),
+                cooldown_min: self.cooldown_min.text.trim().parse::<i64>().unwrap_or(-1),
             },
             proactive: ProactiveDraft {
                 enabled: self.proactive_enabled,
@@ -245,8 +245,7 @@ impl AccountDetailForm {
 
     pub fn to_policy_draft(&self) -> GroupPolicyConfig {
         let rooms = crate::logic::account_detail::parse_group_numbers_strict(&self.whitelist.text);
-        let senders =
-            crate::logic::account_detail::parse_sender_ids(&self.ignore_senders.text);
+        let senders = crate::logic::account_detail::parse_sender_ids(&self.ignore_senders.text);
         let max_replies = self
             .max_replies
             .text

@@ -1,19 +1,16 @@
-﻿//! Rune app wiring: single instance, tray, close-to-tray consent, quit cleanup
+//! Rune app wiring: single instance, tray, close-to-tray consent, quit cleanup
 //! and the headless-testable scene setup.
 
 use crate::actions;
-use crate::state::State;
-use crate::views;
 use crate::forms::SettingsTab;
+use crate::state::{self, State, TRAY_OPEN_ACTION, TRAY_QUIT_ACTION};
+use crate::views;
 use rune::{
     App, AppHandle, AppSpec, CloseResponse, Key, KeyEvent, QuitCleanup, QuitResponse, Tray,
-    TrayEvent, TrayIcon, TrayItem, TraySpec, Tx, WindowHandle,
+    TrayEvent, TrayIcon, TraySpec, Tx, WindowHandle,
 };
-use std::sync::Mutex;
 
 pub const APP_ID: &str = "com.mondchat.jadekaninchen";
-pub const TRAY_OPEN_LABEL: &str = "打开主界面";
-pub const TRAY_QUIT_LABEL: &str = "退出（停止托管守护进程）";
 pub const WINDOW_TITLE: &str = "Jadekaninchen";
 pub const WINDOW_SIZE: (f32, f32) = (1140.0, 780.0);
 pub const MIN_WINDOW_SIZE: (f32, f32) = (880.0, 600.0);
@@ -37,11 +34,13 @@ fn tray_icon() -> TrayIcon {
                 - radius;
             let idx = ((y * size + x) * 4) as usize;
             if dist <= 0.0 {
-                let dot = [(-6.0, 0.0), (0.0, 0.0), (6.0, 0.0)].iter().any(|(dx, dy)| {
-                    let ddx = px - dx;
-                    let ddy = py - dy;
-                    ddx * ddx + ddy * ddy <= 6.0
-                });
+                let dot = [(-6.0, 0.0), (0.0, 0.0), (6.0, 0.0)]
+                    .iter()
+                    .any(|(dx, dy)| {
+                        let ddx = px - dx;
+                        let ddy = py - dy;
+                        ddx * ddx + ddy * ddy <= 6.0
+                    });
                 if dot {
                     pixels[idx] = 255;
                     pixels[idx + 1] = 255;
@@ -59,28 +58,22 @@ fn tray_icon() -> TrayIcon {
     TrayIcon::rgba(size, size, pixels)
 }
 
-fn handle_tray_slot() -> &'static Mutex<Option<Tray>> {
-    static SLOT: std::sync::OnceLock<Mutex<Option<Tray>>> = std::sync::OnceLock::new();
-    SLOT.get_or_init(|| Mutex::new(None))
-}
-
 fn install_tray(handle: AppHandle<State>) {
+    // The ready hook runs before any queued state update, so labels resolve
+    // from the same persisted-or-system locale that State::new hydrates.
+    let (locale, _) = state::startup_locale();
     let spec = TraySpec::new(APP_ID, WINDOW_TITLE, tray_icon())
         .tooltip(WINDOW_TITLE)
-        .menu(vec![
-            TrayItem::action("open-main", TRAY_OPEN_LABEL),
-            TrayItem::Separator,
-            TrayItem::action("quit", TRAY_QUIT_LABEL),
-        ]);
+        .menu(state::tray_menu(locale));
     let tray_handle = handle.clone();
     match Tray::new(spec, move |event: TrayEvent| match event {
         TrayEvent::Activate { .. } => {
             tray_handle.open();
         }
-        TrayEvent::Menu(id) if id == "open-main" => {
+        TrayEvent::Menu(id) if id == TRAY_OPEN_ACTION => {
             tray_handle.open();
         }
-        TrayEvent::Menu(id) if id == "quit" => {
+        TrayEvent::Menu(id) if id == TRAY_QUIT_ACTION => {
             tray_handle.update(|s, _| {
                 s.quitting = true;
             });
@@ -88,11 +81,9 @@ fn install_tray(handle: AppHandle<State>) {
         }
         _ => {}
     }) {
-        Ok(tray) => {
-            if let Ok(mut slot) = handle_tray_slot().lock() {
-                *slot = Some(tray);
-            }
-        }
+        // State owns the live tray so a locale change can relabel the menu;
+        // dropping State at app teardown removes the icon.
+        Ok(tray) => handle.update(move |s, _| s.tray = Some(tray)),
         Err(err) => {
             eprintln!("jadekaninchen: tray unavailable: {err}");
         }
@@ -189,7 +180,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
             if s.view == crate::state::ViewKey::Settings {
-                if s.settings.tab == SettingsTab::General || s.settings.tab == SettingsTab::Runtime {
+                if s.settings.tab == SettingsTab::General || s.settings.tab == SettingsTab::Runtime
+                {
                     actions::save_settings(s);
                     return true;
                 }
@@ -247,7 +239,9 @@ pub fn run() {
             ("onboarding", |s| crate::demo::apply_scene(s, "onboarding")),
             ("overview", |s| crate::demo::apply_scene(s, "overview")),
             ("detail", |s| crate::demo::apply_scene(s, "detail")),
-            ("conversations", |s| crate::demo::apply_scene(s, "conversations")),
+            ("conversations", |s| {
+                crate::demo::apply_scene(s, "conversations")
+            }),
             ("presets", |s| crate::demo::apply_scene(s, "presets")),
             ("settings", |s| crate::demo::apply_scene(s, "settings")),
             ("logs", |s| crate::demo::apply_scene(s, "logs")),
@@ -282,8 +276,8 @@ pub fn run() {
     })
     .on_ready(on_ready_hook(ready_handle))
     .run();
-
-    if let Ok(mut slot) = handle_tray_slot().lock() {
-        slot.take();
-    }
 }
+
+#[cfg(test)]
+#[path = "app_tests.rs"]
+mod tests;

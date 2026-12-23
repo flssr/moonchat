@@ -52,7 +52,6 @@ pub fn save_settings(s: &mut State) {
             s.settings.saving = false;
             match result {
                 Ok(res) => {
-                    let language = res.config.language.clone();
                     s.config = Some(res.config.clone());
                     if let Some(locale) = next_locale {
                         s.set_locale(locale, true);
@@ -65,7 +64,6 @@ pub fn save_settings(s: &mut State) {
                     s.settings.notice = s.t("settingsSaved");
                     let message = s.t("settingsSaved");
                     toast_info(s, message);
-                    let _ = language;
                     refresh_core_now(s);
                     refresh_account_now(s);
                 }
@@ -85,12 +83,7 @@ pub fn update_config_language(s: &mut State, language: &str) {
     if let Some(locale) = Locale::normalize(Some(language)) {
         s.set_locale(locale, true);
     }
-    update_config_language_with_previous(
-        s,
-        language,
-        previous_locale,
-        previous_user_picked,
-    );
+    update_config_language_with_previous(s, language, previous_locale, previous_user_picked);
 }
 
 pub fn update_config_language_with_previous(
@@ -131,7 +124,7 @@ pub fn update_config_language_with_previous(
                 {
                     config.language = previous;
                 }
-                s.locale = previous_locale;
+                s.apply_locale(previous_locale);
                 s.user_picked_locale = previous_user_picked;
                 s.settings.language = previous_settings_language;
                 if previous_user_picked {
@@ -164,11 +157,11 @@ pub fn pick_workspace_folder(s: &mut State, tx: &mut Tx, target: WorkspaceTarget
         WorkspaceTarget::Onboarding => s.onboarding.workspace_root.text.trim().to_string(),
         WorkspaceTarget::Settings => s.settings.workspace_root.text.trim().to_string(),
     };
-    let mut options = FileDialogOptions::default();
-    options.title = s.t("dialogPickWorkspace");
-    if !current.is_empty() {
-        options.directory = Some(std::path::PathBuf::from(current));
-    }
+    let options = FileDialogOptions {
+        title: s.t("dialogPickWorkspace"),
+        directory: (!current.is_empty()).then(|| std::path::PathBuf::from(current)),
+        ..Default::default()
+    };
     tx.open_folder(options, move |s: &mut State, result, _tx| {
         if let Ok(Some(path)) = result {
             let text = path.to_string_lossy().into_owned();
@@ -213,17 +206,16 @@ pub fn export_visible_logs(s: &mut State, tx: &mut Tx) {
         .chars()
         .take(19)
         .collect::<String>();
-    let mut options = FileDialogOptions::default();
-    options.title = s.t("dialogExportLogs");
-    options.file_name = Some(format!("jadekaninchen-{stamp}.log"));
+    let options = FileDialogOptions {
+        title: s.t("dialogExportLogs"),
+        file_name: Some(format!("jadekaninchen-{stamp}.log")),
+        ..Default::default()
+    };
     tx.save_file(options, move |s: &mut State, result, _tx| {
         if let Ok(Some(path)) = result {
             match std::fs::write(&path, text.as_bytes()) {
                 Ok(()) => {
-                    let message = s.tf(
-                        "logExported",
-                        &[("path", &path.to_string_lossy())],
-                    );
+                    let message = s.tf("logExported", &[("path", &path.to_string_lossy())]);
                     toast_info(s, message);
                 }
                 Err(err) => {

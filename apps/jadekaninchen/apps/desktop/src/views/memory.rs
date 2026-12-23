@@ -170,12 +170,7 @@ fn editor_panel(
         .key(panel_key)
         .w_full()
         .gap(SPACE_2)
-        .child(
-            text(label)
-                .key("label")
-                .font(theme::label())
-                .color(p.text),
-        )
+        .child(text(label).key("label").font(theme::label()).color(p.text))
         .child(area)
 }
 
@@ -229,7 +224,15 @@ fn topic_row(
         .focus_ring(2.0, -2.0, p.focus)
         .on_press(TxHandler::new(on_toggle))
         .child(
-            ui::icon(p, if open { "chevron-down" } else { "chevron-right" }).key("chevron"),
+            ui::icon(
+                p,
+                if open {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                },
+            )
+            .key("chevron"),
         )
         .child(
             text(label.to_string())
@@ -290,7 +293,12 @@ fn topics_panel(s: &State, p: &Palette, files: &MemoryFilesResponse) -> El {
             .gap(6.0)
             .child(toggle);
         if open {
-            item = item.child(read_only_box(p, &format!("topic-content-{token}"), content, 180.0));
+            item = item.child(read_only_box(
+                p,
+                &format!("topic-content-{token}"),
+                content,
+                180.0,
+            ));
         }
         list = list.child(item);
     }
@@ -309,11 +317,7 @@ fn topics_panel(s: &State, p: &Palette, files: &MemoryFilesResponse) -> El {
                 s.workbench.archive_open = !s.workbench.archive_open;
             },
         );
-        let mut item = col()
-            .key("topic-archive")
-            .w_full()
-            .gap(6.0)
-            .child(toggle);
+        let mut item = col().key("topic-archive").w_full().gap(6.0).child(toggle);
         if open {
             item = item.child(read_only_box(
                 p,
@@ -382,11 +386,7 @@ fn recall_panel(s: &State, p: &Palette) -> El {
                 .child(input),
         )
         .child(run_button);
-    let mut panel = col()
-        .key("recall-panel")
-        .w_full()
-        .gap(SPACE_3)
-        .child(bar);
+    let mut panel = col().key("recall-panel").w_full().gap(SPACE_3).child(bar);
     if !s.workbench.recall_error.is_empty() {
         panel = panel.child(
             text(s.workbench.recall_error.clone())

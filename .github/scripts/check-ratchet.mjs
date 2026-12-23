@@ -26,8 +26,6 @@ const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
 const TODO_RE = /\b(?:TODO|FIXME|HACK|workaround)\b/i;
 
 export const METRIC_GUIDANCE = {
-  "jadekaninchen.useEffect":
-    "Prefer render-time derivation or event handlers; move unavoidable side effects into encapsulated hooks under lib/ (Phase 2 adopts Zustand + TanStack Query).",
   "jadekaninchen.setTimeout":
     "Do not hide async state races behind raw timers; drive transitions from explicit state or events.",
   "desktop.dynamic":
@@ -43,6 +41,8 @@ export const METRIC_GUIDANCE = {
   "cjkCommentLines.dart":
     "Repository convention requires concise English why-only comments in all new/edited code.",
   "cjkCommentLines.ts":
+    "Repository convention requires concise English why-only comments in all new/edited code.",
+  "cjkCommentLines.rs":
     "Repository convention requires concise English why-only comments in all new/edited code.",
   dartIgnoreDirectives:
     "Do not suppress Dart analyzer diagnostics with // ignore: or // ignore_for_file:; fix the underlying warning.",
@@ -74,12 +74,16 @@ function lineNumberAt(text, index) {
 }
 
 /**
- * Lexes C-family source (Java, Dart, JS/TS) into newline-preserving code (comments
+ * Lexes C-family source (Java, Dart, Rust, JS/TS) into newline-preserving code (comments
  * and string bodies replaced with spaces) plus raw comment spans and per-line comment text.
  */
 export function scanCStyleTokens(
   source,
-  { allowTripleQuote = false, allowRawDartString = false } = {},
+  {
+    allowTripleQuote = false,
+    allowRawDartString = false,
+    allowRust = false,
+  } = {},
 ) {
   let code = "";
   const comments = [];
@@ -125,7 +129,26 @@ export function scanCStyleTokens(
       i += 2;
       let curLineText = "";
       let curLine = line;
-      while (i < n && !(source[i] === "*" && source[i + 1] === "/")) {
+      let depth = 1;
+      while (i < n && depth > 0) {
+        if (allowRust && source[i] === "/" && source[i + 1] === "*") {
+          depth += 1;
+          text += "/*";
+          curLineText += "/*";
+          appendBlank(source[i]);
+          appendBlank(source[i + 1]);
+          i += 2;
+          continue;
+        }
+        if (source[i] === "*" && source[i + 1] === "/") {
+          depth -= 1;
+          text += "*/";
+          curLineText += "*/";
+          appendBlank(source[i]);
+          appendBlank(source[i + 1]);
+          i += 2;
+          continue;
+        }
         const c = source[i];
         text += c;
         if (c === "\n") {
@@ -142,14 +165,53 @@ export function scanCStyleTokens(
       if (curLineText.length > 0) {
         recordCommentLine(curLine, curLineText);
       }
-      if (i < n) {
-        text += "*/";
-        appendBlank(source[i]);
-        appendBlank(source[i + 1]);
-        i += 2;
-      }
       comments.push({ line: startLine, start, end: i, text });
       continue;
+    }
+
+    if (allowRust) {
+      const prevCh = i > 0 ? source[i - 1] : " ";
+      const rawPrefixLen =
+        ch === "r" && !/[A-Za-z0-9_$]/.test(prevCh)
+          ? 1
+          : (ch === "b" || ch === "c") &&
+              next === "r" &&
+              !/[A-Za-z0-9_$]/.test(prevCh)
+            ? 2
+            : 0;
+      if (rawPrefixLen > 0) {
+        let j = i + rawPrefixLen;
+        let hashes = 0;
+        while (source[j] === "#") {
+          hashes += 1;
+          j += 1;
+        }
+        if (source[j] === '"') {
+          const delim = `"${"#".repeat(hashes)}`;
+          for (let k = i; k <= j; k += 1) {
+            appendBlank(source[k]);
+          }
+          i = j + 1;
+          while (i < n && !source.startsWith(delim, i)) {
+            appendBlank(source[i]);
+            i += 1;
+          }
+          for (let k = 0; k < delim.length && i < n; k += 1) {
+            appendBlank(source[i]);
+            i += 1;
+          }
+          continue;
+        }
+      }
+      if (ch === "'") {
+        const isCharLiteral =
+          next === "\\" || (source[i + 2] === "'" && source[i + 1] !== "\n");
+        if (!isCharLiteral) {
+          code += ch;
+          i += 1;
+          continue;
+        }
+      }
     }
 
     if (allowRawDartString && ch === "r" && (next === "'" || next === '"')) {
@@ -281,10 +343,19 @@ function collectSourceFiles(root) {
     );
   }
 
+  const rust = [];
+  walkFiles(
+    path.join(root, "apps/jadekaninchen/apps/desktop/src"),
+    root,
+    (_, name) => name.endsWith(".rs"),
+    rust,
+  );
+
   java.sort();
   dart.sort();
   ts.sort();
-  return { java, dart, ts };
+  rust.sort();
+  return { java, dart, ts, rust };
 }
 
 function pushMatches(code, regex, rel, bucket) {
@@ -297,7 +368,6 @@ function pushMatches(code, regex, rel, bucket) {
 export function scanMetrics(root, godFileLimit = 800) {
   const files = collectSourceFiles(root);
   const hits = {
-    "jadekaninchen.useEffect": [],
     "jadekaninchen.setTimeout": [],
     "desktop.dynamic": [],
     "desktop.timer": [],
@@ -306,6 +376,7 @@ export function scanMetrics(root, godFileLimit = 800) {
     "cjkCommentLines.java": [],
     "cjkCommentLines.dart": [],
     "cjkCommentLines.ts": [],
+    "cjkCommentLines.rs": [],
     dartIgnoreDirectives: [],
   };
   const largeFiles = {};
@@ -371,14 +442,6 @@ export function scanMetrics(root, godFileLimit = 800) {
 
     const isJsx = /\.[jt]sx$/.test(rel);
     const { code, commentLines } = scanJsSource(src, { isJsx });
-    if (rel.startsWith("apps/jadekaninchen/apps/web/src/")) {
-      pushMatches(
-        code,
-        /\buseEffect\s*\(/g,
-        rel,
-        hits["jadekaninchen.useEffect"],
-      );
-    }
     if (rel.startsWith("apps/jadekaninchen/")) {
       pushMatches(
         code,
@@ -389,6 +452,18 @@ export function scanMetrics(root, godFileLimit = 800) {
     }
     for (const [ln, text] of commentLines) {
       if (CJK_RE.test(text)) hits["cjkCommentLines.ts"].push(`${rel}:${ln}`);
+      if (TODO_RE.test(text)) hits.todosAndWorkarounds.push(`${rel}:${ln}`);
+    }
+  }
+
+  for (const rel of files.rust) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    const lines = countLines(src);
+    if (lines > godFileLimit) largeFiles[rel] = lines;
+
+    const { commentLines } = scanCStyleTokens(src, { allowRust: true });
+    for (const [ln, text] of commentLines) {
+      if (CJK_RE.test(text)) hits["cjkCommentLines.rs"].push(`${rel}:${ln}`);
       if (TODO_RE.test(text)) hits.todosAndWorkarounds.push(`${rel}:${ln}`);
     }
   }

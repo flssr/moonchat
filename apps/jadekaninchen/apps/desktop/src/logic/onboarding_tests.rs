@@ -19,10 +19,7 @@ fn state_at(step: usize, draft: OnboardingDraft) -> OnboardingState {
     state
 }
 
-fn make_account(
-    runtime: AccountRuntimeStatus,
-    has_account_key: bool,
-) -> AccountItem {
+fn make_account(runtime: AccountRuntimeStatus, has_account_key: bool) -> AccountItem {
     AccountItem {
         id: "acc_1".into(),
         label: "兔子一号".into(),
@@ -122,8 +119,7 @@ fn untouched_fields_never_render_errors() {
 
 #[test]
 fn only_edited_fields_show_errors_before_continue() {
-    let mut state =
-        create_onboarding_state(OnboardingMode::Onboarding, OnboardingDraft::default());
+    let mut state = create_onboarding_state(OnboardingMode::Onboarding, OnboardingDraft::default());
     state = reduce_onboarding(
         &state,
         OnboardingAction::Field {
@@ -208,8 +204,7 @@ fn continue_reveals_errors_and_advancing_resets_edit_marks() {
 
 #[test]
 fn next_and_back_walk_steps_and_stop_at_bounds() {
-    let mut state =
-        create_onboarding_state(OnboardingMode::Onboarding, valid_draft());
+    let mut state = create_onboarding_state(OnboardingMode::Onboarding, valid_draft());
     state = reduce_onboarding(&state, OnboardingAction::Next);
     assert_eq!(state.step, 2);
     assert!(!state.touched);
@@ -229,10 +224,7 @@ fn next_and_back_walk_steps_and_stop_at_bounds() {
 
 #[test]
 fn back_clears_previous_submit_error() {
-    let mut state = reduce_onboarding(
-        &state_at(3, valid_draft()),
-        OnboardingAction::Submit,
-    );
+    let mut state = reduce_onboarding(&state_at(3, valid_draft()), OnboardingAction::Submit);
     state = reduce_onboarding(
         &state,
         OnboardingAction::SubmitFailed {
@@ -257,10 +249,7 @@ fn submit_is_rejected_before_last_step() {
 
 #[test]
 fn failed_submit_returns_to_review_step_and_allows_retry() {
-    let mut state = reduce_onboarding(
-        &state_at(3, valid_draft()),
-        OnboardingAction::Submit,
-    );
+    let mut state = reduce_onboarding(&state_at(3, valid_draft()), OnboardingAction::Submit);
     assert!(state.submitting);
     state = reduce_onboarding(
         &state,
@@ -280,8 +269,7 @@ fn failed_submit_returns_to_review_step_and_allows_retry() {
 fn quick_add_uses_two_steps_and_submits_from_step_two() {
     assert_eq!(onboarding_step_count(OnboardingMode::QuickAdd), 2);
     assert_eq!(onboarding_step_count(OnboardingMode::Onboarding), 3);
-    let mut state =
-        create_onboarding_state(OnboardingMode::QuickAdd, valid_draft());
+    let mut state = create_onboarding_state(OnboardingMode::QuickAdd, valid_draft());
     state = reduce_onboarding(&state, OnboardingAction::Next);
     assert_eq!(state.step, 2);
     state = reduce_onboarding(&state, OnboardingAction::Next);
@@ -398,7 +386,10 @@ fn create_time_start_error_fails_until_connected() {
     };
     let with_error = derive_activation_checklist(&account, 0, Some(&fallback));
     assert_eq!(with_error[1].state, ActivationState::Failed);
-    assert_eq!(with_error[1].error_title.as_deref(), Some("无法连接 MondChat"));
+    assert_eq!(
+        with_error[1].error_title.as_deref(),
+        Some("无法连接 MondChat")
+    );
 
     let connected = account_with(AccountRuntimeStatus {
         sync_state: "READY".into(),
@@ -463,5 +454,8 @@ fn checklist_dismissal_is_stored_per_account() {
         checklist_storage_key("acc_1"),
         "jadekaninchen.checklistDismissed.acc_1"
     );
-    assert_ne!(checklist_storage_key("acc_1"), checklist_storage_key("acc_2"));
+    assert_ne!(
+        checklist_storage_key("acc_1"),
+        checklist_storage_key("acc_2")
+    );
 }

@@ -1,4 +1,4 @@
-﻿//! Shared Rune component primitives styled with the Headless UI visual language.
+//! Shared Rune component primitives styled with the Headless UI visual language.
 //!
 //! Every primitive takes `&Palette` from [`crate::theme`], returns a `rune::El`, and keeps
 //! interactive state data-driven: open flags, checked values and busy flags are passed in by

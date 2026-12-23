@@ -74,9 +74,15 @@ jobs:
           cache: pnpm
           cache-dependency-path: apps/jadekaninchen/pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/jadekaninchen
+      # Fail fast on Rust formatting violations before installing dependencies or compiling.
+      - run: cargo fmt --all --check
+      # Fail fast on Rust lint violations alongside formatting before installing dependencies or compiling.
+      - run: cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings
       - name: Install Linux build dependencies
         run: sudo apt-get update && sudo apt-get install -y clang libxkbcommon-dev libwayland-dev libx11-dev pkg-config
       - run: pnpm install --frozen-lockfile
@@ -118,10 +124,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # Enforce JS/TS boundary hygiene, ws.proto single source of truth, anti-weed ratchets, and script self-tests.
+      # Enforce JS/TS boundary hygiene, Rust layer boundaries, ws.proto single source of truth, anti-weed ratchets, and script self-tests.
       - run: node .github/scripts/check-boundaries.mjs
       - run: node .github/scripts/check-proto-sync.mjs
       - run: node .github/scripts/check-ratchet.mjs
+      - run: node .github/scripts/check-rust-layers.mjs
+      - run: node apps/jadekaninchen/apps/desktop/scripts/generate-third-party-notices.mjs --check
       - run: node --test .github/scripts/guardrails.test.mjs
 
   # Windows 构建与绿色包发布：PR 不构建，避免每次 push 都烧一台 windows-latest。
@@ -175,5 +183,63 @@ jobs:
         with:
           name: mondchat-windows
           path: desktop/build/windows/x64/runner/Release/
+          retention-days: 3
+          if-no-files-found: error
+
+  # Jadekaninchen Windows release package + update feed: PRs skip it to avoid paying windows-latest runner time.
+  jadekaninchen-release:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    # Publishes Jadekaninchen-win.zip, checksum, and latest.json to the jadekaninchen-latest prerelease.
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: apps/jadekaninchen
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: apps/jadekaninchen/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/jadekaninchen
+      - run: pnpm install --frozen-lockfile
+      # Build TS packages/daemon only; pack-win.mjs compiles cargo --release once instead of paying for a duplicate debug build.
+      - run: pnpm run build:headless
+      - name: Package Windows portable archive and verify resources
+        run: node apps/desktop/scripts/pack-win.mjs
+      - name: Verify repo and packaged third-party notices
+        shell: pwsh
+        run: |
+          $nodeVer = (& 'release/win-unpacked/resources/node/node.exe' --version).Trim()
+          node apps/desktop/scripts/generate-third-party-notices.mjs --check --staged-dir apps/desktop/staged-resources --packaged release/win-unpacked/THIRD-PARTY-NOTICES.txt --node-version $nodeVer
+      - name: Smoke test packaged executable and bundled daemon
+        run: node apps/desktop/scripts/smoke-package.mjs
+      - name: Generate semver-only latest.json and sha256 sidecar
+        run: node apps/desktop/scripts/write-update-manifest.mjs
+      - name: Publish Jadekaninchen package to Release jadekaninchen-latest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = 'jadekaninchen-latest'
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            # Mark as prerelease so the Flutter preview release keeps GitHub's Latest badge.
+            gh release create $tag --title 'Jadekaninchen latest' --notes 'Latest Jadekaninchen Windows portable build (automated from main).' --prerelease
+          }
+          gh release upload $tag release/Jadekaninchen-win.zip release/Jadekaninchen-win.zip.sha256 release/latest.json --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jadekaninchen-windows
+          path: apps/jadekaninchen/release/win-unpacked/
           retention-days: 3
           if-no-files-found: error

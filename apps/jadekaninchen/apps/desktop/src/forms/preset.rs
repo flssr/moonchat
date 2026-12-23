@@ -129,12 +129,7 @@ impl PresetForm {
                 replacing: self.api_key_replacing,
                 value: self.api_key.text.trim().to_string(),
             },
-            timeout_ms: self
-                .timeout_ms
-                .text
-                .trim()
-                .parse::<i64>()
-                .unwrap_or(-1),
+            timeout_ms: self.timeout_ms.text.trim().parse::<i64>().unwrap_or(-1),
             temperature: self.baseline.as_ref().and_then(|draft| draft.temperature),
             max_tokens: self.baseline.as_ref().and_then(|draft| draft.max_tokens),
         }

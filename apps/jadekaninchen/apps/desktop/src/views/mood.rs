@@ -5,8 +5,8 @@ use crate::format::format_clock_time;
 use crate::logic::mood;
 use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_FULL, SPACE_2, SPACE_3};
-use crate::ui::{self, BadgeTone, ButtonSize, ButtonVariant};
 use crate::ui::feedback::spinner_colored;
+use crate::ui::{self, BadgeTone, ButtonSize, ButtonVariant};
 use rune::{col, el, row, text, Align, Cursor, El, HasPopup, Side, Tx, TxHandler};
 
 fn mood_label_key(level: &str) -> &'static str {
@@ -45,10 +45,7 @@ pub fn mood_chip(s: &State, p: &Palette) -> El {
     };
     let value_text = value.to_string();
     let label = s.t(mood_label_key(&level));
-    let aria = s.tf(
-        "moodChipAria",
-        &[("label", &label), ("value", &value_text)],
-    );
+    let aria = s.tf("moodChipAria", &[("label", &label), ("value", &value_text)]);
     let help = s.t("moodChipTitle");
     let open = s.mood_form.open;
 
@@ -87,9 +84,7 @@ pub fn mood_chip(s: &State, p: &Palette) -> El {
             }
             s.mood_form.open = next;
         }))
-        .child(
-            ui::icon_colored(mood_icon_name(&level), 16.0, p.text_secondary).key("icon"),
-        )
+        .child(ui::icon_colored(mood_icon_name(&level), 16.0, p.text_secondary).key("icon"))
         .child(
             text(&label)
                 .key("label")
@@ -150,12 +145,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
             resp.mood.tone_tag.clone(),
             resp.mood.reason.clone(),
         ),
-        None => (
-            mood::MOOD_BASELINE,
-            "normal".to_string(),
-            None,
-            None,
-        ),
+        None => (mood::MOOD_BASELINE, "normal".to_string(), None, None),
     };
     let value_text = value.to_string();
     let label = s.t(mood_label_key(&level));
@@ -169,7 +159,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
         .center_y()
         .gap(SPACE_2)
         .child(
-            text(&s.t("moodAccount"))
+            text(s.t("moodAccount"))
                 .key("mood-popover-title")
                 .font(theme::label())
                 .color(p.text)
@@ -205,9 +195,8 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
                 ),
         );
     if let Some(tag) = tone_tag.as_deref().filter(|tag| !tag.trim().is_empty()) {
-        summary_text = summary_text.child(
-            ui::badge(p, tag, BadgeTone::Neutral).key("mood-tone-tag"),
-        );
+        summary_text =
+            summary_text.child(ui::badge(p, tag, BadgeTone::Neutral).key("mood-tone-tag"));
     }
     if let Some(reason_text) = reason.as_deref().filter(|r| !r.trim().is_empty()) {
         let reason_line = s.tf("moodReason", &[("reason", reason_text)]);
@@ -306,7 +295,11 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
             },
         ));
 
-    let mut chips = row().key("mood-value-chips").w_full().gap(SPACE_2).center_y();
+    let mut chips = row()
+        .key("mood-value-chips")
+        .w_full()
+        .gap(SPACE_2)
+        .center_y();
     for preset in [20, 40, 60, 80, 95] {
         let selected = s.mood_form.value == preset;
         chips = chips.child(ui::button(
@@ -336,7 +329,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
         false,
         (),
     )
-    .label(&s.t("moodDirectLabel"))
+    .label(s.t("moodDirectLabel"))
     .on_input_change(|s: &mut State, _tx: &mut Tx| {
         if let Ok(parsed) = s.mood_form.value_text.text.trim().parse::<i32>() {
             s.mood_form.value = mood::clamp_mood(f64::from(parsed));
@@ -353,7 +346,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
                 .center_y()
                 .gap(SPACE_2)
                 .child(
-                    text(&s.t("moodDirectLabel"))
+                    text(s.t("moodDirectLabel"))
                         .key("mood-direct-label")
                         .font(theme::label())
                         .color(p.text)
@@ -362,7 +355,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
                         .wrap(),
                 )
                 .child(
-                    text(&s.mood_form.value.to_string())
+                    text(s.mood_form.value.to_string())
                         .key("mood-form-value")
                         .font(theme::label())
                         .color(p.accent_text),
@@ -421,19 +414,15 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
         .as_ref()
         .map(|resp| resp.history.iter().rev().take(5).collect())
         .unwrap_or_default();
-    let mut history_col = col()
-        .key("mood-history")
-        .w_full()
-        .gap(SPACE_2)
-        .child(
-            text(&s.t("moodHistory"))
-                .key("mood-history-title")
-                .font(theme::label())
-                .color(p.text),
-        );
+    let mut history_col = col().key("mood-history").w_full().gap(SPACE_2).child(
+        text(s.t("moodHistory"))
+            .key("mood-history-title")
+            .font(theme::label())
+            .color(p.text),
+    );
     if history.is_empty() {
         history_col = history_col.child(
-            text(&s.t("moodHistoryEmpty"))
+            text(s.t("moodHistoryEmpty"))
                 .key("mood-history-empty")
                 .font(theme::small())
                 .color(p.text_secondary)
@@ -469,7 +458,11 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
                         text(&delta_text)
                             .key("delta")
                             .font(theme::mono_small())
-                            .color(if entry.delta >= 0 { p.success } else { p.danger }),
+                            .color(if entry.delta >= 0 {
+                                p.success
+                            } else {
+                                p.danger
+                            }),
                     )
                     .child(
                         text(&why)

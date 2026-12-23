@@ -204,8 +204,7 @@ mod tests {
                 source: "manual".into(),
             })
             .collect();
-        let next =
-            build_optimistic_mood(Some(&mood_at(60, history)), 61.0, None::<&str>, now_ms);
+        let next = build_optimistic_mood(Some(&mood_at(60, history)), 61.0, None::<&str>, now_ms);
         assert_eq!(next.history.len(), 20);
         assert_eq!(next.history.last().unwrap().value, 61);
 

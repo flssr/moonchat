@@ -539,5 +539,9 @@
   "refusedNonHttpsUrl": "Refused non-HTTPS external URL: {url}",
   "recoveryDetailCrash": "Background service exited unexpectedly (code={code}, signal={signal})",
   "dialogPickWorkspace": "Select workspace folder",
-  "dialogExportLogs": "Export logs"
+  "dialogExportLogs": "Export logs",
+  "trayOpen": "Open main window",
+  "trayQuit": "Quit (stop the managed daemon)",
+  "accountDataErrorToast": "Account data refresh failed: {error}",
+  "accountDataErrorTitle": "Account data could not be refreshed"
 }

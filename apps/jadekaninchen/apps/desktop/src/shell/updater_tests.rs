@@ -11,7 +11,6 @@ fn run_check(
     status: u16,
     body: &str,
     current_version: &str,
-    current_build: Option<u64>,
     feed_url: Option<&str>,
     env_feed_url: Option<&str>,
 ) -> (UpdateCheckResult, Option<Captured>) {
@@ -20,7 +19,6 @@ fn run_check(
     let body_owned = body.to_string();
     let result = check_for_updates_with(
         current_version,
-        current_build,
         feed_url,
         env_feed_url,
         move |url, user_agent| {
@@ -56,11 +54,10 @@ fn compare_semver_matches_old_semantics() {
 #[test]
 fn parses_manifest_fields_and_defaults() {
     let manifest = parse_update_manifest(
-        r#"{"version":"0.2.0","build":7,"url":"https://example.test/dl","sha256":"abc","size":123,"releaseNotes":"notes"}"#,
+        r#"{"version":"0.2.0","url":"https://example.test/dl","sha256":"abc","size":123,"releaseNotes":"notes"}"#,
     )
     .expect("manifest parses");
     assert_eq!(manifest.version.as_deref(), Some("0.2.0"));
-    assert_eq!(manifest.build, Some(7));
     assert_eq!(manifest.url.as_deref(), Some("https://example.test/dl"));
     assert_eq!(manifest.sha256.as_deref(), Some("abc"));
     assert_eq!(manifest.size, Some(123));
@@ -77,7 +74,6 @@ fn up_to_date_result_and_cache_buster() {
         200,
         r#"{"version":"0.1.0","url":"https://example.test/dl"}"#,
         "0.1.0",
-        None,
         Some("https://example.test/latest.json"),
         None,
     );
@@ -107,7 +103,6 @@ fn available_result_includes_url_and_release_notes() {
         200,
         r#"{"version":"0.2.0","url":"https://example.test/dl","releaseNotes":"Fixes"}"#,
         "0.1.0",
-        None,
         Some("https://example.test/latest.json?channel=beta"),
         None,
     );
@@ -141,7 +136,7 @@ fn available_falls_back_to_release_page_without_https_url() {
         r#"{"version":"0.2.0"}"#,
         r#"{"version":"0.2.0","url":"http://insecure.test/dl"}"#,
     ] {
-        let (result, _) = run_check(200, body, "0.1.0", None, None, None);
+        let (result, _) = run_check(200, body, "0.1.0", None, None);
         match result {
             UpdateCheckResult::Available {
                 download_url,
@@ -157,28 +152,50 @@ fn available_falls_back_to_release_page_without_https_url() {
 }
 
 #[test]
-fn newer_build_with_same_version_is_available() {
-    let manifest = r#"{"version":"0.1.0","build":12}"#;
-    let (available, _) = run_check(200, manifest, "0.1.0", Some(11), None, None);
-    assert!(matches!(available, UpdateCheckResult::Available { .. }));
-    let (up_to_date, _) = run_check(200, manifest, "0.1.0", Some(12), None, None);
+fn ignores_unknown_build_field_under_semver_contract() {
+    let same_version_higher_build = r#"{"version":"0.1.0","build":99}"#;
+    let (up_to_date, _) = run_check(200, same_version_higher_build, "0.1.0", None, None);
     assert!(matches!(up_to_date, UpdateCheckResult::UpToDate { .. }));
-    let (no_current_build, _) = run_check(200, manifest, "0.1.0", None, None, None);
-    assert!(matches!(
-        no_current_build,
-        UpdateCheckResult::UpToDate { .. }
-    ));
+
+    let newer_version_low_build = r#"{"version":"0.1.1","build":1}"#;
+    let (available, _) = run_check(200, newer_version_low_build, "0.1.0", None, None);
+    assert!(matches!(available, UpdateCheckResult::Available { .. }));
+}
+
+#[test]
+fn parses_ci_release_manifest_shape() {
+    let body = r#"{"version":"0.2.0","sha256":"0123456789abcdef","size":42000,"url":"https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/Jadekaninchen-win.zip"}"#;
+    let (available, _) = run_check(200, body, "0.1.0", None, None);
+    match available {
+        UpdateCheckResult::Available {
+            current_version,
+            latest_version,
+            download_url,
+            ..
+        } => {
+            assert_eq!(current_version, "0.1.0");
+            assert_eq!(latest_version, "0.2.0");
+            assert_eq!(
+                download_url,
+                "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/Jadekaninchen-win.zip"
+            );
+        }
+        other => panic!("expected available, got {other:?}"),
+    }
+
+    let (up_to_date, _) = run_check(200, body, "0.2.0", None, None);
+    assert!(matches!(up_to_date, UpdateCheckResult::UpToDate { .. }));
 }
 
 #[test]
 fn maps_http_and_manifest_errors() {
-    let (http_error, _) = run_check(404, "Not Found", "0.1.0", None, None, None);
+    let (http_error, _) = run_check(404, "Not Found", "0.1.0", None, None);
     match http_error {
         UpdateCheckResult::Error { message, .. } => assert_eq!(message, "HTTP 404"),
         other => panic!("expected error, got {other:?}"),
     }
 
-    let (missing_version, _) = run_check(200, r#"{"build":1}"#, "0.1.0", None, None, None);
+    let (missing_version, _) = run_check(200, r#"{"size":1}"#, "0.1.0", None, None);
     match missing_version {
         UpdateCheckResult::Error { message, .. } => {
             assert_eq!(message, "Update manifest is missing the version field");
@@ -186,8 +203,7 @@ fn maps_http_and_manifest_errors() {
         other => panic!("expected error, got {other:?}"),
     }
 
-    let (blank_version, _) =
-        run_check(200, r#"{"version":"   "}"#, "0.1.0", None, None, None);
+    let (blank_version, _) = run_check(200, r#"{"version":"   "}"#, "0.1.0", None, None);
     match blank_version {
         UpdateCheckResult::Error { message, .. } => {
             assert_eq!(message, "Update manifest is missing the version field");
@@ -195,7 +211,7 @@ fn maps_http_and_manifest_errors() {
         other => panic!("expected error, got {other:?}"),
     }
 
-    let (bad_json, _) = run_check(200, "{oops", "0.1.0", None, None, None);
+    let (bad_json, _) = run_check(200, "{oops", "0.1.0", None, None);
     match bad_json {
         UpdateCheckResult::Error { message, .. } => {
             assert!(message.contains("Invalid update manifest JSON"));
@@ -205,7 +221,6 @@ fn maps_http_and_manifest_errors() {
 
     let result = check_for_updates_with(
         "0.1.0",
-        None,
         Some("https://example.test/latest.json"),
         None,
         |_, _| Err("network down".into()),
@@ -221,7 +236,6 @@ fn rejects_non_https_feed_without_fetching() {
     let called = std::cell::Cell::new(false);
     let result = check_for_updates_with(
         "0.1.0",
-        None,
         Some("http://example.test/latest.json"),
         None,
         |_, _| {
@@ -252,8 +266,13 @@ fn rejects_non_https_feed_without_fetching() {
         resolve_update_redirect("https://example.com/a/b.json", "/cdn/latest.json").unwrap(),
         "https://example.com/cdn/latest.json"
     );
-    assert!(resolve_update_redirect("https://example.com/a.json", "http://example.com/a.json").is_err());
+    assert!(
+        resolve_update_redirect("https://example.com/a.json", "http://example.com/a.json").is_err()
+    );
     assert!(resolve_update_redirect("https://example.com/a.json", "//evil.test/a.json").is_err());
+    assert!(
+        resolve_update_redirect("https://example.com/a.json", "ftp://example.com/a.json").is_err()
+    );
 }
 
 #[test]
@@ -263,13 +282,10 @@ fn feed_priority_and_current_version_defaults() {
         r#"{"version":"0.0.0"}"#,
         "",
         None,
-        None,
         Some("https://env.test/latest.json"),
     );
     let captured = captured.expect("fetcher called");
-    assert!(captured
-        .url
-        .starts_with("https://env.test/latest.json?t="));
+    assert!(captured.url.starts_with("https://env.test/latest.json?t="));
     assert_eq!(captured.user_agent, "Jadekaninchen/0.0.0");
     match from_env {
         UpdateCheckResult::UpToDate {
@@ -282,7 +298,6 @@ fn feed_priority_and_current_version_defaults() {
         200,
         r#"{"version":"0.0.0"}"#,
         "0.1.0",
-        None,
         Some("https://explicit.test/latest.json"),
         Some("https://env.test/latest.json"),
     );
@@ -291,7 +306,7 @@ fn feed_priority_and_current_version_defaults() {
         .url
         .starts_with("https://explicit.test/latest.json?t="));
 
-    let (_, default_feed) = run_check(200, r#"{"version":"0.0.0"}"#, "0.1.0", None, None, None);
+    let (_, default_feed) = run_check(200, r#"{"version":"0.0.0"}"#, "0.1.0", None, None);
     assert!(default_feed
         .expect("fetcher called")
         .url
@@ -300,8 +315,7 @@ fn feed_priority_and_current_version_defaults() {
 
 #[test]
 fn converts_result_to_model_dto() {
-    let (up_to_date, _) =
-        run_check(200, r#"{"version":"0.1.0"}"#, "0.1.0", None, None, None);
+    let (up_to_date, _) = run_check(200, r#"{"version":"0.1.0"}"#, "0.1.0", None, None);
     let model = up_to_date.to_model();
     assert_eq!(model.status, "up-to-date");
     assert_eq!(model.latest_version, "0.1.0");
@@ -313,13 +327,15 @@ fn converts_result_to_model_dto() {
         "0.1.0",
         None,
         None,
-        None,
     );
     let model = available.to_model();
     assert_eq!(model.status, "available");
-    assert_eq!(model.download_url.as_deref(), Some("https://example.test/dl"));
+    assert_eq!(
+        model.download_url.as_deref(),
+        Some("https://example.test/dl")
+    );
 
-    let (error, _) = run_check(500, "", "0.1.0", None, None, None);
+    let (error, _) = run_check(500, "", "0.1.0", None, None);
     let model = error.to_model();
     assert_eq!(model.status, "error");
     assert_eq!(model.message.as_deref(), Some("HTTP 500"));

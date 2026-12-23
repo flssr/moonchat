@@ -72,10 +72,7 @@ pub struct CrashDiagnosticResult {
     pub report_text: String,
 }
 
-pub fn format_crash_diagnostic_report(
-    input: &CrashDiagnosticInput,
-    now: OffsetDateTime,
-) -> String {
+pub fn format_crash_diagnostic_report(input: &CrashDiagnosticInput, now: OffsetDateTime) -> String {
     let platform = input
         .platform
         .clone()
@@ -172,9 +169,7 @@ fn format_timestamp_utc(now: OffsetDateTime) -> String {
 }
 
 fn format_crash_stamp(now: OffsetDateTime) -> String {
-    format_timestamp_utc(now)
-        .replace(':', "-")
-        .replace('.', "-")
+    format_timestamp_utc(now).replace([':', '.'], "-")
 }
 
 #[cfg(test)]

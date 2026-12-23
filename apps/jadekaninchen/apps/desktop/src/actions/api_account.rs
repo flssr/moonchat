@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::forms::*;
-use crate::logic::{account_detail, mood, onboarding as onboarding_logic, persona as persona_logic};
+use crate::logic::{
+    account_detail, mood, onboarding as onboarding_logic, persona as persona_logic,
+};
 use crate::model::*;
 use crate::state::*;
 
@@ -251,10 +253,7 @@ pub fn onboarding_submit(s: &mut State) {
         .unwrap_or_default();
     let workspace_changed = draft.workspace_root.trim() != default_workspace.trim();
     let workspace_root = draft.workspace_root.trim().to_string();
-    let mode = match draft.work_mode {
-        onboarding_logic::WorkMode::Acp => onboarding_logic::WorkMode::Acp,
-        onboarding_logic::WorkMode::DirectLlm => onboarding_logic::WorkMode::DirectLlm,
-    };
+    let mode = draft.work_mode;
     let selected_preset = onboarding_logic::effective_preset_id(mode, &s.presets, &draft.preset_id)
         .unwrap_or_else(|| "opencode-acp".into());
     spawn("create account", move || {
@@ -298,9 +297,8 @@ pub fn onboarding_submit(s: &mut State) {
                     s.selected_account_id = account_id.clone();
                     crate::prefs::set(PREF_ACCOUNT, &account_id);
                     s.reset_account_scoped_state();
-                    s.created_start_error = created
-                        .start_error
-                        .map(|err| (account_id.clone(), err));
+                    s.created_start_error =
+                        created.start_error.map(|err| (account_id.clone(), err));
                     s.poll_shared.set_account(&account_id);
                     let api_base = s
                         .config
@@ -369,13 +367,13 @@ pub fn save_account_detail(s: &mut State) {
         if !patch.is_empty() {
             if let Err(err) = client.update_account(&account_id, &patch) {
                 let msg = error_text(&err);
-                failures.push(format!("{msg}"));
+                failures.push(msg);
             }
         }
         if let Some(proactive) = &proactive_patch {
             if let Err(err) = client.update_proactive(&account_id, proactive) {
                 let msg = error_text(&err);
-                failures.push(format!("{msg}"));
+                failures.push(msg);
             }
         }
         handle.update(move |s, _| {
@@ -597,7 +595,10 @@ pub fn fill_persona_template(s: &mut State) {
         .unwrap_or_else(|| FALLBACK_PERSONA_TEMPLATE.to_string());
     let parsed = persona_logic::parse_persona_content(&content);
     s.detail.persona.name.replace_text(parsed.name);
-    s.detail.persona.description.replace_text(parsed.description);
+    s.detail
+        .persona
+        .description
+        .replace_text(parsed.description);
     s.detail.persona.tags.replace_text(parsed.tags.join(", "));
     s.detail.persona.body.replace_text(parsed.body);
     s.detail.persona.extra_lines = parsed.extra_lines;

@@ -1,7 +1,7 @@
 use super::*;
 use crate::shell::diagnostics::CrashPhase;
-use crate::shell::DaemonHandle;
 use crate::shell::test_support::{cleanup, temp_dir};
+use crate::shell::DaemonHandle;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -171,7 +171,9 @@ fn generates_fresh_hex_control_tokens() {
     let first = generate_control_token().expect("token one");
     let second = generate_control_token().expect("token two");
     assert_eq!(first.len(), 64);
-    assert!(first.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+    assert!(first
+        .chars()
+        .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
     assert_eq!(second.len(), 64);
     assert_ne!(first, second);
 }
@@ -217,7 +219,10 @@ fn resolves_packaged_runtime_assets_and_node_overrides() {
     assert_eq!(assets.node_exec_path, bundled_node);
 
     let overridden = resolve_runtime_assets_with(&exe, Some("C:/tools/node.exe"));
-    assert_eq!(overridden.node_exec_path, PathBuf::from("C:/tools/node.exe"));
+    assert_eq!(
+        overridden.node_exec_path,
+        PathBuf::from("C:/tools/node.exe")
+    );
 
     std::fs::remove_file(&bundled_node).expect("remove bundled node");
     let without_bundle = resolve_runtime_assets_with(&exe, Some("  "));
@@ -272,8 +277,7 @@ fn handle_types_are_send_sync_and_debug_redacts_tokens() {
     let debug = format!(
         "{:?}",
         EnsureRunning {
-            client: ControlClient::new("http://127.0.0.1:17890", "secret-token")
-                .expect("client"),
+            client: ControlClient::new("http://127.0.0.1:17890", "secret-token").expect("client"),
             spawned_by_desktop: true,
             control_url: "http://127.0.0.1:17890".into(),
             control_token: "secret-token".into(),
@@ -298,9 +302,7 @@ fn ensure_running_rejects_missing_cli_and_non_loopback_host() {
     });
     let error = launcher.ensure_running().expect_err("missing cli");
     assert!(matches!(error, LauncherError::Launch { .. }));
-    assert!(error
-        .to_string()
-        .contains("Daemon entry script not found"));
+    assert!(error.to_string().contains("Daemon entry script not found"));
     assert_eq!(error.phase(), CrashPhase::DaemonStart);
 
     let mut bad_host = DaemonLauncher::new(DaemonLauncherOptions {
@@ -375,11 +377,8 @@ fn spawns_fake_node_daemon_and_stops_it() {
     }
     let home = temp_dir("launcher-fake");
     let script = home.join("fake-cli.js");
-    std::fs::write(
-        &script,
-        FAKE_DAEMON_SCRIPT.replace("__VERSION__", "1.2.3"),
-    )
-    .expect("write fake daemon");
+    std::fs::write(&script, FAKE_DAEMON_SCRIPT.replace("__VERSION__", "1.2.3"))
+        .expect("write fake daemon");
 
     let mut launcher = DaemonLauncher::new(DaemonLauncherOptions {
         home_dir: Some(home.clone()),
@@ -436,11 +435,8 @@ fn reports_unexpected_daemon_exit_and_version_mismatch() {
     }
     let home = temp_dir("launcher-fake-exit");
     let script = home.join("fake-cli.js");
-    std::fs::write(
-        &script,
-        FAKE_DAEMON_SCRIPT.replace("__VERSION__", "1.2.3"),
-    )
-    .expect("write fake daemon");
+    std::fs::write(&script, FAKE_DAEMON_SCRIPT.replace("__VERSION__", "1.2.3"))
+        .expect("write fake daemon");
 
     let (tx, rx) = mpsc::channel();
     let mut watcher = DaemonLauncher::new(DaemonLauncherOptions {
