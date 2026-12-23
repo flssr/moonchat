@@ -87,11 +87,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Upstream notices declared by rune's THIRD_PARTY_NOTICES.md:
-- rune-svg (`src/path_stroke`): derived from Skia / tiny-skia-path (BSD-3-Clause).
-- rune-text-fonts (`assets/`): Inter & IBM Plex Mono fonts (SIL Open Font License 1.1).
-- Chromium Windows cursor bitmaps (`crates/rune/src/input/cursor/*.png`): BSD-3-Clause.
-- rune-win32 bindings: derived from Microsoft windows-rs (MIT License).
+Upstream notices from rune crate manifests, asset license files, and THIRD_PARTY_NOTICES.md:
+- rune-svg (`crates/rune-svg/LICENSE-BSD-3-CLAUSE`): derived from Skia / tiny-skia-path (BSD-3-Clause).
+- rune-text-fonts (`crates/rune-text-fonts/assets/{Inter,IBMPlexMono}-LICENSE.txt`): Inter & IBM Plex Mono fonts (SIL Open Font License 1.1).
+- Chromium Windows cursor bitmaps (`crates/rune-el/src/input/cursor/*.png`, in `THIRD_PARTY_NOTICES.md`): BSD-3-Clause.
+- rune-win32 bindings (`crates/rune-win32/LICENSE-MIT`, in `THIRD_PARTY_NOTICES.md`): derived from Microsoft windows-rs (MIT License).
 
 --------------------------------------------------------------------------------
 4. Rust Crates (Cargo.lock: 145 external / 146 total)

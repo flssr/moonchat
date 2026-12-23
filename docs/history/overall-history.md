@@ -18,6 +18,22 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 修复日志脱敏 O(n) 扫描退化、收紧 `has_*` 豁免并拒绝重复许可条目（Item 25 复审修复）
+
+2026-12-24 02:22 CST   [2026-12-23 18:22 UTC]
+
+决策：针对 Item 25 对抗复审 `REQUEST_CHANGES` 落地最小修复：(1) `logic/log_redaction.rs` 将 `try_credential_match` 改为返回 `CredentialScan`（匹配时推进到 `value_end`，未匹配/无分隔符/空值/布尔豁免时跳过已扫完的 `keyword_end`），同时收紧 `is_key_start` 跳过前导 `-`/`_` 连续段回溯判定，避免 `--`/`_-` 触发中段重入与 O(n²) 退化（60 KB `"a--".repeat(20_000) + "x=1"` 实测由 `1364.387 ms` 降至 `0.862 ms`，`has--api-key: true` 与 `has_-api-key: true` 保持不脱敏）；(2) `has_*` 豁免仅保留布尔字面值（`true`/`false`/`0`/`1`/`yes`/`no`，大小写无关），`has_api_key=sk-real-secret`、`has_api_key=realrawsecret`、`has_token=realrawsecret`、`has_secret=realrawsecret` 与 `has_jk_secret_foo=true` 均脱敏；(3) `generate-third-party-notices.mjs` 的 `parseExistingLicenseMap` 用 `seen` 集合拒绝重复键（消除最后一条静默覆盖），并补充单测；(4) 修正 `generate-third-party-notices.mjs` 与 `THIRD-PARTY-NOTICES.txt` 中 cursor PNG 路径为实际存在的 `crates/rune-el/src/input/cursor/*.png` 并重新生成校验通过。
+
+原因：此前未匹配时仅递增 1 字节导致 `--`/`_-` 序列引发 O(n²) 重复扫描与 `has--api-key` 语义不一致，无条件 `has_*` 豁免可能放过非布尔凭证，重复许可条目会绕过 `--check`。
+
+## Jadekaninchen 补齐环境变量脱敏盲区并加固第三方声明校验（Item 25）
+
+2026-12-24 02:07 CST   [2026-12-23 18:07 UTC]
+
+决策：落地两个独立提交修复 R2d 与 R2g 复审遗留的跟进项，零新依赖、不改动 `desktop/**`、`backend/**`、`.github/workflows/ci.yml`、`.github/guardrails/baseline.json`、`Cargo.*` 与 `package.json`。(1) **脱敏规则按分隔符段分类（`logic/log_redaction.rs` + `logic/log_filter_tests.rs`）**：用 `is_key_start` / `is_key_byte` + `is_sensitive_key` 替代原固定词表与下划线边界阻塞逻辑，仅在检测到 `=`/`:` 分隔符后分配并按 `_`/`-` 切段大小写无关匹配，统一覆盖 `*_API_KEY`、`*_ACCOUNT_KEY`、`*_ACCESS_TOKEN`、`*_CONTROL_TOKEN`、`*_TOKEN`、`*_SECRET`、`*_SECRET_*` 与 `JK_SECRET_*`（含 `OPENAI_API_KEY`、`GEMINI_API_KEY`、`MONDCHAT_ACCOUNT_KEY`、`JK_CONTROL_TOKEN`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`、`JADEKANINCHEN_ACCOUNT_KEY`、`ONEBOT_ACCESS_TOKEN`、`JK_SECRET_FOO`/`JK_SECRET_TOKEN` 及 `OPENROUTER_API_KEY`、`JK_BRIDGE_TOKEN`、`x-jk-bridge-token` 等）与 `--api-key=`/`-token=` CLI 旗标。安全权衡：`JK_SECRET_*` 任意后缀均脱敏（对齐 `process-tree.ts`）；非 `JK_SECRET_*` 跳过 `has_*` 布尔存在位（避免误伤仓库自身的 `has_api_key: true` 等字段）与 `env`/`name`/`count`/`len`/`length`/`configured`/`enabled`/`present`/`missing`/`ref` 元数据后缀，裸变量名、空值、`token_count=42`、`tokenizer_name`、`public_key`、`keyboard`、`monkey`、`llm_api_key_env`、`llm-api-key-name` 等保持原样。`log_redaction.rs` 327 行、`log_filter_tests.rs` 347 行（+2 个表驱动测试），`cargo test` 220→222 通过 / 0 失败。(2) **第三方声明 `--check` 强校验（`generate-third-party-notices.mjs` + `THIRD-PARTY-NOTICES.txt` + `guardrails.test.mjs`）**：新增 `VERIFIED_NPM_LICENSES` 钉死 12 个运行期 npm 包许可基准（无 `--staged-dir` 的 repo-only 模式据此检测许可串篡改；传入 `--staged-dir` 时仍以实时 `package.json` 为准）；`main()` 移除 `&& !packagedPath` 使 `--packaged` 模式下同样校验仓库根 `THIRD-PARTY-NOTICES.txt` 与 `stagedDir`；`parseExistingLicenseMap` 新增 `includeUnverified` 选项，校验期保留 `UNVERIFIED` 以触发明确的 `has unverified npm licenses` 报错；对本机 `CARGO_HOME` 已缓存的外部 crate 精确比对 `Cargo.toml` 许可串（未缓存的可选目标 crate 仍跳过以免跨平台误报）；顺手清理过期的 "Known fallback SPDX values" 注释并修正 `rune-svg` / `rune-text-fonts` / `rune-win32` 的上游许可路径归属后重新生成 `THIRD-PARTY-NOTICES.txt`（仅更新该 5 行）。`guardrails.test.mjs` 新增 4 测（41→45 通过），覆盖 repo-only npm 篡改、`serde` 许可篡改、`--packaged` 时仓库根被篡改及 `UNVERIFIED` 报错；全部护栏脚本与变异复现均符合预期。`apps/jadekaninchen/node_modules` 未安装，故跳过 `pnpm` 门禁。
+
+原因：此前 `_` 被当作词字符导致 9 个真实环境变量凭证绕过脱敏；`--check` 仅校验键存在性与汇总计数且在 `--packaged` 时跳过仓库根与 `stagedDir` 比对，无法拦截许可串被改为 `GPL-3.0-only` 的静默回归。按段分类与精确许可字符串比对分别从根因关闭这两处防线缺口。
+
 ## Jadekaninchen 拆分 10 个超限与逼近 800 行的 Rust 文件并清零 Rust godFiles 豁免（Rune R2c）
 
 2026-12-24 00:46 CST   [2026-12-23 16:46 UTC]

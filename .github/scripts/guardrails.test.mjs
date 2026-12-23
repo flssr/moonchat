@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -33,6 +34,7 @@ import { scanJsSource } from "./js-lexer.mjs";
 import {
   parseCargoLock,
   parsePnpmRuntimeDeps,
+  VERIFIED_NPM_LICENSES,
 } from "../../apps/jadekaninchen/apps/desktop/scripts/generate-third-party-notices.mjs";
 import { writeUpdateManifest } from "../../apps/jadekaninchen/apps/desktop/scripts/write-update-manifest.mjs";
 
@@ -1034,5 +1036,152 @@ describe("release notices and update manifest", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  const noticesScript = path.join(
+    REPO_ROOT,
+    "apps/jadekaninchen/apps/desktop/scripts/generate-third-party-notices.mjs",
+  );
+  const noticesPath = path.join(REPO_ROOT, "THIRD-PARTY-NOTICES.txt");
+
+  function withNoticesSandbox(fn) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-notices-check-"));
+    try {
+      const base = fs.readFileSync(noticesPath, "utf8");
+      const lock = fs.readFileSync(
+        path.join(REPO_ROOT, "apps/jadekaninchen/pnpm-lock.yaml"),
+        "utf8",
+      );
+      const npmDeps = parsePnpmRuntimeDeps(lock);
+      const stagedDir = path.join(dir, "staged");
+      for (const dep of npmDeps) {
+        const pkgJsonPath = path.join(
+          stagedDir,
+          "daemon",
+          "node_modules",
+          ...dep.name.split("/"),
+          "package.json",
+        );
+        fs.mkdirSync(path.dirname(pkgJsonPath), { recursive: true });
+        fs.writeFileSync(
+          pkgJsonPath,
+          JSON.stringify({
+            name: dep.name,
+            version: dep.version,
+            license: VERIFIED_NPM_LICENSES[dep.id],
+          }),
+        );
+      }
+      const cargoHome = path.join(dir, "cargo-home");
+      const regDir = path.join(cargoHome, "registry", "src", "index.crates.io");
+      const serdeDir = path.join(regDir, "serde-1.0.230");
+      fs.mkdirSync(serdeDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(serdeDir, "Cargo.toml"),
+        '[package]\nname = "serde"\nversion = "1.0.230"\nlicense = "MIT OR Apache-2.0"\n',
+      );
+      return fn({ dir, base, stagedDir, cargoHome });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  function runNoticesCheck(args, cargoHome) {
+    try {
+      execFileSync(process.execPath, [noticesScript, "--check", ...args], {
+        env: { ...process.env, CARGO_HOME: cargoHome },
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+      return { exitCode: 0, output: "" };
+    } catch (error) {
+      return {
+        exitCode: error.status ?? 1,
+        output: `${error.stdout ?? ""}${error.stderr ?? ""}`,
+      };
+    }
+  }
+
+  it("rejects tampered npm license strings in repo-only --check mode", () => {
+    withNoticesSandbox(({ dir, base, cargoHome }) => {
+      const tamperedPath = path.join(dir, "THIRD-PARTY-NOTICES.txt");
+      fs.writeFileSync(
+        tamperedPath,
+        base.replace("- ws@8.23.2 | MIT", "- ws@8.23.2 | GPL-3.0-only"),
+      );
+      const res = runNoticesCheck(["--out", tamperedPath], cargoHome);
+      assert.equal(res.exitCode, 1);
+      assert.match(res.output, /npm license mismatch for ws@8\.23\.2/);
+    });
+  });
+
+  it("rejects tampered Rust crate license strings against local cargo cache", () => {
+    withNoticesSandbox(({ dir, base, cargoHome }) => {
+      const tamperedPath = path.join(dir, "THIRD-PARTY-NOTICES.txt");
+      fs.writeFileSync(
+        tamperedPath,
+        base.replace(
+          "- serde 1.0.230 | MIT OR Apache-2.0 | crates.io",
+          "- serde 1.0.230 | GPL-3.0-only | crates.io",
+        ),
+      );
+      const res = runNoticesCheck(["--out", tamperedPath], cargoHome);
+      assert.equal(res.exitCode, 1);
+      assert.match(res.output, /Rust license mismatch for serde 1\.0\.230/);
+    });
+  });
+
+  it("verifies repo-root notices against stagedDir even when --packaged is supplied", () => {
+    withNoticesSandbox(({ dir, base, stagedDir, cargoHome }) => {
+      const repoTampered = path.join(dir, "repo-notices.txt");
+      const packagedGood = path.join(dir, "packaged-notices.txt");
+      fs.writeFileSync(
+        repoTampered,
+        base.replace("- ws@8.23.2 | MIT", "- ws@8.23.2 | GPL-3.0-only"),
+      );
+      fs.writeFileSync(packagedGood, base);
+      const res = runNoticesCheck(
+        [
+          "--out",
+          repoTampered,
+          "--staged-dir",
+          stagedDir,
+          "--packaged",
+          packagedGood,
+        ],
+        cargoHome,
+      );
+      assert.equal(res.exitCode, 1);
+      assert.match(res.output, /license mismatch for ws@8\.23\.2/);
+    });
+  });
+
+  it("reports UNVERIFIED npm licenses clearly instead of missing entries", () => {
+    withNoticesSandbox(({ dir, base, cargoHome }) => {
+      const tamperedPath = path.join(dir, "THIRD-PARTY-NOTICES.txt");
+      fs.writeFileSync(
+        tamperedPath,
+        base.replace("- ws@8.23.2 | MIT", "- ws@8.23.2 | UNVERIFIED"),
+      );
+      const res = runNoticesCheck(["--out", tamperedPath], cargoHome);
+      assert.equal(res.exitCode, 1);
+      assert.match(res.output, /has unverified npm licenses: ws@8\.23\.2/);
+    });
+  });
+
+  it("rejects duplicate license entries instead of letting the last one win", () => {
+    withNoticesSandbox(({ dir, base, cargoHome }) => {
+      const tamperedPath = path.join(dir, "THIRD-PARTY-NOTICES.txt");
+      fs.writeFileSync(
+        tamperedPath,
+        base.replace(
+          "- ws@8.23.2 | MIT",
+          "- ws@8.23.2 | GPL-3.0-only\n- ws@8.23.2 | MIT",
+        ),
+      );
+      const res = runNoticesCheck(["--out", tamperedPath], cargoHome);
+      assert.equal(res.exitCode, 1);
+      assert.match(res.output, /duplicate entry for ws@8\.23\.2/);
+    });
   });
 });
