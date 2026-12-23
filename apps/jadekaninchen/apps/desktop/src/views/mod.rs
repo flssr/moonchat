@@ -15,6 +15,7 @@ mod overview_cards;
 mod overview_checklist;
 pub mod persona;
 pub mod presets;
+mod presets_drawer;
 pub mod settings;
 mod settings_cost;
 pub mod shell;
