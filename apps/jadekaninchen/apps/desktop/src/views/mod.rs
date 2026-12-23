@@ -1,0 +1,182 @@
+﻿//! View composition: chooses the active view, mounts overlays and modals.
+
+pub mod account_detail;
+pub mod command_palette;
+pub mod connection;
+pub mod conversations;
+pub mod logs;
+pub mod memory;
+pub mod mood;
+pub mod onboarding;
+pub mod overview;
+pub mod persona;
+pub mod presets;
+pub mod settings;
+mod settings_cost;
+pub mod shell;
+
+use crate::actions;
+use crate::state::*;
+use crate::theme;
+use crate::ui;
+use rune::{col, text, Cx, El};
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let dark = s.theme_override.unwrap_or_else(|| cx.system_dark());
+    let p = theme::palette(dark);
+    let mut overlays: Vec<El> = Vec::new();
+
+    let content = match s.view {
+        ViewKey::Overview => {
+            if s.overview_sub_view == OverviewSubView::Detail
+                && s.current_account().is_some()
+                && !s.show_onboarding()
+            {
+                account_detail::account_detail_view(s, &p, &mut overlays)
+            } else {
+                overview::overview_view(s, &p, &mut overlays)
+            }
+        }
+        ViewKey::Conversations => conversations::conversations_view(s, &p, &mut overlays),
+        ViewKey::Presets => presets::presets_view(s, &p, &mut overlays),
+        ViewKey::Settings => settings::settings_view(s, &p, &mut overlays),
+    };
+
+    if let Some(drawer) = connection::connection_drawer(s, &p) {
+        overlays.push(drawer);
+    }
+    if let Some(drawer) = logs::logs_drawer(s, &p) {
+        overlays.push(drawer);
+    }
+    if let Some(palette) = command_palette::command_palette(s, &p) {
+        overlays.push(palette);
+    }
+    if s.recovery.is_some() {
+        overlays.push(recovery_modal(s, &p));
+    }
+    if s.close_confirm {
+        overlays.push(close_confirm_modal(s, &p));
+    }
+
+    let root = shell::app_shell(s, &p, content, overlays);
+    root.fill(p.bg)
+}
+
+fn recovery_modal(s: &State, p: &theme::Palette) -> El {
+    let Some(recovery) = &s.recovery else {
+        return col().key("recovery-empty");
+    };
+    let detail = col()
+        .key("recovery-body")
+        .w_full()
+        .gap(8.0)
+        .child(text(recovery.detail.clone()).font(theme::small()).color(p.text).wrap())
+        .child(
+            text(recovery.log_path.clone())
+                .font(theme::mono_small())
+                .color(p.text_secondary)
+                .wrap(),
+        );
+    let footer = rune::row()
+        .key("recovery-actions")
+        .w_full()
+        .gap(8.0)
+        .flex_wrap()
+        .child(ui::button(
+            p,
+            "recovery-retry",
+            &s.t("recoveryRetry"),
+            ui::ButtonVariant::Primary,
+            ui::ButtonSize::Sm,
+            true,
+            |s: &mut State, _tx: &mut rune::Tx| actions::recovery_retry(s),
+        ))
+        .child(ui::button(
+            p,
+            "recovery-copy",
+            &s.t("recoveryCopyDiag"),
+            ui::ButtonVariant::Secondary,
+            ui::ButtonSize::Sm,
+            true,
+            |s: &mut State, tx: &mut rune::Tx| actions::recovery_copy_diag(s, tx),
+        ))
+        .child(ui::button(
+            p,
+            "recovery-open-log",
+            &s.t("recoveryOpenLog"),
+            ui::ButtonVariant::Secondary,
+            ui::ButtonSize::Sm,
+            true,
+            |s: &mut State, _tx: &mut rune::Tx| actions::recovery_open_log(s),
+        ))
+        .child(ui::button(
+            p,
+            "recovery-quit",
+            &s.t("recoveryQuit"),
+            ui::ButtonVariant::Secondary,
+            ui::ButtonSize::Sm,
+            true,
+            |s: &mut State, tx: &mut rune::Tx| actions::recovery_quit(s, tx),
+        ));
+    ui::modal_blocking::<State>(
+        p,
+        "recovery-modal",
+        true,
+        &recovery.title,
+        col()
+            .key("recovery-content")
+            .w_full()
+            .gap(12.0)
+            .child(text(recovery.message.clone()).font(theme::body()).color(p.text_secondary).wrap())
+            .child(detail),
+        Some(footer),
+    )
+}
+
+fn close_confirm_modal(s: &State, p: &theme::Palette) -> El {
+    let body = col()
+        .key("close-confirm-body")
+        .w_full()
+        .gap(10.0)
+        .child(text(s.t("closeConfirmMessage")).font(theme::body()).color(p.text).wrap())
+        .child(
+            text(s.t("closeConfirmDetail"))
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap(),
+        );
+    let footer = rune::row()
+        .key("close-confirm-actions")
+        .w_full()
+        .gap(8.0)
+        .justify_end()
+        .child(ui::button(
+            p,
+            "close-confirm-quit",
+            &s.t("closeConfirmQuit"),
+            ui::ButtonVariant::Secondary,
+            ui::ButtonSize::Sm,
+            true,
+            |s: &mut State, tx: &mut rune::Tx| actions::confirm_close_quit(s, tx),
+        ))
+        .child(ui::button(
+            p,
+            "close-confirm-minimize",
+            &s.t("closeConfirmMinimize"),
+            ui::ButtonVariant::Primary,
+            ui::ButtonSize::Sm,
+            true,
+            |s: &mut State, _tx: &mut rune::Tx| actions::confirm_close_minimize(s),
+        ));
+    ui::modal(
+        p,
+        "close-confirm-modal",
+        true,
+        &s.t("closeConfirmTitle"),
+        |s: &mut State, _tx: &mut rune::Tx| {
+            s.close_confirm = false;
+        },
+        body,
+        Some(footer),
+    )
+}

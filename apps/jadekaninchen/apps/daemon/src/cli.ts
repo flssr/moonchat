@@ -109,7 +109,7 @@ async function main(): Promise<void> {
     });
     const addr = await daemon.start();
     if (managedByDesktop) {
-      // Structured stdout handshake for Electron desktop main process (never prints token!)
+      // Structured stdout handshake for the desktop shell (never prints token!)
       process.stdout.write(
         `JK_DAEMON_READY ${JSON.stringify({
           host: addr.host,
@@ -121,9 +121,6 @@ async function main(): Promise<void> {
     } else {
       console.log(
         `Jadekaninchen daemon running (v${daemon.version}): ${addr.url}`,
-      );
-      console.log(
-        `[Debug Web Panel — do not share] ${addr.url}/?token=${addr.token}`,
       );
       console.log("Press Ctrl+C to stop the daemon.");
     }

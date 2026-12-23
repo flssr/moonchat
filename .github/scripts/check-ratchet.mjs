@@ -13,7 +13,6 @@ const SKIPPED_DIRS = new Set([
   ".pnpm-store",
   "node_modules",
   "dist",
-  "dist_electron",
   "build",
   "release",
   "coverage",

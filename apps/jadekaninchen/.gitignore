@@ -1,6 +1,5 @@
 node_modules/
 dist/
-apps/web/dist/
 *.map
 *.tsbuildinfo
 coverage/
@@ -13,6 +12,5 @@ secrets.json
 *.pid
 .jadekaninchen-test-*
 release/
-dist_electron/
 staged-resources/
 *.exe

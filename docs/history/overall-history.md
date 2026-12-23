@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 桌面壳与 UI 改写为 Rune 原生应用（Headless UI 视觉风格）
+
+2026-12-22 00:39 CST   [2026-12-21 16:39 UTC]
+
+决策：移除 `apps/jadekaninchen/apps/desktop` 的 Electron 主进程与 `apps/jadekaninchen/apps/web` 的 React/Vite 界面，改写为单进程 Rust 原生桌面应用（Rune，pin `anomalyco/rune` `dev` rev `c43facd477adbae0c5ea95717e046e9df0780620`，crate `jadekaninchen-desktop`）。新壳用 Rune `single_instance` 保证单实例、内置 `node.exe` 拉起原有 TS headless daemon（随机回环端口 + 内存 `X-JK-Token` + 版本锁步）、同进程 `ControlClient` 访问 Control API、系统托盘（打开主界面 / 退出并停止托管守护进程）、首次关窗到托盘确认与 `background-close-confirmed` 标记、崩溃诊断日志与恢复对话框、登录项开机自启、GitHub Releases `latest.json` 轻量更新检查；界面使用 Rune 元素树与自建主题/组件库，视觉与无障碍语义参考 Headless UI（浅灰页面、白卡片、细边框、圆角、轻阴影、靛蓝强调色、Inter 字体，支持深色模式）。原 TS packages/daemon、Control API 契约与 `secrets.json`/ACP/护栏边界保持不变；四语言字典离线内嵌，旧纯逻辑与测试移植到 `src/logic`、`src/i18n`、`src/format`、`src/shell`、`src/ui`（headless `Runtime` 测试与 `--scene <name> --snap/--tree` 场景）。打包脚本改为 cargo 构建 release 可执行文件并装入 daemon、`proto/ws.proto`、图标与 `node.exe`，CI `jadekaninchen` job 增加 Rust 工具链与 `cargo build/test`；同步更新 `docs/truth` 对应章节与 `apps/jadekaninchen/docs/`。
+
+原因：Electron 壳叠加 Chromium/React 渲染器带来多进程与较大体积/内存开销，且桌面壳仅承担窗口/托盘/对话框/更新等薄层职责，适合用原生单进程框架承接；Rune 自带 GPU/CPU 渲染、文本编辑、无障碍树与 headless 渲染/元素树工具，便于在 CI 与本地对界面做可重复验证。保留 daemon TS 实现可避免重写已验证的协议/同步/ACP 护栏，同时通过随机端口、内存令牌与同进程回环请求延续最小暴露面的安全边界；视觉采用 Headless UI 的克制文档风可提升信息密度与可读性，并让键盘与读屏交互保持一致。
+
 ## Phase 2 P2-14 新增 Feature Map、SyncEngine 属性测试与接入 selftest CI
 
 2026-12-19 03:55 CST   [2026-12-18 19:55 UTC]

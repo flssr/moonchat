@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -52,7 +53,7 @@ function copyRealDir(src, dst) {
 
 /**
  * Recursively collects real paths of all production third-party dependencies for the daemon
- * so the staged `daemon/node_modules` has ZERO pnpm symlinks and works with bundled Electron Node.
+ * so the staged `daemon/node_modules` has ZERO pnpm symlinks and works with the bundled Node runtime.
  */
 function collectRuntimeDeps(startDirs) {
   const visited = new Map(); // pkgName -> realPkgDir
@@ -106,13 +107,28 @@ function collectRuntimeDeps(startDirs) {
   return visited;
 }
 
+function readCargoPackageVersion(cargoPath) {
+  const lines = fs.readFileSync(cargoPath, "utf8").split(/\r?\n/);
+  let inPackage = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("[")) {
+      inPackage = trimmed === "[package]";
+      continue;
+    }
+    if (!inPackage) continue;
+    const match = trimmed.match(/^version\s*=\s*"([^"]+)"/);
+    if (match) return match[1];
+  }
+  throw new Error(`No [package] version found in ${cargoPath}`);
+}
+
 export function verifyVersionLockstep() {
   const rootPkg = readJson(path.join(WORKSPACE_ROOT, "package.json"));
   const expected = rootPkg.version;
   const targets = [
     "apps/daemon/package.json",
     "apps/desktop/package.json",
-    "apps/web/package.json",
     "packages/core/package.json",
     "packages/companion/package.json",
     "packages/runtime-acp/package.json",
@@ -126,14 +142,74 @@ export function verifyVersionLockstep() {
       );
     }
   }
+  const cargoVersion = readCargoPackageVersion(
+    path.join(DESKTOP_DIR, "Cargo.toml"),
+  );
+  if (cargoVersion !== expected) {
+    throw new Error(
+      `Version lockstep violation: apps/desktop/Cargo.toml has version "${cargoVersion}", expected "${expected}" (from root package.json)`,
+    );
+  }
   return expected;
+}
+
+function verifyNodeExecutable(candidate, source) {
+  if (!candidate || !fs.existsSync(candidate)) {
+    throw new Error(`Node runtime not found from ${source}: ${candidate}`);
+  }
+  const stat = fs.statSync(candidate);
+  if (!stat.isFile()) {
+    throw new Error(`Node runtime is not a file from ${source}: ${candidate}`);
+  }
+  if (path.basename(candidate).toLowerCase() !== "node.exe") {
+    throw new Error(
+      `Node runtime must be node.exe from ${source}: ${candidate}`,
+    );
+  }
+  const probe = spawnSync(candidate, ["--version"], { encoding: "utf8" });
+  const version = (probe.stdout ?? "").trim();
+  if (probe.error || probe.status !== 0 || !/^v\d+\.\d+\.\d+/.test(version)) {
+    throw new Error(
+      `Node runtime failed verification from ${source}: ${candidate}${probe.error ? ` (${probe.error.message})` : ""}`,
+    );
+  }
+  return candidate;
+}
+
+export function resolveNodeExecutable() {
+  const execPath = process.execPath;
+  if (path.basename(execPath).toLowerCase() === "node.exe") {
+    return verifyNodeExecutable(execPath, "process.execPath");
+  }
+
+  const envNode = process.env.JK_NODE_PATH;
+  if (envNode) {
+    return verifyNodeExecutable(path.resolve(envNode), "JK_NODE_PATH");
+  }
+
+  const finder = process.platform === "win32" ? "where" : "which";
+  const found = spawnSync(finder, ["node"], { encoding: "utf8" });
+  if (!found.error && found.status === 0) {
+    for (const line of (found.stdout ?? "").split(/\r?\n/)) {
+      const candidate = line.trim();
+      if (!candidate || path.basename(candidate).toLowerCase() !== "node.exe") {
+        continue;
+      }
+      if (fs.existsSync(candidate)) {
+        return verifyNodeExecutable(candidate, `${finder} node`);
+      }
+    }
+  }
+  throw new Error(
+    "Unable to locate node.exe: run with node.exe, set JK_NODE_PATH, or add node.exe to PATH.",
+  );
 }
 
 export function prepareResources() {
   const version = verifyVersionLockstep();
   const icons = generateDesktopIcons();
+  const nodeExecutable = resolveNodeExecutable();
 
-  const webDist = path.join(WORKSPACE_ROOT, "apps", "web", "dist");
   const daemonDir = path.join(WORKSPACE_ROOT, "apps", "daemon");
   const daemonDist = path.join(daemonDir, "dist");
   const wsProto = path.join(
@@ -146,11 +222,7 @@ export function prepareResources() {
     "ws.proto",
   );
 
-  for (const requiredPath of [
-    path.join(webDist, "index.html"),
-    path.join(daemonDist, "cli.js"),
-    wsProto,
-  ]) {
+  for (const requiredPath of [path.join(daemonDist, "cli.js"), wsProto]) {
     if (!fs.existsSync(requiredPath)) {
       throw new Error(
         `Missing build artifact: ${requiredPath}. Run "pnpm run build" first.`,
@@ -161,16 +233,17 @@ export function prepareResources() {
   fs.rmSync(STAGED_DIR, { recursive: true, force: true });
   fs.mkdirSync(STAGED_DIR, { recursive: true });
 
-  // 1. Renderer SPA (`resources/web/`)
-  copyFilteredDir(webDist, path.join(STAGED_DIR, "web"));
-
-  // 2. Proto schema (`resources/proto/ws.proto`)
+  // 1. Proto schema (`resources/proto/ws.proto`)
   fs.mkdirSync(path.join(STAGED_DIR, "proto"), { recursive: true });
   fs.copyFileSync(wsProto, path.join(STAGED_DIR, "proto", "ws.proto"));
 
-  // 3. Runtime icon (`resources/assets/icon.png`)
+  // 2. Runtime icon (`resources/assets/icon.png`)
   fs.mkdirSync(path.join(STAGED_DIR, "assets"), { recursive: true });
   fs.copyFileSync(icons.pngOut, path.join(STAGED_DIR, "assets", "icon.png"));
+
+  // 3. Bundled Node runtime (`resources/node/node.exe`)
+  fs.mkdirSync(path.join(STAGED_DIR, "node"), { recursive: true });
+  fs.copyFileSync(nodeExecutable, path.join(STAGED_DIR, "node", "node.exe"));
 
   // 4. Headless Daemon + workspace packages + dereferenced runtime node_modules (`resources/daemon/`)
   const stagedDaemon = path.join(STAGED_DIR, "daemon");
@@ -226,6 +299,7 @@ export function prepareResources() {
   return {
     version,
     stagedDir: STAGED_DIR,
+    nodeExecutable,
     runtimeDeps: [...runtimeDeps.keys()].sort(),
   };
 }
@@ -236,6 +310,6 @@ if (
 ) {
   const res = prepareResources();
   console.log(
-    `Prepared staged resources (v${res.version}) at ${res.stagedDir}\nRuntime deps bundled: ${res.runtimeDeps.join(", ")}`,
+    `Prepared staged resources (v${res.version}) at ${res.stagedDir}\nNode runtime: ${res.nodeExecutable}\nRuntime deps bundled: ${res.runtimeDeps.join(", ")}`,
   );
 }

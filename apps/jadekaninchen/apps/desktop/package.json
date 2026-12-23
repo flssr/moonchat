@@ -6,18 +6,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "./dist/main.js",
   "scripts": {
-    "build": "tsc -b",
+    "build": "cargo build --manifest-path ../../Cargo.toml",
+    "test": "cargo test --manifest-path ../../Cargo.toml",
     "icons": "node scripts/generate-icons.mjs",
     "prepare-resources": "node scripts/prepare-resources.mjs",
     "package:win": "node scripts/pack-win.mjs",
-    "package:dir": "node scripts/pack-win.mjs --dir",
-    "start": "npm run build && electron .",
-    "test": "npm run build && node --test dist/test/*.test.js"
-  },
-  "devDependencies": {
-    "electron": "^35.0.0",
-    "electron-builder": "^26.18.0"
+    "package:dir": "node scripts/pack-win.mjs --dir"
   }
 }

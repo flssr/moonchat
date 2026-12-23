@@ -9,14 +9,12 @@ import type {
   ConversationKey,
 } from "@jadekaninchen/core";
 import { humanizeError } from "./error-humanizer.js";
-import { serveWebPanelStatic } from "./web-panel.js";
 
 export interface ControlHttpServerOptions {
   host?: string;
   port?: number;
   controlToken?: string;
   version?: string;
-  webDistDir?: string;
   store: ConfigStore;
   accountManager: AccountManager;
   companion?: CompanionService | null;
@@ -77,7 +75,6 @@ export class ControlHttpServer {
   readonly version: string;
   private readonly host: string;
   private readonly requestedPort: number;
-  private readonly webDistDir?: string;
   private readonly store: ConfigStore;
   private readonly accountManager: AccountManager;
   private readonly companion: CompanionService | null;
@@ -98,7 +95,6 @@ export class ControlHttpServer {
     this.version = options.version?.trim() || "0.0.0";
     this.host = host;
     this.requestedPort = options.port ?? 17890;
-    this.webDistDir = options.webDistDir;
     this.store = options.store;
     this.accountManager = options.accountManager;
     this.companion = options.companion ?? null;
@@ -282,14 +278,6 @@ export class ControlHttpServer {
     }
 
     try {
-      // Static React SPA hosting (`apps/web/dist`) with SPA 404 fallback to `index.html`.
-      // S5: NEVER embeds controlToken into HTML response!
-      if (!pathname.startsWith("/api/") && pathname !== "/api") {
-        if (serveWebPanelStatic(method, pathname, res, this.webDistDir)) {
-          return;
-        }
-      }
-
       if (method === "GET" && pathname === "/api/health") {
         json(200, { ok: true, pid: process.pid, version: this.version });
         return;
@@ -468,7 +456,7 @@ export class ControlHttpServer {
         return;
       }
 
-      // ---- Phase 1 Companion Control APIs (consumed by Web Panel & Phase 2 Desktop) ----
+      // ---- Phase 1 Companion Control APIs (consumed by the desktop app) ----
       const moodMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/mood$/);
       if (moodMatch && this.companion) {
         const id = decodeURIComponent(moodMatch[1]);

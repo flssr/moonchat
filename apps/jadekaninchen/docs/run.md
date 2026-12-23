@@ -1,32 +1,34 @@
 # Jadekaninchen 使用与运行指南
 
-Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用，内置完整运行环境（用户机器**不需要安装 Node.js**，也**不需要打开浏览器或敲命令行**）。
+Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用：桌面壳与界面是单个 Rune（Rust）原生进程，内置 headless 守护进程与 Node 运行环境（用户机器**不需要安装 Node.js**，也**不需要打开浏览器或敲命令行**）。业务动作与真人共用 Biz `/api`，实时接收共用 Dispatch `/im`；会话记忆与配置落在本机，不属于平台托管的 agent 记忆。
 
-## 1. 快速开始（推荐唯一主路径：安装并双击桌面 App）
+## 1. 快速开始（推荐唯一主路径：解压并双击桌面 App）
 
 ### 安装或解压
 
-- **方式一（安装版）**：运行 Windows 安装包 `Jadekaninchen Setup <version>.exe`，按向导完成安装后，从桌面快捷方式或开始菜单打开 **Jadekaninchen**。
-- **方式二（免安装绿色版）**：解压 `win-unpacked` 目录，直接双击 `Jadekaninchen.exe`（或 `Start Jadekaninchen.cmd`）。
+- 下载并解压 `Jadekaninchen-win.zip`（或 `win-unpacked` 目录），直接双击 `Jadekaninchen.exe`（或 `Start Jadekaninchen.cmd`）。
+- 桌面壳会在同进程中完成 Rune 界面渲染，并自动拉起内置守护进程（绑定本机随机回环端口，内存注入一次性访问令牌；窗口无地址栏，用户看不到地址、端口与令牌）。
+- 重复双击不会多开实例，只会唤起并聚焦已有窗口。
 
 ### 首次启动 3 步引导与激活清单
 
-双击应用后，桌面端会自动拉起内置后台服务（绑定本机随机回环端口，主进程自动注入访问令牌，窗口无地址栏，用户看不到地址、端口与令牌）并直接呈现主界面（若重复双击会聚焦已有窗口，不会多开实例）。首次运行（还没有账号）时主栏显示 720px 的 3 步引导：
+首次运行（还没有账号）时主界面显示 3 步引导：
 
 1. **连接账号**：给 Agent 起个名字，粘贴在 MondChat「账号 → 创建 agent」获取的一次性 `account_key`（仅写入本机 `0600 secrets.json`，界面永不回显）；API Base 收在「高级设置」里，默认使用全局配置。
 2. **运行方式**：默认 **ACP（外部 CLI Agent）**，可切换 **Direct-LLM（内置轻量直连）** 并在本步填入模型 API Key；工作区目录与预设收在「高级设置」里，不默认展开。
-3. **确认并启动**：核对配置后点「创建并连接」。创建后不再有后续步骤，直接进入该账号的概览页，顶部出现三行**激活清单**：密钥已保存 / 已连接 / 等待第一条消息。每行可展开查看详情；连接失败时清单内就地显示原因，并提供「重试连接」「查看日志」「修改配置」，全部完成后可收起清单。
+3. **确认并启动**：核对配置后点「创建并连接」。创建后直接进入该账号的概览页，顶部出现三行**激活清单**：密钥已保存 / 已连接 / 等待第一条消息；每行可展开查看详情，连接失败时清单内就地显示原因，并提供「重试连接」「查看日志」「修改配置」，全部完成后可收起清单（收起状态按账号持久化）。
 
-连接状态仍会在顶栏状态徽标与「连接详情」抽屉里流转 `CONNECTING → READY → SYNCING → LIVE`，到达 `LIVE` 后即可在 MondChat 自动收发消息。
+连接状态在顶栏状态徽标与「连接详情」抽屉里流转 `CONNECTING → READY → SYNCING → LIVE`，到达 `LIVE` 后即可在 MondChat 自动收发消息。
 
 ### 日常运行与退出
 
 - **关窗后台常驻**：首次关闭主窗口时会弹出一次「仍在后台运行」确认提示，同意后最小化到系统托盘并记住选择（写入 `$JADEKANINCHEN_HOME/background-close-confirmed`），后续关闭窗口直接收入托盘。
 - **托盘菜单**：右键系统托盘图标仅保留清晰两项：
   - **打开主界面**：恢复并聚焦主窗口。
-  - **退出（停止托管守护进程）**：优雅停止所有账号连接与后台服务，并彻底清理整棵进程树（不留孤儿进程）。
-- **设置与日志入口**：左栏「设置」进入四分页（常规 / 桌面 / 运行 / 成本）；常规与运行页的改动由底部 56px 吸底条统一保存或放弃，存在未保存改动时切换页签或视图会先内联确认。左栏「日志」或 `Ctrl+J` 呼出底部日志抽屉；守护进程 PID、数据目录、运行时长与版本收在「运行 → 运行与调试信息」折叠区。
-- **开机自启与更新检查**：在「设置 → 桌面」页签可一键开关**开机自动启动**，也可点击**检查更新**查询 GitHub Releases `latest.json`（仅检查并提示下载链接，不做静默自动升级）。
+  - **退出（停止托管守护进程）**：先请求守护进程优雅关闭，超时后强杀整棵进程树（不留孤儿进程）。
+- **设置与日志入口**：左栏「设置」进入四分页（常规 / 桌面 / 运行 / 成本）；常规与运行页的改动由底部 56px 吸底条统一保存或放弃，存在未保存改动时切换页签或视图会先内联确认。左栏「日志」或 `Ctrl+J` 呼出底部日志抽屉（非模态，可筛选级别/账号/关键词、跟随、导出 `.log`、展开复制单行并自动脱敏凭据）；守护进程 PID、数据目录、运行时长与版本收在「运行 → 运行与调试信息」。
+- **开机自启与更新检查**：在「设置 → 桌面」页签可一键开关**开机自动启动**（系统登录项，macOS/Windows），也可点击**检查更新**查询 GitHub Releases `latest.json`（仅检查并提示下载链接，不做静默自动升级）。
+- **命令面板**：`Ctrl+K`（macOS `⌘K`）搜索账号切换、视图导航（`Ctrl+1..4`）、添加账号、刷新、打开日志与语言切换；`Ctrl+B` 折叠/展开左栏。
 - **人格切换即时生效**：切换当前生效人格后，应用会立即重置该账号已跟踪会话的运行时上下文（下一次对话直接按新人格加载），并异步在已知私聊会话中主动发送一条新人格的简短问候；仅在开启群主动开关时才会一并问候群聊。编辑当前人格内容也会重置会话并在下一回合生效，不会额外发送切换问候；编辑非当前人格、创建账号或普通保存不会触发主动消息。
 
 ## 2. 内置预设说明
@@ -71,7 +73,7 @@ $JADEKANINCHEN_HOME/
    └─ workspaces/<convKey>/        # 默认 ACP 独立工作目录 cwd（如设置了 workspaceRoot 则位于其下）
 ```
 
-若后台服务启动失败或运行中意外退出，应用会弹出错误恢复窗（提供「重试」「复制诊断信息」「查看日志」「退出」），同时把包含版本、Electron/Node 版本、平台、locale、PID 与阶段信息的诊断日志写入 `logs/crash-*.log`。
+若守护进程启动失败、版本锁步失败或运行中意外退出，桌面壳会把包含版本、平台、locale、壳/守护进程 PID、阶段与 stderr 尾部的诊断写入 `logs/crash-*.log`，并在应用内弹出恢复对话框（提供「重试」「复制诊断信息」「查看日志」「退出」）。
 
 ## 4. 常见错误分类提示
 
@@ -82,31 +84,41 @@ $JADEKANINCHEN_HOME/
 
 ---
 
-## 5. 高级 / 调试用（非必需入口：源码开发、CLI 与内部 Web 面板）
+## 5. 高级 / 调试用（非必需入口：源码开发与 CLI）
 
-> **普通用户完全不需要本节内容**。桌面 App 已经是唯一推荐入口；CLI 与浏览器 Web 面板仅用于开发调试、CI 测试或无桌面环境的 Linux 服务器 / NAS 托管。
+> **普通用户完全不需要本节内容**。桌面 App 已经是唯一推荐入口；CLI 仅用于开发调试、CI 测试或无桌面环境的 Linux 服务器 / NAS 托管。
 
 ### 从源码构建与打包
 
-前置依赖：Node.js `>= 22.0.0`、pnpm `>= 9`。
+前置依赖：Node.js `>= 22.0.0`、pnpm `>= 9`、Rust stable 工具链（`cargo`，Windows 使用 MSVC toolchain 与 Visual Studio C++ 构建工具）。
 
 ```bash
 cd apps/jadekaninchen
 pnpm install
-pnpm run build
-pnpm test
+pnpm run build          # TS 包/daemon + Rune 桌面可执行文件
+pnpm test               # node 测试 + cargo test（纯逻辑、shell、UI headless 测试）
 pnpm run selftest
+pnpm run package:win    # 产物在 apps/jadekaninchen/release/（win-unpacked + zip）
 
-# 打包 Windows NSIS 安装包与 win-unpacked 绿色目录（产物在 apps/jadekaninchen/release/）
-pnpm run package:win
+# 开发期直接运行 Rune 桌面应用
+cargo run --manifest-path Cargo.toml --bin jadekaninchen
 ```
 
-### Headless CLI 与内部 Web 调试面板
+Rune 无窗口渲染 / 元素树检查（不依赖守护进程，使用内置演示数据）：
+
+```bash
+cargo run --manifest-path Cargo.toml --bin jadekaninchen -- --scene overview --snap target/overview.png
+cargo run --manifest-path Cargo.toml --bin jadekaninchen -- --scene detail --tree target/detail.json
+```
+
+可用场景：`default`、`onboarding`、`overview`、`detail`、`conversations`、`presets`、`settings`、`logs`、`palette`、`connection`、`recovery`、`dark`、`light`。
+
+### Headless CLI
 
 仅在无桌面服务器或开发排障时使用：
 
 ```bash
-# 启动无头守护进程（默认监听 127.0.0.1:17890，并在终端输出带令牌的内部调试链接）
+# 启动无头守护进程（默认监听 127.0.0.1:17890，并输出 Control API 地址）
 pnpm run jk -- start
 
 # 添加账号 / 查看状态 / 查看日志 / 停止
@@ -118,7 +130,7 @@ pnpm run jk -- stop
 
 ### 真实 MondChat 账号冒烟补测
 
-自动化测试与 `selftest` 使用内建 Mock MondChat（真 `ws.proto` + 假 Dispatch/Biz）+ Mock ACP Agent，无需外网密钥即可全绿运行。若需针对真实账号冒烟验证，可使用桌面 App 新建测试账号，或在隔离目录通过 CLI 验证：
+自动化测试与 `selftest` 使用内建 Mock MondChat（真 `ws.proto` + 假 Dispatch/Biz）+ Mock ACP Agent，无需外网密钥即可全绿运行。若需针对真实账号冒烟验证，可在隔离目录通过 CLI 验证：
 
 ```bash
 export JADEKANINCHEN_HOME=/tmp/jk-smoke
