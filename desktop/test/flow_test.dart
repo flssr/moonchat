@@ -150,6 +150,10 @@ class _FakeBiz {
 
   final Map<String, List<_M>> threads = <String, List<_M>>{};
   final Map<String, int> readSeqs = <String, int>{};
+
+  /// Per-conversation visibility floor (`visibility_start_seq`): messages
+  /// below it are never returned by history, like after a room rejoin.
+  final Map<String, int> visibleFrom = <String, int>{};
   final List<String> historyCalls = <String>[];
   final List<int> memberCountCalls = <int>[];
   final Set<int> onlinePeers = <int>{};
@@ -266,16 +270,20 @@ class _FakeBiz {
         final int limit =
             int.tryParse(req.url.queryParameters['limit'] ?? '') ?? 50;
         historyCalls.add('$key:$before:$after');
+        final int floor = visibleFrom[key] ?? 0;
         List<_M> page;
         if (after != null) {
           page = thread
-              .where((_M m) => m.seq > int.parse(after))
+              .where((_M m) => m.seq >= floor && m.seq > int.parse(after))
               .take(limit)
               .toList();
         } else {
           final int? beforeSeq = before == null ? null : int.parse(before);
           page = thread
-              .where((_M m) => beforeSeq == null || m.seq < beforeSeq)
+              .where(
+                (_M m) =>
+                    m.seq >= floor && (beforeSeq == null || m.seq < beforeSeq),
+              )
               .toList()
               .reversed
               .take(limit)
@@ -1566,6 +1574,117 @@ void main() {
     expect(state.isSyncing, isFalse);
   });
 
+  test('跳档消息先落 UI 也不算已补齐：重开会话用 after_seq 补回中间缺口', () async {
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '第 1 条')
+      ..seedMessage('dm', '2', sender: 2, text: '第 2 条');
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    final Conversation dm = state.conversations.first;
+    state.windowFocused = false;
+    state.selectConversation(dm.key);
+    await state.loadHistory(dm, open: true);
+
+    // The server commits two more but only the last event is delivered; the
+    // gap message is upserted into the UI list right away.
+    biz.seedMessage('dm', '2', sender: 2, text: '第 3 条');
+    final String fourth = biz.seedMessage('dm', '2', sender: 2, text: '第 4 条');
+    dispatch.emitMessage(_record(seq: 4, sender: 2, text: '第 4 条', id: fourth));
+    await _settle(state);
+    await state.loadHistory(dm, open: true);
+
+    expect(state.messagesOf('dm:2').map((ChatMessage m) => m.text), <String>[
+      '第 1 条',
+      '第 2 条',
+      '第 3 条',
+      '第 4 条',
+    ], reason: 'UI 里的跳档消息不能挡住缺失消息的补拉');
+    expect(
+      biz.historyCalls,
+      contains('dm:2:null:2'),
+      reason: '补拉要从连续段末尾出发，而不是 UI 最大序号',
+    );
+  });
+
+  test('退群重进的永久可见性空洞：补拉只试一次，之后打开不再空转', () async {
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('room', '7', sender: 2, text: '离开前 1')
+      ..seedMessage('room', '7', sender: 2, text: '离开前 2');
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    state.windowFocused = false;
+    state.selectConversation('room:7');
+    await state.loadHistory(state.conversationOf('room:7')!, open: true);
+    expect(state.messagesOf('room:7'), hasLength(2));
+
+    await state.leaveRoom(7);
+    biz.seedMessage('room', '7', sender: 2, text: '离开期间 1');
+    biz.seedMessage('room', '7', sender: 2, text: '离开期间 2');
+    // Rejoin effect on the server: the visibility floor jumps past the away
+    // messages (resetRoomVisibility sets it to last_seq + 1) and membership
+    // is restored.
+    biz.visibleFrom['room:7'] = 5;
+    biz.rooms.add(<String, Object?>{
+      'room_id': 7,
+      'name': '月球基地',
+      'owner_account_id': 1,
+      'joined_at': '2026-11-09T10:00:00Z',
+    });
+    await state.refreshRelations();
+
+    final String fifth = biz.seedMessage('room', '7', sender: 2, text: '重进后 1');
+    final String sixth = biz.seedMessage('room', '7', sender: 2, text: '重进后 2');
+    dispatch.emitMessage(
+      _record(
+        type: 'room',
+        ref: '7',
+        seq: 5,
+        sender: 2,
+        text: '重进后 1',
+        id: fifth,
+      ),
+    );
+    await _settle(state);
+    dispatch.emitMessage(
+      _record(
+        type: 'room',
+        ref: '7',
+        seq: 6,
+        sender: 2,
+        text: '重进后 2',
+        id: sixth,
+      ),
+    );
+    await _settle(state);
+
+    final Conversation room = state.conversationOf('room:7')!;
+    for (int i = 0; i < 3; i++) {
+      await state.loadHistory(room, open: true);
+    }
+    expect(state.messagesOf('room:7').map((ChatMessage m) => m.text), <String>[
+      '离开前 1',
+      '离开前 2',
+      '重进后 1',
+      '重进后 2',
+    ], reason: '离开期间的消息永久不可见，可见消息必须全部展示');
+    expect(
+      biz.historyCalls.where((String c) => c == 'room:7:null:2').length,
+      1,
+      reason: '永久空洞只配一次补拉尝试，重复打开不再空转',
+    );
+    expect(
+      state.isHistoryDone('room:7'),
+      isTrue,
+      reason: '卡死的会话不能永远跳过 before_seq 翻页与到底标记',
+    );
+  });
+
   test('ConversationRead 整体替换状态；后退的版本被丢弃', () async {
     final _FakeBiz biz = _FakeBiz()
       ..seedMessage('dm', '2', sender: 2, text: '在吗');
@@ -1600,6 +1719,38 @@ void main() {
       ),
     );
     expect(state.unreadFor('dm:2'), 0);
+  });
+
+  test('后退的 ConversationRead 触发的重同步一次收敛，不空转也不重连', () async {
+    final _FakeBiz biz = _FakeBiz()
+      ..seedMessage('dm', '2', sender: 2, text: '在吗');
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+    expect(state.unreadFor('dm:2'), 1);
+    expect(dispatch.connects, 1);
+
+    dispatch.emitRead(
+      const ConversationState(
+        conversationId: 'c-dm-2',
+        readSeq: 0,
+        latestSeq: 0,
+        unreadCount: 0,
+        conversationType: 'dm',
+        conversationRef: '2',
+      ),
+    );
+
+    // One reconcile snapshot is the contract; the stale event must be dropped
+    // there instead of looping 1s retries until the connection restarts.
+    await _settle(state);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    expect(state.isSyncing, isFalse, reason: '陈旧已读不该让同步空转');
+    expect(state.realtimeUp, isTrue);
+    expect(dispatch.connects, 1, reason: '不该为陈旧事件重连');
+    expect(state.unreadFor('dm:2'), 1, reason: '陈旧已读不能改未读');
   });
 
   test('打开输入框就发输入状态，1 秒内连续输入只发一帧，之后仍可重新发', () async {

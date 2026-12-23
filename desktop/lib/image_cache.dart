@@ -9,6 +9,7 @@ import 'package:path_provider_windows/path_provider_windows.dart';
 
 import 'api/json.dart';
 import 'avatars.dart';
+import 'util/timer_registry.dart';
 
 /// 默认磁盘图片缓存上限：200 MB。
 /// 依据：头像经本地压缩后通常 20–60 KB（上限 2 MB）、表情通常 30–300 KB（上限 1 MB），
@@ -376,10 +377,11 @@ class DiskImageCache implements LocalImageCache {
   int _totalBytes = 0;
   int _accessSeq = 0;
   int _tmpSeq = 0;
-  Timer? _persistTimer;
+  final TimerRegistry _persistTimers = TimerRegistry();
   bool _indexDirty = false;
   Future<void> _writeChain = Future<void>.value();
 
+  static const String _indexPersistTimerKey = 'index_persist';
   static const String _indexFileName = 'index.json';
   static final RegExp _validFileName = RegExp(r'^[0-9a-f]{64}\.bin$');
 
@@ -807,8 +809,7 @@ class DiskImageCache implements LocalImageCache {
       return;
     }
     await _enqueue<void>(() async {
-      _persistTimer?.cancel();
-      _persistTimer = null;
+      _persistTimers.cancel(_indexPersistTimerKey);
       _indexDirty = false;
       for (final String storageId in _entries.keys) {
         final File? file = _fileForStorageId(root, storageId);
@@ -847,8 +848,7 @@ class DiskImageCache implements LocalImageCache {
       return;
     }
     await _enqueue<void>(() async {
-      _persistTimer?.cancel();
-      _persistTimer = null;
+      _persistTimers.cancel(_indexPersistTimerKey);
       if (_indexDirty) {
         await _persistIndexNow(root);
       }
@@ -857,8 +857,7 @@ class DiskImageCache implements LocalImageCache {
 
   /// 结束当前正在排队的磁盘写操作并刷盘，便于测试或退出时安全释放文件句柄。
   Future<void> close() async {
-    _persistTimer?.cancel();
-    _persistTimer = null;
+    _persistTimers.cancel(_indexPersistTimerKey);
     if (_rootDir != null) {
       await flush();
     } else {
@@ -908,8 +907,7 @@ class DiskImageCache implements LocalImageCache {
       unawaited(_enqueue<void>(() => _persistIndexNow(root)));
       return;
     }
-    _persistTimer?.cancel();
-    _persistTimer = Timer(indexPersistDelay, () {
+    _persistTimers.schedule(_indexPersistTimerKey, indexPersistDelay, () {
       unawaited(_enqueue<void>(() => _persistIndexNow(root)));
     });
   }

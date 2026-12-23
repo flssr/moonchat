@@ -1,6 +1,6 @@
 # Dispatch 客户端同步契约
 
-Windows 客户端按本契约归并快照与实时事件。所有 `message_id`、`conversation_id`、`sender_id` 与 `*_seq` 在客户端边界使用十进制字符串。
+Windows 客户端按本契约归并快照与实时事件。所有 `message_id`、`conversation_id`、`sender_id` 与 `*_seq` 在客户端边界使用十进制字符串。实现落点：READY/SYNC 缓冲、重连与快照编排状态机、私聊输入提示在 `desktop/lib/state/sync_cubit.dart`；消息归并（`applyMessage`/`upsertUi`）与缺口修复（`repairGap`）、补拉（`catchUpToLatest`）在 `messages_cubit.dart`；会话状态归并（`applyReadState`）、已读上报与周期快照在 `conversations_cubit.dart`；登录会话与凭据续期在 `auth_cubit.dart`。
 
 ## READY 与 SYNC 空窗
 
@@ -18,7 +18,7 @@ SYNC 基线取已提交基线，不能被缓冲事件推进。重试保留原缓
 
 快照仅在 `snapshot.latest_seq >= baseline.latest_seq` 且 `snapshot.read_seq >= baseline.read_seq` 时整体替换会话。任一次序后退则整体丢弃该会话快照，保留缓冲并重新同步；不拼接不同版本的计数与位置。
 
-`ConversationRead` 仅在 `event.read_seq >= local.read_seq` 且 `event.latest_seq >= local.latest_seq` 时整体替换；否则丢弃整个状态并重新同步。
+`ConversationRead` 仅在 `event.read_seq >= local.read_seq` 且 `event.latest_seq >= local.latest_seq` 时整体替换；否则丢弃整个状态并重新同步。快照落地后缓冲里仍后退的 `ConversationRead` 是陈旧事件：直接丢弃并继续归并，不得为它反复重试或重连。「陈旧」不是绝对保证：推送乱序时被丢事件的 `read_seq` 可能领先于快照，由周期快照兜底校准，不会永久丢失。
 
 ## MessageCreated 归并
 
@@ -43,7 +43,7 @@ SYNC 基线取已提交基线，不能被缓冲事件推进。重试保留原缓
 
 ## 已读上报
 
-仅在会话已打开且目标消息实际渲染、当前可见会话新消息完成渲染、后台回前台存在已展示未上报位置时上报。打开会话或快照落到当前会话且有未读缺口时，先用 `after_seq` 从本地最大 `conv_seq` 补到 `latest_seq`，补拉成功后再上报；本地已是最新时不发补拉请求。同一会话合并触发，只上报最大位置。请求体：
+仅在会话已打开且目标消息实际渲染、当前可见会话新消息完成渲染、后台回前台存在已展示未上报位置时上报。打开会话或快照落到当前会话且有未读缺口时，先用 `after_seq` 从本地已加载消息的连续 `conv_seq` 段末尾补到 `latest_seq`（列表中间的缺口不算已补齐），补拉成功后再上报；本地已是最新时不发补拉请求。补拉页首 `conv_seq` 越过游标后继、或游标未到 `latest_seq` 却返回空页时，缺口来自可见性边界（如退群重进后离开期间的消息永久不可见，`conv_seq` 由行锁串行分配、已提交连续段没有空洞）：记录 `(latest_seq, 连续段末尾)` 指纹，指纹不变不再重复补拉，`open` 打开照常向旧翻页并标记到底；`latest_seq` 前进或消息列表变化即失效重试。同一会话合并触发，只上报最大位置。请求体：
 
 ```json
 {"read_seq":"328","read_message_id":"91003"}

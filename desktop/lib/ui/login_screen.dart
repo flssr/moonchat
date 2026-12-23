@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../account_id.dart';
@@ -10,6 +8,7 @@ import '../i18n/moon_strings.dart';
 import '../session/session_store.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/timer_registry.dart';
 import 'login_quotes.dart';
 import 'login_stage.dart';
 import 'widgets.dart';
@@ -72,7 +71,8 @@ class _LoginScreenState extends State<LoginScreen>
   bool _submitting = false;
   bool _sendingCode = false;
   int _resendCooldown = 0;
-  Timer? _cooldownTimer;
+  static const String _cooldownTimerKey = 'resend_cooldown';
+  final TimerRegistry _timers = TimerRegistry();
   bool _remember = true;
   bool _showForm = false;
   bool _leftDark = false;
@@ -106,7 +106,7 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   void dispose() {
-    _cooldownTimer?.cancel();
+    _timers.dispose();
     widget.state.cancelCaptcha();
     _email.dispose();
     _password.dispose();
@@ -117,19 +117,19 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   void _startCooldown(int seconds) {
-    _cooldownTimer?.cancel();
+    _timers.cancel(_cooldownTimerKey);
     if (seconds <= 0) {
       setState(() => _resendCooldown = 0);
       return;
     }
     setState(() => _resendCooldown = seconds);
-    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (Timer timer) {
+    _timers.schedulePeriodic(_cooldownTimerKey, const Duration(seconds: 1), () {
       if (!mounted) {
-        timer.cancel();
+        _timers.cancel(_cooldownTimerKey);
         return;
       }
       if (_resendCooldown <= 1) {
-        timer.cancel();
+        _timers.cancel(_cooldownTimerKey);
         setState(() => _resendCooldown = 0);
       } else {
         setState(() => _resendCooldown--);
