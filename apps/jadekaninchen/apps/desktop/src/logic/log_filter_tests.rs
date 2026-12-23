@@ -173,6 +173,96 @@ fn redaction_masks_credential_like_values() {
     );
 }
 
+fn assert_redaction_cases(cases: &[(&str, &str)]) {
+    for &(input, expected) in cases {
+        let actual = redact_secrets(input);
+        assert_eq!(actual, expected, "input: {input}");
+        assert_eq!(redact_secrets(&actual), actual, "idempotence: {input}");
+    }
+}
+
+#[test]
+fn redaction_masks_prefixed_env_vars_in_multiple_formats() {
+    const SECRET_ENV_VARS: &[&str] = &[
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "MONDCHAT_ACCOUNT_KEY",
+        "JK_CONTROL_TOKEN",
+        "ANTHROPIC_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "JADEKANINCHEN_ACCOUNT_KEY",
+        "ONEBOT_ACCESS_TOKEN",
+        "JK_SECRET_FOO",
+        "JK_SECRET_TOKEN",
+        "JK_SECRET_NAME",
+        "OPENROUTER_API_KEY",
+        "JK_BRIDGE_TOKEN",
+        "MY_SECRET_VALUE",
+        "APP_SECRET_KEY",
+        "CLIENT_SECRET",
+    ];
+    for var in SECRET_ENV_VARS {
+        let lower = var.to_ascii_lowercase();
+        let kebab = lower.replace('_', "-");
+        let cases = [
+            (format!("{var}=raw-secret-val"), format!("{var}=***")),
+            (format!("{lower}: raw-secret-val"), format!("{lower}: ***")),
+            (
+                format!("{{\"{var}\":\"raw-secret-val\"}}"),
+                format!("{{\"{var}\":\"***\"}}"),
+            ),
+            (
+                format!("{kebab} = 'raw-secret-val'"),
+                format!("{kebab} = '***'"),
+            ),
+        ];
+        for (input, expected) in cases {
+            let actual = redact_secrets(&input);
+            assert_eq!(actual, expected, "var={var}, input={input}");
+            assert_eq!(redact_secrets(&actual), actual, "idempotence: {input}");
+        }
+    }
+    assert_redaction_cases(&[
+        ("x-jk-bridge-token: bridge-val", "x-jk-bridge-token: ***"),
+        ("--api-key=flag-val", "--api-key=***"),
+        ("-token=short-flag-val", "-token=***"),
+    ]);
+}
+
+#[test]
+fn redaction_leaves_safe_prose_and_non_secret_fields_unchanged() {
+    const SAFE_INPUTS: &[&str] = &[
+        "Configured OPENAI_API_KEY in settings panel",
+        "Fallback env is JADEKANINCHEN_LLM_API_KEY",
+        "Missing JK_SECRET_FOO at startup",
+        "token_count=42",
+        "tokenizer_name=cl100k_base",
+        "public_key=ssh-ed25519-pub",
+        "keyboard=us",
+        "monkey=1",
+        "max_tokens=4096",
+        "prompt_tokens=12000",
+        "token_id=12345",
+        "has_api_key: true",
+        "has_account_key: true",
+        "has_llm_api_key: true",
+        "has-api-key: true",
+        "llm_api_key_env=MY_VAR",
+        "llm-api-key-name: MY_VAR",
+        "apiKeyEnv: JADEKANINCHEN_LLM_API_KEY",
+        "llm_api=normal_value",
+        "llm_api_keys=count_3",
+        "llm_foo=bar",
+        "secret_name=MY_VAR",
+        "secret_env=MY_VAR",
+        "secret_count=3",
+        "OPENAI_API_KEY=\"\"",
+        "token: ",
+    ];
+    let pairs: Vec<(&str, &str)> = SAFE_INPUTS.iter().map(|&s| (s, s)).collect();
+    assert_redaction_cases(&pairs);
+}
+
 #[test]
 fn log_line_redacts_and_keeps_scope_layout() {
     let line = format_log_line(&LogEntry {
