@@ -18,6 +18,8 @@ pub mod presets;
 pub mod settings;
 mod settings_cost;
 pub mod shell;
+mod shell_batch;
+mod shell_rail;
 
 use crate::actions;
 use crate::state::*;
