@@ -10,6 +10,7 @@ pub mod logs;
 pub mod memory;
 pub mod mood;
 pub mod onboarding;
+mod onboarding_steps;
 pub mod overview;
 mod overview_cards;
 mod overview_checklist;
