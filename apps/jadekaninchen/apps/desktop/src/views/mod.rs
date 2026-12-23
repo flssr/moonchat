@@ -19,6 +19,7 @@ pub mod presets;
 mod presets_drawer;
 pub mod settings;
 mod settings_cost;
+mod settings_panels;
 pub mod shell;
 mod shell_batch;
 mod shell_rail;
