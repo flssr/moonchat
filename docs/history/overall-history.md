@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 拆分 10 个超限与逼近 800 行的 Rust 文件并清零 Rust godFiles 豁免（Rune R2c）
+
+2026-12-24 00:46 CST   [2026-12-23 16:46 UTC]
+
+决策：纯代码搬移拆分 `apps/jadekaninchen/apps/desktop/src/` 下全部 6 个 `baseline.json` 豁免大文件及 4 个逼近 800 行的 `.rs` 文件（一文件一提交，零行为改动、零测试删减、不触碰 `shell/updater.rs` 与 `actions/daemon.rs`）：`views/v1_tests.rs` 789→317 + `v1_onboarding_logs_tests.rs` 271 + `v1_drawers_tests.rs` 214（保留全部 10 处 `crate::demo::apply_scene` 直接调用以维持 `views->demo == 10`）；`logic/log_filter.rs` 788→233 + `log_redaction.rs` 302 + `log_filter_tests.rs` 257（保留 `pub use super::log_redaction::redact_secrets`）；`views/account_detail.rs` 1168→527 + `account_detail_policy.rs` 427 + `account_detail_credentials.rs` 241；`views/overview.rs` 1154→573 + `overview_checklist.rs` 409 + `overview_cards.rs` 193；`views/shell.rs` 1100→466 + `shell_rail.rs` 446 + `shell_batch.rs` 207；`views/presets.rs` 1034→414 + `presets_drawer.rs` 629；`views/onboarding.rs` 1005→351 + `onboarding_steps.rs` 664；`views/settings.rs` 954→328 + `settings_panels.rs` 633；`shell/launcher.rs` 766→541 + `launcher_types.rs` 243（保留全部 `pub use` 再导出）；`logic/account_detail.rs` 718→513 + `account_detail_tests.rs` 207。`.github/guardrails/baseline.json` 同步移出全部 6 条 Rust `godFiles.allowlist` 记录（16→10，Rust 豁免 6→0）；全仓 Rust 最大文件由 1168 行降至 711 行（未动的 `views/logs.rs`）。新增 `mod` 声明均采用既有同级私有模块惯例（`views/mod.rs`、`logic/mod.rs`、`shell/mod.rs`），不放宽分层规则表。全部门禁退出码 0：`cargo fmt --all --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（219/0）、`check-rust-layers`（102 文件、52 单元边、`views->demo == 10`）、`check-ratchet`、`check-boundaries`、`check-docs`、`guardrails.test.mjs`（37/37）；`apps/jadekaninchen/node_modules` 未安装故未跑 `pnpm` 门禁。
+
+原因：此前 6 个视图文件依赖棘轮豁免，`views/v1_tests.rs`（789/800）与 `logic/log_filter.rs`（788/800）仅剩十余行余量，日常小改即易撞线；按职责边界拆为同层小模块并同步收紧白名单，使后续修复不再触碰 god-file 上限且零 API 漂移。
+
 ## Jadekaninchen 落地零依赖种子属性测试并修复 `llm_api_key` 脱敏漏洞（Rune R2d）
 
 2026-12-24 00:17 CST   [2026-12-23 16:17 UTC]
