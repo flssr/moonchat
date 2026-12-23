@@ -306,13 +306,17 @@ fn llm_keyword_end(bytes: &[u8], pos: usize) -> Option<usize> {
     while cursor < bytes.len() && bytes[cursor].is_ascii_alphabetic() {
         cursor += 1;
     }
-    if cursor < bytes.len()
-        && (bytes[cursor] == b'_' || bytes[cursor] == b'-')
-        && starts_with_ci(bytes, cursor + 1, "key")
-    {
-        let end = cursor + 4;
-        if is_boundary_after(bytes, end) {
-            return Some(end);
+    if cursor < bytes.len() && (bytes[cursor] == b'_' || bytes[cursor] == b'-') {
+        let mut next = cursor + 1;
+        // Match snake_case/kebab-case forms such as llm_api_key and llm-api-key.
+        if starts_with_ci(bytes, next, "api") {
+            next += 3;
+            if next < bytes.len() && (bytes[next] == b'_' || bytes[next] == b'-') {
+                next += 1;
+            }
+        }
+        if starts_with_ci(bytes, next, "key") && is_boundary_after(bytes, next + 3) {
+            return Some(next + 3);
         }
     }
     if cursor >= pos + 6
@@ -355,6 +359,7 @@ fn credential_keyword_end(bytes: &[u8], pos: usize) -> Option<usize> {
         "password",
         "authorization",
         "x-jk-token",
+        "jadekaninchen_llm_api_key",
     ] {
         if let Some(end) = fixed_keyword_end(bytes, pos, keyword) {
             return Some(end);
@@ -690,6 +695,12 @@ mod tests {
         );
         assert_eq!(redact_secrets("password = hunter2"), "password = ***");
         assert_eq!(redact_secrets("api_key: 'secret-value'"), "api_key: '***'");
+        assert_eq!(redact_secrets("llm_api_key=raw-val"), "llm_api_key=***");
+        assert_eq!(redact_secrets("llm-api-key: raw-val"), "llm-api-key: ***");
+        assert_eq!(
+            redact_secrets("JADEKANINCHEN_LLM_API_KEY=raw-val"),
+            "JADEKANINCHEN_LLM_API_KEY=***"
+        );
     }
 
     #[test]
