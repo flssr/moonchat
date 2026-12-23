@@ -12,6 +12,7 @@ pub mod updater;
 
 mod launcher_assets;
 mod launcher_handle;
+mod launcher_types;
 
 // Test-only visibility: dedicated test files outside shell (actions, app,
 // views) reuse these home-dir helpers instead of duplicating fixtures.
