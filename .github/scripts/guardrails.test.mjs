@@ -1168,4 +1168,20 @@ describe("release notices and update manifest", () => {
       assert.match(res.output, /has unverified npm licenses: ws@8\.23\.2/);
     });
   });
+
+  it("rejects duplicate license entries instead of letting the last one win", () => {
+    withNoticesSandbox(({ dir, base, cargoHome }) => {
+      const tamperedPath = path.join(dir, "THIRD-PARTY-NOTICES.txt");
+      fs.writeFileSync(
+        tamperedPath,
+        base.replace(
+          "- ws@8.23.2 | MIT",
+          "- ws@8.23.2 | GPL-3.0-only\n- ws@8.23.2 | MIT",
+        ),
+      );
+      const res = runNoticesCheck(["--out", tamperedPath], cargoHome);
+      assert.equal(res.exitCode, 1);
+      assert.match(res.output, /duplicate entry for ws@8\.23\.2/);
+    });
+  });
 });

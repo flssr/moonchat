@@ -252,6 +252,7 @@ function parseExistingLicenseMap(
   { includeUnverified = false } = {},
 ) {
   const map = new Map();
+  const seen = new Set();
   const normalized = normalizeLf(text);
   const start = normalized.indexOf(startMarker);
   const end = normalized.indexOf(endMarker);
@@ -265,8 +266,16 @@ function parseExistingLicenseMap(
     const key = line.slice(2, sep).trim();
     const rest = line.slice(sep + 3).trim();
     const lic = rest.split(" | ")[0].trim();
-    if (key && lic && (includeUnverified || lic !== "UNVERIFIED")) {
-      map.set(key, lic);
+    if (key && lic) {
+      if (seen.has(key)) {
+        throw new Error(
+          `THIRD-PARTY-NOTICES contains duplicate entry for ${key}`,
+        );
+      }
+      seen.add(key);
+      if (includeUnverified || lic !== "UNVERIFIED") {
+        map.set(key, lic);
+      }
     }
   }
   return map;
@@ -461,7 +470,7 @@ export function buildNoticesContent({
     "Upstream notices from rune crate manifests, asset license files, and THIRD_PARTY_NOTICES.md:",
     "- rune-svg (`crates/rune-svg/LICENSE-BSD-3-CLAUSE`): derived from Skia / tiny-skia-path (BSD-3-Clause).",
     "- rune-text-fonts (`crates/rune-text-fonts/assets/{Inter,IBMPlexMono}-LICENSE.txt`): Inter & IBM Plex Mono fonts (SIL Open Font License 1.1).",
-    "- Chromium Windows cursor bitmaps (`crates/rune/src/input/cursor/*.png`, in `THIRD_PARTY_NOTICES.md`): BSD-3-Clause.",
+    "- Chromium Windows cursor bitmaps (`crates/rune-el/src/input/cursor/*.png`, in `THIRD_PARTY_NOTICES.md`): BSD-3-Clause.",
     "- rune-win32 bindings (`crates/rune-win32/LICENSE-MIT`, in `THIRD_PARTY_NOTICES.md`): derived from Microsoft windows-rs (MIT License).",
     "",
     "--------------------------------------------------------------------------------",
