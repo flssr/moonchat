@@ -38,9 +38,23 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`;
 
-// Known fallback SPDX values only for transitive packages that cannot be read
-// when a platform-specific cargo cache or staged node_modules dir is absent.
-// Live package.json and Cargo.toml always take precedence when present.
+// Pinned npm runtime license baseline verified from staged package.json files
+// so repo-only --check catches license-string tampering without node_modules.
+// Live staged package.json always takes precedence when --staged-dir is passed.
+export const VERIFIED_NPM_LICENSES = Object.freeze({
+  "@protobufjs/aspromise@1.1.2": "BSD-3-Clause",
+  "@protobufjs/base64@1.1.2": "BSD-3-Clause",
+  "@protobufjs/codegen@2.0.5": "BSD-3-Clause",
+  "@protobufjs/eventemitter@1.1.1": "BSD-3-Clause",
+  "@protobufjs/fetch@1.1.1": "BSD-3-Clause",
+  "@protobufjs/float@1.0.2": "BSD-3-Clause",
+  "@protobufjs/path@1.1.2": "BSD-3-Clause",
+  "@protobufjs/pool@1.1.0": "BSD-3-Clause",
+  "@protobufjs/utf8@1.1.2": "BSD-3-Clause",
+  "long@5.3.2": "Apache-2.0",
+  "protobufjs@7.6.6": "BSD-3-Clause",
+  "ws@8.23.2": "MIT",
+});
 const SECTION_NPM_START = "<!-- BEGIN NPM RUNTIME DEPS -->";
 const SECTION_NPM_END = "<!-- END NPM RUNTIME DEPS -->";
 const SECTION_RUST_START = "<!-- BEGIN RUST CRATES -->";
@@ -231,7 +245,12 @@ function readPackageLicenseField(pkgJson) {
   return null;
 }
 
-function parseExistingLicenseMap(text, startMarker, endMarker) {
+function parseExistingLicenseMap(
+  text,
+  startMarker,
+  endMarker,
+  { includeUnverified = false } = {},
+) {
   const map = new Map();
   const normalized = normalizeLf(text);
   const start = normalized.indexOf(startMarker);
@@ -246,7 +265,9 @@ function parseExistingLicenseMap(text, startMarker, endMarker) {
     const key = line.slice(2, sep).trim();
     const rest = line.slice(sep + 3).trim();
     const lic = rest.split(" | ")[0].trim();
-    if (key && lic && lic !== "UNVERIFIED") map.set(key, lic);
+    if (key && lic && (includeUnverified || lic !== "UNVERIFIED")) {
+      map.set(key, lic);
+    }
   }
   return map;
 }
@@ -437,11 +458,11 @@ export function buildNoticesContent({
     "",
     RUNE_MIT_NOTICE,
     "",
-    "Upstream notices declared by rune's THIRD_PARTY_NOTICES.md:",
-    "- rune-svg (`src/path_stroke`): derived from Skia / tiny-skia-path (BSD-3-Clause).",
-    "- rune-text-fonts (`assets/`): Inter & IBM Plex Mono fonts (SIL Open Font License 1.1).",
-    "- Chromium Windows cursor bitmaps (`crates/rune/src/input/cursor/*.png`): BSD-3-Clause.",
-    "- rune-win32 bindings: derived from Microsoft windows-rs (MIT License).",
+    "Upstream notices from rune crate manifests, asset license files, and THIRD_PARTY_NOTICES.md:",
+    "- rune-svg (`crates/rune-svg/LICENSE-BSD-3-CLAUSE`): derived from Skia / tiny-skia-path (BSD-3-Clause).",
+    "- rune-text-fonts (`crates/rune-text-fonts/assets/{Inter,IBMPlexMono}-LICENSE.txt`): Inter & IBM Plex Mono fonts (SIL Open Font License 1.1).",
+    "- Chromium Windows cursor bitmaps (`crates/rune/src/input/cursor/*.png`, in `THIRD_PARTY_NOTICES.md`): BSD-3-Clause.",
+    "- rune-win32 bindings (`crates/rune-win32/LICENSE-MIT`, in `THIRD_PARTY_NOTICES.md`): derived from Microsoft windows-rs (MIT License).",
     "",
     "--------------------------------------------------------------------------------",
     `4. Rust Crates (Cargo.lock: ${rustRows.length} external / ${cargoTotal} total)`,
@@ -477,13 +498,15 @@ function resolveRustRows(cargoExternal, existingMap, cache) {
   });
 }
 
-function verifyNoticesFile({
+export function verifyNoticesFile({
   noticesPath,
   nodeLicenseText,
   npmDeps,
   cargoLock,
   expectedNodeVersion = null,
   stagedDir = null,
+  cargoCache = null,
+  expectedNpmLicenses = VERIFIED_NPM_LICENSES,
 }) {
   if (!fs.existsSync(noticesPath)) {
     throw new Error(`THIRD-PARTY-NOTICES file is missing: ${noticesPath}`);
@@ -516,10 +539,12 @@ function verifyNoticesFile({
     );
   }
 
+  // Keep UNVERIFIED entries when verifying so they hit the explicit unverified error.
   const npmMap = parseExistingLicenseMap(
     content,
     SECTION_NPM_START,
     SECTION_NPM_END,
+    { includeUnverified: true },
   );
   const expectedNpmIds = new Set(npmDeps.map((d) => d.id));
   const missingNpm = [...expectedNpmIds].filter((id) => !npmMap.has(id));
@@ -548,12 +573,28 @@ function verifyNoticesFile({
         );
       }
     }
+  } else if (expectedNpmLicenses) {
+    for (const dep of npmDeps) {
+      const recorded = npmMap.get(dep.id);
+      if (!Object.hasOwn(expectedNpmLicenses, dep.id)) {
+        throw new Error(
+          `THIRD-PARTY-NOTICES npm license has no verified baseline for ${dep.id} (update VERIFIED_NPM_LICENSES after checking staged package.json)`,
+        );
+      }
+      const expected = expectedNpmLicenses[dep.id];
+      if (recorded !== expected) {
+        throw new Error(
+          `THIRD-PARTY-NOTICES npm license mismatch for ${dep.id}: notices="${recorded}", expected="${expected}"`,
+        );
+      }
+    }
   }
 
   const rustMap = parseExistingLicenseMap(
     content,
     SECTION_RUST_START,
     SECTION_RUST_END,
+    { includeUnverified: true },
   );
   const expectedRustKeys = new Set(
     cargoLock.external.map((p) => `${p.name} ${p.version}`),
@@ -564,6 +605,28 @@ function verifyNoticesFile({
     throw new Error(
       `THIRD-PARTY-NOTICES Rust section out of date (missing: ${missingRust.join(", ") || "none"}; extra: ${extraRust.join(", ") || "none"})`,
     );
+  }
+  const unverifiedRust = [...rustMap.entries()]
+    .filter(([, lic]) => lic === "UNVERIFIED")
+    .map(([key]) => key);
+  if (unverifiedRust.length > 0) {
+    throw new Error(
+      `THIRD-PARTY-NOTICES has unverified Rust licenses: ${unverifiedRust.join(", ")}`,
+    );
+  }
+
+  const cache = cargoCache ?? cargoCacheRoots();
+  for (const pkg of cargoLock.external) {
+    const key = `${pkg.name} ${pkg.version}`;
+    const detected = lookupCrateLicense(pkg, cache);
+    // Skip uncached optional target crates so non-matching hosts do not false-fail.
+    if (detected === null) continue;
+    const recorded = rustMap.get(key);
+    if (recorded !== detected) {
+      throw new Error(
+        `THIRD-PARTY-NOTICES Rust license mismatch for ${key}: notices="${recorded}", Cargo.toml="${detected}"`,
+      );
+    }
   }
 
   return {
@@ -680,12 +743,14 @@ function main() {
     );
     const cargoLock = parseCargoLock(fs.readFileSync(CARGO_LOCK_PATH, "utf8"));
 
+    const cargoCache = cargoCacheRoots();
     const repoStats = verifyNoticesFile({
       noticesPath: outPath,
       nodeLicenseText,
       npmDeps,
       cargoLock,
-      stagedDir: stagedDir && !packagedPath ? stagedDir : null,
+      stagedDir,
+      cargoCache,
     });
     console.log(
       `[notices] Verified ${outPath} (npm=${repoStats.npmCount}, rustExternal=${repoStats.rustExternalCount}/${repoStats.cargoTotalCount}, notCachedRust=${repoStats.notCachedCount})`,
@@ -699,6 +764,7 @@ function main() {
         cargoLock,
         expectedNodeVersion: nodeVersion,
         stagedDir,
+        cargoCache,
       });
       console.log(
         `[notices] Verified packaged ${packagedPath} (npm=${pkgStats.npmCount}, rustExternal=${pkgStats.rustExternalCount}/${pkgStats.cargoTotalCount}, notCachedRust=${pkgStats.notCachedCount})`,
