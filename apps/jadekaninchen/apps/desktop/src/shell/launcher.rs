@@ -12,12 +12,12 @@ pub use super::launcher_assets::{
 use super::launcher_assets::{
     control_url_for, format_optional_i32, format_timeout_secs, tail_suffix,
 };
+use super::launcher_types::{kill_owned_process_tree, lock_state, OwnedChild, SharedState};
 pub use super::launcher_types::{
     verify_version_lockstep, DaemonLauncherOptions, DaemonStatusHandle, EnsureRunning,
     ExitCallback, ExitInfo, LauncherError, DEFAULT_STARTUP_TIMEOUT, GRACEFUL_SHUTDOWN_TIMEOUT,
     STDERR_TAIL_LIMIT,
 };
-use super::launcher_types::{kill_owned_process_tree, lock_state, OwnedChild, SharedState};
 use crate::shell::control::{is_loopback_host, ControlClient};
 use std::collections::BTreeMap;
 use std::fmt;

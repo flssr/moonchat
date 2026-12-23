@@ -3,7 +3,9 @@ use super::settings_panels::{desktop_panel, general_panel, runtime_panel};
 use crate::actions;
 use crate::forms::SettingsTab;
 use crate::state::State;
-use crate::theme::{self, Palette, RADIUS_LG, RADIUS_SM, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6};
+use crate::theme::{
+    self, Palette, RADIUS_LG, RADIUS_SM, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+};
 use crate::ui::{self, BadgeTone, ButtonSize, ButtonVariant};
 use rune::tok::TextStyle;
 use rune::{col, el, row, text, Color, Cursor, El, ScrollSpec, Tx, TxHandler};
