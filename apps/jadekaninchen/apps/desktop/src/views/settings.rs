@@ -54,19 +54,6 @@ pub fn settings_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         .child(settings_header(s, p, dirty))
         .child(settings_tabs(s, p));
 
-    if s.pending_nav.is_some() && dirty {
-        inner = inner.child(ui::inline_confirm(
-            p,
-            &s.t("settingsLeaveConfirm"),
-            &s.t("settingsLeaveDiscard"),
-            &s.t("settingsLeaveStay"),
-            false,
-            false,
-            |s: &mut State, _tx: &mut Tx| actions::resolve_pending(s, true),
-            |s: &mut State, _tx: &mut Tx| actions::resolve_pending(s, false),
-        ));
-    }
-
     let panel = if s.config.is_none() {
         settings_loading(s, p)
     } else {

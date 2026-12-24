@@ -21,6 +21,7 @@ pub(crate) fn localize_human_error(s: &State, human: &HumanError) -> HumanError 
         )),
         "acp_failed" | "acp" => Some(("humanErrorAcpFailedTitle", "humanErrorAcpFailedSuggestion")),
         "auth" => Some(("humanErrorAuthTitle", "humanErrorAuthSuggestion")),
+        "llm_auth" => Some(("humanErrorLlmAuthTitle", "humanErrorLlmAuthSuggestion")),
         "connection" => Some((
             "humanErrorConnectionTitle",
             "humanErrorConnectionSuggestion",

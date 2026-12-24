@@ -14,6 +14,9 @@ use super::feedback::spinner_colored;
 type OverlayTxCallback<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 type BoxedOverlayTxCallback<S> = Box<dyn Fn(&mut S, &mut Tx)>;
 
+const MODAL_WIDTH: f32 = 460.0;
+const FORM_MODAL_BODY_MAX_HEIGHT: f32 = 400.0;
+
 fn header_title(p: &Palette, key: &str, title: &str) -> El {
     text(title)
         .key(key)
@@ -41,7 +44,46 @@ pub fn modal<S: 'static>(
     body: El,
     footer: Option<El>,
 ) -> El {
-    modal_inner(p, key, open, title, Some(Box::new(on_close)), body, footer)
+    modal_inner(
+        p,
+        key,
+        open,
+        title,
+        MODAL_WIDTH,
+        Some(Box::new(on_close)),
+        body,
+        footer,
+    )
+}
+
+/// [`modal`] for multi-field forms: mounted only while open, with an explicit width and a
+/// body that scrolls so the footer stays reachable at the minimum window height.
+#[allow(clippy::too_many_arguments)]
+pub fn form_modal<S: 'static>(
+    p: &Palette,
+    key: &str,
+    title: &str,
+    width: f32,
+    on_close: impl Fn(&mut S, &mut Tx) + 'static,
+    body: El,
+    footer: El,
+) -> El {
+    let body = col()
+        .key(format!("{key}-scroll"))
+        .w_full()
+        .max_h(FORM_MODAL_BODY_MAX_HEIGHT)
+        .scroll(ScrollSpec::default())
+        .child(body);
+    modal_inner(
+        p,
+        key,
+        true,
+        title,
+        width,
+        Some(Box::new(on_close)),
+        body,
+        Some(footer),
+    )
 }
 
 /// Blocking modal for fatal recovery flows: no close button and no scrim/Escape dismissal.
@@ -54,7 +96,7 @@ pub fn modal_blocking<S: 'static>(
     body: El,
     footer: Option<El>,
 ) -> El {
-    modal_inner::<S>(p, key, open, title, None, body, footer)
+    modal_inner::<S>(p, key, open, title, MODAL_WIDTH, None, body, footer)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -63,6 +105,7 @@ fn modal_inner<S: 'static>(
     key: &str,
     open: bool,
     title: &str,
+    width: f32,
     on_close: Option<BoxedOverlayTxCallback<S>>,
     body: El,
     footer: Option<El>,
@@ -96,7 +139,7 @@ fn modal_inner<S: 'static>(
         .key(key)
         .role("dialog")
         .label(title)
-        .w(460.0)
+        .w(width)
         .max_w_frac(0.92)
         .padding(SPACE_6)
         .gap(SPACE_4)

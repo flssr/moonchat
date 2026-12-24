@@ -1,7 +1,9 @@
 //! Account detail drafts, dirty comparison, validation and payload builders.
 
 use crate::logic::is_http_url;
-use crate::model::{AccountItem, AccountPatch, GroupPolicyConfig, ProactiveConfig, ProactivePatch};
+use crate::model::{
+    AccountItem, AccountPatch, GroupPolicyConfig, PresetItem, ProactiveConfig, ProactivePatch,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailAnchor {
@@ -9,6 +11,33 @@ pub enum DetailAnchor {
     Persona,
     Policy,
     Credentials,
+}
+
+/// True when replies go through a hosted Direct-LLM endpoint but no key is stored on either the
+/// account or its preset. Environment keys are invisible here, so callers must phrase this as
+/// a warning; loopback endpoints (Ollama etc.) usually need no key.
+pub fn llm_key_missing(account: &AccountItem, presets: &[PresetItem]) -> bool {
+    if account.has_llm_api_key {
+        return false;
+    }
+    presets
+        .iter()
+        .find(|preset| preset.id == account.preset_id)
+        .is_some_and(|preset| {
+            preset.r#type == "direct-llm"
+                && !preset.has_api_key
+                && !is_loopback_url(&preset.base_url)
+        })
+}
+
+fn is_loopback_url(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority.starts_with("[::1]")
+        || matches!(
+            authority.split(':').next().unwrap_or_default(),
+            "localhost" | "127.0.0.1"
+        )
 }
 
 pub const DETAIL_ANCHORS: [DetailAnchor; 4] = [

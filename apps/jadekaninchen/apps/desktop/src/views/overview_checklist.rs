@@ -10,6 +10,7 @@ use crate::model::{AccountItem, HumanError};
 use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_MD, SPACE_3};
 use crate::ui::{self, ButtonSize, ButtonVariant};
+use crate::views::account_detail::open_credentials;
 use crate::views::connection::localize_human_error;
 use rune::{col, el, row, text, Color, Cursor, El, Tx};
 
@@ -53,6 +54,12 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
         .human_error
         .as_ref()
         .map(|human| localize_human_error(s, human));
+    let key_error = account
+        .runtime
+        .human_error
+        .as_ref()
+        .or(fallback.as_ref())
+        .is_some_and(|human| human.category == "auth");
     let account_id = account.id.clone();
     let dismiss_key = storage_key.clone();
     let dismiss_account = account.id.clone();
@@ -354,8 +361,12 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
                                 ButtonVariant::Secondary,
                                 ButtonSize::Sm,
                                 true,
-                                |s: &mut State, _tx: &mut Tx| {
-                                    actions::open_detail(s, crate::forms::DetailAnchor::Base);
+                                move |s: &mut State, tx: &mut Tx| {
+                                    if key_error {
+                                        open_credentials(s, tx);
+                                    } else {
+                                        actions::open_detail(s, crate::forms::DetailAnchor::Base);
+                                    }
                                 },
                             )),
                     );

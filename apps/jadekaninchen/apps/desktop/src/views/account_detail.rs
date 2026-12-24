@@ -45,6 +45,20 @@ pub(crate) fn anchor_section_key(anchor: DetailAnchor) -> &'static str {
     }
 }
 
+/// Opens the active account's edit page scrolled to its keys, from any view.
+pub(super) fn open_credentials(s: &mut State, tx: &mut Tx) {
+    let id = s.active_account_id();
+    actions::request_account_detail(s, &id);
+    if s.pending_nav.is_some() {
+        return;
+    }
+    s.detail_anchor = DetailAnchor::Credentials;
+    tx.scroll_center_in_instant(
+        "account-detail",
+        anchor_section_key(DetailAnchor::Credentials),
+    );
+}
+
 fn anchor_pill(p: &Palette, anchor: DetailAnchor, label: &str, active: bool) -> El {
     let (fill, border, ink) = if active {
         (p.accent_soft, p.accent.alpha(0.35), p.accent_text)
@@ -473,18 +487,6 @@ pub fn account_detail_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
         .padding(SPACE_6)
         .gap(SPACE_5)
         .child(detail_header(s, p, account, dirty));
-    if s.pending_nav.is_some() && dirty {
-        content = content.child(ui::inline_confirm(
-            p,
-            &s.t("detailLeaveConfirm"),
-            &s.t("detailLeaveDiscard"),
-            &s.t("detailLeaveStay"),
-            false,
-            false,
-            |s: &mut State, _: &mut Tx| actions::resolve_pending(s, true),
-            |s: &mut State, _: &mut Tx| actions::resolve_pending(s, false),
-        ));
-    }
     content = content
         .child(base_section(s, p, account, &errors, overlays))
         .child(crate::views::persona::persona_section(s, p))

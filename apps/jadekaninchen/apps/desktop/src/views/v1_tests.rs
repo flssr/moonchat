@@ -7,6 +7,9 @@ use crate::views;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Shell};
 
 #[cfg(test)]
+#[path = "v1_account_nav_tests.rs"]
+mod account_nav;
+#[cfg(test)]
 #[path = "v1_drawers_tests.rs"]
 mod drawers;
 #[cfg(test)]
@@ -55,6 +58,19 @@ fn assert_has(rt: &Runtime<State>, keys: &[&str]) {
 fn assert_a11y(rt: &Runtime<State>) {
     let issues = rt.a11y_audit();
     assert!(issues.is_empty(), "a11y issues: {issues:#?}");
+}
+
+fn overview_state() -> State {
+    let mut state = State::new();
+    crate::demo::apply_scene(&mut state, "overview");
+    state
+}
+
+fn without_accounts(mut state: State) -> State {
+    if let Some(status) = &mut state.status {
+        status.accounts.clear();
+    }
+    state
 }
 
 fn runtime(state: State) -> Runtime<State> {
@@ -252,9 +268,7 @@ fn overview_recent_click_and_checklist_dismissal() {
 
 #[test]
 fn shell_rail_batch_and_selects() {
-    let mut state = State::new();
-    crate::demo::apply_scene(&mut state, "overview");
-    let mut rt = runtime(state);
+    let mut rt = runtime(overview_state());
     rt.click("rail-toggle");
     rt.frame(0.0);
     assert!(rt.state.rail_collapsed);

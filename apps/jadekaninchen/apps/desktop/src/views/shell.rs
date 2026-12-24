@@ -226,6 +226,7 @@ fn topbar(s: &State, p: &Palette, command_shortcut: &str, overlays: &mut Vec<El>
 }
 
 fn error_banner(s: &State, p: &Palette) -> Option<El> {
+    let mut key_error = false;
     let (title, detail, global, account_id) = if let Some(global) = s
         .api_error
         .as_deref()
@@ -241,6 +242,7 @@ fn error_banner(s: &State, p: &Palette) -> Option<El> {
         let account = s.current_account()?;
         let runtime = &account.runtime;
         if let Some(human) = &runtime.human_error {
+            key_error = human.category == "auth";
             let localized = localize_human_error(s, human);
             let detail = if !localized.raw.trim().is_empty() {
                 localized.raw.clone()
@@ -253,6 +255,7 @@ fn error_banner(s: &State, p: &Palette) -> Option<El> {
             .as_ref()
             .filter(|(id, _)| id.as_str() == account.id.as_str())
         {
+            key_error = human.category == "auth";
             let localized = localize_human_error(s, human);
             let detail = if !localized.raw.trim().is_empty() {
                 localized.raw.clone()
@@ -290,34 +293,47 @@ fn error_banner(s: &State, p: &Palette) -> Option<El> {
             .a11y_hidden(),
     );
 
+    let mut banner = row()
+        .key("error-banner")
+        .role("alert")
+        .w_full()
+        .h(36.0)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .fill(p.danger_soft)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.danger_border)
+        .child(
+            el().key("error-banner-dot")
+                .size(6.0, 6.0)
+                .radius(3.0)
+                .fill(p.danger)
+                .a11y_hidden(),
+        )
+        .child(
+            text(title)
+                .key("error-banner-title")
+                .font(theme::label())
+                .color(p.danger)
+                .grow(1.0)
+                .shrink()
+                .truncate()
+                .help(detail),
+        );
+    // Retrying cannot fix a rejected key, so lead with the place to replace it.
+    if key_error {
+        banner = banner.child(ui::button(
+            p,
+            "error-banner-key",
+            &s.t("errorFixKey"),
+            ButtonVariant::Primary,
+            ButtonSize::Sm,
+            true,
+            crate::views::account_detail::open_credentials,
+        ));
+    }
     Some(
-        row()
-            .key("error-banner")
-            .role("alert")
-            .w_full()
-            .h(36.0)
-            .px(12.0)
-            .gap(8.0)
-            .center_y()
-            .fill(p.danger_soft)
-            .border_sides([0.0, 0.0, 1.0, 0.0], p.danger_border)
-            .child(
-                el().key("error-banner-dot")
-                    .size(6.0, 6.0)
-                    .radius(3.0)
-                    .fill(p.danger)
-                    .a11y_hidden(),
-            )
-            .child(
-                text(title)
-                    .key("error-banner-title")
-                    .font(theme::label())
-                    .color(p.danger)
-                    .grow(1.0)
-                    .shrink()
-                    .truncate()
-                    .help(detail),
-            )
+        banner
             .child(ui::button(
                 p,
                 "error-banner-details",

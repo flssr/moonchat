@@ -20,6 +20,7 @@ pub struct OnboardingForm {
     pub submit_error: String,
     pub advanced_open: bool,
     pub paste_hint: String,
+    pub confirm_close: bool,
 }
 
 impl OnboardingForm {
@@ -49,6 +50,7 @@ impl OnboardingForm {
             submit_error: String::new(),
             advanced_open: false,
             paste_hint: String::new(),
+            confirm_close: false,
         }
     }
 
@@ -57,6 +59,15 @@ impl OnboardingForm {
             OnboardingMode::Onboarding => 3,
             OnboardingMode::QuickAdd => 2,
         }
+    }
+
+    /// Whether closing the wizard would lose something the user entered.
+    pub fn has_input(&self) -> bool {
+        [&self.label, &self.account_key, &self.llm_api_key]
+            .iter()
+            .any(|field| !field.text.trim().is_empty())
+            || self.custom_api_base
+            || self.custom_workspace
     }
 
     pub fn to_draft(&self) -> crate::logic::onboarding::OnboardingDraft {

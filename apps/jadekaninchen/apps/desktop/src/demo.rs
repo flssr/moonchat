@@ -274,20 +274,36 @@ fn sample_logs() -> Vec<LogEntry> {
 pub fn apply_scene(s: &mut State, scene: &str) {
     if scene == "onboarding" {
         s.locale = crate::i18n::Locale::Zh;
-        s.force_onboarding = true;
+        s.status = Some(StatusResponse {
+            ok: true,
+            pid: 4821,
+            version: "0.1.0".into(),
+            home_dir: "C:/Users/demo/AppData/Roaming/Jadekaninchen".into(),
+            uptime_sec: 3.0,
+            accounts: Vec::new(),
+        });
         return;
     }
     if s.locale == crate::i18n::Locale::En {
         s.locale = crate::i18n::Locale::Zh;
     }
     match scene {
-        "overview" | "dark" | "light" | "palette" | "connection" | "logs" => {
+        "overview" | "dark" | "light" | "palette" | "connection" | "logs" | "quick-add" => {
             sample_account_bundle(s);
             match scene {
                 "dark" => s.theme_override = Some(true),
                 "light" => s.theme_override = Some(false),
                 "palette" => s.command_open = true,
                 "connection" => s.connection_open = true,
+                "quick-add" => {
+                    s.quick_add_open = true;
+                    s.onboarding = OnboardingForm::new(
+                        OnboardingMode::QuickAdd,
+                        "https://api.mondchat.com",
+                        "",
+                        "opencode-acp",
+                    );
+                }
                 "logs" => {
                     s.logs_form.open = true;
                     s.logs_form.level = LogLevel::All;

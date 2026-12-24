@@ -360,6 +360,11 @@ async function main(): Promise<void> {
             humanizeError("ACP process spawn failed ENOENT")?.category,
             "acp",
           );
+          assert.equal(
+            humanizeError("Direct-LLM HTTP 401: invalid api key")?.code,
+            "llm_auth",
+          );
+          assert.equal(humanizeError("HTTP 401 unauthenticated")?.code, "auth");
 
           await daemon.accountManager.startAccount("st-acc");
           await waitFor(

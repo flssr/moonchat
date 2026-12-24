@@ -287,33 +287,17 @@ pub fn onboarding_submit(s: &mut State) {
             match result {
                 Ok(created) => {
                     let account_id = created.account.id.clone();
-                    s.onboarding.submit_error.clear();
-                    s.force_onboarding = false;
-                    s.overview_sub_view = OverviewSubView::Summary;
-                    s.detail_anchor = DetailAnchor::Base;
-                    s.pending_nav = None;
-                    crate::prefs::set(PREF_VIEW, ViewKey::Overview.as_str());
-                    s.view = ViewKey::Overview;
-                    s.selected_account_id = account_id.clone();
-                    crate::prefs::set(PREF_ACCOUNT, &account_id);
-                    s.reset_account_scoped_state();
+                    close_quick_add(s);
                     s.created_start_error =
                         created.start_error.map(|err| (account_id.clone(), err));
-                    s.poll_shared.set_account(&account_id);
-                    let api_base = s
-                        .config
-                        .as_ref()
-                        .map(|c| c.default_api_base.trim().to_string())
-                        .filter(|base| !base.is_empty())
-                        .unwrap_or_else(|| "https://api.mondchat.com".into());
-                    let workspace = s
-                        .config
-                        .as_ref()
-                        .and_then(|c| c.workspace_root.clone())
-                        .unwrap_or_default();
-                    s.onboarding =
-                        OnboardingForm::new(OnboardingMode::Onboarding, &api_base, &workspace, "");
-                    sync_onboarding_defaults(s);
+                    // The dialog can open over unsaved edits; never drop them on success.
+                    if !view_has_unsaved_draft(s) {
+                        apply_view(s, ViewKey::Overview);
+                        s.selected_account_id = account_id.clone();
+                        crate::prefs::set(PREF_ACCOUNT, &account_id);
+                        s.reset_account_scoped_state();
+                        s.poll_shared.set_account(&account_id);
+                    }
                     let message = s.t("accountCreatedConnecting");
                     toast_info(s, message);
                     refresh_all_with(s, Some(client.clone()));

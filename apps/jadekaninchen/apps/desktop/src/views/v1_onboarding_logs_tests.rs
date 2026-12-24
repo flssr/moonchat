@@ -6,7 +6,7 @@ use super::*;
 fn onboarding_steps_validation_and_modes() {
     let mut state = State::new();
     crate::demo::apply_scene(&mut state, "overview");
-    state.force_onboarding = true;
+    let mut state = without_accounts(state);
     state.onboarding = OnboardingForm::new(
         OnboardingMode::Onboarding,
         "https://api.mondchat.com",
@@ -30,7 +30,6 @@ fn onboarding_steps_validation_and_modes() {
             "onboarding-paste",
             "onboarding-advanced-toggle",
             "onboarding-locale",
-            "onboarding-dismiss",
             "onboarding-back",
             "onboarding-primary",
         ],
@@ -105,15 +104,11 @@ fn onboarding_steps_validation_and_modes() {
     rt.click("onboarding-back");
     rt.frame(0.0);
     assert_eq!(rt.state.onboarding.step, 1);
-    rt.click("onboarding-dismiss");
-    rt.frame(0.0);
-    assert!(!rt.state.force_onboarding);
 }
 
 #[test]
 fn onboarding_advanced_invalid_api_reveals_error() {
-    let mut state = State::new();
-    state.force_onboarding = true;
+    let mut state = without_accounts(overview_state());
     state.locale = crate::i18n::Locale::En;
     let mut rt = runtime(state);
     rt.click("onboarding-label");

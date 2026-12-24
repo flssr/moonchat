@@ -206,7 +206,7 @@ pub(super) fn rail(p: &Palette, s: &State, logs_shortcut: &str) -> El {
                     .press_fill(p.active)
                     .focus_ring(2.0, 2.0, p.focus)
                     .on_press(move |s: &mut State, _tx: &mut Tx| {
-                        actions::request_select_account(s, &target)
+                        actions::request_account_detail(s, &target)
                     })
                     .child(
                         text(initial)
@@ -293,7 +293,7 @@ pub(super) fn rail(p: &Palette, s: &State, logs_shortcut: &str) -> El {
                     .press_fill(p.active)
                     .focus_ring(2.0, 2.0, p.focus)
                     .on_press(move |s: &mut State, _tx: &mut Tx| {
-                        actions::request_select_account(s, &select_id)
+                        actions::request_account_detail(s, &select_id)
                     })
                     .child(
                         el().key("dot")
