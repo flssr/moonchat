@@ -52,7 +52,7 @@ fn empty_account(s: &State, p: &Palette) -> El {
         ButtonVariant::Primary,
         ButtonSize::Sm,
         true,
-        |s: &mut State, _tx: &mut Tx| actions::open_quick_add(s),
+        |s: &mut State, _tx: &mut Tx| actions::request_add_account(s),
     );
     let card = ui::card(
         p,
@@ -349,19 +349,7 @@ fn detail_pane(
         .fill(p.surface)
         .child(detail_head(s, p, selected));
 
-    if s.pending_nav.is_some() {
-        let confirm = ui::inline_confirm(
-            p,
-            &s.t("workbenchDirtyConfirm"),
-            &s.t("workbenchDiscard"),
-            &s.t("workbenchStay"),
-            false,
-            false,
-            |s: &mut State, _tx: &mut Tx| actions::resolve_pending(s, true),
-            |s: &mut State, _tx: &mut Tx| actions::resolve_pending(s, false),
-        );
-        detail = detail.child(confirm_strip(confirm));
-    } else if s.workbench.pending_switch.is_some() {
+    if s.workbench.pending_switch.is_some() {
         let confirm = ui::inline_confirm(
             p,
             &s.t("workbenchDirtyConfirm"),

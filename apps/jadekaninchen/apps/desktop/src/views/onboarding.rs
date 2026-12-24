@@ -1,8 +1,7 @@
-//! First-run onboarding and quick-add wizard.
+//! First-run onboarding page and the add-account dialog.
 
 use super::onboarding_steps::{credentials_step, review_step, runtime_step};
 use crate::actions;
-use crate::forms::OnboardingMode;
 use crate::i18n::Locale;
 use crate::logic::onboarding::credential_errors;
 use crate::state::State;
@@ -102,177 +101,87 @@ fn step_rail(p: &Palette, s: &State, step_count: u8, step: u8) -> El {
     rail
 }
 
-pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
-    let step = s.onboarding.step;
-    let step_count = s.onboarding.step_count();
-    let quick_add = s.onboarding.mode == OnboardingMode::QuickAdd;
-    let is_review = s.onboarding.is_review();
-    let is_submit = s.onboarding.is_submit_step();
-    let submitting = s.onboarding.submitting;
-    let can_dismiss = !s.accounts().is_empty();
-    let draft = s.onboarding.to_draft();
-    let errors = credential_errors(&draft);
-
-    let (heading, subheading) = if step == 1 && quick_add {
-        (s.t("quickAddTitle"), s.t("quickAddDesc"))
-    } else if step == 1 {
+fn step_heading(s: &State) -> (String, String) {
+    if s.onboarding.is_review() {
+        (s.t("onboardingReviewTitle"), s.t("onboardingReviewDesc"))
+    } else if s.onboarding.step == 1 {
         (
             s.t("onboardingCredentialsTitle"),
             s.t("onboardingCredentialsDesc"),
         )
-    } else if step == 2 {
-        (s.t("onboardingRuntimeTitle"), s.t("onboardingRuntimeDesc"))
     } else {
-        (s.t("onboardingReviewTitle"), s.t("onboardingReviewDesc"))
-    };
-
-    let mut actions_row = row()
-        .key("onboarding-header-actions")
-        .gap(SPACE_2)
-        .center_y()
-        .shrink();
-    if !quick_add {
-        let locale_options: Vec<(String, String)> = Locale::ALL
-            .iter()
-            .map(|locale| (locale.code().to_string(), locale.label().to_string()))
-            .collect();
-        let locale_select = ui::select_field(
-            p,
-            "onboarding-locale",
-            s.locale.label(),
-            s.onboarding_locale_open,
-            &locale_options,
-            |s: &mut State, _tx: &mut Tx| {
-                s.onboarding_locale_open = !s.onboarding_locale_open;
-            },
-            |s: &mut State, _tx: &mut Tx, code: &str| {
-                s.onboarding_locale_open = false;
-                if let Some(locale) = Locale::from_code(code) {
-                    actions::select_locale(s, locale);
-                }
-            },
-            |s: &mut State, _tx: &mut Tx| {
-                s.onboarding_locale_open = false;
-            },
-            overlays,
-        );
-        actions_row = actions_row.child(
-            col()
-                .key("onboarding-locale-field")
-                .w(112.0)
-                .gap(4.0)
-                .child(
-                    text(s.t("onboardingLanguage"))
-                        .key("label")
-                        .font(theme::small())
-                        .color(p.text_secondary),
-                )
-                .child(locale_select),
-        );
+        (s.t("onboardingRuntimeTitle"), s.t("onboardingRuntimeDesc"))
     }
-    if can_dismiss {
-        actions_row = actions_row.child(ui::icon_button(
-            p,
-            "onboarding-dismiss",
-            "close",
-            &s.t("close"),
-            true,
-            |s: &mut State, _tx: &mut Tx| {
-                s.force_onboarding = false;
-            },
-        ));
-    }
-    let header = row()
-        .key("onboarding-header")
-        .w_full()
-        .gap(SPACE_3)
-        .items_start()
-        .child(
-            col()
-                .key("onboarding-heading")
-                .grow(1.0)
-                .shrink()
-                .gap(4.0)
-                .child(
-                    text(heading)
-                        .key("title")
-                        .role("heading")
-                        .level(2)
-                        .font(theme::title())
-                        .color(p.text)
-                        .wrap(),
-                )
-                .child(
-                    text(subheading)
-                        .key("desc")
-                        .font(theme::small())
-                        .color(p.text_secondary)
-                        .wrap(),
-                ),
-        )
-        .child(actions_row);
+}
 
-    let body = if step == 1 {
-        credentials_step(s, p, &errors)
-    } else if is_review {
+fn step_body(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
+    if s.onboarding.step == 1 {
+        credentials_step(s, p, &credential_errors(&s.onboarding.to_draft()))
+    } else if s.onboarding.is_review() {
         review_step(s, p)
     } else {
         runtime_step(s, p, overlays)
-    };
-
-    let mut main = col()
-        .key("onboarding-main")
-        .grow(1.0)
-        .min_w(0.0)
-        .padding(SPACE_4 + 4.0)
-        .gap(SPACE_4)
-        .child(header)
-        .child(body);
-
-    if !s.onboarding.submit_error.trim().is_empty() {
-        main = main.child(
-            row()
-                .key("onboarding-submit-error")
-                .role("alert")
-                .w_full()
-                .gap(8.0)
-                .items_start()
-                .padding(SPACE_3)
-                .radius(RADIUS_MD)
-                .fill(p.danger_soft)
-                .border(1.0, p.danger_border)
-                .child(ui::icon_colored("alert", 16.0, p.danger).key("icon"))
-                .child(
-                    text(s.onboarding.submit_error.clone())
-                        .key("message")
-                        .font(theme::small())
-                        .color(p.danger)
-                        .grow(1.0)
-                        .shrink()
-                        .wrap_anywhere(),
-                ),
-        );
     }
+}
 
-    let back_label = s.t("onboardingPrev");
-    let back = ui::button_with_icon(
-        p,
-        "onboarding-back",
-        "arrow-left",
-        &back_label,
-        ButtonVariant::Secondary,
-        ButtonSize::Sm,
-        step > 1 && !submitting,
-        |s: &mut State, _tx: &mut Tx| actions::onboarding_back(s),
-    );
-    let primary_label = if is_review || (is_submit && quick_add) {
-        s.t("onboardingFinish")
-    } else if is_submit {
-        s.t("accountAddStart")
+fn submit_error(s: &State, p: &Palette) -> Option<El> {
+    if s.onboarding.submit_error.trim().is_empty() {
+        return None;
+    }
+    Some(
+        row()
+            .key("onboarding-submit-error")
+            .role("alert")
+            .w_full()
+            .gap(8.0)
+            .items_start()
+            .padding(SPACE_3)
+            .radius(RADIUS_MD)
+            .fill(p.danger_soft)
+            .border(1.0, p.danger_border)
+            .child(ui::icon_colored("alert", 16.0, p.danger).key("icon"))
+            .child(
+                text(s.onboarding.submit_error.clone())
+                    .key("message")
+                    .font(theme::small())
+                    .color(p.danger)
+                    .grow(1.0)
+                    .shrink()
+                    .wrap_anywhere(),
+            ),
+    )
+}
+
+fn wizard_footer(s: &State, p: &Palette) -> El {
+    let submitting = s.onboarding.submitting;
+    let is_submit = s.onboarding.is_submit_step();
+    let back = if s.quick_add_open && s.onboarding.step == 1 {
+        ui::button(
+            p,
+            "quick-add-cancel",
+            &s.t("cancel"),
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            true,
+            |s: &mut State, _tx: &mut Tx| actions::request_close_quick_add(s),
+        )
     } else {
-        s.t("onboardingNext")
+        ui::button_with_icon(
+            p,
+            "onboarding-back",
+            "arrow-left",
+            &s.t("onboardingPrev"),
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            s.onboarding.step > 1 && !submitting,
+            |s: &mut State, _tx: &mut Tx| actions::onboarding_back(s),
+        )
     };
-    let fg = p.text_inverse;
+    let primary_label = s.t(if is_submit {
+        "onboardingFinish"
+    } else {
+        "onboardingNext"
+    });
     let mut primary_children = Vec::new();
     if submitting {
         primary_children.push(ui::spinner(p, 14.0).key("spinner"));
@@ -281,7 +190,7 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         text(primary_label.clone())
             .key("label")
             .font(theme::label())
-            .color(fg)
+            .color(p.text_inverse)
             .a11y_hidden(),
     );
     let primary = ui::button_children(
@@ -300,16 +209,150 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             }
         },
     );
-    let footer = row()
+    row()
         .key("onboarding-footer")
         .w_full()
         .gap(SPACE_2)
         .justify_between()
         .items_center()
-        .pt(SPACE_2)
         .child(back)
-        .child(primary);
-    main = main.child(footer);
+        .child(primary)
+}
+
+fn heading_block(p: &Palette, title: String, desc: String, level: u32) -> El {
+    col()
+        .key("onboarding-heading")
+        .grow(1.0)
+        .shrink()
+        .gap(4.0)
+        .child(
+            text(title)
+                .key("title")
+                .role("heading")
+                .level(level)
+                .font(if level == 2 {
+                    theme::title()
+                } else {
+                    theme::subheading()
+                })
+                .color(p.text)
+                .wrap(),
+        )
+        .child(
+            text(desc)
+                .key("desc")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap(),
+        )
+}
+
+/// Add-account dialog: the wizard's credential and run-mode steps over the current view.
+pub fn quick_add_dialog(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
+    let (heading, subheading) = step_heading(s);
+    let progress = format!("{}/{}", s.onboarding.step, s.onboarding.step_count());
+    let mut body = col()
+        .key("quick-add-body")
+        .w_full()
+        .gap(SPACE_4)
+        .child(
+            row()
+                .key("quick-add-step")
+                .w_full()
+                .gap(SPACE_3)
+                .items_start()
+                .child(heading_block(p, heading, subheading, 3))
+                .child(ui::badge(p, &progress, ui::BadgeTone::Neutral).key("quick-add-progress")),
+        )
+        .child(step_body(s, p, overlays));
+    if let Some(error) = submit_error(s, p) {
+        body = body.child(error);
+    }
+    let footer = if s.onboarding.confirm_close {
+        ui::inline_confirm(
+            p,
+            &s.t("presetDiscardConfirm"),
+            &s.t("presetDiscardLeave"),
+            &s.t("presetDiscardStay"),
+            false,
+            false,
+            |s: &mut State, _tx: &mut Tx| actions::close_quick_add(s),
+            |s: &mut State, _tx: &mut Tx| s.onboarding.confirm_close = false,
+        )
+    } else {
+        wizard_footer(s, p)
+    };
+    ui::form_modal(
+        p,
+        "quick-add",
+        &s.t("quickAddTitle"),
+        560.0,
+        |s: &mut State, _tx: &mut Tx| actions::request_close_quick_add(s),
+        body,
+        footer,
+    )
+}
+
+/// Full-page first-run wizard, shown while no account exists.
+pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
+    let (heading, subheading) = step_heading(s);
+    let locale_options: Vec<(String, String)> = Locale::ALL
+        .iter()
+        .map(|locale| (locale.code().to_string(), locale.label().to_string()))
+        .collect();
+    let locale_select = ui::select_field(
+        p,
+        "onboarding-locale",
+        s.locale.label(),
+        s.onboarding_locale_open,
+        &locale_options,
+        |s: &mut State, _tx: &mut Tx| {
+            s.onboarding_locale_open = !s.onboarding_locale_open;
+        },
+        |s: &mut State, _tx: &mut Tx, code: &str| {
+            s.onboarding_locale_open = false;
+            if let Some(locale) = Locale::from_code(code) {
+                actions::select_locale(s, locale);
+            }
+        },
+        |s: &mut State, _tx: &mut Tx| {
+            s.onboarding_locale_open = false;
+        },
+        overlays,
+    );
+    let header = row()
+        .key("onboarding-header")
+        .w_full()
+        .gap(SPACE_3)
+        .items_start()
+        .child(heading_block(p, heading, subheading, 2))
+        .child(
+            col()
+                .key("onboarding-locale-field")
+                .w(112.0)
+                .shrink()
+                .gap(4.0)
+                .child(
+                    text(s.t("onboardingLanguage"))
+                        .key("label")
+                        .font(theme::small())
+                        .color(p.text_secondary),
+                )
+                .child(locale_select),
+        );
+
+    let mut main = col()
+        .key("onboarding-main")
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(SPACE_4 + 4.0)
+        .gap(SPACE_4)
+        .child(header)
+        .child(step_body(s, p, overlays));
+    if let Some(error) = submit_error(s, p) {
+        main = main.child(error);
+    }
+    main = main.child(wizard_footer(s, p).pt(SPACE_2));
 
     let card = row()
         .key("onboarding-card")
@@ -321,7 +364,12 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         .border(1.0, p.border)
         .shadow(1.0, 2.0, p.shadow)
         .shadow(10.0, 30.0, p.shadow_soft)
-        .child(step_rail(p, s, step_count, step))
+        .child(step_rail(
+            p,
+            s,
+            s.onboarding.step_count(),
+            s.onboarding.step,
+        ))
         .child(main);
 
     col()
@@ -337,14 +385,7 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             if !matches!(ev.key, Key::Escape) {
                 return false;
             }
-            if s.onboarding.submitting {
-                return true;
-            }
-            if s.onboarding.step > 1 {
-                actions::onboarding_back(s);
-            } else if can_dismiss {
-                s.force_onboarding = false;
-            }
+            actions::onboarding_back(s);
             true
         })
         .child(card)

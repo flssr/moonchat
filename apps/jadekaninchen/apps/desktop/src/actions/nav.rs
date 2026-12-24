@@ -48,46 +48,80 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
     }
 }
 
+/// Whether leaving the current view would drop edits the user has not saved.
+pub fn view_has_unsaved_draft(s: &State) -> bool {
+    match s.view {
+        ViewKey::Settings => settings_is_dirty(s),
+        ViewKey::Conversations => workbench_is_dirty(s),
+        ViewKey::Overview => s.overview_sub_view == OverviewSubView::Detail && detail_is_dirty(s),
+        ViewKey::Presets => s.preset_form.open && preset_form_is_dirty(s),
+    }
+}
+
+fn discard_view_draft(s: &mut State) {
+    match s.view {
+        ViewKey::Settings => discard_settings_draft(s),
+        ViewKey::Conversations => discard_workbench_draft(s),
+        ViewKey::Overview if s.overview_sub_view == OverviewSubView::Detail => {
+            discard_detail_draft(s)
+        }
+        ViewKey::Overview => {}
+        ViewKey::Presets => discard_close_preset(s),
+    }
+}
+
 pub fn request_view(s: &mut State, next: ViewKey) {
-    if next == s.view && s.overview_sub_view == OverviewSubView::Summary {
-        return;
-    }
-    if s.view == ViewKey::Settings && settings_is_dirty(s) && next != ViewKey::Settings {
-        s.pending_nav = Some(PendingNav::View(next));
-        return;
-    }
-    if s.view == ViewKey::Conversations && workbench_is_dirty(s) && next != ViewKey::Conversations {
-        s.pending_nav = Some(PendingNav::View(next));
-        return;
-    }
-    if s.view == ViewKey::Overview
-        && s.overview_sub_view == OverviewSubView::Detail
-        && detail_is_dirty(s)
+    if next == s.view
+        && (next != ViewKey::Overview || s.overview_sub_view == OverviewSubView::Summary)
     {
+        return;
+    }
+    if view_has_unsaved_draft(s) {
         s.pending_nav = Some(PendingNav::View(next));
         return;
     }
     apply_view(s, next);
 }
 
+/// Switches the active account while staying on the current view.
 pub fn request_select_account(s: &mut State, id: &str) {
     if id == s.active_account_id() {
         return;
     }
-    if s.view == ViewKey::Overview
-        && s.overview_sub_view == OverviewSubView::Detail
-        && detail_is_dirty(s)
-    {
+    let account_scoped = matches!(s.view, ViewKey::Overview | ViewKey::Conversations);
+    if account_scoped && view_has_unsaved_draft(s) {
         s.pending_nav = Some(PendingNav::Account(id.to_string()));
         return;
     }
-    if s.view == ViewKey::Conversations && workbench_is_dirty(s) {
-        s.pending_nav = Some(PendingNav::Account(id.to_string()));
-        return;
-    }
+    apply_account(s, id);
+}
+
+fn apply_account(s: &mut State, id: &str) {
     s.select_account(id);
     refresh_account_now(s);
     load_detail_from_current(s, true);
+}
+
+/// Opens an account's edit page from anywhere, switching to it first when needed.
+pub fn request_account_detail(s: &mut State, id: &str) {
+    let showing_detail =
+        s.view == ViewKey::Overview && s.overview_sub_view == OverviewSubView::Detail;
+    if showing_detail && id == s.active_account_id() {
+        return;
+    }
+    if view_has_unsaved_draft(s) {
+        s.pending_nav = Some(PendingNav::AccountDetail(id.to_string()));
+        return;
+    }
+    apply_account_detail(s, id);
+}
+
+fn apply_account_detail(s: &mut State, id: &str) {
+    apply_view(s, ViewKey::Overview);
+    if id != s.active_account_id() {
+        apply_account(s, id);
+    }
+    open_detail(s, DetailAnchor::Base);
 }
 
 pub fn load_detail_from_current(s: &mut State, force: bool) {
@@ -97,46 +131,39 @@ pub fn load_detail_from_current(s: &mut State, force: bool) {
     }
 }
 
-pub fn open_quick_add(s: &mut State) {
-    crate::prefs::set(PREF_VIEW, ViewKey::Overview.as_str());
-    s.view = ViewKey::Overview;
-    s.overview_sub_view = OverviewSubView::Summary;
-    s.detail_anchor = DetailAnchor::Base;
-    s.add_mode = OnboardingMode::QuickAdd;
-    s.force_onboarding = true;
-    s.pending_nav = None;
-    let api_base = s
-        .config
-        .as_ref()
-        .map(|c| c.default_api_base.trim().to_string())
-        .filter(|base| !base.is_empty())
-        .unwrap_or_else(|| "https://api.mondchat.com".into());
-    let workspace = s
-        .config
-        .as_ref()
-        .and_then(|c| c.workspace_root.clone())
-        .unwrap_or_default();
-    s.onboarding = OnboardingForm::new(OnboardingMode::QuickAdd, &api_base, &workspace, "");
+/// Opens the add-account dialog over the current view. With no account yet, the
+/// overview already is the full-page wizard, so navigate there instead.
+pub fn request_add_account(s: &mut State) {
+    if s.accounts().is_empty() {
+        request_view(s, ViewKey::Overview);
+        return;
+    }
+    if s.quick_add_open {
+        return;
+    }
+    s.onboarding = OnboardingForm::new(OnboardingMode::QuickAdd, "", "", "");
     sync_onboarding_defaults(s);
+    s.onboarding_preset_open = false;
+    s.quick_add_open = true;
 }
 
-pub fn request_add_account(s: &mut State) {
-    if s.view == ViewKey::Settings && settings_is_dirty(s) {
-        s.pending_nav = Some(PendingNav::AddAccount);
+pub fn request_close_quick_add(s: &mut State) {
+    if s.onboarding.submitting {
         return;
     }
-    if s.view == ViewKey::Conversations && workbench_is_dirty(s) {
-        s.pending_nav = Some(PendingNav::AddAccount);
+    if s.onboarding.has_input() {
+        s.onboarding.confirm_close = true;
         return;
     }
-    if s.view == ViewKey::Overview
-        && s.overview_sub_view == OverviewSubView::Detail
-        && detail_is_dirty(s)
-    {
-        s.pending_nav = Some(PendingNav::AddAccount);
-        return;
-    }
-    open_quick_add(s);
+    close_quick_add(s);
+}
+
+/// Resets the shared wizard form so typed secrets never outlive the dialog.
+pub fn close_quick_add(s: &mut State) {
+    s.quick_add_open = false;
+    s.onboarding_preset_open = false;
+    s.onboarding = OnboardingForm::new(OnboardingMode::Onboarding, "", "", "");
+    sync_onboarding_defaults(s);
 }
 
 pub fn open_detail(s: &mut State, anchor: DetailAnchor) {
@@ -178,39 +205,16 @@ pub fn resolve_pending(s: &mut State, discard: bool) {
     let Some(pending) = pending else { return };
     match pending {
         PendingNav::View(view) => {
-            if s.view == ViewKey::Settings {
-                discard_settings_draft(s);
-            }
-            if s.view == ViewKey::Conversations {
-                discard_workbench_draft(s);
-            }
-            if s.view == ViewKey::Overview && s.overview_sub_view == OverviewSubView::Detail {
-                discard_detail_draft(s);
-            }
+            discard_view_draft(s);
             apply_view(s, view);
         }
         PendingNav::Account(id) => {
-            if s.view == ViewKey::Overview && s.overview_sub_view == OverviewSubView::Detail {
-                discard_detail_draft(s);
-            }
-            if s.view == ViewKey::Conversations {
-                discard_workbench_draft(s);
-            }
-            s.select_account(&id);
-            refresh_account_now(s);
-            load_detail_from_current(s, true);
+            discard_view_draft(s);
+            apply_account(s, &id);
         }
-        PendingNav::AddAccount => {
-            if s.view == ViewKey::Settings {
-                discard_settings_draft(s);
-            }
-            if s.view == ViewKey::Conversations {
-                discard_workbench_draft(s);
-            }
-            if s.view == ViewKey::Overview && s.overview_sub_view == OverviewSubView::Detail {
-                discard_detail_draft(s);
-            }
-            open_quick_add(s);
+        PendingNav::AccountDetail(id) => {
+            discard_view_draft(s);
+            apply_account_detail(s, &id);
         }
         PendingNav::DetailSummary => {
             discard_detail_draft(s);

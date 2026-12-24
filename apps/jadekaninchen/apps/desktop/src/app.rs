@@ -134,6 +134,15 @@ fn on_reopen(s: &mut State, has_visible: bool, _tx: &mut Tx) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // Navigation behind an open dialog would silently change what it applies to.
+    if (s.quick_add_open || s.pending_nav.is_some())
+        && matches!(
+            &ev.key,
+            Key::Command('k' | '1' | '2' | '3' | '4' | ',' | 'b' | 'j' | 's')
+        )
+    {
+        return true;
+    }
     match &ev.key {
         Key::Text(chunk)
             if chunk == "/"
@@ -238,6 +247,7 @@ pub fn run() {
             ("default", |_| {}),
             ("onboarding", |s| crate::demo::apply_scene(s, "onboarding")),
             ("overview", |s| crate::demo::apply_scene(s, "overview")),
+            ("quick-add", |s| crate::demo::apply_scene(s, "quick-add")),
             ("detail", |s| crate::demo::apply_scene(s, "detail")),
             ("conversations", |s| {
                 crate::demo::apply_scene(s, "conversations")

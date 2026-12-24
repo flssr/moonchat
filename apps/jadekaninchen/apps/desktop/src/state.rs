@@ -132,7 +132,7 @@ pub enum DaemonPhase {
 pub enum PendingNav {
     View(ViewKey),
     Account(String),
-    AddAccount,
+    AccountDetail(String),
     DetailSummary,
     SettingsTab(SettingsTab),
     WorkbenchConversation(String),
@@ -204,8 +204,7 @@ pub struct State {
     pub selected_account_id: String,
     pub overview_sub_view: OverviewSubView,
     pub detail_anchor: DetailAnchor,
-    pub force_onboarding: bool,
-    pub add_mode: OnboardingMode,
+    pub quick_add_open: bool,
     pub requested_memory_conv: String,
     pub checked_accounts: BTreeSet<String>,
     pub batch_running: bool,
@@ -325,8 +324,7 @@ impl State {
             selected_account_id,
             overview_sub_view: OverviewSubView::Summary,
             detail_anchor: DetailAnchor::Base,
-            force_onboarding: false,
-            add_mode: OnboardingMode::Onboarding,
+            quick_add_open: false,
             requested_memory_conv: String::new(),
             checked_accounts: BTreeSet::new(),
             batch_running: false,
@@ -431,15 +429,7 @@ impl State {
     }
 
     pub fn show_onboarding(&self) -> bool {
-        self.force_onboarding || (self.status.is_some() && self.accounts().is_empty())
-    }
-
-    pub fn wizard_mode(&self) -> OnboardingMode {
-        if self.accounts().is_empty() {
-            OnboardingMode::Onboarding
-        } else {
-            self.add_mode
-        }
+        self.status.is_some() && self.accounts().is_empty()
     }
 
     pub fn platform_mac(&self) -> bool {

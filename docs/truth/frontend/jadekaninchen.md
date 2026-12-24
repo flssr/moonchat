@@ -21,7 +21,7 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 | `views` | `actions`、`state`、`ui`、`theme`、`logic`、`forms`、`model`、`format`、`i18n` |
 | `lib` / `main` / `app` | 组合根，可依赖任意已分类层 |
 
-`demo` 是 13 个 headless 场景的夹具数据，不是接线根：只有 `app.rs`（注册场景）与专用测试文件可以引用它，它自身只允许操作 `State` 与领域数据；给它组合根特权属于无谓放宽，已收回。
+`demo` 是 14 个 headless 场景的夹具数据，不是接线根：只有 `app.rs`（注册场景）与专用测试文件可以引用它，它自身只允许操作 `State` 与领域数据；给它组合根特权属于无谓放宽，已收回。
 
 ## 专用测试文件
 
@@ -40,6 +40,14 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 ## 关窗 / 崩溃恢复 / 单实例测试事实
 
 关窗到托盘、崩溃恢复、自动启动与关停清理的活实现全在 `actions/daemon.rs`（`shell/lifecycle.rs` 的并行双胞胎 API 已删除，该文件只剩标记路径助手与自动启动平台判定），headless 测试挂载于三处：`actions/daemon_tests.rs`（关窗决策矩阵、`background-close-confirmed` 标记的写入位置与 `format_iso_utc` 定宽格式三重钉死、存在性-only 语义——内容从不解析且无过期、生产无标记清理路径、崩溃恢复视图与 crash log 落盘一致性、双守卫、自动启动平台判定、两个关停钩子）、`app_tests.rs`（组合根：`APP_ID` 单实例身份与 `on_close_request`/`on_reopen`/`on_quit_request` 钩子路由）、`views/v1_tests.rs`（关窗确认对话框接线：最小化真实写盘、退出经 headless `Runtime.shell_request==Some(Shell::Quit)` 可观察）。复钉的三处常量：`BACKGROUND_CLOSE_MARKER_FILE`、`app.rs` 的 `APP_ID`、`format_clock_time` 非零数位补零（`format.rs` 内联测试直接断言）。全部测试以唯一 temp dir + 从未启动的 `DaemonHandle` 定位 home 目录（`data_dir()` 是这些流程的唯一 home 来源），不用进程级 env；`shell::test_support` 为 `pub(crate)`（`cfg(test)` 下才编译）供跨层测试文件复用。明确不覆盖（真实 OS 副作用，非缺口遗漏）：`boot_daemon` 与 `recovery_retry` 完整路径（真实 spawn）、`recovery_open_log` 的 `rune::open_path` 成功路径、`rune::single_instance` 认领与第二实例进程交接（属 pin 死的 rune 依赖，机器级实例锁不可在测试进程安全认领）。
+
+## 账号切换与添加账号
+
+- 左栏点击账号等于「打开该账号的编辑页」：任何视图下都会切到概览视图的账号详情，点当前已选中的账号同样生效（`actions::request_account_detail`）。顶栏账号下拉与命令面板只切换账号，停留在当前视图（`request_select_account`）。
+- 「添加账号」是覆盖在当前视图上的对话框（`State.quick_add_open`，`views/onboarding.rs` 的 `quick_add_dialog`），不改变底下的视图，因此打开时不触发未保存拦截。只有还没有任何账号时才显示整页三步引导。已填写内容时关闭会先确认，关闭后立即清空表单（含密钥）；提交中不可关闭。创建成功后切到新账号概览；若底下页面有未保存修改，则保留原页面，只弹出提示。
+- 离开有未保存修改的页面统一用对话框确认（`leave-confirm-modal`），不再用页面顶部的内联条。该对话框或添加账号对话框打开时，全局导航快捷键不生效。
+- 守护进程把模型服务返回的 401/403（错误文本以 `Direct-LLM HTTP 40x` 开头）归为 `llm_auth`，与 MondChat `account_key` 鉴权失败（`auth`）使用不同文案；两者的错误横幅都提供「更新密钥」，直达凭据段。
+- 账号使用非本机地址的 Direct-LLM 预设，且账号与预设都没有保存密钥时，概览页显示提醒（`llm_key_missing`）。界面看不到环境变量，所以只提醒、不阻止启动。
 
 ## 账户数据轮询错误状态
 

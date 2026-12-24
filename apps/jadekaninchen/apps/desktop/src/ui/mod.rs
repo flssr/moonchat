@@ -34,7 +34,7 @@ pub use form::{
     textarea_control,
 };
 pub use icons::{icon, icon_colored};
-pub use overlay::{drawer, inline_confirm, modal, modal_blocking, popover, popover_at};
+pub use overlay::{drawer, form_modal, inline_confirm, modal, modal_blocking, popover, popover_at};
 pub use select::{radio_group, select_field};
 pub use tabs::{segmented_control, tabs};
 pub use toast::{toast_host, toast_host_with_actions, ToastAction, ToastItem, ToastTone};

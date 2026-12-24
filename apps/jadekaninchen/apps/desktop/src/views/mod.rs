@@ -37,10 +37,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     let content = match s.view {
         ViewKey::Overview => {
-            if s.overview_sub_view == OverviewSubView::Detail
-                && s.current_account().is_some()
-                && !s.show_onboarding()
-            {
+            if s.overview_sub_view == OverviewSubView::Detail && s.current_account().is_some() {
                 account_detail::account_detail_view(s, &p, &mut overlays)
             } else {
                 overview::overview_view(s, &p, &mut overlays)
@@ -56,6 +53,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(drawer) = logs::logs_drawer(s, &p) {
         overlays.push(drawer);
+    }
+    if s.quick_add_open {
+        let mut dialog_overlays = Vec::new();
+        overlays.push(onboarding::quick_add_dialog(s, &p, &mut dialog_overlays));
+        overlays.extend(dialog_overlays);
+    }
+    if s.pending_nav.is_some() {
+        overlays.push(leave_confirm_modal(s, &p));
     }
     if let Some(palette) = command_palette::command_palette(s, &p) {
         overlays.push(palette);
@@ -148,6 +153,62 @@ fn recovery_modal(s: &State, p: &theme::Palette) -> El {
                     .wrap(),
             )
             .child(detail),
+        Some(footer),
+    )
+}
+
+/// Shown as a dialog because an inline prompt at the top of a scrolled page is easy to miss.
+fn leave_confirm_modal(s: &State, p: &theme::Palette) -> El {
+    let (message, stay, discard) = match s.view {
+        ViewKey::Settings => (
+            "settingsLeaveConfirm",
+            "settingsLeaveStay",
+            "settingsLeaveDiscard",
+        ),
+        ViewKey::Conversations => ("workbenchDirtyConfirm", "workbenchStay", "workbenchDiscard"),
+        ViewKey::Presets => (
+            "presetDiscardConfirm",
+            "presetDiscardStay",
+            "presetDiscardLeave",
+        ),
+        ViewKey::Overview => (
+            "detailLeaveConfirm",
+            "detailLeaveStay",
+            "detailLeaveDiscard",
+        ),
+    };
+    let footer = rune::row()
+        .key("leave-confirm-actions")
+        .gap(8.0)
+        .child(ui::button(
+            p,
+            "leave-confirm-discard",
+            &s.t(discard),
+            ui::ButtonVariant::Secondary,
+            ui::ButtonSize::Sm,
+            true,
+            |s: &mut State, _tx: &mut rune::Tx| actions::resolve_pending(s, true),
+        ))
+        .child(ui::button(
+            p,
+            "leave-confirm-stay",
+            &s.t(stay),
+            ui::ButtonVariant::Primary,
+            ui::ButtonSize::Sm,
+            true,
+            |s: &mut State, _tx: &mut rune::Tx| actions::resolve_pending(s, false),
+        ));
+    ui::modal(
+        p,
+        "leave-confirm-modal",
+        true,
+        &s.t("settingsUnsaved"),
+        |s: &mut State, _tx: &mut rune::Tx| actions::resolve_pending(s, false),
+        text(s.t(message))
+            .key("leave-confirm-message")
+            .font(theme::body())
+            .color(p.text)
+            .wrap(),
         Some(footer),
     )
 }

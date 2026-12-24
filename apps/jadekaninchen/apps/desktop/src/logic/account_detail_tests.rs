@@ -205,3 +205,32 @@ fn proactive_patch_clamps_numbers_and_trims_quiet_hours() {
     assert_eq!(patch.account_max_per_hour, 9);
     assert!(patch.allow_group_proactive);
 }
+
+#[test]
+fn llm_key_warning_only_for_hosted_direct_llm_without_any_key() {
+    let mut acc = account();
+    let mut preset = PresetItem {
+        id: "llm".into(),
+        r#type: "direct-llm".into(),
+        base_url: "https://api.deepseek.com/v1".into(),
+        ..PresetItem::default()
+    };
+    assert!(!llm_key_missing(&acc, &[preset.clone()]), "acp account");
+    acc.preset_id = "llm".into();
+    assert!(llm_key_missing(&acc, &[preset.clone()]));
+    for local in [
+        "http://localhost:11434/v1",
+        "http://127.0.0.1/v1",
+        "http://[::1]:1/v1",
+    ] {
+        preset.base_url = local.into();
+        assert!(!llm_key_missing(&acc, &[preset.clone()]), "{local}");
+    }
+    preset.base_url = "https://localhost.example.com/v1".into();
+    assert!(llm_key_missing(&acc, &[preset.clone()]));
+    preset.has_api_key = true;
+    assert!(!llm_key_missing(&acc, &[preset.clone()]), "preset key");
+    preset.has_api_key = false;
+    acc.has_llm_api_key = true;
+    assert!(!llm_key_missing(&acc, &[preset]), "account key");
+}
