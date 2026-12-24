@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./sleep.js";
 export * from "./storage/paths.js";
 export * from "./storage/atomic-fs.js";
 export * from "./storage/config-store.js";

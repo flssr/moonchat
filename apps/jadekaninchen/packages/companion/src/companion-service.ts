@@ -121,6 +121,7 @@ export class CompanionService implements CompanionPort {
       input.accountId,
       input.conversationKey,
       latestText,
+      input.messages.map((m) => m.messageId),
     );
 
     return {

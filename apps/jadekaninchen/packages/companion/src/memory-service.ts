@@ -19,6 +19,7 @@ import {
   SqliteMemoryIndex,
   type IndexedFactEntry,
 } from "./memory-index.js";
+import { readRawLog, type RawMessageLine } from "./raw-log.js";
 import {
   isConflictingFact,
   similarity,
@@ -40,17 +41,6 @@ export interface MemoryFactLine {
   loopAt?: string;
   topic?: string;
   text: string;
-}
-
-export interface RawMessageLine {
-  dir: "in" | "out";
-  ts: string;
-  messageId: string;
-  convSeq: string;
-  senderId: string;
-  text: string;
-  replyTo?: { messageId: string; senderId: string; text: string } | null;
-  isBacklog?: boolean;
 }
 
 export interface ExtractionResult {
@@ -313,18 +303,7 @@ export class MemoryService {
 
   readRawLines(accountId: string, convKey: ConversationKey): RawMessageLine[] {
     const p = this.getConvPaths(accountId, convKey);
-    if (!fs.existsSync(p.rawFile)) return [];
-    const lines: RawMessageLine[] = [];
-    for (const raw of fs.readFileSync(p.rawFile, "utf8").split(/\r?\n/)) {
-      const trimmed = raw.trim();
-      if (!trimmed) continue;
-      try {
-        lines.push(JSON.parse(trimmed) as RawMessageLine);
-      } catch {
-        // skip malformed line
-      }
-    }
-    return lines;
+    return readRawLog(p.rawFile);
   }
 
   /**
@@ -574,6 +553,7 @@ export class MemoryService {
     accountId: string,
     convKey: ConversationKey,
     latestMessageText: string,
+    currentMessageIds: readonly string[] = [],
   ): { summary: string | null; facts: string[]; recentRawLines: string[] } {
     this.syncIndexForConversation(accountId, convKey);
     const p = this.getConvPaths(accountId, convKey);
@@ -618,8 +598,12 @@ export class MemoryService {
     for (const h of relevantHits) tryAdd(h.text);
     for (const f of recentImportant) tryAdd(f.text);
 
-    // Recent uncompressed tail raw lines (last 12) for rehydration / standalone Direct-LLM
+    // Recent uncompressed tail raw lines (last 12) for rehydration / standalone Direct-LLM.
+    // Inbound messages are persisted before the turn runs, so the batch being answered is
+    // already in the raw log; leave it out or the model reads the same message twice.
+    const current = new Set(currentMessageIds);
     const recentRawLines = this.readRawLines(accountId, convKey)
+      .filter((r) => !(r.dir === "in" && current.has(r.messageId)))
       .slice(-TAIL_RAW_KEEP)
       .map((r) => `[${r.dir === "in" ? r.senderId : "me"}] ${r.text}`);
 

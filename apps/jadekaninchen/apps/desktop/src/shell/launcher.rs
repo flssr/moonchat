@@ -198,6 +198,7 @@ impl DaemonLauncher {
                 ws_proto_path: self.ws_proto_path.clone(),
                 control_token: Some(ephemeral_token.clone()),
                 omit_token_from_pid_file: true,
+                exit_on_stdin_close: true,
             },
         );
         let mut command = Command::new(&self.node_exec_path);
@@ -212,7 +213,9 @@ impl DaemonLauncher {
             .arg(&self.home_dir)
             .env_clear()
             .envs(&env)
-            .stdin(Stdio::null())
+            // Held open by `Child` and never written: the OS closes it however this process
+            // ends, which tells the daemon to exit instead of living on without a window.
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         #[cfg(unix)]

@@ -136,6 +136,7 @@ fn builds_daemon_spawn_env_with_token_and_optional_proto() {
             ws_proto_path: Some(PathBuf::from("/app/resources/proto/ws.proto")),
             control_token: Some("fresh_token".into()),
             omit_token_from_pid_file: true,
+            exit_on_stdin_close: true,
         },
     );
     assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
@@ -144,6 +145,10 @@ fn builds_daemon_spawn_env_with_token_and_optional_proto() {
         Some("fresh_token")
     );
     assert_eq!(env.get("JK_OMIT_PID_TOKEN").map(String::as_str), Some("1"));
+    assert_eq!(
+        env.get("JK_EXIT_ON_STDIN_CLOSE").map(String::as_str),
+        Some("1")
+    );
     assert_eq!(
         env.get("MONDCHAT_WS_PROTO_PATH").map(String::as_str),
         Some("/app/resources/proto/ws.proto")
@@ -156,6 +161,7 @@ fn builds_daemon_spawn_env_with_token_and_optional_proto() {
             ws_proto_path: None,
             control_token: Some("  ".into()),
             omit_token_from_pid_file: false,
+            exit_on_stdin_close: false,
         },
     );
     assert_eq!(
@@ -163,6 +169,7 @@ fn builds_daemon_spawn_env_with_token_and_optional_proto() {
         Some("stale")
     );
     assert!(!minimal.contains_key("JK_OMIT_PID_TOKEN"));
+    assert!(!minimal.contains_key("JK_EXIT_ON_STDIN_CLOSE"));
     assert!(!minimal.contains_key("MONDCHAT_WS_PROTO_PATH"));
 }
 

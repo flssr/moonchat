@@ -214,6 +214,7 @@ pub struct DaemonSpawnEnvExtra {
     pub ws_proto_path: Option<PathBuf>,
     pub control_token: Option<String>,
     pub omit_token_from_pid_file: bool,
+    pub exit_on_stdin_close: bool,
 }
 
 impl std::fmt::Debug for DaemonSpawnEnvExtra {
@@ -225,6 +226,7 @@ impl std::fmt::Debug for DaemonSpawnEnvExtra {
                 &self.control_token.as_ref().map(|_| "<redacted>"),
             )
             .field("omit_token_from_pid_file", &self.omit_token_from_pid_file)
+            .field("exit_on_stdin_close", &self.exit_on_stdin_close)
             .finish()
     }
 }
@@ -250,6 +252,9 @@ pub fn build_daemon_spawn_env(
     }
     if extra.omit_token_from_pid_file {
         env.insert("JK_OMIT_PID_TOKEN".to_string(), "1".to_string());
+    }
+    if extra.exit_on_stdin_close {
+        env.insert("JK_EXIT_ON_STDIN_CLOSE".to_string(), "1".to_string());
     }
     env
 }

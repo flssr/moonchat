@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import type { BackgroundLlmPort, ChatMessage } from "@jadekaninchen/core";
 import {
+  CompanionService,
   CostGuard,
   DEFAULT_PERSONA_CONTENT,
   formatMoodPromptBlock,
@@ -539,6 +540,41 @@ describe("Phase 1 Medium Hardening: CostGuard reservations/validation/local-day 
       );
     } finally {
       idx.close();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+});
+
+describe("CompanionService.buildContext", () => {
+  it("keeps the batch being answered out of recentRawLines so the model reads it once", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-recent-raw-"));
+    const companion = new CompanionService({ homeDir: tmp });
+    try {
+      const older = makeMsg(1, "在吗");
+      const current = makeMsg(2, "在吗");
+      // Two daemons on one home dir used to log the same message twice.
+      await companion.recordInbound("acc1", "dm:alice", older);
+      await companion.recordInbound("acc1", "dm:alice", older);
+      await companion.recordInbound("acc1", "dm:alice", current);
+
+      const context = await companion.buildContext({
+        accountId: "acc1",
+        selfDisplayName: "鱼小玖",
+        conversationKey: "dm:alice",
+        conversationType: "dm",
+        conversationRef: "alice",
+        messages: [current],
+      });
+
+      // Same text sent earlier stays: only the current message id is excluded.
+      assert.deepEqual(context.recentRawLines, ["[alice] 在吗"]);
+    } finally {
+      companion.shutdown();
       fs.rmSync(tmp, {
         recursive: true,
         force: true,

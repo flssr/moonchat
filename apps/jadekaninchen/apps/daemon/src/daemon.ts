@@ -19,6 +19,7 @@ import {
 import { AcpAgentAdapter } from "@jadekaninchen/runtime-acp";
 import { DirectLlmAdapter } from "@jadekaninchen/runtime-direct-llm";
 import { ControlHttpServer } from "./control-server.js";
+import { claimHomeDir, readPidFile } from "./pid-guard.js";
 
 export interface DaemonOptions {
   homeDir?: string;
@@ -248,6 +249,12 @@ export class JadekaninchenDaemon {
     token: string;
   }> {
     this.stopped = false;
+    const replacedPid = this.writePidFile
+      ? await claimHomeDir({
+          pidFile: getGlobalPaths(this.store.homeDir).pidFile,
+          managedByDesktop: this.omitTokenFromPidFile,
+        })
+      : null;
     const addr = await this.controlServer.start();
     if (this.writePidFile) {
       const pidFile = getGlobalPaths(this.store.homeDir).pidFile;
@@ -263,6 +270,14 @@ export class JadekaninchenDaemon {
         pidPayload.token = addr.token;
       }
       writeJsonAtomic(pidFile, pidPayload, 0o600);
+    }
+
+    if (replacedPid !== null) {
+      this.accountManager.log({
+        level: "warn",
+        scope: "daemon",
+        message: `Stopped a leftover background service (PID ${replacedPid}) that was still using this data directory`,
+      });
     }
 
     this.accountManager.log({
@@ -306,7 +321,8 @@ export class JadekaninchenDaemon {
     if (this.writePidFile) {
       const pidFile = getGlobalPaths(this.store.homeDir).pidFile;
       try {
-        if (fs.existsSync(pidFile)) fs.unlinkSync(pidFile);
+        // A newer daemon may have taken over this home dir; leave its pid file alone.
+        if (readPidFile(pidFile)?.pid === process.pid) fs.unlinkSync(pidFile);
       } catch {
         // ignore
       }

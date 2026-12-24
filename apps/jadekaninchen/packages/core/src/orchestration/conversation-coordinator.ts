@@ -15,6 +15,7 @@ import {
 import { GroupGate } from "./group-gate.js";
 import { OutboundRateLimiter } from "./rate-limiter.js";
 import { splitOutboundText } from "./text-splitter.js";
+import { sleep } from "../sleep.js";
 
 export interface ConversationCoordinatorOptions {
   accountId: string;
@@ -53,13 +54,6 @@ export interface ConversationRuntimeInfo {
   lastActivityAt: string | null;
   hasBacklog: boolean;
   acpSessionId: string | null;
-}
-
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    t.unref?.();
-  });
 }
 
 /**
@@ -122,7 +116,7 @@ export class ConversationCoordinator {
     this.typingIntervalMs = options.typingIntervalMs ?? 1500;
     this.rateLimitMaxWaitMs = options.rateLimitMaxWaitMs ?? 65_000;
     this.sendTotalBudgetMs = options.sendTotalBudgetMs ?? 120_000;
-    this.sleep = options.sleep ?? defaultSleep;
+    this.sleep = options.sleep ?? sleep;
     this.onLog = options.onLog;
     this.onTurnError = options.onTurnError;
 
