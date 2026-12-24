@@ -224,11 +224,7 @@ impl DaemonLauncher {
             command.process_group(0);
         }
         #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
+        super::launcher_assets::hide_console_window(&mut command);
         let mut child = command.spawn().map_err(|error| {
             LauncherError::launch(format!("Failed to start daemon: {error}"), Vec::new())
         })?;
