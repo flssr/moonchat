@@ -20,6 +20,18 @@ function getArgValue(args, flag) {
   return args[idx + 1];
 }
 
+/** A console build opens a terminal window next to the app, and closing it kills the app. */
+function assertGuiSubsystem(exePath) {
+  const exe = fs.readFileSync(exePath);
+  // PE header offset is at 0x3c; Subsystem is 68 bytes into the optional header.
+  const subsystem = exe.readUInt16LE(exe.readUInt32LE(0x3c) + 24 + 68);
+  if (subsystem !== 2) {
+    throw new Error(
+      `Packaged exe must use the Windows GUI subsystem (2), got ${subsystem}`,
+    );
+  }
+}
+
 function runSceneSmoke(exePath, outDir, scene) {
   const treePath = path.join(outDir, `${scene}-tree.json`);
   const res = spawnSync(exePath, ["--scene", scene, "--tree", treePath], {
@@ -246,6 +258,9 @@ async function main() {
       throw new Error(`Missing or empty packaged artifact: ${required}`);
     }
   }
+
+  assertGuiSubsystem(exePath);
+  console.log("[smoke] Packaged exe opens no console window.");
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-pkg-smoke-"));
   try {

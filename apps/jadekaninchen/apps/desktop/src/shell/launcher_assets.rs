@@ -288,6 +288,15 @@ pub fn read_control_token_from_pid_file(home_dir: &Path) -> String {
         .to_string()
 }
 
+/// The shell has no console of its own, so Windows would open a visible one for every
+/// console program it starts.
+#[cfg(windows)]
+pub fn hide_console_window(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
 /// Kills the whole process tree so ACP children never outlive the daemon.
 pub fn kill_daemon_process_tree(pid: Option<u32>) -> bool {
     let Some(pid) = pid.filter(|pid| *pid > 0) else {
@@ -295,7 +304,9 @@ pub fn kill_daemon_process_tree(pid: Option<u32>) -> bool {
     };
     #[cfg(windows)]
     {
-        Command::new("taskkill")
+        let mut command = Command::new("taskkill");
+        hide_console_window(&mut command);
+        command
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
