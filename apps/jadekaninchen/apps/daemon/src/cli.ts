@@ -4,9 +4,12 @@ import {
   ConfigStore,
   getGlobalPaths,
   resolveHomeDir,
+  sleep,
 } from "@jadekaninchen/core";
 import { installProcessErrorGuards, JadekaninchenDaemon } from "./daemon.js";
-import { verifyDaemonPid, type PidFileInfo } from "./pid-guard.js";
+import { readPidFile, verifyDaemonPid } from "./pid-guard.js";
+
+const SHELL_GONE_STOP_TIMEOUT_MS = 5_000;
 
 function parseArgs(argv: string[]) {
   const positional: string[] = [];
@@ -29,21 +32,11 @@ function parseArgs(argv: string[]) {
   return { positional, flags };
 }
 
-function readPidFile(homeDir: string): PidFileInfo | null {
-  const pidFile = getGlobalPaths(homeDir).pidFile;
-  if (!fs.existsSync(pidFile)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(pidFile, "utf8")) as PidFileInfo;
-  } catch {
-    return null;
-  }
-}
-
 function getControlConnection(
   homeDir: string,
   flags: Record<string, string | boolean>,
 ): { url: string; token: string } {
-  const info = readPidFile(homeDir);
+  const info = readPidFile(getGlobalPaths(homeDir).pidFile);
   let host = typeof flags.host === "string" ? flags.host : "127.0.0.1";
   let port = typeof flags.port === "string" ? Number(flags.port) : 17890;
   if (!flags.host && !flags.port && info) {
@@ -108,6 +101,19 @@ async function main(): Promise<void> {
       console.error(`[process:${kind}]`, err);
     });
     const addr = await daemon.start();
+    if (process.env.JK_EXIT_ON_STDIN_CLOSE === "1") {
+      // The desktop shell holds the other end of this pipe, so it closes however the shell
+      // ends (including a crash). Error guards stay on and nothing is printed, because
+      // stdout and stderr are broken pipes by then.
+      const stopWithShell = () => {
+        void Promise.race([
+          daemon.stop(),
+          sleep(SHELL_GONE_STOP_TIMEOUT_MS, true),
+        ]).finally(() => process.exit(0));
+      };
+      process.stdin.once("close", stopWithShell);
+      process.stdin.resume();
+    }
     if (managedByDesktop) {
       // Structured stdout handshake for the desktop shell (never prints token!)
       process.stdout.write(
@@ -154,7 +160,7 @@ async function main(): Promise<void> {
       // fallback to verified pid file check
     }
     const pidFile = getGlobalPaths(homeDir).pidFile;
-    const info = readPidFile(homeDir);
+    const info = readPidFile(pidFile);
     if (info?.pid) {
       const check = verifyDaemonPid(info);
       if (check.match) {

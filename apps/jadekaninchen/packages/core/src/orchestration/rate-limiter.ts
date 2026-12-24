@@ -1,4 +1,5 @@
 import type { ConversationKey, OutboundPriority } from "../types.js";
+import { sleep } from "../sleep.js";
 
 export interface RateLimiterOptions {
   /** Conservative account cap (default 45/min under MondChat's 60/min). */
@@ -12,13 +13,6 @@ export interface RateLimiterOptions {
 interface BucketState {
   tokens: number;
   lastRefillMs: number;
-}
-
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    t.unref?.();
-  });
 }
 
 /**
@@ -43,7 +37,7 @@ export class OutboundRateLimiter {
     this.accountRatePerMs = this.accountCap / 60_000;
     this.convRatePerMs = this.convCap / 60_000;
     this.now = options.now ?? (() => Date.now());
-    this.sleep = options.sleep ?? defaultSleep;
+    this.sleep = options.sleep ?? sleep;
   }
 
   private getBucket(

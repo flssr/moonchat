@@ -15,6 +15,9 @@
   - 首次点击窗口关闭按钮时弹出一次「仍在后台运行」确认（最小化到托盘 / 直接退出）；选择最小化会写入 `$JADEKANINCHEN_HOME/background-close-confirmed` 并隐藏窗口，之后关窗直接隐藏。
   - 系统托盘图标右键菜单仅保留清晰两项：**「打开主界面」** 与 **「退出（停止托管守护进程）」**（此为中文文案；菜单文字经 `trayOpen`/`trayQuit` 字典键按当前界面语言解析，运行中切换语言会即时重建菜单）；托盘图标与窗口标题由程序内生成。
   - 退出时先请求 `/api/shutdown` 等待 3 秒，再强杀整棵进程树（Windows `taskkill /PID <pid> /T /F`，POSIX 杀进程组），不留孤儿守护进程或 ACP 子进程。
+  - 同一数据目录只允许一个守护进程，否则两个进程会各收一遍消息、各回一条：
+    - 桌面壳持有守护进程的 stdin 管道（`JK_EXIT_ON_STDIN_CLOSE=1`），壳以任何方式退出（含崩溃）时管道关闭，守护进程随即停止。
+    - 守护进程启动时按 `daemon.pid` 核验 PID、命令行与启动时间；遗留的桌面托管进程会被停止并替换，用 `jk start` 启动的进程则保留，新进程拒绝启动并提示先执行 `jk stop`。
   - 运行中守护进程意外退出或启动失败：在 `$JADEKANINCHEN_HOME/logs/crash-<timestamp>.log` 写入结构化诊断（`appVersion / platform / locale / shellPid / daemonPid / phase / detail / stderr tail`），界面弹出恢复对话框，提供**重试 / 复制诊断信息 / 查看日志 / 退出**。
 - **桌面集成**：
   - 「设置 → 桌面」页签提供「开机自动启动」开关（Rune `login_item_status` / `set_login_item`，后台线程调用，不阻塞 UI 线程）与「检查更新」（读取 GitHub Releases `latest.json`，仅提示下载页链接，不做静默自动升级；外链仅允许 HTTPS 并经系统浏览器打开）。

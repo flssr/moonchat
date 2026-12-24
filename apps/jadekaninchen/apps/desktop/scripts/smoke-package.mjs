@@ -114,7 +114,7 @@ function waitForExit(child, timeoutMs) {
   });
 }
 
-async function runDaemonSmoke(unpackedDir, outDir, expectedVersion) {
+function spawnPackagedDaemon(unpackedDir, homeDir, token) {
   const nodeExe = path.join(unpackedDir, "resources", "node", "node.exe");
   const daemonCli = path.join(
     unpackedDir,
@@ -123,11 +123,7 @@ async function runDaemonSmoke(unpackedDir, outDir, expectedVersion) {
     "dist",
     "cli.js",
   );
-  const homeDir = path.join(outDir, "daemon-home");
-  fs.mkdirSync(homeDir, { recursive: true });
-  const token = crypto.randomBytes(32).toString("hex");
-
-  const child = spawn(
+  return spawn(
     nodeExe,
     [
       daemonCli,
@@ -144,10 +140,47 @@ async function runDaemonSmoke(unpackedDir, outDir, expectedVersion) {
         ...process.env,
         JK_CONTROL_TOKEN: token,
         JK_OMIT_PID_TOKEN: "1",
+        JK_EXIT_ON_STDIN_CLOSE: "1",
       },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
     },
   );
+}
+
+/**
+ * Two daemons on one home dir would answer every message twice: a new one must replace a
+ * leftover, and a daemon must exit once the shell holding its stdin is gone.
+ */
+async function runSingleDaemonSmoke(unpackedDir, outDir) {
+  const homeDir = path.join(outDir, "single-daemon-home");
+  fs.mkdirSync(homeDir, { recursive: true });
+  const token = crypto.randomBytes(32).toString("hex");
+  const children = [];
+  try {
+    const leftover = spawnPackagedDaemon(unpackedDir, homeDir, token);
+    children.push(leftover);
+    await waitForReadyLine(leftover, 15_000);
+    const next = spawnPackagedDaemon(unpackedDir, homeDir, token);
+    children.push(next);
+    await waitForReadyLine(next, 15_000);
+    await waitForExit(leftover, 5000);
+    next.stdin.end();
+    const exitCode = await waitForExit(next, 8000);
+    if (exitCode !== 0) {
+      throw new Error(`Daemon exited non-zero after stdin close: ${exitCode}`);
+    }
+  } finally {
+    for (const child of children) {
+      if (child.exitCode === null) child.kill("SIGKILL");
+    }
+  }
+}
+
+async function runDaemonSmoke(unpackedDir, outDir, expectedVersion) {
+  const homeDir = path.join(outDir, "daemon-home");
+  fs.mkdirSync(homeDir, { recursive: true });
+  const token = crypto.randomBytes(32).toString("hex");
+  const child = spawnPackagedDaemon(unpackedDir, homeDir, token);
 
   try {
     const ready = await waitForReadyLine(child, 15_000);
@@ -223,6 +256,10 @@ async function main() {
     const daemon = await runDaemonSmoke(unpackedDir, tmpDir, pkg.version);
     console.log(
       `[smoke] Packaged daemon OK (v${daemon.version}, port=${daemon.port}, shutdown exit=${daemon.exitCode}).`,
+    );
+    await runSingleDaemonSmoke(unpackedDir, tmpDir);
+    console.log(
+      "[smoke] A new daemon replaces a leftover one and exits with its shell.",
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

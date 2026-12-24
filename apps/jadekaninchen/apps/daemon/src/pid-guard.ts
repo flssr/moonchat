@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { sleep } from "@jadekaninchen/core";
+import { killProcessTree } from "@jadekaninchen/runtime-acp";
 
 export interface PidFileInfo {
   pid: number;
@@ -138,4 +140,78 @@ export function verifyDaemonPid(
   }
 
   return { match: true, reason: "verified" };
+}
+
+export function readPidFile(pidFile: string): PidFileInfo | null {
+  try {
+    return JSON.parse(fs.readFileSync(pidFile, "utf8")) as PidFileInfo;
+  } catch {
+    return null;
+  }
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function waitForProcessExit(
+  pid: number,
+  timeoutMs: number,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (isProcessAlive(pid)) {
+    if (Date.now() >= deadline) return false;
+    // During startup this timer is the only thing keeping the process alive.
+    await sleep(50, true);
+  }
+  return true;
+}
+
+/**
+ * Guarantees that no other daemon serves the same home directory before this one connects.
+ * Two daemons on one home both receive every message, so each message gets two replies.
+ *
+ * A desktop-managed daemon (its pid file carries no token) that is still alive when the desktop
+ * starts a new one has lost its window, because the desktop app is single-instance: replace it.
+ * Any other live daemon belongs to someone else, so refuse to start.
+ *
+ * Returns the pid of the daemon that was replaced, or null when none was running.
+ */
+export async function claimHomeDir(options: {
+  pidFile: string;
+  managedByDesktop: boolean;
+  inspector?: ProcessInspector;
+}): Promise<number | null> {
+  const info = readPidFile(options.pidFile);
+  if (!info || !Number.isInteger(info.pid) || info.pid <= 0) return null;
+  if (info.pid === process.pid || !isProcessAlive(info.pid)) return null;
+  if (!verifyDaemonPid(info, options.inspector).match) return null;
+
+  if (!options.managedByDesktop || info.token !== undefined) {
+    throw new Error(
+      `Another Jadekaninchen daemon (PID ${info.pid}) already uses this data directory. Stop it first (jk stop).`,
+    );
+  }
+
+  if (process.platform !== "win32") {
+    // Windows has no graceful signal; elsewhere let it close its connections first.
+    try {
+      process.kill(info.pid, "SIGTERM");
+    } catch {
+      // already exited
+    }
+    if (await waitForProcessExit(info.pid, 3_000)) return info.pid;
+  }
+  await killProcessTree(info.pid);
+  if (!(await waitForProcessExit(info.pid, 3_000))) {
+    throw new Error(
+      `Could not stop the previous Jadekaninchen daemon (PID ${info.pid}) that still uses this data directory.`,
+    );
+  }
+  return info.pid;
 }

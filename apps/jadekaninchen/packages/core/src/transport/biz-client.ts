@@ -12,6 +12,7 @@ import type {
   SessionInfo,
 } from "../types.js";
 import { normalizeReply } from "./proto.js";
+import { sleep } from "../sleep.js";
 
 export class BizHttpError extends Error {
   readonly status: number;
@@ -61,13 +62,6 @@ function fallbackBackoffMs(attempt: number): number {
     ];
   const jitter = Math.floor(Math.random() * Math.min(1000, base * 0.1));
   return base + jitter;
-}
-
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    t.unref?.();
-  });
 }
 
 function normalizeRestMessage(raw: Record<string, unknown>): ChatMessage {
@@ -137,7 +131,7 @@ export class BizRestClient {
     this.accountKey = options.accountKey;
     this.timeoutMs = options.timeoutMs ?? 20_000;
     this.fetchImpl = options.fetchImpl ?? fetch;
-    this.sleepImpl = options.sleepImpl ?? defaultSleep;
+    this.sleepImpl = options.sleepImpl ?? sleep;
     this.onRateLimited = options.onRateLimited;
   }
 
