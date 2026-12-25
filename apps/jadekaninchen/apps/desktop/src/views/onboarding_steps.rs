@@ -1,8 +1,9 @@
 //! Wizard step bodies for the onboarding and quick-add view.
 
 use crate::actions;
-use crate::forms::WorkMode;
+use crate::forms::OnboardingMode;
 use crate::logic::onboarding::CredentialField;
+use crate::logic::preset as preset_logic;
 use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_MD, SPACE_2, SPACE_3, SPACE_4};
 use crate::ui::{self, ButtonSize, ButtonVariant};
@@ -326,40 +327,70 @@ pub(super) fn credentials_step(
     step
 }
 
-pub(super) fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
-    let mode = s.onboarding.work_mode;
+pub(super) fn runtime_step(s: &State, p: &Palette, _overlays: &mut Vec<El>) -> El {
+    let default_preset_id = s
+        .config
+        .as_ref()
+        .map(|c| c.default_preset_id.as_str())
+        .filter(|id| !id.trim().is_empty())
+        .unwrap_or("opencode-acp");
+    let selected_id = crate::logic::onboarding::effective_preset_id(
+        &s.presets,
+        &s.onboarding.preset_id,
+        default_preset_id,
+    )
+    .unwrap_or_else(|| s.onboarding.preset_id.clone());
 
-    let acp_card = mode_card(
-        p,
-        "onboarding-mode-acp",
-        s.t("onboardingWorkModeAcpTitle"),
-        s.t("onboardingWorkModeAcpDesc"),
-        mode == WorkMode::Acp,
-        move |s: &mut State, _tx: &mut Tx| {
-            s.onboarding.work_mode = WorkMode::Acp;
-            actions::sync_onboarding_defaults(s);
-        },
-    );
-    let llm_card = mode_card(
-        p,
-        "onboarding-mode-direct-llm",
-        s.t("onboardingWorkModeLlmTitle"),
-        s.t("onboardingWorkModeLlmDesc"),
-        mode == WorkMode::DirectLlm,
-        move |s: &mut State, _tx: &mut Tx| {
-            s.onboarding.work_mode = WorkMode::DirectLlm;
-            actions::sync_onboarding_defaults(s);
-        },
-    );
-    let modes = row()
-        .key("onboarding-modes")
-        .role("radiogroup")
-        .label(s.t("onboardingRunModeLegend"))
-        .w_full()
-        .gap(SPACE_3)
-        .items_start()
-        .child(acp_card)
-        .child(llm_card);
+    let is_first_run = s.onboarding.mode == OnboardingMode::Onboarding;
+    let legend = if is_first_run {
+        s.t("onboardingDefaultAcpTitle")
+    } else {
+        s.t("accountPreset")
+    };
+    let hint = if is_first_run {
+        s.t("onboardingDefaultAcpDesc")
+    } else {
+        s.t("onboardingPresetHint")
+    };
+
+    let preset_picker = if s.presets.is_empty() {
+        text(s.t("onboardingNoPresets"))
+            .key("onboarding-no-presets")
+            .font(theme::small())
+            .color(p.text_secondary)
+            .wrap()
+    } else {
+        let mut group = col()
+            .key("onboarding-presets")
+            .role("radiogroup")
+            .label(legend.clone())
+            .w_full()
+            .gap(SPACE_3);
+        for preset in &s.presets {
+            let id = preset.id.clone();
+            let id_key = format!("onboarding-preset-option-{}", ui::key_part(&preset.id));
+            let cmd_line = preset_logic::preset_command_line(preset);
+            let desc = preset
+                .description
+                .clone()
+                .filter(|d| !d.trim().is_empty())
+                .map(|d| format!("{d}\n{cmd_line}"))
+                .unwrap_or(cmd_line);
+            let selected = selected_id == preset.id;
+            let title = format!("{} ({})", preset.name, preset.id);
+            group = group.child(mode_card(
+                p,
+                &id_key,
+                title,
+                desc,
+                selected,
+                move |s: &mut State, _tx: &mut Tx| {
+                    s.onboarding.preset_id = id.clone();
+                },
+            ));
+        }
+        group
+    };
 
     let mut step = col()
         .key("onboarding-step-body")
@@ -367,40 +398,19 @@ pub(super) fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
         .gap(SPACE_4)
         .child(
             col()
-                .key("onboarding-modes-field")
+                .key("onboarding-presets-field")
                 .w_full()
                 .gap(6.0)
+                .child(text(legend).key("label").font(theme::label()).color(p.text))
                 .child(
-                    text(s.t("onboardingRunModeLegend"))
-                        .key("label")
-                        .font(theme::label())
-                        .color(p.text),
+                    text(hint)
+                        .key("field-hint")
+                        .font(theme::small())
+                        .color(p.text_secondary)
+                        .wrap(),
                 )
-                .child(modes),
+                .child(preset_picker),
         );
-
-    if mode == WorkMode::DirectLlm {
-        let llm_label = s.t("llmApiKey");
-        let llm_hint = s.t("llmApiKeyHint");
-        let input = ui::text_input_control(
-            p,
-            "onboarding-llm-key",
-            &s.onboarding.llm_api_key,
-            |s: &mut State| &mut s.onboarding.llm_api_key,
-            "",
-            true,
-            (),
-        )
-        .label(llm_label.clone());
-        step = step.child(field_block(
-            p,
-            "onboarding-field-llm-key",
-            &llm_label,
-            Some(&llm_hint),
-            None,
-            input,
-        ));
-    }
 
     let advanced_icon = if s.onboarding.advanced_open {
         "chevron-up"
@@ -469,65 +479,6 @@ pub(super) fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
             ));
         }
 
-        let mode_type = mode.as_str();
-        let filtered: Vec<_> = s
-            .presets
-            .iter()
-            .filter(|preset| preset.r#type == mode_type)
-            .cloned()
-            .collect();
-        let mode_presets = if filtered.is_empty() {
-            s.presets.clone()
-        } else {
-            filtered
-        };
-        let selected = mode_presets
-            .iter()
-            .find(|preset| preset.id == s.onboarding.preset_id)
-            .or_else(|| mode_presets.first())
-            .or_else(|| s.presets.first())
-            .cloned();
-        let preset_label = s.t("accountPreset");
-        let preset_hint = s.t("onboardingPresetHint");
-        let preset_control = if mode_presets.is_empty() {
-            text(s.t("onboardingNoPresets"))
-                .key("onboarding-no-presets")
-                .font(theme::small())
-                .color(p.text_secondary)
-                .wrap()
-        } else {
-            let options: Vec<(String, String)> = mode_presets
-                .iter()
-                .map(|preset| {
-                    (
-                        preset.id.clone(),
-                        format!("{} ({})", preset.name, preset.id),
-                    )
-                })
-                .collect();
-            let current_label = selected
-                .as_ref()
-                .map(|preset| format!("{} ({})", preset.name, preset.id))
-                .unwrap_or_else(|| s.t("onboardingNoPresets"));
-            ui::select_field(
-                p,
-                "onboarding-preset",
-                &current_label,
-                s.onboarding_preset_open,
-                &options,
-                |s: &mut State, _tx: &mut Tx| {
-                    s.onboarding_preset_open = !s.onboarding_preset_open;
-                },
-                |s: &mut State, _tx: &mut Tx, id: &str| {
-                    s.onboarding.preset_id = id.to_string();
-                    s.onboarding_preset_open = false;
-                },
-                |s: &mut State, _tx: &mut Tx| {
-                    s.onboarding_preset_open = false;
-                },
-                overlays,
-            )
-        };
         step = step.child(
             col()
                 .key("onboarding-advanced")
@@ -540,14 +491,6 @@ pub(super) fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
                     Some(&workspace_hint),
                     None,
                     workspace_row,
-                ))
-                .child(field_block(
-                    p,
-                    "onboarding-field-preset",
-                    &preset_label,
-                    Some(&preset_hint),
-                    None,
-                    preset_control,
                 )),
         );
     }
@@ -567,35 +510,18 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
     } else {
         draft.api_base.trim().to_string()
     };
-    let mode_type = draft.work_mode.as_str();
-    let filtered: Vec<_> = s
+    let selected_preset = s
         .presets
         .iter()
-        .filter(|preset| preset.r#type == mode_type)
-        .collect();
-    let preset_pool: Vec<_> = if filtered.is_empty() {
-        s.presets.iter().collect()
-    } else {
-        filtered
-    };
-    let selected_preset = preset_pool
-        .iter()
-        .copied()
         .find(|preset| preset.id == draft.preset_id)
-        .or_else(|| preset_pool.first().copied())
         .or_else(|| s.presets.first());
     let preset_name = selected_preset
-        .map(|preset| preset.name.clone())
+        .map(|preset| format!("{} ({})", preset.name, preset.id))
         .unwrap_or_else(|| draft.preset_id.clone());
     let workspace = if draft.workspace_root.trim().is_empty() {
         s.t("onboardingWorkspaceDefault")
     } else {
         draft.workspace_root.trim().to_string()
-    };
-    let mode_label = if draft.work_mode == crate::logic::onboarding::WorkMode::Acp {
-        s.t("onboardingWorkModeAcpTitle")
-    } else {
-        s.t("onboardingWorkModeLlmTitle")
     };
     col()
         .key("onboarding-review")
@@ -617,15 +543,8 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
         ))
         .child(review_row(
             p,
-            "review-mode",
-            s.t("onboardingRunModeLegend"),
-            mode_label,
-            false,
-        ))
-        .child(review_row(
-            p,
             "review-preset",
-            s.t("accountPreset"),
+            s.t("onboardingDefaultAcpTitle"),
             preset_name,
             true,
         ))

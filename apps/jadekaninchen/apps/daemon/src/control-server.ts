@@ -303,6 +303,12 @@ export class ControlHttpServer {
               .trim()
               .replace(/\/+$/, "");
           }
+          if (
+            typeof body.defaultPresetId === "string" &&
+            body.defaultPresetId.trim()
+          ) {
+            patch.defaultPresetId = body.defaultPresetId.trim();
+          }
           if (typeof body.workspaceRoot === "string") {
             patch.workspaceRoot = body.workspaceRoot.trim();
           }
@@ -364,10 +370,11 @@ export class ControlHttpServer {
           id: typeof body.id === "string" ? body.id : undefined,
           label: String(body.label ?? ""),
           apiBase: typeof body.apiBase === "string" ? body.apiBase : undefined,
-          presetId: String(body.presetId ?? "opencode-acp"),
+          presetId:
+            typeof body.presetId === "string" && body.presetId.trim()
+              ? body.presetId.trim()
+              : this.store.getGlobalConfig().defaultPresetId,
           accountKey: String(body.accountKey ?? ""),
-          llmApiKey:
-            typeof body.llmApiKey === "string" ? body.llmApiKey : undefined,
           enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
           persona: typeof body.persona === "string" ? body.persona : undefined,
           groupPolicy:
@@ -749,104 +756,55 @@ export class ControlHttpServer {
       }
 
       if (method === "GET" && pathname === "/api/presets") {
-        // S5: Never expose plaintext apiKey in presets response.
-        const safePresets = this.store.listPresets().map((p) => {
-          if (p.type === "direct-llm") {
-            const { apiKey, ...rest } = p;
-            return { ...rest, hasApiKey: Boolean(apiKey?.trim()) };
-          }
-          return p;
-        });
-        json(200, { presets: safePresets });
+        json(200, { presets: this.store.listPresets() });
         return;
       }
 
       if (method === "POST" && pathname === "/api/presets") {
         const body = await readJsonBody(req);
         const id = String(body.id ?? "").trim();
-        const type = body.type === "direct-llm" ? "direct-llm" : "acp";
-        const existing = id ? this.store.getPreset(id) : undefined;
+        if (body.type !== undefined && body.type !== "acp") {
+          throw new Error("Only ACP presets are supported");
+        }
         let acpModel: string | undefined;
-        if (type === "acp" && body.model !== undefined && body.model !== null) {
+        if (body.model !== undefined && body.model !== null) {
           if (typeof body.model !== "string") {
             throw new Error("ACP preset model must be a string");
           }
           acpModel = body.model.trim() || undefined;
         }
-        const preset: AgentPresetConfig =
-          type === "acp"
-            ? {
-                id,
-                name: String(body.name ?? ""),
-                type: "acp",
-                description:
-                  typeof body.description === "string"
-                    ? body.description
-                    : undefined,
-                command: String(body.command ?? ""),
-                args: Array.isArray(body.args) ? body.args.map(String) : [],
-                model: acpModel,
-                cwd:
-                  typeof body.cwd === "string" && body.cwd.trim()
-                    ? body.cwd.trim()
-                    : undefined,
-                env:
-                  body.env && typeof body.env === "object"
-                    ? (body.env as Record<string, string>)
-                    : undefined,
-                passEnv: Array.isArray(body.passEnv)
-                  ? body.passEnv.map(String)
-                  : undefined,
-                idleTimeoutMs:
-                  typeof body.idleTimeoutMs === "number"
-                    ? body.idleTimeoutMs
-                    : 45_000,
-                totalTimeoutMs:
-                  typeof body.totalTimeoutMs === "number"
-                    ? body.totalTimeoutMs
-                    : 180_000,
-                allowInBandFallback: Boolean(body.allowInBandFallback),
-              }
-            : {
-                id,
-                name: String(body.name ?? ""),
-                type: "direct-llm",
-                description:
-                  typeof body.description === "string"
-                    ? body.description
-                    : undefined,
-                baseUrl: String(body.baseUrl ?? ""),
-                model: String(body.model ?? ""),
-                apiKey:
-                  typeof body.apiKey === "string" && body.apiKey.trim()
-                    ? body.apiKey.trim()
-                    : existing?.type === "direct-llm"
-                      ? existing.apiKey
-                      : undefined,
-                apiKeyEnv:
-                  typeof body.apiKeyEnv === "string"
-                    ? body.apiKeyEnv
-                    : "JADEKANINCHEN_LLM_API_KEY",
-                timeoutMs:
-                  typeof body.timeoutMs === "number" ? body.timeoutMs : 45_000,
-                temperature:
-                  typeof body.temperature === "number"
-                    ? body.temperature
-                    : undefined,
-                maxTokens:
-                  typeof body.maxTokens === "number"
-                    ? body.maxTokens
-                    : undefined,
-              };
+        const preset: AgentPresetConfig = {
+          id,
+          name: String(body.name ?? ""),
+          type: "acp",
+          description:
+            typeof body.description === "string" ? body.description : undefined,
+          command: String(body.command ?? ""),
+          args: Array.isArray(body.args) ? body.args.map(String) : [],
+          model: acpModel,
+          cwd:
+            typeof body.cwd === "string" && body.cwd.trim()
+              ? body.cwd.trim()
+              : undefined,
+          env:
+            body.env && typeof body.env === "object"
+              ? (body.env as Record<string, string>)
+              : undefined,
+          passEnv: Array.isArray(body.passEnv)
+            ? body.passEnv.map(String)
+            : undefined,
+          idleTimeoutMs:
+            typeof body.idleTimeoutMs === "number"
+              ? body.idleTimeoutMs
+              : 45_000,
+          totalTimeoutMs:
+            typeof body.totalTimeoutMs === "number"
+              ? body.totalTimeoutMs
+              : 180_000,
+          allowInBandFallback: Boolean(body.allowInBandFallback),
+        };
         const saved = this.store.upsertPreset(preset);
-        if (saved.type === "direct-llm") {
-          const { apiKey, ...rest } = saved;
-          json(200, {
-            preset: { ...rest, hasApiKey: Boolean(apiKey?.trim()) },
-          });
-        } else {
-          json(200, { preset: saved });
-        }
+        json(200, { preset: saved });
         return;
       }
 

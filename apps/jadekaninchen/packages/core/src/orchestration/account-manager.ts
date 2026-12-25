@@ -22,7 +22,6 @@ import { OutboundRateLimiter } from "./rate-limiter.js";
 export type RuntimeFactory = (params: {
   account: AccountConfig;
   preset: AgentPresetConfig;
-  llmApiKey?: string;
   onLog: (entry: Omit<LogEntry, "ts">) => void;
 }) => ConversationRuntime;
 
@@ -216,7 +215,6 @@ export class AccountManager {
     const runtime = this.runtimeFactory({
       account,
       preset,
-      llmApiKey: secrets.llmApiKey,
       onLog: (entry) => this.log({ ...entry, accountId }),
     });
 

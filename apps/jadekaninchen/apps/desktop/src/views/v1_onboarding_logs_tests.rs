@@ -60,25 +60,17 @@ fn onboarding_steps_validation_and_modes() {
     assert_has(
         &rt,
         &[
-            "onboarding-modes",
-            "onboarding-mode-acp",
-            "onboarding-mode-direct-llm",
+            "onboarding-presets",
+            "onboarding-preset-option-opencode-acp",
+            "onboarding-preset-option-gemini-acp",
             "onboarding-advanced-toggle",
         ],
     );
-    rt.click("onboarding-mode-direct-llm");
+    rt.click("onboarding-preset-option-gemini-acp");
     rt.frame(0.0);
-    assert_eq!(rt.state.onboarding.work_mode, WorkMode::DirectLlm);
-    assert_eq!(rt.state.onboarding.preset_id, "direct-llm");
-    assert_has(
-        &rt,
-        &[
-            "onboarding-llm-key",
-            "onboarding-workspace",
-            "onboarding-workspace-pick",
-            "onboarding-preset",
-        ],
-    );
+    assert_eq!(rt.state.onboarding.preset_id, "gemini-acp");
+    // Step 1 already toggled onboarding.advanced_open on, so the workspace controls are visible.
+    assert_has(&rt, &["onboarding-workspace", "onboarding-workspace-pick"]);
 
     rt.click("onboarding-primary");
     rt.frame(0.0);
@@ -89,7 +81,6 @@ fn onboarding_steps_validation_and_modes() {
             "onboarding-review",
             "review-label",
             "review-api-base",
-            "review-mode",
             "review-preset",
         ],
     );

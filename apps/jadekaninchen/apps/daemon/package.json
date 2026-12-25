@@ -13,7 +13,6 @@
     "@jadekaninchen/companion": "workspace:*",
     "@jadekaninchen/core": "workspace:*",
     "@jadekaninchen/runtime-acp": "workspace:*",
-    "@jadekaninchen/runtime-direct-llm": "workspace:*",
     "ws": "^8.18.0"
   },
   "devDependencies": {

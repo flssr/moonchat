@@ -37,7 +37,6 @@ fn account() -> AccountItem {
         created_at: "2026-12-01T00:00:00.000Z".into(),
         updated_at: "2026-12-01T00:00:00.000Z".into(),
         has_account_key: true,
-        has_llm_api_key: false,
         runtime: AccountRuntimeStatus {
             id: "acc-1".into(),
             label: "兔子一号".into(),
@@ -88,12 +87,10 @@ fn editing_one_section_marks_only_that_section_and_aggregates() {
 fn opening_replace_field_without_value_is_not_dirty_and_never_submits() {
     let mut drafts = drafts_from_account(&account(), Some(&proactive_config()));
     drafts.account_key = begin_secret_replace();
-    drafts.llm_api_key = begin_secret_replace();
     assert!(!is_secret_replace_dirty(&drafts.account_key));
     assert!(!account_detail_dirty(&drafts, &account(), Some(&proactive_config())).credentials);
     let patch = build_account_patch(&drafts, &account());
     assert!(patch.account_key.is_none());
-    assert!(patch.llm_api_key.is_none());
     let json = serde_json::to_value(&patch).unwrap();
     assert!(json.get("accountKey").is_none());
 
@@ -204,33 +201,4 @@ fn proactive_patch_clamps_numbers_and_trims_quiet_hours() {
     assert_eq!(patch.max_per_day_per_conv, 5);
     assert_eq!(patch.account_max_per_hour, 9);
     assert!(patch.allow_group_proactive);
-}
-
-#[test]
-fn llm_key_warning_only_for_hosted_direct_llm_without_any_key() {
-    let mut acc = account();
-    let mut preset = PresetItem {
-        id: "llm".into(),
-        r#type: "direct-llm".into(),
-        base_url: "https://api.deepseek.com/v1".into(),
-        ..PresetItem::default()
-    };
-    assert!(!llm_key_missing(&acc, &[preset.clone()]), "acp account");
-    acc.preset_id = "llm".into();
-    assert!(llm_key_missing(&acc, &[preset.clone()]));
-    for local in [
-        "http://localhost:11434/v1",
-        "http://127.0.0.1/v1",
-        "http://[::1]:1/v1",
-    ] {
-        preset.base_url = local.into();
-        assert!(!llm_key_missing(&acc, &[preset.clone()]), "{local}");
-    }
-    preset.base_url = "https://localhost.example.com/v1".into();
-    assert!(llm_key_missing(&acc, &[preset.clone()]));
-    preset.has_api_key = true;
-    assert!(!llm_key_missing(&acc, &[preset.clone()]), "preset key");
-    preset.has_api_key = false;
-    acc.has_llm_api_key = true;
-    assert!(!llm_key_missing(&acc, &[preset]), "account key");
 }

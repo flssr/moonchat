@@ -10,8 +10,7 @@ fn two_accounts() -> State {
         let mut second = status.accounts[0].clone();
         second.id = "acc-second".into();
         second.label = "Second".into();
-        second.preset_id = "direct-llm".into();
-        second.has_llm_api_key = false;
+        second.preset_id = "gemini-acp".into();
         status.accounts.push(second);
     }
     // The daemon poll normally seeds this form; unseeded defaults would count as edits.
@@ -113,11 +112,11 @@ fn add_account_dialog_preset_picker_and_submit_lock() {
     rt.click("onboarding-primary");
     rt.frame(0.0);
     assert_eq!(rt.state.onboarding.step, 2);
-    rt.click("onboarding-advanced-toggle");
-    rt.frame(0.0);
-    reveal_in(&mut rt, "quick-add-scroll", "onboarding-preset");
-    rt.click("onboarding-preset");
-    rt.frame(0.0);
+    reveal_in(
+        &mut rt,
+        "quick-add-scroll",
+        "onboarding-preset-option-gemini-acp",
+    );
     rt.click("onboarding-preset-option-gemini-acp");
     rt.frame(0.0);
     assert_eq!(rt.state.onboarding.preset_id, "gemini-acp");
@@ -165,27 +164,14 @@ fn unsaved_edits_prompt_in_a_dialog_before_switching_account() {
 #[test]
 fn key_problems_lead_to_the_credentials_section() {
     let mut state = two_accounts();
-    state.selected_account_id = "acc-second".into();
-    for preset in &mut state.presets {
-        preset.has_api_key = false;
-    }
-    let mut rt = runtime(state);
-    rt.click("overview-llm-key-fix");
-    rt.frame(0.0);
-    rt.frame(0.0);
-    assert!(showing_detail_of(&rt, "acc-second"));
-    assert_eq!(rt.state.detail_anchor, DetailAnchor::Credentials);
-    assert_has(&rt, &["detail-llm-api-key-input"]);
-
-    let mut state = two_accounts();
     state.view = ViewKey::Conversations;
     if let Some(status) = &mut state.status {
         status.accounts[0].runtime.human_error = Some(HumanError {
             category: "auth".into(),
-            code: Some("llm_auth".into()),
+            code: Some("auth".into()),
             title: "raw".into(),
             suggestion: String::new(),
-            raw: "Direct-LLM HTTP 401".into(),
+            raw: "HTTP 401 unauthorized".into(),
         });
     }
     let mut rt = runtime(state);

@@ -9,7 +9,6 @@ import {
   NoopCompanionService,
   writeJsonAtomic,
   type AgentPresetConfig,
-  type BackgroundLlmPort,
   type CompanionPort,
   type ConversationRuntime,
   type LogEntry,
@@ -17,7 +16,6 @@ import {
   type TransportFactory,
 } from "@jadekaninchen/core";
 import { AcpAgentAdapter } from "@jadekaninchen/runtime-acp";
-import { DirectLlmAdapter } from "@jadekaninchen/runtime-direct-llm";
 import { ControlHttpServer } from "./control-server.js";
 import { claimHomeDir, readPidFile } from "./pid-guard.js";
 
@@ -70,18 +68,14 @@ export function installProcessErrorGuards(
 
 export function createRuntimeFromPreset(params: {
   preset: AgentPresetConfig;
-  llmApiKey?: string;
   onLog: (entry: Omit<LogEntry, "ts">) => void;
 }): ConversationRuntime {
-  if (params.preset.type === "acp") {
-    return new AcpAgentAdapter({
-      preset: params.preset,
-      onLog: params.onLog,
-    });
+  if (params.preset.type !== "acp") {
+    throw new Error("Only ACP presets are supported");
   }
-  return new DirectLlmAdapter({
+  return new AcpAgentAdapter({
     preset: params.preset,
-    apiKey: params.llmApiKey,
+    onLog: params.onLog,
   });
 }
 
@@ -131,8 +125,6 @@ export class JadekaninchenDaemon {
           homeDir: this.store.homeDir,
           personaIdProvider: (accountId) =>
             this.store.getAccount(accountId)?.persona || "default",
-          backgroundLlmProvider: (accountId) =>
-            this.resolveBackgroundLlm(accountId),
         })
       : null;
     this.companion = companionService;
@@ -146,8 +138,7 @@ export class JadekaninchenDaemon {
       transportFactory: options.transportFactory,
       runtimeFactory:
         options.runtimeFactory ??
-        (({ preset, llmApiKey, onLog }) =>
-          createRuntimeFromPreset({ preset, llmApiKey, onLog })),
+        (({ preset, onLog }) => createRuntimeFromPreset({ preset, onLog })),
       onLogSink: (entry) => {
         try {
           fs.appendFileSync(
@@ -175,25 +166,6 @@ export class JadekaninchenDaemon {
         process.exit(0);
       },
     });
-  }
-
-  private resolveBackgroundLlm(accountId: string): BackgroundLlmPort | null {
-    const secrets = this.store.readSecrets(accountId);
-    const acc = this.store.getAccount(accountId);
-    const accPreset = acc ? this.store.getPreset(acc.presetId) : undefined;
-    const llmPreset =
-      accPreset?.type === "direct-llm"
-        ? accPreset
-        : this.store.listPresets().find((p) => p.type === "direct-llm");
-    if (!llmPreset || llmPreset.type !== "direct-llm") return null;
-
-    const apiKey =
-      secrets?.llmApiKey ||
-      llmPreset.apiKey ||
-      (llmPreset.apiKeyEnv ? process.env[llmPreset.apiKeyEnv] : undefined);
-    if (!apiKey) return null;
-
-    return new DirectLlmAdapter({ preset: llmPreset, apiKey });
   }
 
   async runProactiveTick(): Promise<number> {

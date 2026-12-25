@@ -6,9 +6,7 @@ pub struct OnboardingForm {
     pub label: TextEdit,
     pub account_key: TextEdit,
     pub api_base: TextEdit,
-    pub llm_api_key: TextEdit,
     pub workspace_root: TextEdit,
-    pub work_mode: WorkMode,
     pub preset_id: String,
     pub touched: bool,
     pub edited_label: bool,
@@ -36,9 +34,7 @@ impl OnboardingForm {
             label: edit(""),
             account_key: edit(""),
             api_base: edit(default_api_base),
-            llm_api_key: edit(""),
             workspace_root: edit(workspace_root),
-            work_mode: WorkMode::Acp,
             preset_id: preset_id.to_string(),
             touched: false,
             edited_label: false,
@@ -63,7 +59,7 @@ impl OnboardingForm {
 
     /// Whether closing the wizard would lose something the user entered.
     pub fn has_input(&self) -> bool {
-        [&self.label, &self.account_key, &self.llm_api_key]
+        [&self.label, &self.account_key]
             .iter()
             .any(|field| !field.text.trim().is_empty())
             || self.custom_api_base
@@ -75,13 +71,8 @@ impl OnboardingForm {
             label: self.label.text.trim().to_string(),
             account_key: self.account_key.text.trim().to_string(),
             api_base: self.api_base.text.trim().to_string(),
-            work_mode: match self.work_mode {
-                WorkMode::Acp => crate::logic::onboarding::WorkMode::Acp,
-                WorkMode::DirectLlm => crate::logic::onboarding::WorkMode::DirectLlm,
-            },
             workspace_root: self.workspace_root.text.trim().to_string(),
             preset_id: self.preset_id.clone(),
-            llm_api_key: self.llm_api_key.text.trim().to_string(),
         }
     }
 

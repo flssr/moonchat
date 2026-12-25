@@ -8,8 +8,7 @@
   "references": [
     { "path": "../../packages/core" },
     { "path": "../../packages/companion" },
-    { "path": "../../packages/runtime-acp" },
-    { "path": "../../packages/runtime-direct-llm" }
+    { "path": "../../packages/runtime-acp" }
   ],
   "include": ["src/**/*.ts"]
 }

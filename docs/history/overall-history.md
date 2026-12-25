@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 移除 Direct-LLM，收敛为纯 ACP 并增加默认 ACP 全局设置与首次引导
+
+2026-12-26 01:43 CST   [2026-12-25 17:43 UTC]
+
+决策：移除 `@jadekaninchen/runtime-direct-llm`、`presets/direct-llm.json`、`phase1-standalone.test.ts` 及前后端全部 Direct-LLM 类型、兼容分支、账号级 `llmApiKey`、`resolveBackgroundLlm`、`llm_auth`、`llm_key_missing`、旧环境变量黑名单（`JADEKANINCHEN_LLM_API_KEY`）与专用脱敏分支（`is_llm_prefix`/`is_llm_compact_key`），以及四语言对应文案。保留 `packages/companion` 中的 `BackgroundLlmPort`/`CostGuard` 契约与 `/api/accounts/:id/cost`（后台记忆压缩直接走本地启发式抽取）。同时在 `GlobalConfig` 新增 `defaultPresetId`（默认 `opencode-acp`），在「设置 → 常规」新增全局「默认 ACP 预设」配置项，并将首次启动引导第 2 步改为直接选择默认 ACP 预设（创建首账号时同步写入全局配置）。
+
+原因：当前开发阶段不保留 Direct-LLM 历史包袱，统一由用户选择的 ACP 预设驱动，减少配置项、错误分支与维护面。
+
 ## Jadekaninchen 添加账号改为弹窗，左栏点击账号直达编辑页
 
 2026-12-24 23:57 CST   [2026-12-24 15:57 UTC]

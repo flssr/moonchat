@@ -22,6 +22,7 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalConfig = {
   timezone: "Asia/Shanghai",
   language: "",
   defaultApiBase: "https://api.mondchat.com",
+  defaultPresetId: "opencode-acp",
   backlogThresholdMs: 30 * 60 * 1000,
   debounceMs: 3000,
   chunkPauseMs: 400,
@@ -62,19 +63,6 @@ export const DEFAULT_PRESETS: AgentPresetConfig[] = [
     idleTimeoutMs: 45_000,
     totalTimeoutMs: 180_000,
     allowInBandFallback: false,
-  },
-  {
-    id: "direct-llm",
-    name: "Direct LLM (OpenAI-compatible)",
-    type: "direct-llm",
-    description:
-      "Lightweight HTTP chat endpoint (DeepSeek / OpenAI / Gemini / Ollama)",
-    baseUrl: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
-    apiKeyEnv: "JADEKANINCHEN_LLM_API_KEY",
-    timeoutMs: 45_000,
-    temperature: 0.7,
-    maxTokens: 800,
   },
 ];
 
@@ -138,8 +126,11 @@ export class ConfigStore {
   upsertPreset(preset: AgentPresetConfig): AgentPresetConfig {
     if (!preset.id?.trim()) throw new Error("Preset id is required");
     if (!preset.name?.trim()) throw new Error("Preset name is required");
+    if (preset.type !== "acp") {
+      throw new Error("Only ACP presets are supported");
+    }
     let normalized = preset;
-    if (preset.type === "acp" && preset.model !== undefined) {
+    if (preset.model !== undefined) {
       if (typeof preset.model !== "string") {
         throw new Error("ACP preset model must be a string");
       }
@@ -185,7 +176,6 @@ export class ConfigStore {
     return {
       ...acc,
       hasAccountKey: Boolean(secrets?.accountKey?.trim()),
-      hasLlmApiKey: Boolean(secrets?.llmApiKey?.trim()),
     };
   }
 
@@ -193,9 +183,8 @@ export class ConfigStore {
     id?: string;
     label: string;
     apiBase?: string;
-    presetId: string;
+    presetId?: string;
     accountKey: string;
-    llmApiKey?: string;
     enabled?: boolean;
     persona?: string;
     groupPolicy?: Partial<GroupPolicyConfig>;
@@ -220,7 +209,7 @@ export class ConfigStore {
         /\/+$/,
         "",
       ),
-      presetId: input.presetId.trim(),
+      presetId: input.presetId?.trim() || globalCfg.defaultPresetId,
       enabled: input.enabled ?? true,
       persona: input.persona,
       groupPolicy: {
@@ -237,7 +226,6 @@ export class ConfigStore {
     writeJsonAtomic(this.paths.accountsFile, accounts);
     this.writeSecrets(id, {
       accountKey: input.accountKey.trim(),
-      llmApiKey: input.llmApiKey?.trim() || undefined,
     });
     return this.toPublicView(record);
   }
@@ -252,7 +240,6 @@ export class ConfigStore {
       persona?: string;
       groupPolicy?: Partial<GroupPolicyConfig>;
       accountKey?: string;
-      llmApiKey?: string;
       debounceMs?: number;
       chunkPauseMs?: number;
     },
@@ -286,17 +273,10 @@ export class ConfigStore {
     accounts[idx] = next;
     writeJsonAtomic(this.paths.accountsFile, accounts);
 
-    if (patch.accountKey !== undefined || patch.llmApiKey !== undefined) {
+    if (patch.accountKey !== undefined) {
       const prevSecrets = this.readSecrets(id) ?? { accountKey: "" };
       this.writeSecrets(id, {
-        accountKey:
-          patch.accountKey !== undefined && patch.accountKey.trim()
-            ? patch.accountKey.trim()
-            : prevSecrets.accountKey,
-        llmApiKey:
-          patch.llmApiKey !== undefined
-            ? patch.llmApiKey.trim() || undefined
-            : prevSecrets.llmApiKey,
+        accountKey: patch.accountKey.trim() || prevSecrets.accountKey,
       });
     }
 

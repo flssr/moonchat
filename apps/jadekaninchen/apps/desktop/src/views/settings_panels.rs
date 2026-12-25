@@ -141,6 +141,64 @@ pub(super) fn general_panel(s: &State, p: &Palette, overlays: &mut Vec<El>) -> E
     )
     .key("settings-language-field");
 
+    let default_preset_label = s.t("defaultAcpPreset");
+    let default_preset_hint = s.t("settingsDefaultAcpHint");
+    let preset_options: Vec<(String, String)> = s
+        .presets
+        .iter()
+        .map(|preset| {
+            (
+                preset.id.clone(),
+                format!("{} ({})", preset.name, preset.id),
+            )
+        })
+        .collect();
+    let current_preset_label = s
+        .presets
+        .iter()
+        .find(|preset| preset.id == s.settings.default_preset_id)
+        .map(|preset| format!("{} ({})", preset.name, preset.id))
+        .unwrap_or_else(|| {
+            if s.settings.default_preset_id.trim().is_empty() {
+                "opencode-acp".to_string()
+            } else {
+                s.settings.default_preset_id.clone()
+            }
+        });
+    let default_preset_control = if preset_options.is_empty() {
+        text(s.t("onboardingNoPresets"))
+            .key("settings-default-preset-empty")
+            .font(theme::small())
+            .color(p.text_secondary)
+            .wrap()
+    } else {
+        ui::select_field(
+            p,
+            "settings-default-preset",
+            &current_preset_label,
+            s.settings_default_preset_open,
+            &preset_options,
+            |s: &mut State, _tx: &mut Tx| {
+                s.settings_default_preset_open = !s.settings_default_preset_open;
+            },
+            |s: &mut State, _tx: &mut Tx, id: &str| {
+                s.settings.default_preset_id = id.to_string();
+                s.settings.notice.clear();
+                s.settings_default_preset_open = false;
+            },
+            |s: &mut State, _tx: &mut Tx| s.settings_default_preset_open = false,
+            overlays,
+        )
+    };
+    let default_preset_field = ui::field(
+        p,
+        &default_preset_label,
+        Some(default_preset_hint.as_str()),
+        None,
+        default_preset_control,
+    )
+    .key("settings-default-preset-field");
+
     let api_label = s.t("defaultApiBase");
     let api_hint = s.t("settingsApiBaseHint");
     let api_error = error_for(s, &errors, SettingsField::DefaultApiBase);
@@ -216,7 +274,13 @@ pub(super) fn general_panel(s: &State, p: &Palette, overlays: &mut Vec<El>) -> E
         None,
         None,
         None,
-        vec![timezone_block, language_field, api_field, ws_field],
+        vec![
+            timezone_block,
+            language_field,
+            default_preset_field,
+            api_field,
+            ws_field,
+        ],
     )
 }
 

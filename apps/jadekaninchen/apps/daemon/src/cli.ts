@@ -54,9 +54,9 @@ Usage:
   jk stop [--home <dir>]
   jk status [--home <dir>]
   jk logs [--limit 50] [--account <id>] [--home <dir>]
-  jk account add --label <name> --key <account_key> [--preset opencode-acp] [--api-base <url>] [--llm-key <key>]
+  jk account add --label <name> --key <account_key> [--preset <presetId>] [--api-base <url>]
   jk account list [--home <dir>]
-  jk preset add --id <id> --name <name> --type <acp|direct-llm> [--command <cmd>] [--args "acp"] [--base-url <url>] [--model <model>]
+  jk preset add --id <id> --name <name> --command <cmd> [--args "acp"] [--model <model>]
   jk preset list [--home <dir>]
 `);
 }
@@ -282,11 +282,9 @@ async function main(): Promise<void> {
     const label = typeof flags.label === "string" ? flags.label : "";
     const key = typeof flags.key === "string" ? flags.key : "";
     const presetId =
-      typeof flags.preset === "string" ? flags.preset : "opencode-acp";
+      typeof flags.preset === "string" ? flags.preset : undefined;
     const apiBase =
       typeof flags["api-base"] === "string" ? flags["api-base"] : undefined;
-    const llmKey =
-      typeof flags["llm-key"] === "string" ? flags["llm-key"] : undefined;
     if (!label || !key) {
       console.error(
         "Missing required arguments: --label <name> --key <account_key>",
@@ -300,7 +298,6 @@ async function main(): Promise<void> {
       accountKey: key,
       presetId,
       apiBase,
-      llmApiKey: llmKey,
     });
     console.log(
       `Added account ${created.label} (id=${created.id}, preset=${created.presetId}, apiBase=${created.apiBase}); account_key stored in 0600 secrets.json.`,
@@ -326,56 +323,43 @@ async function main(): Promise<void> {
   if (cmd === "preset" && sub === "add") {
     const id = typeof flags.id === "string" ? flags.id : "";
     const name = typeof flags.name === "string" ? flags.name : id;
-    const type = flags.type === "direct-llm" ? "direct-llm" : "acp";
     if (!id) {
       console.error("Missing required argument: --id <presetId>");
       process.exitCode = 1;
       return;
     }
-    const store = new ConfigStore(homeDir);
-    if (type === "acp") {
-      const command = typeof flags.command === "string" ? flags.command : "";
-      const argsStr = typeof flags.args === "string" ? flags.args : "";
-      if (!command) {
-        console.error("ACP preset requires --command <executable>");
-        process.exitCode = 1;
-        return;
-      }
-      const model = typeof flags.model === "string" ? flags.model.trim() : "";
-      store.upsertPreset({
-        id,
-        name,
-        type: "acp",
-        command,
-        args: argsStr ? argsStr.split(/\s+/).filter(Boolean) : [],
-        model: model || undefined,
-        idleTimeoutMs: 45_000,
-        totalTimeoutMs: 180_000,
-      });
-    } else {
-      store.upsertPreset({
-        id,
-        name,
-        type: "direct-llm",
-        baseUrl:
-          typeof flags["base-url"] === "string"
-            ? flags["base-url"]
-            : "https://api.deepseek.com/v1",
-        model: typeof flags.model === "string" ? flags.model : "deepseek-chat",
-        apiKeyEnv: "JADEKANINCHEN_LLM_API_KEY",
-      });
+    if (flags.type !== undefined && flags.type !== "acp") {
+      console.error("Only ACP presets are supported");
+      process.exitCode = 1;
+      return;
     }
-    console.log(`Saved preset ${id} (${type}).`);
+    const command = typeof flags.command === "string" ? flags.command : "";
+    const argsStr = typeof flags.args === "string" ? flags.args : "";
+    if (!command) {
+      console.error("ACP preset requires --command <executable>");
+      process.exitCode = 1;
+      return;
+    }
+    const model = typeof flags.model === "string" ? flags.model.trim() : "";
+    const store = new ConfigStore(homeDir);
+    store.upsertPreset({
+      id,
+      name,
+      type: "acp",
+      command,
+      args: argsStr ? argsStr.split(/\s+/).filter(Boolean) : [],
+      model: model || undefined,
+      idleTimeoutMs: 45_000,
+      totalTimeoutMs: 180_000,
+    });
+    console.log(`Saved preset ${id} (acp).`);
     return;
   }
 
   if (cmd === "preset" && sub === "list") {
     const store = new ConfigStore(homeDir);
     for (const p of store.listPresets()) {
-      const detail =
-        p.type === "acp"
-          ? `${p.command} ${p.args.join(" ")}${p.model ? ` [model=${p.model}]` : ""}`
-          : `${p.baseUrl} (${p.model})`;
+      const detail = `${p.command} ${p.args.join(" ")}${p.model ? ` [model=${p.model}]` : ""}`;
       console.log(`- ${p.id} [${p.type}] ${p.name}: ${detail}`);
     }
     return;

@@ -133,7 +133,6 @@ export function verifyVersionLockstep() {
     "packages/core/package.json",
     "packages/companion/package.json",
     "packages/runtime-acp/package.json",
-    "packages/runtime-direct-llm/package.json",
   ];
   for (const rel of targets) {
     const p = readJson(path.join(WORKSPACE_ROOT, rel));
@@ -265,12 +264,7 @@ export function prepareResources() {
   );
   copyFilteredDir(daemonDist, path.join(stagedDaemon, "dist"));
 
-  const workspacePkgNames = [
-    "core",
-    "companion",
-    "runtime-acp",
-    "runtime-direct-llm",
-  ];
+  const workspacePkgNames = ["core", "companion", "runtime-acp"];
   const workspaceDirs = [daemonDir];
   for (const name of workspacePkgNames) {
     const pkgDir = path.join(WORKSPACE_ROOT, "packages", name);

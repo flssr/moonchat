@@ -1,7 +1,7 @@
 //! Core polling, refresh helpers and state application of API responses.
 
 use super::*;
-use crate::forms::{DetailAnchor, LogLevel, WorkMode, WorkbenchForm};
+use crate::forms::{DetailAnchor, LogLevel, WorkbenchForm};
 use crate::model::*;
 use crate::shell::{ControlClient, ControlError, DaemonHandle};
 use crate::state::*;
@@ -180,13 +180,17 @@ pub fn sync_onboarding_defaults(s: &mut State) {
             }
         }
     }
-    let mode = match s.onboarding.work_mode {
-        WorkMode::Acp => crate::logic::onboarding::WorkMode::Acp,
-        WorkMode::DirectLlm => crate::logic::onboarding::WorkMode::DirectLlm,
-    };
-    if let Some(id) =
-        crate::logic::onboarding::effective_preset_id(mode, &s.presets, &s.onboarding.preset_id)
-    {
+    let default_preset_id = s
+        .config
+        .as_ref()
+        .map(|c| c.default_preset_id.as_str())
+        .filter(|id| !id.trim().is_empty())
+        .unwrap_or("opencode-acp");
+    if let Some(id) = crate::logic::onboarding::effective_preset_id(
+        &s.presets,
+        &s.onboarding.preset_id,
+        default_preset_id,
+    ) {
         s.onboarding.preset_id = id;
     }
 }

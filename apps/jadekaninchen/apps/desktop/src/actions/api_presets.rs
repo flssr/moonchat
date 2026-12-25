@@ -5,7 +5,7 @@ use crate::forms::*;
 use crate::logic::preset as preset_logic;
 
 pub fn open_preset_new(s: &mut State) {
-    let draft = preset_logic::empty_preset_draft(preset_logic::PresetType::Acp);
+    let draft = preset_logic::empty_preset_draft();
     s.preset_form.load(PresetMode::New, &draft);
     s.preset_error.clear();
 }

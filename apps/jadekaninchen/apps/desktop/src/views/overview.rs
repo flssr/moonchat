@@ -5,12 +5,10 @@ use super::overview_checklist::checklist_card;
 use crate::actions;
 use crate::format::format_number;
 use crate::forms::proactive_count_from_response;
-use crate::logic::account_detail::llm_key_missing;
 use crate::model::{AccountItem, ConversationItem};
 use crate::state::State;
-use crate::theme::{self, Palette, RADIUS_MD, SPACE_3, SPACE_4, SPACE_5};
+use crate::theme::{self, Palette, SPACE_3, SPACE_4, SPACE_5};
 use crate::ui::{self, BadgeTone, ButtonSize, ButtonVariant};
-use crate::views::account_detail::open_credentials;
 use crate::views::connection::state_machine_bar;
 use rune::{col, el, row, text, Align, El, ScrollSpec, Tx};
 
@@ -82,14 +80,7 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
                 account.preset_id.clone()
             }
         });
-    let is_direct = preset
-        .map(|preset| preset.r#type == "direct-llm")
-        .unwrap_or(false);
-    let mode_label = s.t(if is_direct {
-        "overviewModeLlm"
-    } else {
-        "overviewModeAcp"
-    });
+    let mode_label = s.t("overviewModeAcp");
     let persona_id = account
         .persona
         .clone()
@@ -535,9 +526,6 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
         .max_w(900.0)
         .gap(SPACE_4)
         .child(header);
-    if llm_key_missing(account, &s.presets) {
-        inner = inner.child(llm_key_notice(s, p));
-    }
     if let Some(checklist) = checklist_card(s, p, account) {
         inner = inner.child(checklist);
     }
@@ -562,42 +550,6 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
                 .py(SPACE_5)
                 .child(inner),
         )
-}
-
-/// The account still connects without an LLM key, so replies would fail with no visible cause.
-fn llm_key_notice(s: &State, p: &Palette) -> El {
-    row()
-        .key("overview-llm-key-missing")
-        .role("status")
-        .w_full()
-        .gap(SPACE_3)
-        .center_y()
-        .padding(SPACE_3)
-        .radius(RADIUS_MD)
-        .fill(p.warn_soft)
-        .border(1.0, p.warn_border)
-        .child(ui::icon_colored("alert", 16.0, p.warn).key("icon"))
-        .child(
-            text(s.t("llmKeyMissingNotice"))
-                .key("message")
-                .font(theme::small())
-                .color(p.text)
-                .grow(1.0)
-                .shrink()
-                .wrap(),
-        )
-        .child(ui::button(
-            p,
-            "overview-llm-key-fix",
-            &s.t("llmKeyMissingAction"),
-            ButtonVariant::Secondary,
-            ButtonSize::Sm,
-            true,
-            |s: &mut State, tx: &mut Tx| {
-                open_credentials(s, tx);
-                s.detail.llm_api_key_replacing = true;
-            },
-        ))
 }
 
 pub fn overview_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {

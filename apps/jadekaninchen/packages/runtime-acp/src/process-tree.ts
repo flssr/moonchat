@@ -3,15 +3,14 @@ import { execFile, execFileSync, type ChildProcess } from "node:child_process";
 const FORBIDDEN_ENV_KEYS = new Set([
   "MONDCHAT_ACCOUNT_KEY",
   "JADEKANINCHEN_ACCOUNT_KEY",
-  "JADEKANINCHEN_LLM_API_KEY",
   "ONEBOT_ACCESS_TOKEN",
 ]);
 
 /**
  * Strict OS runtime allowlist passed from host env to ACP subprocesses.
- * Prevents host LLM keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
- * `DEEPSEEK_API_KEY`, `JADEKANINCHEN_LLM_API_KEY`) and unrelated secrets from leaking
- * into third-party ACP CLIs unless explicitly declared in that preset's own `preset.env`.
+ * Prevents host provider keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+ * `DEEPSEEK_API_KEY`) and unrelated secrets from leaking into third-party ACP CLIs
+ * unless explicitly declared in that preset's own `passEnv` or `env`.
  */
 const ALLOWED_HOST_ENV_KEYS = new Set([
   "PATH",

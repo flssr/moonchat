@@ -95,8 +95,6 @@ fn is_valid_iso_utc(text: &str) -> bool {
 fn redact_secrets_masks_generated_bearer_sk_jwt_and_kv() {
     const CRED_KEYS: &[&str] = &[
         "account_key",
-        "llmApiKey",
-        "llm_api_key",
         "api_key",
         "api-key",
         "access_token",
@@ -157,7 +155,6 @@ fn redact_secrets_is_idempotent_on_mixed_inputs() {
         "eyJabc.def.ghi",
         "token=",
         "password: ",
-        "llmApiKey=\"",
         "x-jk-token: ",
         "api-key=",
         "\" ",

@@ -18,21 +18,6 @@ pub enum OnboardingMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkMode {
-    Acp,
-    DirectLlm,
-}
-
-impl WorkMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            WorkMode::Acp => "acp",
-            WorkMode::DirectLlm => "direct-llm",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresetMode {
     New,
     Edit,

@@ -256,8 +256,6 @@ pub fn discard_detail_draft(s: &mut State) {
     s.detail.remove_confirm = false;
     s.detail.account_key_replacing = false;
     s.detail.account_key.replace_text("");
-    s.detail.llm_api_key_replacing = false;
-    s.detail.llm_api_key.replace_text("");
 }
 
 pub fn discard_workbench_draft(s: &mut State) {

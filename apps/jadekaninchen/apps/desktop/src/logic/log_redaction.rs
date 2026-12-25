@@ -171,19 +171,6 @@ fn matches_any_ci(seg: &[u8], candidates: &[&str]) -> bool {
         .any(|candidate| seg.eq_ignore_ascii_case(candidate.as_bytes()))
 }
 
-fn is_llm_prefix(seg: &[u8]) -> bool {
-    seg.len() >= 3
-        && seg[..3].eq_ignore_ascii_case(b"llm")
-        && seg.iter().all(u8::is_ascii_alphabetic)
-}
-
-fn is_llm_compact_key(seg: &[u8]) -> bool {
-    seg.len() >= 6
-        && seg[..3].eq_ignore_ascii_case(b"llm")
-        && seg[seg.len() - 3..].eq_ignore_ascii_case(b"key")
-        && seg.iter().all(u8::is_ascii_alphabetic)
-}
-
 fn is_metadata_suffix(seg: &[u8]) -> bool {
     matches_any_ci(
         seg,
@@ -248,11 +235,9 @@ fn is_sensitive_key(key: &[u8]) -> Option<KeySensitivity> {
             "refreshtoken",
             "controltoken",
         ],
-    ) || is_llm_compact_key(last)
-        || (last.eq_ignore_ascii_case(b"key")
-            && segs.len() >= 2
-            && (matches_any_ci(segs[segs.len() - 2], &["api", "account", "secret"])
-                || is_llm_prefix(segs[segs.len() - 2])))
+    ) || (last.eq_ignore_ascii_case(b"key")
+        && segs.len() >= 2
+        && matches_any_ci(segs[segs.len() - 2], &["api", "account", "secret"]))
         // Mask prefixed secret env vars like MY_SECRET_VALUE while keeping metadata readable.
         || (segs.len() >= 2
             && segs.iter().any(|seg| seg.eq_ignore_ascii_case(b"secret"))

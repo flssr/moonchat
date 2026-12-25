@@ -1,9 +1,7 @@
 //! Account detail drafts, dirty comparison, validation and payload builders.
 
 use crate::logic::is_http_url;
-use crate::model::{
-    AccountItem, AccountPatch, GroupPolicyConfig, PresetItem, ProactiveConfig, ProactivePatch,
-};
+use crate::model::{AccountItem, AccountPatch, GroupPolicyConfig, ProactiveConfig, ProactivePatch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailAnchor {
@@ -11,33 +9,6 @@ pub enum DetailAnchor {
     Persona,
     Policy,
     Credentials,
-}
-
-/// True when replies go through a hosted Direct-LLM endpoint but no key is stored on either the
-/// account or its preset. Environment keys are invisible here, so callers must phrase this as
-/// a warning; loopback endpoints (Ollama etc.) usually need no key.
-pub fn llm_key_missing(account: &AccountItem, presets: &[PresetItem]) -> bool {
-    if account.has_llm_api_key {
-        return false;
-    }
-    presets
-        .iter()
-        .find(|preset| preset.id == account.preset_id)
-        .is_some_and(|preset| {
-            preset.r#type == "direct-llm"
-                && !preset.has_api_key
-                && !is_loopback_url(&preset.base_url)
-        })
-}
-
-fn is_loopback_url(url: &str) -> bool {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    authority.starts_with("[::1]")
-        || matches!(
-            authority.split(':').next().unwrap_or_default(),
-            "localhost" | "127.0.0.1"
-        )
 }
 
 pub const DETAIL_ANCHORS: [DetailAnchor; 4] = [
@@ -145,7 +116,6 @@ pub struct AccountDetailDrafts {
     pub policy: PolicyDraft,
     pub proactive: ProactiveDraft,
     pub account_key: SecretDraft,
-    pub llm_api_key: SecretDraft,
 }
 
 impl Default for AccountDetailDrafts {
@@ -155,7 +125,6 @@ impl Default for AccountDetailDrafts {
             policy: PolicyDraft::default(),
             proactive: ProactiveDraft::default(),
             account_key: empty_secret(),
-            llm_api_key: empty_secret(),
         }
     }
 }
@@ -240,7 +209,6 @@ pub fn drafts_from_account(
         policy: policy_draft_from(account),
         proactive: proactive_draft_from(proactive_config),
         account_key: empty_secret(),
-        llm_api_key: empty_secret(),
     }
 }
 
@@ -361,8 +329,7 @@ pub fn account_detail_dirty(
     let base = is_base_dirty(&drafts.base, account);
     let policy = is_policy_dirty(&drafts.policy, account);
     let proactive = is_proactive_dirty(&drafts.proactive, proactive_config);
-    let credentials = is_secret_replace_dirty(&drafts.account_key)
-        || is_secret_replace_dirty(&drafts.llm_api_key);
+    let credentials = is_secret_replace_dirty(&drafts.account_key);
     DetailDirty {
         base,
         policy,
@@ -510,9 +477,6 @@ pub fn build_account_patch(drafts: &AccountDetailDrafts, account: &AccountItem) 
     }
     if is_secret_replace_dirty(&drafts.account_key) {
         patch.account_key = Some(text(&drafts.account_key.value));
-    }
-    if is_secret_replace_dirty(&drafts.llm_api_key) {
-        patch.llm_api_key = Some(text(&drafts.llm_api_key.value));
     }
     patch
 }

@@ -279,25 +279,15 @@ fn quick_add_uses_two_steps_and_submits_from_step_two() {
 }
 
 #[test]
-fn mode_and_preset_actions_update_draft() {
+fn preset_action_updates_draft() {
     let state = create_onboarding_state(OnboardingMode::Onboarding, valid_draft());
     let state = reduce_onboarding(
         &state,
-        OnboardingAction::Mode {
-            mode: WorkMode::DirectLlm,
-            preset_id: Some("direct-llm".into()),
+        OnboardingAction::Preset {
+            preset_id: "gemini-acp".into(),
         },
     );
-    assert_eq!(state.draft.work_mode, WorkMode::DirectLlm);
-    assert_eq!(state.draft.preset_id, "direct-llm");
-    let state = reduce_onboarding(
-        &state,
-        OnboardingAction::Mode {
-            mode: WorkMode::Acp,
-            preset_id: None,
-        },
-    );
-    assert_eq!(state.draft.preset_id, "direct-llm");
+    assert_eq!(state.draft.preset_id, "gemini-acp");
     let state = reduce_onboarding(
         &state,
         OnboardingAction::Preset {
@@ -307,6 +297,32 @@ fn mode_and_preset_actions_update_draft() {
     assert_eq!(state.draft.preset_id, "opencode-acp");
     let state = reduce_onboarding(&state, OnboardingAction::Touch);
     assert!(state.touched);
+}
+
+#[test]
+fn effective_preset_prefers_current_then_default_then_first() {
+    let presets = vec![
+        crate::model::PresetItem {
+            id: "opencode-acp".into(),
+            ..Default::default()
+        },
+        crate::model::PresetItem {
+            id: "gemini-acp".into(),
+            ..Default::default()
+        },
+    ];
+    assert_eq!(
+        effective_preset_id(&presets, "gemini-acp", "opencode-acp").as_deref(),
+        Some("gemini-acp")
+    );
+    assert_eq!(
+        effective_preset_id(&presets, "", "gemini-acp").as_deref(),
+        Some("gemini-acp")
+    );
+    assert_eq!(
+        effective_preset_id(&presets, "missing", "also-missing").as_deref(),
+        Some("opencode-acp")
+    );
 }
 
 #[test]

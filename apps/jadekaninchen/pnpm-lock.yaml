@@ -29,9 +29,6 @@ importers:
       '@jadekaninchen/runtime-acp':
         specifier: workspace:*
         version: link:../../packages/runtime-acp
-      '@jadekaninchen/runtime-direct-llm':
-        specifier: workspace:*
-        version: link:../../packages/runtime-direct-llm
       ws:
         specifier: ^8.18.0
         version: 8.23.2
@@ -65,12 +62,6 @@ importers:
         version: 3.23.2
 
   packages/runtime-acp:
-    dependencies:
-      '@jadekaninchen/core':
-        specifier: workspace:*
-        version: link:../core
-
-  packages/runtime-direct-llm:
     dependencies:
       '@jadekaninchen/core':
         specifier: workspace:*

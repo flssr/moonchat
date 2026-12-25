@@ -5,7 +5,6 @@ export type ErrorCode =
   | "acp_timeout"
   | "acp_failed"
   | "auth"
-  | "llm_auth"
   | "connection"
   | "unknown";
 
@@ -27,18 +26,6 @@ export function humanizeError(
   if (!rawMessage || !rawMessage.trim()) return null;
   const raw = rawMessage.trim();
   const lower = raw.toLowerCase();
-
-  // The model provider's 401/403 must not be blamed on the MondChat account_key.
-  if (/^direct-llm http 40[13]\b/.test(lower)) {
-    return {
-      category: "auth",
-      code: "llm_auth",
-      title: "The model provider rejected the LLM API key",
-      suggestion:
-        "Enter a valid LLM API key for this account or its preset, then restart the account.",
-      raw,
-    };
-  }
 
   if (
     lower.includes("429") ||

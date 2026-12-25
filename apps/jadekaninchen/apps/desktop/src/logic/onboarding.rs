@@ -19,29 +19,6 @@ impl OnboardingMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkMode {
-    Acp,
-    DirectLlm,
-}
-
-impl WorkMode {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            WorkMode::Acp => "acp",
-            WorkMode::DirectLlm => "direct-llm",
-        }
-    }
-
-    pub fn from_code(code: &str) -> WorkMode {
-        if code == "direct-llm" {
-            WorkMode::DirectLlm
-        } else {
-            WorkMode::Acp
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CredentialField {
     Label,
@@ -55,18 +32,15 @@ pub enum TextField {
     AccountKey,
     ApiBase,
     WorkspaceRoot,
-    LlmApiKey,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct OnboardingDraft {
     pub label: String,
     pub account_key: String,
     pub api_base: String,
-    pub work_mode: WorkMode,
     pub workspace_root: String,
     pub preset_id: String,
-    pub llm_api_key: String,
 }
 
 impl std::fmt::Debug for OnboardingDraft {
@@ -82,32 +56,9 @@ impl std::fmt::Debug for OnboardingDraft {
                 },
             )
             .field("api_base", &self.api_base)
-            .field("work_mode", &self.work_mode)
             .field("workspace_root", &self.workspace_root)
             .field("preset_id", &self.preset_id)
-            .field(
-                "llm_api_key",
-                &if self.llm_api_key.is_empty() {
-                    ""
-                } else {
-                    "<redacted>"
-                },
-            )
             .finish()
-    }
-}
-
-impl Default for OnboardingDraft {
-    fn default() -> Self {
-        Self {
-            label: String::new(),
-            account_key: String::new(),
-            api_base: String::new(),
-            work_mode: WorkMode::Acp,
-            workspace_root: String::new(),
-            preset_id: String::new(),
-            llm_api_key: String::new(),
-        }
     }
 }
 
@@ -154,48 +105,29 @@ pub fn onboarding_step_count(mode: OnboardingMode) -> usize {
     mode.step_count()
 }
 
-/// Resolves the preset shown for a run mode, falling back to the first available preset.
+/// Resolves the selected ACP preset, falling back to the preferred default or first available.
 pub fn effective_preset_id(
-    work_mode: WorkMode,
     presets: &[crate::model::PresetItem],
     current: &str,
+    default_preset_id: &str,
 ) -> Option<String> {
-    let mode_type = work_mode.as_str();
-    let filtered: Vec<&crate::model::PresetItem> = presets
+    presets
         .iter()
-        .filter(|preset| preset.r#type == mode_type)
-        .collect();
-    let pool: Vec<&crate::model::PresetItem> = if filtered.is_empty() {
-        presets.iter().collect()
-    } else {
-        filtered
-    };
-    pool.iter()
         .find(|preset| preset.id == current)
-        .or_else(|| pool.first())
+        .or_else(|| presets.iter().find(|preset| preset.id == default_preset_id))
+        .or_else(|| presets.first())
         .map(|preset| preset.id.clone())
 }
 
 #[derive(Clone, PartialEq)]
 pub enum OnboardingAction {
-    Field {
-        field: TextField,
-        value: String,
-    },
-    Mode {
-        mode: WorkMode,
-        preset_id: Option<String>,
-    },
-    Preset {
-        preset_id: String,
-    },
+    Field { field: TextField, value: String },
+    Preset { preset_id: String },
     Next,
     Back,
     Touch,
     Submit,
-    SubmitFailed {
-        message: String,
-    },
+    SubmitFailed { message: String },
     Submitted,
 }
 
@@ -206,11 +138,6 @@ impl std::fmt::Debug for OnboardingAction {
                 .debug_struct("Field")
                 .field("field", field)
                 .field("value", &"<redacted>")
-                .finish(),
-            OnboardingAction::Mode { mode, preset_id } => f
-                .debug_struct("Mode")
-                .field("mode", mode)
-                .field("preset_id", preset_id)
                 .finish(),
             OnboardingAction::Preset { preset_id } => f
                 .debug_struct("Preset")
@@ -290,7 +217,7 @@ fn mark_edited(edited: &BTreeSet<CredentialField>, field: TextField) -> BTreeSet
         TextField::ApiBase => {
             next.insert(CredentialField::ApiBase);
         }
-        TextField::WorkspaceRoot | TextField::LlmApiKey => {}
+        TextField::WorkspaceRoot => {}
     }
     next
 }
@@ -301,7 +228,6 @@ fn set_text_field(draft: &mut OnboardingDraft, field: TextField, value: String) 
         TextField::AccountKey => draft.account_key = value,
         TextField::ApiBase => draft.api_base = value,
         TextField::WorkspaceRoot => draft.workspace_root = value,
-        TextField::LlmApiKey => draft.llm_api_key = value,
     }
 }
 
@@ -312,12 +238,6 @@ pub fn reduce_onboarding(state: &OnboardingState, action: OnboardingAction) -> O
         OnboardingAction::Field { field, value } => {
             set_text_field(&mut next.draft, field, value);
             next.edited = mark_edited(&state.edited, field);
-        }
-        OnboardingAction::Mode { mode, preset_id } => {
-            next.draft.work_mode = mode;
-            if let Some(preset_id) = preset_id {
-                next.draft.preset_id = preset_id;
-            }
         }
         OnboardingAction::Preset { preset_id } => {
             next.draft.preset_id = preset_id;
