@@ -138,7 +138,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if (s.quick_add_open || s.pending_nav.is_some())
         && matches!(
             &ev.key,
-            Key::Command('k' | '1' | '2' | '3' | '4' | ',' | 'b' | 'j' | 's')
+            Key::Command('k' | '1' | '2' | '3' | '4' | '5' | ',' | 'b' | 'j' | 's')
         )
     {
         return true;
@@ -168,10 +168,14 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Command('3') => {
+            actions::request_view(s, crate::state::ViewKey::Persona);
+            true
+        }
+        Key::Command('4') => {
             actions::request_view(s, crate::state::ViewKey::Presets);
             true
         }
-        Key::Command('4') | Key::Command(',') => {
+        Key::Command('5') | Key::Command(',') => {
             actions::request_view(s, crate::state::ViewKey::Settings);
             true
         }
@@ -198,6 +202,12 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             if s.view == crate::state::ViewKey::Conversations {
                 actions::save_memory_files(s);
+                return true;
+            }
+            if s.view == crate::state::ViewKey::Persona
+                && s.persona_form.sub_view == crate::forms::PersonaSubView::Detail
+            {
+                actions::save_persona(s, false);
                 return true;
             }
             if s.view == crate::state::ViewKey::Overview
@@ -252,6 +262,7 @@ pub fn run() {
             ("conversations", |s| {
                 crate::demo::apply_scene(s, "conversations")
             }),
+            ("persona", |s| crate::demo::apply_scene(s, "persona")),
             ("presets", |s| crate::demo::apply_scene(s, "presets")),
             ("settings", |s| crate::demo::apply_scene(s, "settings")),
             ("logs", |s| crate::demo::apply_scene(s, "logs")),
@@ -278,6 +289,10 @@ pub fn run() {
 
     app.init(move || {
         let mut s = State::new();
+        let waker_handle = init_handle.clone();
+        s.image_cache = rune::ImageCache::new(std::sync::Arc::new(move || {
+            waker_handle.update(|_, _| {});
+        }));
         s.app_handle = Some(init_handle.clone());
         s
     })

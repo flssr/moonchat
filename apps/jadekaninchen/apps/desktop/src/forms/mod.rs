@@ -53,15 +53,13 @@ impl SettingsTab {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailAnchor {
     Base,
-    Persona,
     Policy,
     Credentials,
 }
 
 impl DetailAnchor {
-    pub const ALL: [DetailAnchor; 4] = [
+    pub const ALL: [DetailAnchor; 3] = [
         DetailAnchor::Base,
-        DetailAnchor::Persona,
         DetailAnchor::Policy,
         DetailAnchor::Credentials,
     ];
@@ -69,7 +67,6 @@ impl DetailAnchor {
     pub fn label_key(self) -> &'static str {
         match self {
             DetailAnchor::Base => "detailAnchorBase",
-            DetailAnchor::Persona => "detailAnchorPersona",
             DetailAnchor::Policy => "detailAnchorPolicy",
             DetailAnchor::Credentials => "detailAnchorCredentials",
         }

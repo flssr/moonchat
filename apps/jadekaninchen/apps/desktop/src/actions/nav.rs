@@ -34,6 +34,13 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
     if s.view == ViewKey::Conversations && next != ViewKey::Conversations {
         s.workbench.pending_switch = None;
     }
+    if s.view == ViewKey::Persona && next != ViewKey::Persona {
+        s.persona_form.select_open = false;
+        s.persona_form.confirming_delete = false;
+    }
+    if next == ViewKey::Persona {
+        s.persona_form.sub_view = PersonaSubView::Gallery;
+    }
     if s.view == ViewKey::Presets && next != ViewKey::Presets && s.preset_form.open {
         s.preset_form.open = false;
         s.preset_form.confirm_close = false;
@@ -45,7 +52,20 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
     crate::prefs::set(PREF_VIEW, next.as_str());
     if next == ViewKey::Conversations {
         sync_workbench(s);
+    } else if next == ViewKey::Persona {
+        sync_persona_form(s);
+        sync_persona_covers(s);
     }
+}
+
+pub fn request_persona_back(s: &mut State) {
+    if persona_is_dirty(s) {
+        s.pending_nav = Some(PendingNav::PersonaGallery);
+        return;
+    }
+    s.persona_form.confirming_delete = false;
+    s.persona_form.select_open = false;
+    s.persona_form.sub_view = PersonaSubView::Gallery;
 }
 
 /// Whether leaving the current view would drop edits the user has not saved.
@@ -53,6 +73,7 @@ pub fn view_has_unsaved_draft(s: &State) -> bool {
     match s.view {
         ViewKey::Settings => settings_is_dirty(s),
         ViewKey::Conversations => workbench_is_dirty(s),
+        ViewKey::Persona => persona_is_dirty(s),
         ViewKey::Overview => s.overview_sub_view == OverviewSubView::Detail && detail_is_dirty(s),
         ViewKey::Presets => s.preset_form.open && preset_form_is_dirty(s),
     }
@@ -62,6 +83,7 @@ fn discard_view_draft(s: &mut State) {
     match s.view {
         ViewKey::Settings => discard_settings_draft(s),
         ViewKey::Conversations => discard_workbench_draft(s),
+        ViewKey::Persona => discard_persona_draft(s),
         ViewKey::Overview if s.overview_sub_view == OverviewSubView::Detail => {
             discard_detail_draft(s)
         }
@@ -73,6 +95,7 @@ fn discard_view_draft(s: &mut State) {
 pub fn request_view(s: &mut State, next: ViewKey) {
     if next == s.view
         && (next != ViewKey::Overview || s.overview_sub_view == OverviewSubView::Summary)
+        && (next != ViewKey::Persona || s.persona_form.sub_view == PersonaSubView::Gallery)
     {
         return;
     }
@@ -88,7 +111,10 @@ pub fn request_select_account(s: &mut State, id: &str) {
     if id == s.active_account_id() {
         return;
     }
-    let account_scoped = matches!(s.view, ViewKey::Overview | ViewKey::Conversations);
+    let account_scoped = matches!(
+        s.view,
+        ViewKey::Overview | ViewKey::Conversations | ViewKey::Persona
+    );
     if account_scoped && view_has_unsaved_draft(s) {
         s.pending_nav = Some(PendingNav::Account(id.to_string()));
         return;
@@ -220,6 +246,10 @@ pub fn resolve_pending(s: &mut State, discard: bool) {
             discard_detail_draft(s);
             s.overview_sub_view = OverviewSubView::Summary;
             s.detail_anchor = DetailAnchor::Base;
+        }
+        PendingNav::PersonaGallery => {
+            discard_persona_draft(s);
+            s.persona_form.sub_view = PersonaSubView::Gallery;
         }
         PendingNav::SettingsTab(tab) => {
             discard_settings_draft(s);

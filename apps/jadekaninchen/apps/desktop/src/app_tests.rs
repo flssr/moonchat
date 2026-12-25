@@ -74,3 +74,53 @@ fn quit_request_is_never_deferred_by_the_shell() {
         QuitResponse::Quit
     ));
 }
+
+#[test]
+fn persona_shortcuts_route_navigation_and_save() {
+    let mut state = State::new();
+    crate::demo::apply_scene(&mut state, "overview");
+    let mut tx = Tx::default();
+
+    assert!(on_key(
+        &mut state,
+        &KeyEvent {
+            key: Key::Command('3'),
+            mods: rune::Mods::default(),
+        },
+        &mut tx,
+    ));
+    assert_eq!(state.view, crate::state::ViewKey::Persona);
+
+    state.persona_form.sub_view = crate::forms::PersonaSubView::Detail;
+    state.persona_form.name.replace_text("");
+    assert!(on_key(
+        &mut state,
+        &KeyEvent {
+            key: Key::Command('s'),
+            mods: rune::Mods::default(),
+        },
+        &mut tx,
+    ));
+    assert!(state.persona_form.field_errors.contains_key("name"));
+
+    // Reset draft before checking shifted preset/settings shortcuts.
+    state.persona_form.baseline = None;
+    assert!(on_key(
+        &mut state,
+        &KeyEvent {
+            key: Key::Command('4'),
+            mods: rune::Mods::default(),
+        },
+        &mut tx,
+    ));
+    assert_eq!(state.view, crate::state::ViewKey::Presets);
+    assert!(on_key(
+        &mut state,
+        &KeyEvent {
+            key: Key::Command('5'),
+            mods: rune::Mods::default(),
+        },
+        &mut tx,
+    ));
+    assert_eq!(state.view, crate::state::ViewKey::Settings);
+}

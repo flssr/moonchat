@@ -1,4 +1,4 @@
-//! Account detail page: basics, persona, group & proactive policy, credentials and danger zone.
+//! Account detail page: basics, group & proactive policy, credentials and danger zone.
 
 use super::account_detail_credentials::credentials_section;
 use super::account_detail_policy::policy_section;
@@ -30,7 +30,6 @@ pub(super) fn field_error_text(
 fn anchor_slug(anchor: DetailAnchor) -> &'static str {
     match anchor {
         DetailAnchor::Base => "base",
-        DetailAnchor::Persona => "persona",
         DetailAnchor::Policy => "policy",
         DetailAnchor::Credentials => "credentials",
     }
@@ -39,7 +38,6 @@ fn anchor_slug(anchor: DetailAnchor) -> &'static str {
 pub(crate) fn anchor_section_key(anchor: DetailAnchor) -> &'static str {
     match anchor {
         DetailAnchor::Base => "sec-base",
-        DetailAnchor::Persona => "sec-persona",
         DetailAnchor::Policy => "sec-policy",
         DetailAnchor::Credentials => "sec-credentials",
     }
@@ -489,7 +487,6 @@ pub fn account_detail_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
         .child(detail_header(s, p, account, dirty));
     content = content
         .child(base_section(s, p, account, &errors, overlays))
-        .child(crate::views::persona::persona_section(s, p))
         .child(policy_section(s, p, account, &errors))
         .child(credentials_section(s, p, account));
 

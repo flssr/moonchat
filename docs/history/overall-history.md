@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 将人格抽离为独立侧边栏模块并采用横向栅栏式人格卡
+
+2026-12-26 03:10 CST   [2026-12-25 19:10 UTC]
+
+决策：在 `apps/jadekaninchen/apps/desktop` 中将人格管理从账号详情页抽离为独立顶层模块与侧边栏视图（位于概览/会话之后、预设之前，快捷键 `3`，预设与设置顺延为 `4`/`5`），移除 `DetailAnchor::Persona` 及详情页内嵌卡片；外层改为横向栅栏式立绘卡片（`scroll_x()` + 封面 + 底部名称叠层），点击卡片进入左预览右编辑的双栏内层详情，并同步修复多行文本框溢出（采用 PR 197 的 `rune::auto_grow` 方案）。在 `@jadekaninchen/companion` 打包 5 张预设立绘与 4 张新增预设人设（`claude` / `gpt` / `gemini` / `deepseek`，保留 `default` 玉兔），每账号经 `.presets-seeded` 播种一次；daemon 新增 `/api/accounts/:id/personas/:personaId/cover` 读写自定义封面（上限 8 MB，`readJsonBody` 按路由放宽至 12 MB）。
+
+原因：人格编辑原本深嵌在账号详情页且缺乏独立脏检查保护，长正文会越界遮挡按钮。横向栅栏式立绘卡片更符合多角色浏览与切换的直觉，独立人设与封面让每个预设开箱即用。
+
 ## Jadekaninchen 移除 Direct-LLM，收敛为纯 ACP 并增加默认 ACP 全局设置与首次引导
 
 2026-12-26 01:43 CST   [2026-12-25 17:43 UTC]

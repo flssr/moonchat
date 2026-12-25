@@ -15,6 +15,7 @@ pub mod overview;
 mod overview_cards;
 mod overview_checklist;
 pub mod persona;
+mod persona_detail;
 pub mod presets;
 mod presets_drawer;
 pub mod settings;
@@ -44,6 +45,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
         }
         ViewKey::Conversations => conversations::conversations_view(s, &p, &mut overlays),
+        ViewKey::Persona => persona::persona_view(s, &p),
         ViewKey::Presets => presets::presets_view(s, &p, &mut overlays),
         ViewKey::Settings => settings::settings_view(s, &p, &mut overlays),
     };
@@ -166,6 +168,11 @@ fn leave_confirm_modal(s: &State, p: &theme::Palette) -> El {
             "settingsLeaveDiscard",
         ),
         ViewKey::Conversations => ("workbenchDirtyConfirm", "workbenchStay", "workbenchDiscard"),
+        ViewKey::Persona => (
+            "personaLeaveConfirm",
+            "personaLeaveStay",
+            "personaLeaveDiscard",
+        ),
         ViewKey::Presets => (
             "presetDiscardConfirm",
             "presetDiscardStay",

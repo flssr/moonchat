@@ -48,6 +48,13 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 - 离开有未保存修改的页面统一用对话框确认（`leave-confirm-modal`），不再用页面顶部的内联条。该对话框或添加账号对话框打开时，全局导航快捷键不生效。
 - Jadekaninchen 仅使用 ACP 运行时（已移除 Direct-LLM、`@jadekaninchen/runtime-direct-llm`、`llmApiKey` 与 `llm_auth`）。全局配置 `defaultPresetId`（默认 `opencode-acp`）可在「设置 → 常规」修改；首次启动三步引导的第 2 步直接引导选择默认 ACP 预设并在创建首账号时写入全局配置。
 
+## 人格独立模块与侧边栏入口
+
+- 人格（`ViewKey::Persona`）从账号详情页抽离为独立侧边栏模块，导航顺序为概览（`1`）、会话（`2`）、人格（`3`）、预设（`4`）、设置（`5`/`,`）；账号详情页仅保留基础、策略与凭据三段，`DetailAnchor::Persona` 已移除。
+- 人格页采用两层结构：外层（`views/persona.rs`）为横向栅栏式立绘卡片（`scroll_x()` 横向排列，点击卡片进入内层，末尾附 `+ 新建人格` 虚线卡）；内层（`views/persona_detail.rs`）为双栏详情（左栏竖版封面预览与本地 PNG/JPG/WebP 上传入口，右栏 Markdown 编辑表单，`textarea_control` 使用 `rune::auto_grow` 内部滚动）。
+- 内置 5 张预设立绘与人设（`claude`、`gpt`、`gemini`、`deepseek`、`default`/玉兔）随 `@jadekaninchen/companion` 的 `personas/presets/` 打包；`ensurePresetPersonas` 通过 `.presets-seeded` 标记每账号只播种一次（删除后不复活）。封面经 daemon `GET/PUT/DELETE /api/accounts/:id/personas/:personaId/cover` 读写，客户端按 `coverRev` 增量拉取并由 `rune::ImageCache` 异步解码缓存（启用 `jpeg`/`webp` 特性）。
+- 表单状态挂在顶层 `State.persona_form`（`forms/persona.rs`），动作与封面同步逻辑独立在 `actions/api_persona.rs`。切换视图、切换账号、打开账号编辑页或从详情返回卡片列表时，若存在未保存改动，统一弹出 `leave-confirm-modal` 确认；详情态按 `Cmd/Ctrl+S` 触发保存。概览页顶部 `overview-chip-persona` 点击可直达人格页。
+
 ## 账户数据轮询错误状态
 
 固定 2s tick 的账户数据轮询（会话/记忆/人格/主动配置/成本/心情六端点）失败时，首个错误文本写入 `State.account_data_error`、下次成功即清空，核心状态健康也不再静默展示陈旧账户数据。写入点 `apply_account_data_error`（`actions/api_core.rs`）只在转入错误态或错误文本变化时发一条 `toast_error`（键 `accountDataErrorToast`，`{error}` 占位，带「查看日志」动作）；同一文本随后续 tick 重复送达不再通知，无计数器与状态增长，轮询契约（固定 2s tick、`stop` 标志、守护进程意外退出即 break、无重试退避）不变。陈旧守卫沿用 `apply_account_result` 入口既有的 `active_account_id() != account_id` 判定：登出、切号或会话替换后迟到的结果整体丢弃；`reset_account_scoped_state` 同步清除该字段。界面呈现为「连接详情」抽屉账户主体内的独立警告框（`connection-account-data-error`，复用 `error_box`，标题键 `accountDataErrorTitle`），与平台连接错误区并存，连接健康而数据通道降级时两者同时可见。旧的 `s.status.is_none()` 门槛分支已删除：账户轮询仅在核心轮询成功并设置 `poll_shared.account_id` 后才会发起，该分支在生产路径不可达，实际效果只是吞错。

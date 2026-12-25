@@ -198,6 +198,7 @@ fn sample_account_bundle(s: &mut State) {
         id: "default".into(),
         name: "玉兔".into(),
         content: "---\nname: 玉兔\ndescription: Warm companion persona\ntags: [default, companion]\n---\n\nYou are 玉兔 on MondChat.\n\n## How You Talk\n- Keep replies short and friendly.\n".into(),
+        cover_rev: None,
     };
     s.personas = Some(PersonasResponse {
         current: "default".into(),
@@ -219,7 +220,7 @@ fn sample_account_bundle(s: &mut State) {
     s.detail.load(&account, proactive_cfg.as_ref(), true);
     if let Some(personas) = &s.personas {
         if let Some(p) = personas.personas.first() {
-            s.detail.persona.load_persona(p, Vec::new());
+            s.persona_form.load_persona(&account.id, p, Vec::new());
         }
     }
     s.last_updated_at = Some(now_ms());
@@ -327,6 +328,10 @@ pub fn apply_scene(s: &mut State, scene: &str) {
                 ]),
                 raw_count: 128,
             });
+        }
+        "persona" => {
+            sample_account_bundle(s);
+            s.view = ViewKey::Persona;
         }
         "presets" => {
             sample_account_bundle(s);

@@ -6,11 +6,11 @@ use crate::actions;
 use crate::format::format_number;
 use crate::forms::proactive_count_from_response;
 use crate::model::{AccountItem, ConversationItem};
-use crate::state::State;
-use crate::theme::{self, Palette, SPACE_3, SPACE_4, SPACE_5};
+use crate::state::{State, ViewKey};
+use crate::theme::{self, Palette, RADIUS_FULL, SPACE_3, SPACE_4, SPACE_5};
 use crate::ui::{self, BadgeTone, ButtonSize, ButtonVariant};
 use crate::views::connection::state_machine_bar;
-use rune::{col, el, row, text, Align, El, ScrollSpec, Tx};
+use rune::{col, el, row, text, Align, Cursor, El, ScrollSpec, Tx};
 
 fn unavailable(p: &Palette, s: &State) -> El {
     let message = s
@@ -118,14 +118,32 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
             )
             .key("overview-chip-mode"),
         )
-        .child(
-            ui::badge(
-                p,
-                &s.tf("overviewChipPersona", &[("name", &persona_name)]),
-                BadgeTone::Neutral,
-            )
-            .key("overview-chip-persona"),
-        );
+        .child({
+            let persona_chip_label = s.tf("overviewChipPersona", &[("name", &persona_name)]);
+            row()
+                .key("overview-chip-persona")
+                .role("button")
+                .label(persona_chip_label.clone())
+                .help(s.t("navPersona"))
+                .focusable(true)
+                .focus_on_press()
+                .press_on_return()
+                .cursor(Cursor::Pointer)
+                .radius(RADIUS_FULL)
+                .min_h(24.0)
+                .padding(2.0)
+                .center_y()
+                .hover_fill(p.hover)
+                .press_fill(p.active)
+                .focus_ring(2.0, 1.0, p.focus)
+                .on_press(|s: &mut State, _tx: &mut Tx| {
+                    actions::request_view(s, ViewKey::Persona);
+                })
+                .child(
+                    ui::badge(p, &persona_chip_label, BadgeTone::Neutral)
+                        .key("overview-chip-persona-badge"),
+                )
+        });
 
     let mood_chip = crate::views::mood::mood_chip(s, p);
     overlays.push(crate::views::mood::mood_popover(s, p));
