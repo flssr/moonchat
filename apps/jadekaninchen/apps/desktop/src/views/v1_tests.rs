@@ -151,6 +151,7 @@ fn overview_scene_and_controls() {
             "rail-add-account",
             "nav-overview",
             "nav-conversations",
+            "nav-persona",
             "nav-presets",
             "nav-settings",
             "nav-logs",

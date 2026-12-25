@@ -248,6 +248,7 @@ fn apply_account_result(s: &mut State, account_id: &str, data: AccountData) {
         }
     }
     sync_persona_form(s);
+    sync_persona_covers(s);
     sync_workbench(s);
 }
 
@@ -267,50 +268,6 @@ fn apply_account_data_error(s: &mut State, error: Option<String>) {
     }
     let message = s.tf("accountDataErrorToast", &[("error", &text)]);
     toast_error(s, message);
-}
-
-pub(super) fn active_persona_signature(resp: &PersonasResponse) -> Option<String> {
-    let active = resp
-        .personas
-        .iter()
-        .find(|p| p.id == resp.current)
-        .or_else(|| resp.personas.first())?;
-    Some(format!(
-        "{}|{}|{}",
-        resp.current,
-        resp.personas.len(),
-        active.content
-    ))
-}
-
-fn sync_persona_form(s: &mut State) {
-    if !s.detail.account_id.eq(&s.active_account_id())
-        || s.detail.persona.creating
-        || !s.detail.persona.busy.is_empty()
-    {
-        return;
-    }
-    let (signature, active) = {
-        let Some(resp) = s.personas.as_ref() else {
-            return;
-        };
-        let Some(active) = resp
-            .personas
-            .iter()
-            .find(|p| p.id == resp.current)
-            .or_else(|| resp.personas.first())
-        else {
-            return;
-        };
-        (
-            active_persona_signature(resp).unwrap_or_default(),
-            active.clone(),
-        )
-    };
-    if s.detail.persona.synced_signature != signature {
-        s.detail.persona.load_persona(&active, Vec::new());
-        s.detail.persona.synced_signature = signature;
-    }
 }
 
 pub fn sync_workbench(s: &mut State) {

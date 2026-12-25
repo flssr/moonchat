@@ -122,6 +122,7 @@ fn build_commands(
     let view_keyword_keys = [
         "commandKeywordsOverview",
         "commandKeywordsConversations",
+        "commandKeywordsPersona",
         "commandKeywordsPresets",
         "commandKeywordsSettings",
     ];

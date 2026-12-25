@@ -268,6 +268,7 @@ pub struct PersonaItem {
     pub id: String,
     pub name: String,
     pub content: String,
+    pub cover_rev: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]

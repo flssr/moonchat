@@ -3,7 +3,7 @@
 use crate::forms::*;
 use crate::i18n::{self, Locale};
 use crate::model::*;
-use rune::{AppHandle, TextEdit, Tray, TrayItem, WindowHandle};
+use rune::{AppHandle, Image, ImageCache, TextEdit, Tray, TrayItem, WindowHandle};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,14 +12,16 @@ use std::sync::{Arc, Mutex};
 pub enum ViewKey {
     Overview,
     Conversations,
+    Persona,
     Presets,
     Settings,
 }
 
 impl ViewKey {
-    pub const ALL: [ViewKey; 4] = [
+    pub const ALL: [ViewKey; 5] = [
         ViewKey::Overview,
         ViewKey::Conversations,
+        ViewKey::Persona,
         ViewKey::Presets,
         ViewKey::Settings,
     ];
@@ -28,6 +30,7 @@ impl ViewKey {
         match self {
             ViewKey::Overview => "overview",
             ViewKey::Conversations => "conversations",
+            ViewKey::Persona => "persona",
             ViewKey::Presets => "presets",
             ViewKey::Settings => "settings",
         }
@@ -37,6 +40,7 @@ impl ViewKey {
         match self {
             ViewKey::Overview => "navOverview",
             ViewKey::Conversations => "navConversations",
+            ViewKey::Persona => "navPersona",
             ViewKey::Presets => "navPresets",
             ViewKey::Settings => "navSettings",
         }
@@ -46,6 +50,7 @@ impl ViewKey {
         match raw.trim().to_lowercase().as_str() {
             "overview" => Some(ViewKey::Overview),
             "conversations" => Some(ViewKey::Conversations),
+            "persona" => Some(ViewKey::Persona),
             "presets" => Some(ViewKey::Presets),
             "settings" => Some(ViewKey::Settings),
             _ => None,
@@ -134,6 +139,7 @@ pub enum PendingNav {
     Account(String),
     AccountDetail(String),
     DetailSummary,
+    PersonaGallery,
     SettingsTab(SettingsTab),
     WorkbenchConversation(String),
 }
@@ -218,7 +224,6 @@ pub struct State {
     pub onboarding_preset_open: bool,
     pub onboarding_locale_open: bool,
     pub detail_preset_open: bool,
-    pub detail_persona_select_open: bool,
     pub settings_default_preset_open: bool,
     pub settings_language_open: bool,
     pub settings_timezone_open: bool,
@@ -246,6 +251,8 @@ pub struct State {
     pub conversations: Vec<ConversationItem>,
     pub memory_conversations: Vec<String>,
     pub personas: Option<PersonasResponse>,
+    pub persona_covers: BTreeMap<String, (String, Image)>,
+    pub image_cache: ImageCache,
     pub proactive: Option<ProactiveResponse>,
     pub cost: Option<CostSummary>,
     pub mood: Option<MoodResponse>,
@@ -256,6 +263,7 @@ pub struct State {
     pub checklist_dismissed: BTreeSet<String>,
     pub onboarding: OnboardingForm,
     pub detail: AccountDetailForm,
+    pub persona_form: PersonaForm,
     pub settings: SettingsForm,
     pub preset_form: PresetForm,
     pub preset_confirming_delete: Option<String>,
@@ -338,7 +346,6 @@ impl State {
             onboarding_preset_open: false,
             onboarding_locale_open: false,
             detail_preset_open: false,
-            detail_persona_select_open: false,
             settings_default_preset_open: false,
             settings_language_open: false,
             settings_timezone_open: false,
@@ -366,6 +373,8 @@ impl State {
             conversations: Vec::new(),
             memory_conversations: Vec::new(),
             personas: None,
+            persona_covers: BTreeMap::new(),
+            image_cache: ImageCache::new(Arc::new(|| {})),
             proactive: None,
             cost: None,
             mood: None,
@@ -381,6 +390,7 @@ impl State {
                 "opencode-acp",
             ),
             detail: AccountDetailForm::default(),
+            persona_form: PersonaForm::default(),
             settings: SettingsForm::default(),
             preset_form: PresetForm::default(),
             preset_confirming_delete: None,
@@ -515,6 +525,7 @@ impl State {
         self.conversations.clear();
         self.memory_conversations.clear();
         self.personas = None;
+        self.persona_covers.clear();
         self.proactive = None;
         self.cost = None;
         self.mood = None;
@@ -526,6 +537,7 @@ impl State {
             ..WorkbenchForm::default()
         };
         self.detail = AccountDetailForm::default();
+        self.persona_form = PersonaForm::default();
     }
 
     pub fn select_account(&mut self, id: &str) {

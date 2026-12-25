@@ -6,14 +6,12 @@ use crate::model::{AccountItem, AccountPatch, GroupPolicyConfig, ProactiveConfig
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailAnchor {
     Base,
-    Persona,
     Policy,
     Credentials,
 }
 
-pub const DETAIL_ANCHORS: [DetailAnchor; 4] = [
+pub const DETAIL_ANCHORS: [DetailAnchor; 3] = [
     DetailAnchor::Base,
-    DetailAnchor::Persona,
     DetailAnchor::Policy,
     DetailAnchor::Credentials,
 ];
@@ -22,7 +20,6 @@ impl DetailAnchor {
     pub const fn id(self) -> &'static str {
         match self {
             DetailAnchor::Base => "sec-base",
-            DetailAnchor::Persona => "sec-persona",
             DetailAnchor::Policy => "sec-policy",
             DetailAnchor::Credentials => "sec-credentials",
         }

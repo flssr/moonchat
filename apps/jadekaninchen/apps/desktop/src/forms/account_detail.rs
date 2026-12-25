@@ -31,7 +31,6 @@ pub struct AccountDetailForm {
     pub remove_error: String,
     pub proactive_loaded: bool,
     pub loaded_signature: String,
-    pub persona: PersonaForm,
 }
 
 impl Default for AccountDetailForm {
@@ -65,7 +64,6 @@ impl Default for AccountDetailForm {
             remove_error: String::new(),
             proactive_loaded: false,
             loaded_signature: String::new(),
-            persona: PersonaForm::default(),
         }
     }
 }
@@ -175,7 +173,6 @@ impl AccountDetailForm {
             }
         }
         self.loaded_signature = signature;
-        self.persona.synced_signature.clear();
     }
 
     pub fn to_drafts(

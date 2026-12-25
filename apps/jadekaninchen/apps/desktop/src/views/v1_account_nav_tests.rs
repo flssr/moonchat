@@ -180,3 +180,100 @@ fn key_problems_lead_to_the_credentials_section() {
     assert!(showing_detail_of(&rt, "acc-rabbit"));
     assert_eq!(rt.state.detail_anchor, DetailAnchor::Credentials);
 }
+
+#[test]
+fn persona_is_standalone_view_removed_from_account_detail() {
+    let mut rt = runtime(two_accounts());
+    rt.click("overview-chip-persona");
+    rt.frame(0.0);
+    assert_eq!(rt.state.view, ViewKey::Persona);
+    assert_has(
+        &rt,
+        &[
+            "persona",
+            "persona-fence-row",
+            "persona-card-default",
+            "persona-card-new",
+        ],
+    );
+    assert_a11y(&rt);
+
+    rt.click("persona-card-default");
+    rt.frame(0.0);
+    assert_eq!(rt.state.persona_form.sub_view, PersonaSubView::Detail);
+    assert_has(
+        &rt,
+        &[
+            "persona",
+            "persona-preview-card",
+            "sec-persona",
+            "persona-form",
+            "persona-save",
+            "persona-back",
+        ],
+    );
+    assert_a11y(&rt);
+
+    rt.click("persona-back");
+    rt.frame(0.0);
+    assert_eq!(rt.state.persona_form.sub_view, PersonaSubView::Gallery);
+
+    rt.click("rail-account-acc-rabbit");
+    rt.frame(0.0);
+    assert!(showing_detail_of(&rt, "acc-rabbit"));
+    assert!(!has(&rt, "sec-persona"));
+    assert!(!has(&rt, "detail-anchor-persona"));
+
+    rt.click("nav-persona");
+    rt.frame(0.0);
+    assert_eq!(rt.state.view, ViewKey::Persona);
+    assert_has(&rt, &["persona", "persona-fence-row"]);
+}
+
+#[test]
+fn persona_unsaved_edits_guard_navigation_and_account_switch() {
+    let mut rt = runtime(two_accounts());
+    rt.click("nav-persona");
+    rt.frame(0.0);
+    rt.click("persona-card-default");
+    rt.frame(0.0);
+    rt.update(|s, _| s.persona_form.name.replace_text("Renamed"));
+    rt.frame(0.0);
+    assert_has(&rt, &["persona-dirty-badge"]);
+
+    rt.click("persona-back");
+    rt.frame(0.0);
+    assert_has(&rt, &["leave-confirm-modal"]);
+    assert_a11y(&rt);
+    rt.click("leave-confirm-stay");
+    rt.frame(0.0);
+    assert_eq!(rt.state.persona_form.sub_view, PersonaSubView::Detail);
+    assert_eq!(rt.state.persona_form.name.text, "Renamed");
+
+    rt.click("nav-presets");
+    rt.frame(0.0);
+    assert_has(&rt, &["leave-confirm-modal"]);
+    rt.click("leave-confirm-stay");
+    rt.frame(0.0);
+    assert_eq!(rt.state.view, ViewKey::Persona);
+
+    rt.click("account-select");
+    rt.frame(0.0);
+    rt.click("account-select-option-acc-second");
+    rt.frame(0.0);
+    assert_has(&rt, &["leave-confirm-modal"]);
+    rt.click("leave-confirm-discard");
+    rt.frame(0.0);
+    assert_eq!(rt.state.view, ViewKey::Persona);
+    assert_eq!(rt.state.active_account_id(), "acc-second");
+}
+
+#[test]
+fn persona_empty_state_shows_connect_action() {
+    let mut state = State::new();
+    state.locale = crate::i18n::Locale::En;
+    state.view = ViewKey::Persona;
+    let rt = runtime(state);
+    assert_has(&rt, &["persona", "persona-empty", "persona-go-connect"]);
+    assert_a11y(&rt);
+}

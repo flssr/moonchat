@@ -293,6 +293,49 @@ impl ControlClient {
         self.get_typed("/api/personas/samples")
     }
 
+    pub fn get_persona_cover(
+        &self,
+        account_id: &str,
+        persona_id: &str,
+    ) -> ControlResult<Option<Vec<u8>>> {
+        let api_path = format!(
+            "{}/personas/{}/cover",
+            account_path(account_id),
+            encode_uri_component(persona_id)
+        );
+        self.get_bytes_opt(&api_path)
+    }
+
+    pub fn save_persona_cover(
+        &self,
+        account_id: &str,
+        persona_id: &str,
+        data_base64: &str,
+        ext: &str,
+    ) -> ControlResult<Value> {
+        let body = json!({ "dataBase64": data_base64, "ext": ext });
+        self.send(
+            "PUT",
+            &format!(
+                "{}/personas/{}/cover",
+                account_path(account_id),
+                encode_uri_component(persona_id)
+            ),
+            Some(&body),
+        )
+    }
+
+    pub fn delete_persona_cover(&self, account_id: &str, persona_id: &str) -> ControlResult<Value> {
+        self.send_empty(
+            "DELETE",
+            &format!(
+                "{}/personas/{}/cover",
+                account_path(account_id),
+                encode_uri_component(persona_id)
+            ),
+        )
+    }
+
     pub fn get_proactive(&self, account_id: &str) -> ControlResult<ProactiveResponse> {
         self.get_typed(&format!("{}/proactive", account_path(account_id)))
     }
@@ -401,6 +444,45 @@ impl ControlClient {
             Err(ureq::Error::Transport(transport)) => {
                 // ureq's Display includes the failing URL; keep the ephemeral loopback port
                 // out of user-facing error text.
+                Err(ControlError::Transport(transport.kind().to_string()))
+            }
+        }
+    }
+
+    fn get_bytes_opt(&self, api_path: &str) -> ControlResult<Option<Vec<u8>>> {
+        validate_api_path(api_path)?;
+        let url = format!("{}{api_path}", self.base_url);
+        let mut req = ureq::get(&url).timeout(self.timeout);
+        if !self.control_token.is_empty() {
+            req = req.set("X-JK-Token", &self.control_token);
+        }
+        match req.call() {
+            Ok(resp) => {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                resp.into_reader()
+                    .take(8 * 1024 * 1024 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|err| ControlError::Transport(err.to_string()))?;
+                if bytes.len() > 8 * 1024 * 1024 {
+                    return Err(ControlError::Api {
+                        status: 413,
+                        message: "Cover image exceeds 8 MB limit".into(),
+                    });
+                }
+                Ok(Some(bytes))
+            }
+            Err(ureq::Error::Status(404, _)) => Ok(None),
+            Err(ureq::Error::Status(401, _)) => Err(ControlError::AuthRequired),
+            Err(ureq::Error::Status(status, resp)) => {
+                let text = resp.into_string().unwrap_or_default();
+                let message = serde_json::from_str::<Value>(&text)
+                    .ok()
+                    .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or(text);
+                Err(ControlError::Api { status, message })
+            }
+            Err(ureq::Error::Transport(transport)) => {
                 Err(ControlError::Transport(transport.kind().to_string()))
             }
         }
