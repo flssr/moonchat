@@ -2,7 +2,8 @@
 
 use rune::tok::motion;
 use rune::{
-    col, edit_access, el, row, text, text_input, Align, Color, Cursor, El, TextEdit, Tx, TxHandler,
+    auto_grow, col, edit_access, el, row, text, text_input, Align, Color, Cursor, El, TextEdit, Tx,
+    TxHandler,
 };
 
 use crate::theme::{
@@ -102,6 +103,7 @@ pub fn textarea_control<S: 'static>(
     key: &str,
     edit: &TextEdit,
     access: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static,
+    label: &str,
     placeholder: &str,
     min_height: f32,
     return_inserts_newline: bool,
@@ -112,27 +114,35 @@ pub fn textarea_control<S: 'static>(
     } else {
         96.0
     };
-    let mut area = text_input(edit, theme::body().lh(21.0))
-        .key(key)
+    let line_height = 21.0;
+    let padding = SPACE_3;
+    let min_lines = (((min_height - 2.0 * padding).max(line_height)) / line_height).ceil() as usize;
+    let max_lines = ((320.0 / line_height).floor() as usize).max(min_lines);
+    let mut field = text_input(edit, theme::body().lh(line_height))
         .placeholder(placeholder, p.text_tertiary)
         .color(p.text)
         .caret(p.accent, p.accent.alpha(0.25))
         .w_full()
-        .min_h(min_height)
-        .max_h(320.0)
-        .padding(SPACE_3)
+        .return_inserts_newline(return_inserts_newline)
+        .on_edit(edit_access(access));
+    if !label.is_empty() {
+        field = field.label(label);
+    }
+    if let Some(handler) = on_submit.into_handler() {
+        field = field.on_submit_handler(handler);
+    }
+    // auto_grow clips and scrolls at the viewport cap; max_h alone lets text paint past the box.
+    auto_grow(field, min_lines, max_lines)
+        .key(key)
+        .role("textbox")
+        .w_full()
+        .padding(padding)
         .radius(RADIUS_MD)
         .fill(p.control)
         .border(1.0, p.border_strong)
         .hover_border(p.text_tertiary)
-        .focus_border(p.focus)
-        .focus_ring(2.0, 1.0, p.focus.alpha(0.30))
-        .return_inserts_newline(return_inserts_newline)
-        .on_edit(edit_access(access));
-    if let Some(handler) = on_submit.into_handler() {
-        area = area.on_submit_handler(handler);
-    }
-    area
+        .focus_within_ring(2.0, 1.0, p.focus.alpha(0.30))
+        .focus_within_flat()
 }
 
 const SWITCH_W: f32 = 44.0;

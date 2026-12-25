@@ -515,6 +515,7 @@ fn textarea_return_inserts_newline_option() {
                     "note-area",
                     &s.note,
                     |s: &mut State| &mut s.note,
+                    "Multiline note",
                     "Write a note",
                     120.0,
                     true,
@@ -531,6 +532,7 @@ fn textarea_return_inserts_newline_option() {
                     "enter-area",
                     &s.note2,
                     |s: &mut State| &mut s.note2,
+                    "Submit on enter",
                     "",
                     96.0,
                     false,
@@ -571,6 +573,63 @@ fn textarea_return_inserts_newline_option() {
     assert_eq!(
         rt.state.submits, 1,
         "Enter submits when newline insertion is off"
+    );
+}
+
+#[test]
+fn textarea_scrolls_long_content_inside_its_viewport() {
+    struct State {
+        note: TextEdit,
+    }
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let p = palette(false);
+        col()
+            .key("root")
+            .size(520.0, 360.0)
+            .padding(SPACE_4)
+            .child(field(
+                &p,
+                "Note",
+                None,
+                None,
+                textarea_control(
+                    &p,
+                    "long-note",
+                    &s.note,
+                    |s: &mut State| &mut s.note,
+                    "Note",
+                    "",
+                    120.0,
+                    true,
+                    (),
+                ),
+            ))
+    }
+
+    let long = (1..=40)
+        .map(|line| format!("line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut rt = Runtime::new(
+        State {
+            note: TextEdit::new(&long),
+        },
+        view,
+        (520.0, 360.0),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    let info = element_by_key(&rt, "long-note");
+    assert!(
+        info.rect[3] >= 100.0 && info.rect[3] <= 321.0,
+        "long content must stay within the capped viewport: {:?}",
+        info.rect
+    );
+    assert!(
+        info.clips && info.scroll_axes[1],
+        "overflowing textarea must clip and scroll internally: clips={} axes={:?}",
+        info.clips,
+        info.scroll_axes
     );
 }
 
