@@ -253,13 +253,29 @@ pub fn onboarding_submit(s: &mut State) {
         .unwrap_or_default();
     let workspace_changed = draft.workspace_root.trim() != default_workspace.trim();
     let workspace_root = draft.workspace_root.trim().to_string();
-    let mode = draft.work_mode;
-    let selected_preset = onboarding_logic::effective_preset_id(mode, &s.presets, &draft.preset_id)
+    let default_preset_id = s
+        .config
+        .as_ref()
+        .map(|c| c.default_preset_id.clone())
+        .filter(|id| !id.trim().is_empty())
         .unwrap_or_else(|| "opencode-acp".into());
+    let selected_preset =
+        onboarding_logic::effective_preset_id(&s.presets, &draft.preset_id, &default_preset_id)
+            .unwrap_or_else(|| default_preset_id.clone());
+    // Persist the chosen ACP preset as global default on first-run onboarding only.
+    let save_default_preset =
+        s.onboarding.mode == OnboardingMode::Onboarding && selected_preset != default_preset_id;
+    let config_preset_id = selected_preset.clone();
     spawn("create account", move || {
-        if workspace_changed {
-            let body = serde_json::json!({ "workspaceRoot": workspace_root });
-            if let Err(err) = client.update_config(&body) {
+        if workspace_changed || save_default_preset {
+            let mut body = serde_json::Map::new();
+            if workspace_changed {
+                body.insert("workspaceRoot".into(), workspace_root.into());
+            }
+            if save_default_preset {
+                body.insert("defaultPresetId".into(), config_preset_id.into());
+            }
+            if let Err(err) = client.update_config(&serde_json::Value::Object(body)) {
                 let message = error_text(&err);
                 handle.update(move |s, _| {
                     s.onboarding.submitting = false;
@@ -276,9 +292,6 @@ pub fn onboarding_submit(s: &mut State) {
         payload.insert("autoStart".into(), true.into());
         if !draft.api_base.trim().is_empty() {
             payload.insert("apiBase".into(), draft.api_base.trim().into());
-        }
-        if !draft.llm_api_key.trim().is_empty() {
-            payload.insert("llmApiKey".into(), draft.llm_api_key.trim().into());
         }
         let value = serde_json::Value::Object(payload);
         let result = client.add_account(&value);
@@ -344,7 +357,7 @@ pub fn save_account_detail(s: &mut State) {
     let account_id = account.id.clone();
     let account_label = account.label.clone();
     let was_running = account.runtime.running;
-    let secrets_changed = patch.account_key.is_some() || patch.llm_api_key.is_some();
+    let secrets_changed = patch.account_key.is_some();
     let group_policy_changed = patch.group_policy.is_some();
     spawn("save account detail", move || {
         let mut failures: Vec<String> = Vec::new();
@@ -374,8 +387,6 @@ pub fn save_account_detail(s: &mut State) {
             s.detail.show_errors = false;
             s.detail.account_key_replacing = false;
             s.detail.account_key.replace_text("");
-            s.detail.llm_api_key_replacing = false;
-            s.detail.llm_api_key.replace_text("");
             let notice = s.tf("accountDetailSaved", &[("label", &account_label)]);
             s.detail.notice = notice.clone();
             refresh_all_with(s, Some(client.clone()));

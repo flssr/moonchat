@@ -121,13 +121,6 @@ fn empty_state(s: &State, p: &Palette) -> El {
         ))
 }
 
-fn group_slug(kind: preset_logic::PresetType) -> &'static str {
-    match kind {
-        preset_logic::PresetType::Acp => "acp",
-        preset_logic::PresetType::DirectLlm => "direct-llm",
-    }
-}
-
 fn preset_row(s: &State, p: &Palette, preset: &PresetItem) -> El {
     let id_part = crate::ui::key_part(&preset.id);
     let row_key = format!("preset-row-{id_part}");
@@ -293,67 +286,41 @@ fn preset_row(s: &State, p: &Palette, preset: &PresetItem) -> El {
         )
 }
 
-fn preset_group_section(
-    s: &State,
-    p: &Palette,
-    group: &preset_logic::PresetGroup,
-    items: &[PresetItem],
-) -> El {
-    let slug = group_slug(group.r#type);
+fn preset_list_section(s: &State, p: &Palette, items: &[PresetItem]) -> El {
     let count = format_number(items.len() as f64, s.locale);
     let head = col()
-        .key(format!("preset-group-head-{slug}"))
+        .key("preset-group-head-acp")
         .w_full()
         .gap(SPACE_1)
         .child(
             row()
-                .key(format!("preset-group-title-row-{slug}"))
+                .key("preset-group-title-row-acp")
                 .gap(SPACE_2)
                 .center_y()
                 .child(
-                    text(s.t(group.title_key))
-                        .key(format!("preset-group-title-{slug}"))
+                    text(s.t("presetGroupAcp"))
+                        .key("preset-group-title-acp")
                         .role("heading")
                         .level(2)
                         .font(theme::heading())
                         .color(p.text),
                 )
-                .child(
-                    ui::badge(p, &count, BadgeTone::Neutral)
-                        .key(format!("preset-group-count-{slug}")),
-                ),
+                .child(ui::badge(p, &count, BadgeTone::Neutral).key("preset-group-count-acp")),
         )
         .child(
-            text(s.t(group.desc_key))
-                .key(format!("preset-group-desc-{slug}"))
+            text(s.t("presetGroupAcpDesc"))
+                .key("preset-group-desc-acp")
                 .font(theme::small())
                 .color(p.text_secondary)
                 .wrap(),
         );
-    let body = if items.is_empty() {
-        row()
-            .key(format!("preset-group-empty-{slug}"))
-            .w_full()
-            .padding(SPACE_4)
-            .radius(RADIUS_MD)
-            .fill(p.subtle)
-            .border(1.0, p.border)
-            .child(
-                text(s.t("presetGroupEmpty"))
-                    .key("text")
-                    .font(theme::small())
-                    .color(p.text_tertiary)
-                    .wrap(),
-            )
-    } else {
-        col()
-            .key(format!("preset-group-list-{slug}"))
-            .w_full()
-            .gap(SPACE_3)
-            .children(items.iter().map(|preset| preset_row(s, p, preset)))
-    };
+    let body = col()
+        .key("preset-group-list-acp")
+        .w_full()
+        .gap(SPACE_3)
+        .children(items.iter().map(|preset| preset_row(s, p, preset)));
     col()
-        .key(format!("preset-group-{slug}"))
+        .key("preset-group-acp")
         .w_full()
         .gap(SPACE_3)
         .child(head)
@@ -361,7 +328,6 @@ fn preset_group_section(
 }
 
 pub fn presets_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
-    let groups = preset_logic::group_presets(&s.presets);
     let mut content = col()
         .key("presets-inner")
         .w_full()
@@ -386,13 +352,7 @@ pub fn presets_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
     if s.presets.is_empty() {
         content = content.child(empty_state(s, p));
     } else {
-        for group in preset_logic::PRESET_GROUPS {
-            let items = match group.r#type {
-                preset_logic::PresetType::Acp => groups.acp.as_slice(),
-                preset_logic::PresetType::DirectLlm => groups.direct_llm.as_slice(),
-            };
-            content = content.child(preset_group_section(s, p, &group, items));
-        }
+        content = content.child(preset_list_section(s, p, &s.presets));
     }
     if s.preset_form.open {
         let mut form_overlays = Vec::new();

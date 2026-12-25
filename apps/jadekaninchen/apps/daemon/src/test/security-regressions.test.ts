@@ -129,32 +129,6 @@ describe("OCR Security Regressions: Control API Auth and PID Guard", () => {
         "GET / must NEVER leak controlToken",
       );
 
-      // 3d. S5: GET /api/presets must mask plaintext apiKey
-      daemon.store.upsertPreset({
-        id: "secret-llm",
-        name: "Secret LLM",
-        type: "direct-llm",
-        baseUrl: "https://api.example.com/v1",
-        model: "m1",
-        apiKey: "sk-plaintext-must-not-leak",
-      });
-      const presetsAuthed = await rawHttpRequest({
-        port: addr.port,
-        method: "GET",
-        path: "/api/presets",
-        headers: {
-          host: `127.0.0.1:${addr.port}`,
-          "x-jk-token": addr.token,
-        },
-      });
-      assert.equal(presetsAuthed.status, 200);
-      assert.equal(
-        presetsAuthed.body.includes("sk-plaintext-must-not-leak"),
-        false,
-        "GET /api/presets must not expose plaintext apiKey",
-      );
-      assert.ok(presetsAuthed.body.includes('"hasApiKey":true'));
-
       // 4. Valid token with foreign Origin -> STILL 403
       const foreignOriginWithToken = await rawHttpRequest({
         port: addr.port,

@@ -9,6 +9,7 @@ pub struct SettingsForm {
     pub timezone: TextEdit,
     pub language: String,
     pub default_api_base: TextEdit,
+    pub default_preset_id: String,
     pub workspace_root: TextEdit,
     pub debounce_ms: TextEdit,
     pub chunk_pause_ms: TextEdit,
@@ -37,6 +38,7 @@ impl Default for SettingsForm {
             timezone: edit("Asia/Shanghai"),
             language: "en".into(),
             default_api_base: edit("https://api.mondchat.com"),
+            default_preset_id: "opencode-acp".into(),
             workspace_root: edit(""),
             debounce_ms: edit("3000"),
             chunk_pause_ms: edit("400"),
@@ -65,6 +67,7 @@ impl SettingsForm {
             timezone: self.timezone.text.trim().to_string(),
             language: self.language.clone(),
             default_api_base: self.default_api_base.text.trim().to_string(),
+            default_preset_id: self.default_preset_id.trim().to_string(),
             workspace_root: self.workspace_root.text.trim().to_string(),
             debounce_ms: self.debounce_ms.text.trim().parse::<i64>().unwrap_or(-1),
             chunk_pause_ms: self.chunk_pause_ms.text.trim().parse::<i64>().unwrap_or(-1),
@@ -106,10 +109,11 @@ impl SettingsForm {
 
     pub fn signature(config: &GlobalConfig, locale: &str) -> String {
         format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
             config.timezone,
             config.language,
             config.default_api_base,
+            config.default_preset_id,
             config.workspace_root.clone().unwrap_or_default(),
             config.debounce_ms,
             config.chunk_pause_ms,
@@ -128,6 +132,7 @@ impl SettingsForm {
         self.timezone.replace_text(draft.timezone);
         self.language = draft.language;
         self.default_api_base.replace_text(draft.default_api_base);
+        self.default_preset_id = draft.default_preset_id;
         self.workspace_root.replace_text(draft.workspace_root);
         self.debounce_ms.replace_text(draft.debounce_ms.to_string());
         self.chunk_pause_ms

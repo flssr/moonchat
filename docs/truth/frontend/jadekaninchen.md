@@ -46,8 +46,7 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 - 左栏点击账号等于「打开该账号的编辑页」：任何视图下都会切到概览视图的账号详情，点当前已选中的账号同样生效（`actions::request_account_detail`）。顶栏账号下拉与命令面板只切换账号，停留在当前视图（`request_select_account`）。
 - 「添加账号」是覆盖在当前视图上的对话框（`State.quick_add_open`，`views/onboarding.rs` 的 `quick_add_dialog`），不改变底下的视图，因此打开时不触发未保存拦截。只有还没有任何账号时才显示整页三步引导。已填写内容时关闭会先确认，关闭后立即清空表单（含密钥）；提交中不可关闭。创建成功后切到新账号概览；若底下页面有未保存修改，则保留原页面，只弹出提示。
 - 离开有未保存修改的页面统一用对话框确认（`leave-confirm-modal`），不再用页面顶部的内联条。该对话框或添加账号对话框打开时，全局导航快捷键不生效。
-- 守护进程把模型服务返回的 401/403（错误文本以 `Direct-LLM HTTP 40x` 开头）归为 `llm_auth`，与 MondChat `account_key` 鉴权失败（`auth`）使用不同文案；两者的错误横幅都提供「更新密钥」，直达凭据段。
-- 账号使用非本机地址的 Direct-LLM 预设，且账号与预设都没有保存密钥时，概览页显示提醒（`llm_key_missing`）。界面看不到环境变量，所以只提醒、不阻止启动。
+- Jadekaninchen 仅使用 ACP 运行时（已移除 Direct-LLM、`@jadekaninchen/runtime-direct-llm`、`llmApiKey` 与 `llm_auth`）。全局配置 `defaultPresetId`（默认 `opencode-acp`）可在「设置 → 常规」修改；首次启动三步引导的第 2 步直接引导选择默认 ACP 预设并在创建首账号时写入全局配置。
 
 ## 账户数据轮询错误状态
 

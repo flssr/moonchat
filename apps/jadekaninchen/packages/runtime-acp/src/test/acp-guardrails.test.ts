@@ -88,7 +88,6 @@ describe("L4 ACP Runtime Security Guardrails", () => {
     const sentMessages: Array<{ text: string; replyToMessageId?: string }> = [];
 
     process.env.MONDCHAT_ACCOUNT_KEY = "SHOULD_NEVER_LEAK_TO_ACP";
-    process.env.JADEKANINCHEN_LLM_API_KEY = "SHOULD_NEVER_LEAK_LLM_KEY";
     process.env.GEMINI_API_KEY = "SHOULD_NEVER_LEAK_GEMINI_KEY";
     process.env.OPENAI_API_KEY = "SHOULD_NEVER_LEAK_OPENAI_KEY";
     const adapter = new AcpAgentAdapter({
@@ -181,7 +180,6 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       assert.ok((result.stderrTail?.length ?? 0) > 0);
     } finally {
       delete process.env.MONDCHAT_ACCOUNT_KEY;
-      delete process.env.JADEKANINCHEN_LLM_API_KEY;
       delete process.env.GEMINI_API_KEY;
       delete process.env.OPENAI_API_KEY;
       await adapter.shutdown();
@@ -415,7 +413,6 @@ describe("L4 ACP Runtime Security Guardrails", () => {
     // while ALWAYS stripping MondChat & Jadekaninchen platform secrets.
     const hostEnv = {
       PATH: "/usr/bin",
-      JADEKANINCHEN_LLM_API_KEY: "sk-host-jk",
       GEMINI_API_KEY: "gem-host-key",
       OPENAI_API_KEY: "oa-host-key",
       MONDCHAT_ACCOUNT_KEY: "mc-host-secret",
@@ -431,7 +428,6 @@ describe("L4 ACP Runtime Security Guardrails", () => {
     );
     assert.equal(geminiEnv.GEMINI_API_KEY, "gem-host-key");
     assert.equal(geminiEnv.OPENAI_API_KEY, undefined);
-    assert.equal(geminiEnv.JADEKANINCHEN_LLM_API_KEY, undefined);
     assert.equal(geminiEnv.MONDCHAT_ACCOUNT_KEY, undefined);
 
     const opencodePreset = DEFAULT_PRESETS.find(
@@ -444,7 +440,6 @@ describe("L4 ACP Runtime Security Guardrails", () => {
     );
     assert.equal(opencodeEnv.OPENAI_API_KEY, "oa-host-key");
     assert.equal(opencodeEnv.GEMINI_API_KEY, "gem-host-key");
-    assert.equal(opencodeEnv.JADEKANINCHEN_LLM_API_KEY, undefined);
     assert.equal(opencodeEnv.MONDCHAT_ACCOUNT_KEY, undefined);
 
     // Preset with no passEnv receives zero LLM keys

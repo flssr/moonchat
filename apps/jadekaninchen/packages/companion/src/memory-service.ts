@@ -598,7 +598,7 @@ export class MemoryService {
     for (const h of relevantHits) tryAdd(h.text);
     for (const f of recentImportant) tryAdd(f.text);
 
-    // Recent uncompressed tail raw lines (last 12) for rehydration / standalone Direct-LLM.
+    // Recent uncompressed tail raw lines (last 12) for rehydration.
     // Inbound messages are persisted before the turn runs, so the batch being answered is
     // already in the raw log; leave it out or the model reads the same message twice.
     const current = new Set(currentMessageIds);

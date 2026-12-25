@@ -1,6 +1,6 @@
 # Phase 1 陪伴能力说明（`@jadekaninchen/companion`）
 
-`@jadekaninchen/companion` 实现 Layer 3（`CompanionPort`），与 L1（MondChat 协议）及 L4（ACP / Direct-LLM）**完全零耦合**。当 `companionEnabled: false` 时，系统自动退化为纯 ACP 桥（`NoopCompanionService`）；当未安装任何 ACP CLI 时，可直接挂载 `DirectLlmAdapter` 跑通完整陪伴闭环。
+`@jadekaninchen/companion` 实现 Layer 3（`CompanionPort`），与 L1（MondChat 协议）及 L4（ACP）**完全零耦合**。当 `companionEnabled: false` 时，系统自动退化为纯 ACP 桥（`NoopCompanionService`）。
 
 ## 1. 四级持久记忆与 SQLite FTS5 索引（`MemoryService`）
 

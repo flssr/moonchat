@@ -33,7 +33,7 @@
 
 客户端 SYNC 的规则见[同步契约](../frontend/dispatch-sync.md)。`desktop/test/flow_test.dart` 覆盖快照未读、历史不改变未读、已读上报失败保留角标、`conv_seq` 跳档收敛，以及重登后打开会话补到缓存尾部之后的离线消息。TS 侧 `apps/jadekaninchen/packages/core/src/test/sync-engine.property.test.ts` 基于 `fast-check` 对 `SyncEngine` 执行随机命令序列属性测试，校验合法状态迁移、单调无重无跳 `conv_seq`、`read_seq` 只前进、断连缓冲清零与 `disconnectedAt` 保留、输入态绕过缓冲与陈旧丢弃以及有界缓冲溢出回调。用户视角能力与验收锚点汇总见[Feature Map](../feature-map.md)。
 
-Jadekaninchen 的自动化测试位于 `apps/jadekaninchen`，由 `pnpm typecheck`、`pnpm build`（TS packages/daemon + `cargo build` Rune 桌面可执行文件）、`pnpm test`（node 测试 + `cargo test`）与 `pnpm run selftest` 覆盖 headless daemon、ACP/Direct-LLM、Control API、Rune 桌面壳（daemon 启动/版本锁步/回环令牌注入/崩溃诊断/关窗标记/更新检查）、i18n 与纯逻辑状态机、Headless UI 风格组件 headless 测试以及端到端 Mock MondChat 闭环；Rune headless 场景可用 `--scene <name> --snap/--tree` 离线渲染与检查元素树。CI 的 `jadekaninchen` job 在无 GUI 的 `ubuntu-latest` 上安装 Rust stable 与 Linux 构建依赖后执行这些命令，运行说明见 [`apps/jadekaninchen/docs/run.md`](../../../apps/jadekaninchen/docs/run.md)。
+Jadekaninchen 的自动化测试位于 `apps/jadekaninchen`，由 `pnpm typecheck`、`pnpm build`（TS packages/daemon + `cargo build` Rune 桌面可执行文件）、`pnpm test`（node 测试 + `cargo test`）与 `pnpm run selftest` 覆盖 headless daemon、ACP、Control API、Rune 桌面壳（daemon 启动/版本锁步/回环令牌注入/崩溃诊断/关窗标记/更新检查）、i18n 与纯逻辑状态机、Headless UI 风格组件 headless 测试以及端到端 Mock MondChat 闭环；Rune headless 场景可用 `--scene <name> --snap/--tree` 离线渲染与检查元素树。CI 的 `jadekaninchen` job 在无 GUI 的 `ubuntu-latest` 上安装 Rust stable 与 Linux 构建依赖后执行这些命令，运行说明见 [`apps/jadekaninchen/docs/run.md`](../../../apps/jadekaninchen/docs/run.md)。
 
 头像与表情的客户端冒烟在 `desktop/test/avatar_test.dart`、`desktop/test/stickers_test.dart` 与 `desktop/test/sticker_panel_test.dart`：上传三步链路、对象 key 本机缓存、表情标记解析、面板列表/发送回调与管理面板新建包。
 

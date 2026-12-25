@@ -143,26 +143,6 @@ pub(super) fn credentials_section(s: &State, p: &Palette, account: &AccountItem)
         },
         &labels,
     );
-    let llm_key_row = secret_row::<State>(
-        p,
-        "detail-llm-api-key",
-        &s.t("llmApiKey"),
-        &s.t("llmApiKeyHint"),
-        account.has_llm_api_key,
-        s.detail.llm_api_key_replacing,
-        &s.detail.llm_api_key,
-        |s: &mut State| &mut s.detail.llm_api_key,
-        |s: &mut State, _: &mut Tx| {
-            s.detail.llm_api_key_replacing = true;
-            s.detail.llm_api_key.replace_text("");
-            s.detail.notice.clear();
-        },
-        |s: &mut State, _: &mut Tx| {
-            s.detail.llm_api_key_replacing = false;
-            s.detail.llm_api_key.replace_text("");
-        },
-        &labels,
-    );
 
     let confirm_message = s.tf("dangerRemoveConfirm", &[("label", &account.label)]);
     let danger_action = if s.detail.remove_confirm {
@@ -236,6 +216,6 @@ pub(super) fn credentials_section(s: &State, p: &Palette, account: &AccountItem)
         Some(&s.t("detailSectionCredentials")),
         Some(&s.t("detailCredentialsDesc")),
         None,
-        vec![account_key_row, llm_key_row, danger_col],
+        vec![account_key_row, danger_col],
     )
 }

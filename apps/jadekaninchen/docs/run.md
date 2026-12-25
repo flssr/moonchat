@@ -15,7 +15,7 @@ Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用：桌面壳与�
 首次运行（还没有账号）时主界面显示 3 步引导：
 
 1. **连接账号**：给 Agent 起个名字，粘贴在 MondChat「账号 → 创建 agent」获取的一次性 `account_key`（仅写入本机 `0600 secrets.json`，界面永不回显）；API Base 收在「高级设置」里，默认使用全局配置。
-2. **运行方式**：默认 **ACP（外部 CLI Agent）**，可切换 **Direct-LLM（内置轻量直连）** 并在本步填入模型 API Key；工作区目录与预设收在「高级设置」里，不默认展开。
+2. **选择默认 ACP**：从可用 ACP 预设中选择默认项（同时保存为全局 `defaultPresetId`，之后可在「设置」中修改）；工作区目录收在「高级设置」里，不默认展开。
 3. **确认并启动**：核对配置后点「创建并连接」。创建后直接进入该账号的概览页，顶部出现三行**激活清单**：密钥已保存 / 已连接 / 等待第一条消息；每行可展开查看详情，连接失败时清单内就地显示原因，并提供「重试连接」「查看日志」「修改配置」，全部完成后可收起清单（收起状态按账号持久化）。
 
 连接状态在顶栏状态徽标与「连接详情」抽屉里流转 `CONNECTING → READY → SYNCING → LIVE`，到达 `LIVE` 后即可在 MondChat 自动收发消息。若连接健康但账户数据（会话/成本/心情等）后台轮询失败，会弹出一次 toast 并在「连接详情」抽屉里显示「账户数据无法刷新」警告框；轮询恢复成功后警告自动消失。
@@ -38,7 +38,6 @@ Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用：桌面壳与�
 
 - `opencode-acp`：`opencode acp`（开源原生 ACP，支持 DeepSeek / OpenAI / Anthropic / Gemini / Ollama BYOK）
 - `gemini-acp`：`gemini --experimental-acp`（官方第一方 ACP；请配置 `GEMINI_API_KEY`，勿使用消费者 OAuth）
-- `direct-llm`：轻量 OpenAI 兼容 HTTP 直连（无需外部 CLI，并供记忆压缩等后台能力复用）
 
 > 安全提示：为防止宿主环境变量中的第三方密钥泄漏，ACP 子进程采用环境变量白名单，对应 CLI 所需的变量名需在预设的 `passEnv` 或 `env` 中显式声明。
 
@@ -55,12 +54,12 @@ ACP 预设可在预设编辑器填写可选的「ACP 模型」：留空时使用
 $JADEKANINCHEN_HOME/
 ├─ config.json                     # 应用级默认配置（时区、工作区根目录、防抖与分条停顿、积压阈值）
 ├─ accounts.json                   # 多账号配置清单（不含任何密钥）
-├─ presets.json                    # Agent 预设清单（ACP / Direct-LLM）
+├─ presets.json                    # Agent 预设清单（ACP）
 ├─ background-close-confirmed      # 首次关窗最小化到托盘的确认标记
 ├─ daemon.log                      # 后台服务运行日志
 ├─ logs/crash-*.log                # 异常退出或启动失败时的结构化崩溃诊断日志
 └─ accounts/<accountId>/           # 按账号分目录隔离
-   ├─ secrets.json                 # [0600] 仅存 account_key 与可选 llmApiKey，永不进日志与 API
+   ├─ secrets.json                 # [0600] 仅存 account_key，永不进日志与 API
    ├─ sync-cursors.json            # 每会话同步游标与上次在线时间
    ├─ mood.json                    # 心情分值、语气标签与最近 20 条历史
    ├─ proactive-state.json         # 主动话题配额与提醒状态

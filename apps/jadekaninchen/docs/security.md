@@ -13,7 +13,7 @@ Jadekaninchen 遵循**最小授权原则**：不向外部 Agent 注入宿主机�
 | **不注入文件系统与终端能力** | `initialize` 强制声明 `clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }` | 若 Agent 仍向客户端发起任意 `fs/*` 或 `terminal/*` JSON-RPC 请求，直接返回错误 `-32003` 并记告警日志 |
 | **结构化权限默认拒绝** | `session/request_permission` 仅当结构化 `toolName`/`name` 精确匹配我们注入的工具集合（`mondchat_unread` / `mondchat_send` / `mondchat_recall` / `mondchat_remember` 及其 `mondchat` 前缀形式）且 `kind` 不属于 `execute` / `edit` / `delete` / `move` / `switch_mode` 时放行（若携带 `serverName` 则必须为 `mondchat`） | **绝不匹配自由文本 `title`**；上述危险 `kind` 或非白名单工具一律选 `reject_once` 或 `cancelled`。**残余风险**：ACP 协议的 `ToolKind`（`read\|edit\|delete\|move\|search\|execute\|think\|fetch\|switch_mode\|other`）未将 MCP Server 身份加密绑定进权限请求，恶意 Agent 仍可伪造 `toolName` + `kind: "other"`；真正不可绕过的安全边界是操作系统用户/容器隔离，而非该权限门 |
 | **每会话独立 `cwd`** | 每会话以 `accounts/<accountId>/workspaces/<convKey>/` 为工作目录，目录内**仅写入该会话的 `AGENTS.md`**（上下文与提示词层面隔离，防跨会话串聊） | 目录内零 `secrets.json`、零其他账号数据、零其他会话历史（强 OS 边界仍依赖操作系统用户/容器隔离） |
-| **环境变量白名单 + `passEnv`** | `sanitizeChildEnv` 采用显式 OS 运行时白名单（`PATH`/`HOME`/`TEMP` 等）+ 预设显式声明的 `passEnv`（如 `gemini-acp` 声明 `["GEMINI_API_KEY"]`、`opencode-acp` 声明其 provider key 列表）+ 预设 `env`，并永久硬剥离 `MONDCHAT_ACCOUNT_KEY`、`JADEKANINCHEN_LLM_API_KEY` 与 `JK_SECRET_*` | 未在预设 `passEnv` 中显式声明的宿主凭据及 MondChat 平台密钥绝不透传给子进程 |
+| **环境变量白名单 + `passEnv`** | `sanitizeChildEnv` 采用显式 OS 运行时白名单（`PATH`/`HOME`/`TEMP` 等）+ 预设显式声明的 `passEnv`（如 `gemini-acp` 声明 `["GEMINI_API_KEY"]`、`opencode-acp` 声明其 provider key 列表）+ 预设 `env`，并永久硬剥离 `MONDCHAT_ACCOUNT_KEY`、`JADEKANINCHEN_ACCOUNT_KEY`、`ONEBOT_ACCESS_TOKEN` 与 `JK_SECRET_*` | 未在预设 `passEnv` 中显式声明的宿主凭据及 MondChat 平台密钥绝不透传给子进程 |
 | **握手 + 回合三超时与进程树强杀** | 握手超时：**30s**（覆盖 `initialize` 与 `session/new`）；回合双超时：**45s 空闲** + **180s 总时长**。触发后 `session/cancel` 宽限 2s 未退即杀整棵进程树 | Windows 执行 `taskkill /PID <pid> /T /F`；POSIX 使用独立进程组 `process.kill(-pid, 'SIGKILL')`，不留孤儿进程，不卡死会话队列 |
 | **Windows `stderr` 独立消费** | `attachStderrDrainer` 独立监听并持续消费 `child.stderr` 写入有界环形缓冲（100 行） | 防止子进程写 `stderr` 填满管道触发 Windows stdio 崩溃 |
 | **严禁重试 `session/prompt`** | `ConversationCoordinator` 与 `AcpAgentAdapter` 在 `session/prompt` 失败或超时时直接中止并清理进程，**永不自动重试**；单回合内 `mondchat_send` 采用基于 `(turnId, text, chunkIndex)` 的确定性 `client_message_id` | 避免重复发言事故 |
@@ -31,7 +31,7 @@ Jadekaninchen 遵循**最小授权原则**：不向外部 Agent 注入宿主机�
 
 ## 3. 密钥与控制面鉴权
 
-- **密钥隔离**：`account_key` 与可选 `llmApiKey` 仅存储在 `accounts/<accountId>/secrets.json`（POSIX `0600`）；`GET /api/accounts`、`GET /api/presets` 与 `GET /api/status` 永不返回明文 `account_key` 或 `apiKey`；`.gitignore` 屏蔽 `.env`、`*.key`、`secrets.json`。
+- **密钥隔离**：`account_key` 仅存储在 `accounts/<accountId>/secrets.json`（POSIX `0600`）；`GET /api/accounts` 与 `GET /api/status` 永不返回明文 `account_key`；`.gitignore` 屏蔽 `.env`、`*.key`、`secrets.json`。
 - **控制面全量鉴权**：`ControlHttpServer` 仅允许绑定回环地址；全路由校验 loopback `Host`（防 DNS rebinding）与同源 `Origin`/`Referer`；除只读探活 `GET /api/health` 外，**全部 `/api/*`（含 GET 与写操作）均强制校验 256-bit `X-JK-Token`**（`timingSafeEqual`，存放在 `0600 daemon.pid`）；`GET /` 返回的静态面板 HTML **绝不内嵌令牌**，由本机操作者通过 `jk start` 输出的一次性链接或手动粘贴解锁。
 - **路径穿越防护**：所有账号 ID 与会话键均经 `sanitizeSegment`（拒绝 `.`/`..`）+ `resolveInsideDir` 边界校验，严防逃出 `$JADEKANINCHEN_HOME`。
 

@@ -257,7 +257,6 @@ export interface BackgroundLlmMessage {
 
 /**
  * Narrow LLM port injected into Phase 1 Product-Services (MemoryService / MoodService).
- * Implemented by `@jadekaninchen/runtime-direct-llm`.
  */
 export interface BackgroundLlmPort {
   complete(input: {
@@ -314,7 +313,7 @@ export interface CompanionPort {
 // Layer 4 Agent Runtime Port
 // ============================================================================
 
-export type RuntimeType = "acp" | "direct-llm";
+export type RuntimeType = "acp";
 
 export interface AcpPresetConfig {
   id: string;
@@ -336,21 +335,7 @@ export interface AcpPresetConfig {
   allowInBandFallback?: boolean;
 }
 
-export interface DirectLlmPresetConfig {
-  id: string;
-  name: string;
-  type: "direct-llm";
-  description?: string;
-  baseUrl: string;
-  model: string;
-  apiKey?: string;
-  apiKeyEnv?: string;
-  timeoutMs?: number;
-  temperature?: number;
-  maxTokens?: number;
-}
-
-export type AgentPresetConfig = AcpPresetConfig | DirectLlmPresetConfig;
+export type AgentPresetConfig = AcpPresetConfig;
 
 export interface RuntimeToolHandlers {
   getUnread: () => Promise<{
@@ -444,12 +429,10 @@ export interface AccountConfig {
 /** Public view of an account; NEVER exposes secrets. */
 export interface AccountPublicView extends AccountConfig {
   hasAccountKey: boolean;
-  hasLlmApiKey: boolean;
 }
 
 export interface AccountSecrets {
   accountKey: string;
-  llmApiKey?: string;
 }
 
 export interface GlobalConfig {
@@ -458,6 +441,7 @@ export interface GlobalConfig {
   timezone: string;
   language: string;
   defaultApiBase: string;
+  defaultPresetId: string;
   workspaceRoot?: string;
   backlogThresholdMs: number;
   debounceMs: number;

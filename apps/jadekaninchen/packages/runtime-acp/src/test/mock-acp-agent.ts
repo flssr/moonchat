@@ -56,9 +56,7 @@ const auditLog: Record<string, unknown> = {
   cwdFiles: fs.readdirSync(process.cwd()),
   hasSecretEnv: Boolean(process.env.MONDCHAT_ACCOUNT_KEY),
   hasLeakedLlmEnv: Boolean(
-    process.env.JADEKANINCHEN_LLM_API_KEY ||
-      process.env.GEMINI_API_KEY ||
-      process.env.OPENAI_API_KEY,
+    process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY,
   ),
   initializeCaps: null,
   fsReadError: null,

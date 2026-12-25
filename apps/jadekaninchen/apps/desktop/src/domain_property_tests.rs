@@ -7,30 +7,12 @@ use crate::logic::mood::{
 use crate::logic::persona::{
     parse_persona_content, parse_persona_tags, serialize_persona_content, PersonaContent,
 };
-use crate::logic::preset::{
-    group_presets, parse_args, parse_env_lines, parse_pass_env, PresetType,
-};
+use crate::logic::preset::{parse_args, parse_env_lines, parse_pass_env};
 use crate::logic::settings::is_valid_timezone;
 use crate::logic::shortcuts::{filter_commands, CommandItem};
 use crate::logic::{is_http_url, is_https_url};
-use crate::model::{MoodHistoryEntry, MoodResponse, MoodSnapshot, PresetItem};
+use crate::model::{MoodHistoryEntry, MoodResponse, MoodSnapshot};
 use std::collections::{BTreeMap, HashSet};
-
-fn random_preset(rng: &mut TestRng, idx: usize) -> PresetItem {
-    let preset_type = if rng.next_bool() {
-        PresetType::Acp.as_str()
-    } else {
-        PresetType::DirectLlm.as_str()
-    };
-    PresetItem {
-        id: format!("p-{idx}"),
-        name: format!("Preset {idx}"),
-        r#type: preset_type.to_string(),
-        command: "node".into(),
-        base_url: "https://example.com".into(),
-        ..Default::default()
-    }
-}
 
 fn random_command(rng: &mut TestRng, idx: usize) -> CommandItem {
     const TERMS: &[&str] = &[
@@ -287,43 +269,14 @@ fn preset_parse_pass_env_deduplicates_in_first_seen_order() {
 }
 
 #[test]
-fn preset_parse_args_and_group_presets_preserve_invariants() {
-    check_prop(
-        "preset_parse_args_and_grouping",
-        0x3394_6000_0003,
-        300,
-        |rng, _| {
-            let args: Vec<String> = (0..rng.next_usize_inclusive(0, 8))
-                .map(|_| rng.string_from(TOKEN_CHARS, 1, 10))
-                .collect();
-            let joined = args.join(*rng.pick(&[" ", "  ", "\t", "\n"]));
-            check_eq(parse_args(&joined), args, "args round-trip")?;
-
-            let presets: Vec<PresetItem> = (0..rng.next_usize_inclusive(0, 20))
-                .map(|i| random_preset(rng, i))
-                .collect();
-            let groups = group_presets(&presets);
-            check_eq(
-                groups.acp.len() + groups.direct_llm.len(),
-                presets.len(),
-                "partition sum",
-            )?;
-            let expected_acp: Vec<&str> = presets
-                .iter()
-                .filter(|p| p.is_acp())
-                .map(|p| p.id.as_str())
-                .collect();
-            let actual_acp: Vec<&str> = groups.acp.iter().map(|p| p.id.as_str()).collect();
-            check_eq(actual_acp, expected_acp, "acp order")?;
-            let expected_llm: Vec<&str> = presets
-                .iter()
-                .filter(|p| !p.is_acp())
-                .map(|p| p.id.as_str())
-                .collect();
-            let actual_llm: Vec<&str> = groups.direct_llm.iter().map(|p| p.id.as_str()).collect();
-            check_eq(actual_llm, expected_llm, "direct-llm order")
-        },
-    );
+fn preset_parse_args_round_trips_across_whitespace() {
+    check_prop("preset_parse_args", 0x3394_6000_0003, 300, |rng, _| {
+        let args: Vec<String> = (0..rng.next_usize_inclusive(0, 8))
+            .map(|_| rng.string_from(TOKEN_CHARS, 1, 10))
+            .collect();
+        let joined = args.join(*rng.pick(&[" ", "  ", "\t", "\n"]));
+        check_eq(parse_args(&joined), args, "args round-trip")
+    });
 }
 
 #[test]

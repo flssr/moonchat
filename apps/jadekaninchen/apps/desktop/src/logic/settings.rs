@@ -37,6 +37,7 @@ pub struct SettingsDraft {
     pub timezone: String,
     pub language: String,
     pub default_api_base: String,
+    pub default_preset_id: String,
     pub workspace_root: String,
     pub debounce_ms: i64,
     pub chunk_pause_ms: i64,
@@ -49,6 +50,7 @@ impl Default for SettingsDraft {
             timezone: "Asia/Shanghai".into(),
             language: "en".into(),
             default_api_base: "https://api.mondchat.com".into(),
+            default_preset_id: "opencode-acp".into(),
             workspace_root: String::new(),
             debounce_ms: 3000,
             chunk_pause_ms: 400,
@@ -63,6 +65,7 @@ pub struct SettingsPayload {
     pub timezone: String,
     pub language: String,
     pub default_api_base: String,
+    pub default_preset_id: String,
     pub workspace_root: String,
     pub debounce_ms: i64,
     pub chunk_pause_ms: i64,
@@ -110,6 +113,11 @@ pub fn draft_from_config(config: Option<&GlobalConfig>, fallback_locale: Locale)
         } else {
             config.default_api_base.clone()
         },
+        default_preset_id: if config.default_preset_id.trim().is_empty() {
+            defaults.default_preset_id
+        } else {
+            config.default_preset_id.trim().to_string()
+        },
         workspace_root: config.workspace_root.clone().unwrap_or_default(),
         debounce_ms: config.debounce_ms as i64,
         chunk_pause_ms: config.chunk_pause_ms as i64,
@@ -125,6 +133,7 @@ fn general_dirty(draft: &SettingsDraft, base: &SettingsDraft) -> bool {
     text(&draft.timezone) != text(&base.timezone)
         || draft.language != base.language
         || text(&draft.default_api_base) != text(&base.default_api_base)
+        || text(&draft.default_preset_id) != text(&base.default_preset_id)
         || text(&draft.workspace_root) != text(&base.workspace_root)
 }
 
@@ -171,6 +180,7 @@ pub fn build_config_payload(draft: &SettingsDraft) -> SettingsPayload {
             .code()
             .to_string(),
         default_api_base: text(&draft.default_api_base),
+        default_preset_id: text(&draft.default_preset_id),
         workspace_root: text(&draft.workspace_root),
         debounce_ms: draft.debounce_ms,
         chunk_pause_ms: draft.chunk_pause_ms,
@@ -293,6 +303,7 @@ mod tests {
             timezone: "Asia/Shanghai".into(),
             language: "zh-CN".into(),
             default_api_base: "https://api.mondchat.com".into(),
+            default_preset_id: "opencode-acp".into(),
             workspace_root: Some(String::new()),
             backlog_threshold_ms: 30 * 60 * 1000,
             debounce_ms: 3000,
@@ -485,6 +496,7 @@ mod tests {
             timezone: payload.timezone.clone(),
             language: payload.language.clone(),
             default_api_base: payload.default_api_base.clone(),
+            default_preset_id: payload.default_preset_id.clone(),
             workspace_root: Some(payload.workspace_root.clone()),
             debounce_ms: payload.debounce_ms as u64,
             chunk_pause_ms: payload.chunk_pause_ms as u64,

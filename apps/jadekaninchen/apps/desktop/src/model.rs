@@ -107,7 +107,6 @@ pub struct AccountItem {
     pub created_at: String,
     pub updated_at: String,
     pub has_account_key: bool,
-    pub has_llm_api_key: bool,
     pub runtime: AccountRuntimeStatus,
 }
 
@@ -126,7 +125,6 @@ impl Default for AccountItem {
             created_at: String::new(),
             updated_at: String::new(),
             has_account_key: false,
-            has_llm_api_key: false,
             runtime: AccountRuntimeStatus::default(),
         }
     }
@@ -158,7 +156,6 @@ pub struct PresetItem {
     pub name: String,
     pub r#type: String,
     pub description: Option<String>,
-    // ACP fields
     pub command: String,
     pub args: Vec<String>,
     pub model: Option<String>,
@@ -168,13 +165,6 @@ pub struct PresetItem {
     pub idle_timeout_ms: Option<u64>,
     pub total_timeout_ms: Option<u64>,
     pub allow_in_band_fallback: bool,
-    // Direct-LLM fields
-    pub base_url: String,
-    pub has_api_key: bool,
-    pub api_key_env: Option<String>,
-    pub timeout_ms: Option<u64>,
-    pub temperature: Option<f64>,
-    pub max_tokens: Option<u32>,
 }
 
 impl Default for PresetItem {
@@ -193,19 +183,7 @@ impl Default for PresetItem {
             idle_timeout_ms: Some(45_000),
             total_timeout_ms: Some(180_000),
             allow_in_band_fallback: false,
-            base_url: String::new(),
-            has_api_key: false,
-            api_key_env: None,
-            timeout_ms: Some(45_000),
-            temperature: None,
-            max_tokens: None,
         }
-    }
-}
-
-impl PresetItem {
-    pub fn is_acp(&self) -> bool {
-        self.r#type != "direct-llm"
     }
 }
 
@@ -401,6 +379,7 @@ pub struct GlobalConfig {
     pub timezone: String,
     pub language: String,
     pub default_api_base: String,
+    pub default_preset_id: String,
     pub workspace_root: Option<String>,
     pub backlog_threshold_ms: u64,
     pub debounce_ms: u64,
@@ -415,6 +394,7 @@ impl Default for GlobalConfig {
             timezone: "Asia/Shanghai".into(),
             language: "en".into(),
             default_api_base: "https://api.mondchat.com".into(),
+            default_preset_id: "opencode-acp".into(),
             workspace_root: None,
             backlog_threshold_ms: 30 * 60 * 1000,
             debounce_ms: 3000,
@@ -540,8 +520,6 @@ pub struct AccountPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub llm_api_key: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub persona: Option<String>,
 }
 
@@ -556,10 +534,6 @@ impl std::fmt::Debug for AccountPatch {
                 "account_key",
                 &self.account_key.as_ref().map(|_| "<redacted>"),
             )
-            .field(
-                "llm_api_key",
-                &self.llm_api_key.as_ref().map(|_| "<redacted>"),
-            )
             .field("persona", &self.persona)
             .finish()
     }
@@ -572,7 +546,6 @@ impl AccountPatch {
             && self.api_base.is_none()
             && self.group_policy.is_none()
             && self.account_key.is_none()
-            && self.llm_api_key.is_none()
             && self.persona.is_none()
     }
 }

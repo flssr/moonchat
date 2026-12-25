@@ -60,25 +60,17 @@ fn onboarding_steps_validation_and_modes() {
     assert_has(
         &rt,
         &[
-            "onboarding-modes",
-            "onboarding-mode-acp",
-            "onboarding-mode-direct-llm",
+            "onboarding-presets",
+            "onboarding-preset-option-opencode-acp",
+            "onboarding-preset-option-gemini-acp",
             "onboarding-advanced-toggle",
         ],
     );
-    rt.click("onboarding-mode-direct-llm");
+    rt.click("onboarding-preset-option-gemini-acp");
     rt.frame(0.0);
-    assert_eq!(rt.state.onboarding.work_mode, WorkMode::DirectLlm);
-    assert_eq!(rt.state.onboarding.preset_id, "direct-llm");
-    assert_has(
-        &rt,
-        &[
-            "onboarding-llm-key",
-            "onboarding-workspace",
-            "onboarding-workspace-pick",
-            "onboarding-preset",
-        ],
-    );
+    assert_eq!(rt.state.onboarding.preset_id, "gemini-acp");
+    // Step 1 already toggled onboarding.advanced_open on, so the workspace controls are visible.
+    assert_has(&rt, &["onboarding-workspace", "onboarding-workspace-pick"]);
 
     rt.click("onboarding-primary");
     rt.frame(0.0);
@@ -89,10 +81,12 @@ fn onboarding_steps_validation_and_modes() {
             "onboarding-review",
             "review-label",
             "review-api-base",
-            "review-mode",
             "review-preset",
         ],
     );
+    let review_tree = rt.a11y_json();
+    assert!(review_tree.contains("Default ACP preset"));
+    assert!(!review_tree.contains("Agent preset"));
     rt.click("onboarding-primary");
     rt.frame(0.0);
     assert!(!rt.state.onboarding.submit_error.is_empty());
@@ -263,4 +257,34 @@ fn logs_drawer_loading_empty_and_error_states() {
     rt.update(|s, _| s.logs_error = "boom".into());
     rt.frame(0.0);
     assert_has(&rt, &["logs-error", "logs-retry"]);
+}
+
+#[test]
+fn review_step_uses_mode_specific_preset_label() {
+    // QuickAdd ends on step 2 in the wizard, so render review_step directly to guard the branch.
+    let render_a11y = |mode: OnboardingMode| {
+        let mut state = without_accounts(overview_state());
+        state.locale = crate::i18n::Locale::En;
+        state.onboarding =
+            OnboardingForm::new(mode, "https://api.mondchat.com", "", "opencode-acp");
+        let mut rt = Runtime::new(
+            state,
+            |s, _cx| {
+                let p = crate::theme::palette(false);
+                crate::views::onboarding_steps::review_step(s, &p)
+            },
+            (760.0, 520.0),
+            Env::new(false, 1.0),
+        );
+        rt.frame(0.0);
+        rt.a11y_json()
+    };
+
+    let onboarding = render_a11y(OnboardingMode::Onboarding);
+    assert!(onboarding.contains("Default ACP preset"));
+    assert!(!onboarding.contains("Agent preset"));
+
+    let quick_add = render_a11y(OnboardingMode::QuickAdd);
+    assert!(quick_add.contains("Agent preset"));
+    assert!(!quick_add.contains("Default ACP preset"));
 }

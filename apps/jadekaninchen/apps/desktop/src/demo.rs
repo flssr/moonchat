@@ -26,7 +26,6 @@ fn sample_account() -> AccountItem {
         created_at: "2026-12-01T00:00:00Z".into(),
         updated_at: "2026-12-19T00:00:00Z".into(),
         has_account_key: true,
-        has_llm_api_key: true,
         runtime: AccountRuntimeStatus {
             id: "acc-rabbit".into(),
             label: "玉兔一号".into(),
@@ -66,16 +65,6 @@ fn sample_presets() -> Vec<PresetItem> {
             description: Some("Official Gemini ACP CLI".into()),
             command: "gemini".into(),
             args: vec!["--experimental-acp".into()],
-            ..PresetItem::default()
-        },
-        PresetItem {
-            id: "direct-llm".into(),
-            name: "Direct LLM".into(),
-            r#type: "direct-llm".into(),
-            description: Some("OpenAI-compatible HTTP endpoint".into()),
-            base_url: "https://api.deepseek.com/v1".into(),
-            model: Some("deepseek-chat".into()),
-            has_api_key: true,
             ..PresetItem::default()
         },
     ]

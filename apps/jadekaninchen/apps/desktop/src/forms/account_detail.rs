@@ -22,8 +22,6 @@ pub struct AccountDetailForm {
     pub allow_group_proactive: bool,
     pub account_key_replacing: bool,
     pub account_key: TextEdit,
-    pub llm_api_key_replacing: bool,
-    pub llm_api_key: TextEdit,
     pub saving: bool,
     pub show_errors: bool,
     pub error: String,
@@ -58,8 +56,6 @@ impl Default for AccountDetailForm {
             allow_group_proactive: false,
             account_key_replacing: false,
             account_key: edit(""),
-            llm_api_key_replacing: false,
-            llm_api_key: edit(""),
             saving: false,
             show_errors: false,
             error: String::new(),
@@ -116,8 +112,7 @@ impl AccountDetailForm {
         force: bool,
     ) {
         let signature = Self::signature(account, proactive);
-        let secrets_open = self.account_key_replacing && !self.account_key.text.trim().is_empty()
-            || self.llm_api_key_replacing && !self.llm_api_key.text.trim().is_empty();
+        let secrets_open = self.account_key_replacing && !self.account_key.text.trim().is_empty();
         if !force
             && (self.account_id == account.id
                 && (self.loaded_signature == signature || secrets_open))
@@ -230,10 +225,6 @@ impl AccountDetailForm {
             account_key: SecretDraft {
                 replacing: self.account_key_replacing,
                 value: self.account_key.text.trim().to_string(),
-            },
-            llm_api_key: SecretDraft {
-                replacing: self.llm_api_key_replacing,
-                value: self.llm_api_key.text.trim().to_string(),
             },
         }
     }

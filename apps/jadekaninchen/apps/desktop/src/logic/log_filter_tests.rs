@@ -143,10 +143,6 @@ fn redaction_masks_credential_like_values() {
         "account_key=*** tail"
     );
     assert_eq!(
-        redact_secrets("\"llmApiKey\": \"sk-live-abcdef123456\""),
-        "\"llmApiKey\": \"***\""
-    );
-    assert_eq!(
         redact_secrets("Authorization: Bearer header.payload.value"),
         "Authorization: *** ***"
     );
@@ -165,12 +161,6 @@ fn redaction_masks_credential_like_values() {
     );
     assert_eq!(redact_secrets("password = hunter2"), "password = ***");
     assert_eq!(redact_secrets("api_key: 'secret-value'"), "api_key: '***'");
-    assert_eq!(redact_secrets("llm_api_key=raw-val"), "llm_api_key=***");
-    assert_eq!(redact_secrets("llm-api-key: raw-val"), "llm-api-key: ***");
-    assert_eq!(
-        redact_secrets("JADEKANINCHEN_LLM_API_KEY=raw-val"),
-        "JADEKANINCHEN_LLM_API_KEY=***"
-    );
 }
 
 fn assert_redaction_cases(cases: &[(&str, &str)]) {
@@ -233,7 +223,6 @@ fn redaction_masks_prefixed_env_vars_in_multiple_formats() {
 fn redaction_leaves_safe_prose_and_non_secret_fields_unchanged() {
     const SAFE_INPUTS: &[&str] = &[
         "Configured OPENAI_API_KEY in settings panel",
-        "Fallback env is JADEKANINCHEN_LLM_API_KEY",
         "Missing JK_SECRET_FOO at startup",
         "token_count=42",
         "tokenizer_name=cl100k_base",
@@ -251,16 +240,9 @@ fn redaction_leaves_safe_prose_and_non_secret_fields_unchanged() {
         "has_api_key=no",
         "has_api_key=\"true\"",
         "has_account_key: true",
-        "has_llm_api_key: true",
         "has-api-key: true",
         "has--api-key: true",
         "has_-api-key: true",
-        "llm_api_key_env=MY_VAR",
-        "llm-api-key-name: MY_VAR",
-        "apiKeyEnv: JADEKANINCHEN_LLM_API_KEY",
-        "llm_api=normal_value",
-        "llm_api_keys=count_3",
-        "llm_foo=bar",
         "secret_name=MY_VAR",
         "secret_env=MY_VAR",
         "secret_count=3",
