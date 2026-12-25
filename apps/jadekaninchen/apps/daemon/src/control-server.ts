@@ -9,6 +9,7 @@ import type {
   ConversationKey,
 } from "@jadekaninchen/core";
 import { humanizeError } from "./error-humanizer.js";
+import { handlePersonaCoverRoute } from "./persona-cover-route.js";
 
 export interface ControlHttpServerOptions {
   host?: string;
@@ -551,24 +552,18 @@ export class ControlHttpServer {
       }
 
       if (
-        method === "GET" &&
-        pathname === "/api/personas/samples" &&
-        this.companion
+        this.companion &&
+        (await handlePersonaCoverRoute({
+          req,
+          res,
+          method,
+          pathname,
+          store: this.store,
+          companion: this.companion,
+          readJsonBody,
+          json,
+        }))
       ) {
-        json(200, { samples: this.companion.persona.listSamplePersonas() });
-        return;
-      }
-
-      const personasListMatch = pathname.match(
-        /^\/api\/accounts\/([^/]+)\/personas$/,
-      );
-      if (personasListMatch && method === "GET" && this.companion) {
-        const id = decodeURIComponent(personasListMatch[1]);
-        const acc = this.store.getAccount(id);
-        json(200, {
-          current: acc?.persona || "default",
-          personas: this.companion.persona.listPersonas(id),
-        });
         return;
       }
 
@@ -843,14 +838,15 @@ export class ControlHttpServer {
 
 function readJsonBody(
   req: http.IncomingMessage,
+  maxBytes = 512 * 1024,
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (c: Buffer) => {
       size += c.length;
-      if (size > 512 * 1024) {
-        reject(new Error("Request body exceeds 512KB"));
+      if (size > maxBytes) {
+        reject(new Error(`Request body exceeds ${maxBytes} bytes`));
         req.destroy();
         return;
       }

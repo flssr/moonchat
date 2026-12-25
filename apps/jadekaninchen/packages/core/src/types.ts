@@ -232,6 +232,7 @@ export interface PersonaCard {
   id: string;
   name: string;
   content: string;
+  coverRev?: string;
 }
 
 export interface TurnContext {

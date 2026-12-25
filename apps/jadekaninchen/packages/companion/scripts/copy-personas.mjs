@@ -25,6 +25,20 @@ for (const name of personaFiles) {
   fs.copyFileSync(path.join(sourceDir, name), path.join(targetDir, name));
 }
 
+const presetsSourceDir = path.join(sourceDir, "presets");
+const presetsTargetDir = path.join(targetDir, "presets");
+let presetCount = 0;
+if (fs.existsSync(presetsSourceDir)) {
+  fs.mkdirSync(presetsTargetDir, { recursive: true });
+  for (const name of fs.readdirSync(presetsSourceDir)) {
+    const src = path.join(presetsSourceDir, name);
+    if (fs.statSync(src).isFile()) {
+      fs.copyFileSync(src, path.join(presetsTargetDir, name));
+      presetCount += 1;
+    }
+  }
+}
+
 console.log(
-  `[companion] Copied ${personaFiles.length} persona file(s) into dist/personas.`,
+  `[companion] Copied ${personaFiles.length} persona file(s) and ${presetCount} preset asset(s) into dist/personas.`,
 );

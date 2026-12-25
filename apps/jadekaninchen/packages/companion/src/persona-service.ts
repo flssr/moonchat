@@ -87,6 +87,33 @@ function extractPersonaName(content: string, fallbackId: string): string {
   return fallbackId === "default" ? "Jadekaninchen" : fallbackId;
 }
 
+const PRESET_SEED_MARKER = ".presets-seeded";
+const COVER_EXTENSIONS = ["png", "jpg", "jpeg", "webp"] as const;
+const MAX_COVER_BYTES = 8 * 1024 * 1024;
+const COVER_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+};
+
+function resolveBundledPresetsDir(): string {
+  return path.join(resolveBundledPersonasDir(), "presets");
+}
+
+function normalizeCoverExt(raw: string): string {
+  const clean = raw.trim().toLowerCase().replace(/^\./, "");
+  if (
+    clean === "png" ||
+    clean === "jpg" ||
+    clean === "jpeg" ||
+    clean === "webp"
+  ) {
+    return clean;
+  }
+  throw new Error(`Unsupported persona cover format: ${raw}`);
+}
+
 /**
  * Manages slow-changing Persona Markdown cards per account (`accounts/<id>/personas/<personaId>.md`).
  * Strictly decoupled from fast-changing MoodService.
@@ -103,6 +130,115 @@ export class PersonaService {
       getAccountPaths(this.homeDir, accountId).personasDir,
       `${sanitizeSegment(personaId)}.md`,
     );
+  }
+
+  private findCustomCoverPath(
+    accountId: string,
+    personaId: string,
+  ): string | null {
+    const dir = getAccountPaths(this.homeDir, accountId).personasDir;
+    const base = sanitizeSegment(personaId);
+    for (const ext of COVER_EXTENSIONS) {
+      const candidate = path.join(dir, `${base}.${ext}`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  private findBundledCoverPath(personaId: string): string | null {
+    const dir = resolveBundledPresetsDir();
+    if (!fs.existsSync(dir)) return null;
+    const base = sanitizeSegment(personaId);
+    for (const ext of COVER_EXTENSIONS) {
+      const candidate = path.join(dir, `${base}.${ext}`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  private coverRevision(
+    accountId: string,
+    personaId: string,
+  ): string | undefined {
+    const target =
+      this.findCustomCoverPath(accountId, personaId) ??
+      this.findBundledCoverPath(personaId);
+    if (!target) return undefined;
+    const stat = fs.statSync(target);
+    return `${path.basename(target)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`;
+  }
+
+  getPersonaCover(
+    accountId: string,
+    personaId: string,
+  ): { bytes: Buffer; mime: string; rev: string } | null {
+    const target =
+      this.findCustomCoverPath(accountId, personaId) ??
+      this.findBundledCoverPath(personaId);
+    if (!target) return null;
+    const ext = path.extname(target).slice(1).toLowerCase();
+    const mime = COVER_MIME[ext] ?? "application/octet-stream";
+    const stat = fs.statSync(target);
+    return {
+      bytes: fs.readFileSync(target),
+      mime,
+      rev: `${path.basename(target)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`,
+    };
+  }
+
+  savePersonaCover(
+    accountId: string,
+    personaId: string,
+    bytes: Buffer,
+    ext: string,
+  ): string {
+    const normalized = normalizeCoverExt(ext);
+    if (bytes.length === 0) {
+      throw new Error("Persona cover image cannot be empty");
+    }
+    if (bytes.length > MAX_COVER_BYTES) {
+      throw new Error("Persona cover image exceeds 8 MB limit");
+    }
+    const dir = getAccountPaths(this.homeDir, accountId).personasDir;
+    fs.mkdirSync(dir, { recursive: true });
+    const base = sanitizeSegment(personaId);
+    for (const oldExt of COVER_EXTENSIONS) {
+      const oldPath = path.join(dir, `${base}.${oldExt}`);
+      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+    }
+    const target = path.join(dir, `${base}.${normalized}`);
+    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, bytes);
+    fs.renameSync(tmp, target);
+    const stat = fs.statSync(target);
+    return `${path.basename(target)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`;
+  }
+
+  deletePersonaCover(accountId: string, personaId: string): boolean {
+    const target = this.findCustomCoverPath(accountId, personaId);
+    if (!target) return false;
+    fs.unlinkSync(target);
+    return true;
+  }
+
+  /**
+   * Seeds bundled preset persona cards once per account so deleting one later sticks.
+   */
+  ensurePresetPersonas(accountId: string): void {
+    const dir = getAccountPaths(this.homeDir, accountId).personasDir;
+    const marker = path.join(dir, PRESET_SEED_MARKER);
+    if (fs.existsSync(marker)) return;
+    const presetsDir = resolveBundledPresetsDir();
+    if (!fs.existsSync(presetsDir)) return;
+    fs.mkdirSync(dir, { recursive: true });
+    for (const entry of fs.readdirSync(presetsDir)) {
+      if (!entry.endsWith(".md")) continue;
+      const target = path.join(dir, entry);
+      if (!fs.existsSync(target)) {
+        fs.copyFileSync(path.join(presetsDir, entry), target);
+      }
+    }
+    writeFileAtomic(marker, "seeded\n");
   }
 
   getSamplePersona(locale?: string | null): PersonaCard {
@@ -143,12 +279,14 @@ export class PersonaService {
     fallbackLocale: PersonaLocale = "en",
   ): PersonaCard {
     const file = this.personaFile(accountId, personaId);
+    const coverRev = this.coverRevision(accountId, personaId);
     if (!fs.existsSync(file)) {
       const content = loadSamplePersonaContent(fallbackLocale);
       return {
         id: personaId,
         name: extractPersonaName(content, personaId),
         content,
+        coverRev,
       };
     }
     const content = fs.readFileSync(file, "utf8");
@@ -156,6 +294,7 @@ export class PersonaService {
       id: personaId,
       name: extractPersonaName(content, personaId),
       content,
+      coverRev,
     };
   }
 
@@ -174,9 +313,10 @@ export class PersonaService {
       throw new Error('Cannot delete the default persona "default"');
     }
     const file = this.personaFile(accountId, personaId);
-    if (!fs.existsSync(file)) return false;
-    fs.unlinkSync(file);
-    return true;
+    const deleted = fs.existsSync(file);
+    if (deleted) fs.unlinkSync(file);
+    this.deletePersonaCover(accountId, personaId);
+    return deleted;
   }
 
   listPersonas(accountId: string): PersonaCard[] {
@@ -188,6 +328,12 @@ export class PersonaService {
     if (files.length === 0) {
       return [this.getPersona(accountId, "default")];
     }
-    return files.map((f) => this.getPersona(accountId, f.slice(0, -3)));
+    return files
+      .map((f) => this.getPersona(accountId, f.slice(0, -3)))
+      .sort((a, b) => {
+        if (a.id === "default") return 1;
+        if (b.id === "default") return -1;
+        return a.id.localeCompare(b.id);
+      });
   }
 }
