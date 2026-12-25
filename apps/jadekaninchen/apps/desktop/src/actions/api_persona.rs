@@ -228,12 +228,12 @@ pub fn save_persona(s: &mut State, activate: bool) {
     spawn("save persona", move || {
         let result = client.save_persona(&account_id, &id, &content, activate);
         handle.update(move |s, _| {
+            if s.active_account_id() != account_id {
+                return;
+            }
             s.persona_form.busy.clear();
             match result {
                 Ok(res) => {
-                    if s.active_account_id() != account_id {
-                        return;
-                    }
                     let saved_id = res.persona.id.clone();
                     let personas = PersonasResponse {
                         current: if activate {
@@ -308,12 +308,12 @@ pub fn upload_persona_cover(s: &mut State, path: &Path) {
                     .map_err(|err| error_text(&err))
             });
         handle.update(move |s, _| {
+            if s.active_account_id() != account_id {
+                return;
+            }
             s.persona_form.cover_busy = false;
             match result {
                 Ok((bytes, val)) => {
-                    if s.active_account_id() != account_id {
-                        return;
-                    }
                     let rev = val
                         .get("coverRev")
                         .and_then(serde_json::Value::as_str)
@@ -353,12 +353,12 @@ pub fn delete_persona(s: &mut State) {
     spawn("delete persona", move || {
         let result = client.delete_persona(&account_id, &persona_id);
         handle.update(move |s, _| {
+            if s.active_account_id() != account_id {
+                return;
+            }
             s.persona_form.busy.clear();
             match result {
                 Ok(_) => {
-                    if s.active_account_id() != account_id {
-                        return;
-                    }
                     s.persona_covers
                         .remove(&persona_cover_key(&account_id, &persona_id));
                     s.persona_form.confirming_delete = false;

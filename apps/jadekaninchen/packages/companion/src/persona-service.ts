@@ -97,6 +97,38 @@ const COVER_MIME: Record<string, string> = {
   webp: "image/webp",
 };
 
+function detectCoverFormat(bytes: Buffer): "png" | "jpeg" | "webp" | null {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return "png";
+  }
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return "jpeg";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+    bytes.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return "webp";
+  }
+  return null;
+}
+
 function resolveBundledPresetsDir(): string {
   return path.join(resolveBundledPersonasDir(), "presets");
 }
@@ -199,6 +231,13 @@ export class PersonaService {
     if (bytes.length > MAX_COVER_BYTES) {
       throw new Error("Persona cover image exceeds 8 MB limit");
     }
+    const expectedFormat = normalized === "jpg" ? "jpeg" : normalized;
+    const detectedFormat = detectCoverFormat(bytes);
+    if (!detectedFormat || detectedFormat !== expectedFormat) {
+      throw new Error(
+        `Persona cover content does not match declared format "${normalized}"`,
+      );
+    }
     const dir = getAccountPaths(this.homeDir, accountId).personasDir;
     fs.mkdirSync(dir, { recursive: true });
     const base = sanitizeSegment(personaId);
@@ -230,6 +269,8 @@ export class PersonaService {
     if (fs.existsSync(marker)) return;
     const presetsDir = resolveBundledPresetsDir();
     if (!fs.existsSync(presetsDir)) return;
+    // Materialize default.md before seeding presets so listPersonas keeps it once the directory is non-empty.
+    this.ensureDefaultPersona(accountId);
     fs.mkdirSync(dir, { recursive: true });
     for (const entry of fs.readdirSync(presetsDir)) {
       if (!entry.endsWith(".md")) continue;

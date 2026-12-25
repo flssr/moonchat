@@ -334,7 +334,7 @@
   "personaCoverSaved": "カバー画像を更新しました。",
   "personaCoverBadType": "PNG / JPG / WebP のみ対応しています。",
   "personaCoverReadError": "選択した画像を読み込めませんでした。",
-  "personaCoverTooLarge": "カバー画像は 8 MB 以下にしてください。",
+  "personaCoverTooLarge": "カバー画像は 1B〜8 MB の範囲にしてください。",
   "personaEmptyNoAccount": "先にアカウントを接続すると、人格を管理できます。",
   "personaLeaveConfirm": "現在の人格に未保存の変更があります。破棄しますか？",
   "personaLeaveDiscard": "破棄して移動",
