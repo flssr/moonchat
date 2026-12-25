@@ -280,11 +280,13 @@ pub(super) fn preset_drawer(s: &State, p: &Palette, overlays: &mut Vec<El>) -> E
                         .shrink()
                         .wrap(),
                 );
+            let extra_env_label = s.t("presetExtraEnv");
             let extra_env = ui::textarea_control(
                 p,
                 "preset-extra-env",
                 &form.extra_env,
                 |s: &mut State| &mut s.preset_form.extra_env,
+                &extra_env_label,
                 "OLLAMA_HOST=http://127.0.0.1:11434",
                 88.0,
                 true,

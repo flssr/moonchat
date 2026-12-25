@@ -159,6 +159,7 @@ fn editor_panel(
         editor_key,
         edit,
         access,
+        &label,
         &placeholder,
         320.0,
         true,

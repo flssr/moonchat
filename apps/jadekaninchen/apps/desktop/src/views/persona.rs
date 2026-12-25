@@ -313,11 +313,13 @@ pub fn persona_section(s: &State, p: &Palette) -> El {
     )
     .disabled(busy)
     .dim(if busy { 0.7 } else { 1.0 });
+    let body_label = s.t("personaBody");
     let body_input = ui::textarea_control(
         p,
         "persona-body",
         &form.body,
         |s: &mut State| &mut s.detail.persona.body,
+        &body_label,
         "",
         220.0,
         true,
