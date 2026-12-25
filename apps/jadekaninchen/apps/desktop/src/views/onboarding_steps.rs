@@ -523,6 +523,11 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
     } else {
         draft.workspace_root.trim().to_string()
     };
+    let preset_label = if s.onboarding.mode == OnboardingMode::Onboarding {
+        s.t("onboardingDefaultAcpTitle")
+    } else {
+        s.t("accountPreset")
+    };
     col()
         .key("onboarding-review")
         .w_full()
@@ -544,7 +549,7 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
         .child(review_row(
             p,
             "review-preset",
-            s.t("onboardingDefaultAcpTitle"),
+            preset_label,
             preset_name,
             true,
         ))

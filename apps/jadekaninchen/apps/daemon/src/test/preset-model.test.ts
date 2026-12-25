@@ -147,3 +147,88 @@ describe("Control API ACP preset model persistence and validation", () => {
     }
   });
 });
+
+describe("Control API defaultPresetId persistence and fallback", () => {
+  it("persists defaultPresetId, ignores blank updates, and uses it as fallback when creating accounts", async () => {
+    const tmpHome = fs.mkdtempSync(
+      path.join(os.tmpdir(), "jk-default-preset-"),
+    );
+    const daemon = new JadekaninchenDaemon({
+      homeDir: tmpHome,
+      host: "127.0.0.1",
+      port: 0,
+      autoStartAccounts: false,
+      writePidFile: false,
+      proactiveTickMs: 0,
+    });
+    const address = await daemon.start();
+    const headers = {
+      "content-type": "application/json",
+      "x-jk-token": address.token,
+    };
+
+    try {
+      const updateRes = await fetch(`${address.url}/api/config`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ defaultPresetId: "  gemini-acp  " }),
+      });
+      assert.equal(updateRes.status, 200);
+      const updated = (await updateRes.json()) as {
+        config: { defaultPresetId: string };
+      };
+      assert.equal(updated.config.defaultPresetId, "gemini-acp");
+
+      const blankRes = await fetch(`${address.url}/api/config`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ defaultPresetId: "   " }),
+      });
+      assert.equal(blankRes.status, 200);
+      const afterBlank = (await blankRes.json()) as {
+        config: { defaultPresetId: string };
+      };
+      assert.equal(afterBlank.config.defaultPresetId, "gemini-acp");
+
+      const persisted = JSON.parse(
+        fs.readFileSync(path.join(tmpHome, "config.json"), "utf8"),
+      ) as { defaultPresetId?: string };
+      assert.equal(persisted.defaultPresetId, "gemini-acp");
+
+      for (const body of [
+        {
+          id: "acc-omitted",
+          label: "Omitted Preset",
+          accountKey: "mc_test_omitted",
+          autoStart: false,
+        },
+        {
+          id: "acc-blank",
+          label: "Blank Preset",
+          presetId: "   ",
+          accountKey: "mc_test_blank",
+          autoStart: false,
+        },
+      ]) {
+        const res = await fetch(`${address.url}/api/accounts`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        });
+        assert.equal(res.status, 201);
+        const created = (await res.json()) as {
+          account: { presetId: string };
+        };
+        assert.equal(created.account.presetId, "gemini-acp");
+      }
+    } finally {
+      await daemon.stop();
+      fs.rmSync(tmpHome, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+});

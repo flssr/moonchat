@@ -58,3 +58,23 @@ describe("ConfigStore ACP preset model validation", () => {
     }
   });
 });
+
+describe("ConfigStore defaultPresetId fallback", () => {
+  it("falls back to opencode-acp when legacy config.json omits defaultPresetId", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "jk-config-legacy-"));
+    try {
+      fs.writeFileSync(
+        path.join(home, "config.json"),
+        JSON.stringify({
+          controlHost: "127.0.0.1",
+          controlPort: 17890,
+          defaultApiBase: "https://api.mondchat.com",
+        }),
+      );
+      const store = new ConfigStore(home);
+      assert.equal(store.getGlobalConfig().defaultPresetId, "opencode-acp");
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
