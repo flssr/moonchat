@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 移除热重载独立 skill，将机械校验下沉到代码与 CI 护栏
+
+2026-12-27 00:40 CST   [2026-12-26 16:40 UTC]
+
+决策：移除 PR #201 新增的 `skills/` 目录（`skills/README.md` 与 `skills/using-jadekaninchen-hot-reload/SKILL.md`）以及 `AGENTS.md` / `README.md` / `run.md` / `jadekaninchen.md` 中的技能引流链接，将机械约束全部下沉为可执行代码与机器门禁：(1) `apps/desktop/src/shell/launcher_assets.rs` 仿照 `JK_NODE_PATH` 在开发态增加 `JK_DAEMON_CLI_PATH` 环境变量覆盖，`apps/desktop/scripts/dev-hot.mjs` 自动注入该变量并改为直接从 `apps/desktop/Cargo.toml` 解析锁定 Rune rev（消除 5 处 SHA 硬编码与外部 `RUNE_DEV_TARGET_DIR` 找不到 daemon 的缺陷）；(2) `.github/scripts/check-rust-layers.mjs` 静态断言 `lib.rs` 顶层 `pub mod` 与 `main.rs` 的 `#[cfg(feature = "hot")] mod` 列表一致并在 `guardrails.test.mjs` 补充单测；(3) `AGENTS.md` 机器门禁补齐 `generate-third-party-notices.mjs --check`（对齐 CI `guardrails`）；(4) 剩余 4 条非显而易见的运行提示（托盘单实例静默退出、TS daemon 需重启、Windows 默认 `restart`、`--scene` 离线快照）精炼收敛到唯一运行手册 `apps/jadekaninchen/docs/run.md`。
+
+原因：独立审查发现该 skill 的宽泛触发词会在普通 `apps/jadekaninchen` Rust 逻辑改动与依赖更新时反复误触发灌入噪音，强纪律口吻与“内联 `crate::` 路径规避重启”技巧存在稀释硬边界及污染代码风格的风险，且 7 条坑点中有 5 条本可由代码、脚本与 CI 直接消除或拦截，无需靠文字记忆维护。
+
 ## Jadekaninchen 落地 Rune 开发期热重载配置、启动封装与仓库 agent 技能目录
 
 2026-12-26 23:59 CST   [2026-12-26 15:59 UTC]

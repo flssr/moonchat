@@ -31,9 +31,22 @@ const COPY_PERSONAS = path.join(
 );
 
 const RUNE_REPO = "https://github.com/anomalyco/rune";
-const RUNE_REV = "c43facd477adbae0c5ea95717e046e9df0780620";
 const REQUIRED_DX_VERSION = "0.7.10";
 
+function readPinnedRuneRev() {
+  const manifest = fs.readFileSync(DESKTOP_MANIFEST, "utf8");
+  const match = manifest.match(
+    /^rune\s*=\s*\{[^\n]*\brev\s*=\s*"([0-9a-f]{7,40})"/m,
+  );
+  if (!match) {
+    throw new Error(
+      `Could not find pinned rune git rev in ${DESKTOP_MANIFEST}`,
+    );
+  }
+  return match[1];
+}
+
+const RUNE_REV = readPinnedRuneRev();
 const INSTALL_RUNE_CMD = `cargo install --git ${RUNE_REPO} --rev ${RUNE_REV} rune-cli --locked`;
 const INSTALL_DX_CMD = `cargo install dioxus-cli --version ${REQUIRED_DX_VERSION} --locked`;
 
@@ -164,24 +177,6 @@ function parseWrapperArgs(argv) {
   return { doctor, buildHeadless, skipHeadless, help, runeArgs, appArgs };
 }
 
-function extractTargetDir(runeArgs) {
-  for (let i = 0; i < runeArgs.length; i += 1) {
-    const arg = runeArgs[i];
-    if (arg === "--target-dir" && i + 1 < runeArgs.length) {
-      return runeArgs[i + 1];
-    }
-    if (arg.startsWith("--target-dir=")) {
-      return arg.slice("--target-dir=".length);
-    }
-  }
-  return process.env.RUNE_DEV_TARGET_DIR || null;
-}
-
-function isPathInside(parent, child) {
-  const rel = path.relative(path.resolve(parent), path.resolve(child));
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
-
 function runNodeStep(args, label) {
   const res = spawnSync(process.execPath, args, {
     cwd: WORKSPACE_ROOT,
@@ -274,27 +269,21 @@ function main() {
     finalArgs.push("--", ...parsed.appArgs);
   }
 
+  const spawnEnv = { ...process.env };
   if (!parsed.doctor) {
     const headlessScene = isHeadlessSceneRun(parsed.appArgs);
     if (!parsed.skipHeadless && !headlessScene) {
       ensureHeadlessBuilt(parsed.buildHeadless);
     }
-
-    const customTargetDir = extractTargetDir(parsed.runeArgs);
-    if (
-      customTargetDir &&
-      !headlessScene &&
-      !isPathInside(WORKSPACE_ROOT, customTargetDir)
-    ) {
-      // launcher_assets::find_dev_daemon_cli walks up from current_exe() to locate apps/daemon/dist/cli.js.
-      console.warn(
-        `[dev-hot] Warning: target dir (${customTargetDir}) is outside ${WORKSPACE_ROOT}; the shell may fail to discover apps/daemon/dist/cli.js.`,
-      );
+    // Pass daemon entry path explicitly so custom target dirs outside the workspace still locate it.
+    if (!spawnEnv.JK_DAEMON_CLI_PATH) {
+      spawnEnv.JK_DAEMON_CLI_PATH = DAEMON_CLI;
     }
   }
 
   const res = spawnSync(runeBin, finalArgs, {
     cwd: WORKSPACE_ROOT,
+    env: spawnEnv,
     stdio: "inherit",
   });
   if (res.error) {

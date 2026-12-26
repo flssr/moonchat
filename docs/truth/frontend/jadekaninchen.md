@@ -62,9 +62,9 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 ## 开发期热重载配置
 
 - `apps/jadekaninchen/Cargo.toml` 定义 `[profile.rune-hot]`（`inherits = "dev"`、`debug = 0`、`incremental = true`）；`apps/jadekaninchen/apps/desktop/Cargo.toml` 定义 opt-in `[features] hot = ["rune/hot"]`（不进入默认与发布构建）；`apps/jadekaninchen/apps/desktop/rune.toml` 配置 `[dev] patch = ["src/**/*.rs"]` 与 `bin = "jadekaninchen"`。
-- `dx --hot-patch` 仅对 binary tip crate 打补丁，因此 `apps/desktop/src/main.rs` 在 `#[cfg(feature = "hot")]` 下直接将顶层模块树编入 `jadekaninchen` 二进制目标（非 `hot` 构建仍调用 `jadekaninchen_desktop::app::run()`，不增加常规构建与 CI 重复编译）。新增顶层模块到 `lib.rs` 时需同步在 `main.rs` 补一条 `#[cfg(feature = "hot")] mod <name>;`。
-- `apps/jadekaninchen/package.json` 暴露 `dev`、`dev:hot`、`dev:restart`、`dev:doctor`、`dev:headless`，由 `apps/desktop/scripts/dev-hot.mjs` 自动指定 `--manifest-path apps/desktop/Cargo.toml`、按需构建缺失的 `apps/daemon/dist/cli.js` 并校验 `RUNE_DEV_TARGET_DIR` 不逃逸工作区。
-- 当前锁定的 Rune rev `c43facd` 下 `App::run` 未接入 `Runtime::set_hot_view_slot` 且桌面壳禁用 `unsafe`，不启用 `--cdylib`；Windows 默认走 `watch-and-restart`，原地函数体热替换通过 `pnpm run dev:hot` 显式 opt-in。Agent 可复用操作指南与避坑清单见 [using-jadekaninchen-hot-reload](../../../skills/using-jadekaninchen-hot-reload/SKILL.md)。
+- `dx --hot-patch` 仅对 binary tip crate 打补丁，因此 `apps/desktop/src/main.rs` 在 `#[cfg(feature = "hot")]` 下直接将顶层模块树编入 `jadekaninchen` 二进制目标（非 `hot` 构建仍调用 `jadekaninchen_desktop::app::run()`）。`check-rust-layers.mjs` 静态强制 `lib.rs` 顶层 `pub mod` 与 `main.rs` 的 `#[cfg(feature = "hot")] mod` 列表一致。
+- `apps/jadekaninchen/package.json` 暴露 `dev`、`dev:hot`、`dev:restart`、`dev:doctor`、`dev:headless`，由 `apps/desktop/scripts/dev-hot.mjs` 从 `apps/desktop/Cargo.toml` 动态读取锁定 rev、自动指定 `--manifest-path apps/desktop/Cargo.toml`、按需构建缺失的 `apps/daemon/dist/cli.js` 并注入 `JK_DAEMON_CLI_PATH`（由 `shell/launcher_assets.rs` 在非打包开发态优先采用，支持任意自定义 target 目录）。
+- 当前锁定的 Rune rev 下 `App::run` 未接入 `Runtime::set_hot_view_slot` 且桌面壳禁用 `unsafe`，不启用 `--cdylib`；Windows 默认走 `watch-and-restart`，原地函数体热替换通过 `pnpm run dev:hot` 显式 opt-in。开发运行方式见 [run.md](../../../apps/jadekaninchen/docs/run.md)。
 
 ## Windows 发布与手工冒烟清单
 

@@ -7,7 +7,8 @@ pub use super::launcher_assets::{
     build_daemon_spawn_env, generate_control_token, kill_daemon_process_tree,
     kill_daemon_process_tree_sync, parse_ready_line, read_control_token_from_pid_file,
     resolve_home_dir, resolve_home_dir_from, resolve_runtime_assets, resolve_runtime_assets_with,
-    DaemonSpawnEnvExtra, ReadyInfo, RuntimeAssets, READY_PREFIX,
+    resolve_runtime_assets_with_overrides, DaemonSpawnEnvExtra, ReadyInfo, RuntimeAssets,
+    READY_PREFIX,
 };
 use super::launcher_assets::{
     control_url_for, format_optional_i32, format_timeout_secs, tail_suffix,
