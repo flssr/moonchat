@@ -104,6 +104,35 @@ pnpm run package:win    # 产物在 apps/jadekaninchen/release/（win-unpacked +
 cargo run --manifest-path Cargo.toml --bin jadekaninchen
 ```
 
+### 开发期热重载（Rune Hot Reload）
+
+仓库已内置 `rune-cli` 热重载配置（`apps/jadekaninchen/Cargo.toml` 的 `[profile.rune-hot]`、`apps/desktop/Cargo.toml` 的 `[features] hot = ["rune/hot"]`、`apps/desktop/rune.toml` 与启动包装脚本 `apps/desktop/scripts/dev-hot.mjs`）。
+
+一次性安装与当前 pin 对齐的 CLI 工具：
+
+```bash
+cargo install --git https://github.com/anomalyco/rune --rev c43facd477adbae0c5ea95717e046e9df0780620 rune-cli --locked
+# 仅使用 --mode hot 原地函数体热替换时需要（注意不要与 Deno 的 dx 混淆）：
+cargo install dioxus-cli --version 0.7.10 --locked
+```
+
+在 `apps/jadekaninchen/` 下运行（启动前请先从系统托盘彻底退出已有 Jadekaninchen 实例，否则单实例交接会导致 `rune dev` 以退出码 `0` 静默退出）：
+
+```bash
+cd apps/jadekaninchen
+pnpm run dev:doctor      # 诊断 rustc / cargo / dx / rune.toml / Rune pins
+pnpm run dev             # 自动模式（macOS/Linux 有 dx 走 hot；Windows 默认走 watch-and-restart）
+pnpm run dev:hot         # 显式启用 dx 函数体热替换（Windows 需手动 opt-in；可用 RUNE_DX 指向修复版 dx）
+pnpm run dev:restart     # 显式启用保存后自动重编重启
+pnpm run dev:headless    # 另开终端持续编译 TS daemon/packages（daemon 改完仍需重启壳/守护进程生效）
+```
+
+说明：
+- 不要在 `apps/jadekaninchen/` 裸跑 `rune dev`（根清单为 virtual workspace，无 `[package]`）；使用 `pnpm run dev*` 或显式传 `--manifest-path apps/desktop/Cargo.toml`。
+- 不要将 `RUNE_DEV_TARGET_DIR` / `--target-dir` 指向仓库外部，否则桌面壳无法沿可执行文件祖先目录发现 `apps/daemon/dist/cli.js`。
+- 静态界面微调可直接走无窗口热快照（跳过单实例与守护进程）：`pnpm run dev:hot -- --scene overview --snap-on-patch target/overview.png`。
+- 完整避坑规则与 agent 操作指引见 [skills/using-jadekaninchen-hot-reload/SKILL.md](../../../skills/using-jadekaninchen-hot-reload/SKILL.md)。
+
 Rune 无窗口渲染 / 元素树检查（不依赖守护进程，使用内置演示数据）：
 
 ```bash

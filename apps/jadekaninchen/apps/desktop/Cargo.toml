@@ -14,6 +14,9 @@ path = "src/lib.rs"
 name = "jadekaninchen"
 path = "src/main.rs"
 
+[features]
+hot = ["rune/hot"]
+
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "c43facd477adbae0c5ea95717e046e9df0780620", default-features = false, features = ["full-runtime", "desktop-shell", "headless", "devtools", "tooling", "json", "text-full", "text-edit", "embedded-fonts", "accessibility", "a11y-tree", "animated", "png", "jpeg", "webp", "ico", "svg", "native-file-dialog", "virtual-list", "css-grid", "text-selection", "icons"] }
 serde = { version = "1", features = ["derive"] }
