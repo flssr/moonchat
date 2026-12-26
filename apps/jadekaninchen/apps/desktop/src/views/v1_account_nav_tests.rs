@@ -277,3 +277,267 @@ fn persona_empty_state_shows_connect_action() {
     assert_has(&rt, &["persona", "persona-empty", "persona-go-connect"]);
     assert_a11y(&rt);
 }
+
+fn many_personas_state(count: usize) -> State {
+    let mut state = two_accounts();
+    state.view = ViewKey::Persona;
+    let mut personas = vec![crate::model::PersonaItem {
+        id: "default".into(),
+        name: "玉兔".into(),
+        content: "---\nname: 玉兔\n---\n\nDefault.\n".into(),
+        cover_rev: None,
+    }];
+    for i in 1..count {
+        let id = format!("persona-{i}");
+        let name = format!("Persona {i}");
+        personas.push(crate::model::PersonaItem {
+            id: id.clone(),
+            name: name.clone(),
+            content: format!("---\nname: {name}\n---\n\nBody {i}.\n"),
+            cover_rev: None,
+        });
+    }
+    state.personas = Some(crate::model::PersonasResponse {
+        current: "default".into(),
+        personas,
+    });
+    state
+}
+
+#[test]
+fn persona_card_title_scrim_sits_flush_at_bottom() {
+    let rt = runtime(many_personas_state(3));
+    let elements = rt.elements();
+    let card = elements
+        .iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("persona-card-default"))
+        .expect("persona-card-default");
+    let scrim = elements
+        .iter()
+        .find(|e| {
+            !e.exiting
+                && e.key.as_deref() == Some("scrim")
+                && e.rect[0] >= card.rect[0] - 1.0
+                && e.rect[0] + e.rect[2] <= card.rect[0] + card.rect[2] + 1.0
+        })
+        .expect("bottom scrim inside persona-card-default");
+    let card_bottom = card.rect[1] + card.rect[3];
+    let scrim_bottom = scrim.rect[1] + scrim.rect[3];
+    assert!(
+        (scrim_bottom - card_bottom).abs() <= 4.0,
+        "scrim must sit flush at card bottom: card={:?}, scrim={:?}",
+        card.rect,
+        scrim.rect
+    );
+    assert!(
+        scrim.rect[1] > card.rect[1] + card.rect[3] * 0.5,
+        "scrim must stay in lower half of portrait card: card={:?}, scrim={:?}",
+        card.rect,
+        scrim.rect
+    );
+    assert!(
+        scrim.rect[2] >= card.rect[2] - 6.0,
+        "scrim must span card width: card={:?}, scrim={:?}",
+        card.rect,
+        scrim.rect
+    );
+}
+
+#[test]
+fn persona_fence_supports_mouse_drag_horizontal_scroll() {
+    let mut rt = runtime(many_personas_state(10));
+    let scroll = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("persona-fence-scroll"))
+        .expect("persona-fence-scroll");
+    let y = scroll.rect[1] + scroll.rect[3] * 0.5;
+    let start_x = scroll.rect[0] + scroll.rect[2] * 0.75;
+    let end_x = scroll.rect[0] + scroll.rect[2] * 0.25;
+
+    assert_eq!(rt.scroll_offset_f64("persona-fence-scroll").unwrap().0, 0.0);
+    rt.pointer_down(start_x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(end_x, y);
+    rt.frame(1.0 / 60.0);
+    let offset = rt.scroll_offset_f64("persona-fence-scroll").unwrap().0;
+    assert!(
+        offset > 80.0,
+        "mouse drag should pan persona fence horizontally, got {offset}"
+    );
+    rt.pointer_up(end_x, y);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.persona_form.sub_view,
+        PersonaSubView::Gallery,
+        "dragging the fence must not trigger card open"
+    );
+}
+
+#[test]
+fn persona_outer_batch_delete_selection_and_confirm_flow() {
+    let mut rt = runtime(many_personas_state(4));
+    assert_has(&rt, &["persona-batch-enter", "persona-new"]);
+    assert_a11y(&rt);
+
+    rt.click("persona-batch-enter");
+    rt.frame(0.0);
+    assert!(rt.state.persona_form.batch_mode);
+    assert!(!has(&rt, "persona-card-new"));
+    assert_has(
+        &rt,
+        &[
+            "persona-batch-select-all",
+            "persona-batch-delete",
+            "persona-batch-cancel",
+        ],
+    );
+    assert_a11y(&rt);
+
+    // Default / active persona is protected and cannot be selected.
+    rt.click("persona-card-default");
+    rt.frame(0.0);
+    assert!(rt.state.persona_form.batch_selected.is_empty());
+
+    rt.click("persona-card-persona-1");
+    rt.frame(0.0);
+    assert!(rt.state.persona_form.batch_selected.contains("persona-1"));
+    assert_eq!(rt.state.persona_form.batch_selected.len(), 1);
+
+    rt.click("persona-batch-select-all");
+    rt.frame(0.0);
+    assert_eq!(rt.state.persona_form.batch_selected.len(), 3);
+    assert!(!rt.state.persona_form.batch_selected.contains("default"));
+
+    rt.click("persona-batch-select-all");
+    rt.frame(0.0);
+    assert!(rt.state.persona_form.batch_selected.is_empty());
+
+    rt.click("persona-card-persona-1");
+    rt.frame(0.0);
+    rt.click("persona-card-persona-2");
+    rt.frame(0.0);
+    rt.click("persona-batch-delete");
+    rt.frame(0.0);
+    assert!(rt.state.persona_form.batch_confirming);
+    assert_has(
+        &rt,
+        &["inline-confirm", "inline-confirm-yes", "inline-confirm-no"],
+    );
+    assert_a11y(&rt);
+
+    rt.click("inline-confirm-no");
+    rt.frame(0.0);
+    assert!(!rt.state.persona_form.batch_confirming);
+    assert!(rt.state.persona_form.batch_mode);
+
+    rt.click("persona-batch-cancel");
+    rt.frame(0.0);
+    assert!(!rt.state.persona_form.batch_mode);
+    assert!(rt.state.persona_form.batch_selected.is_empty());
+    assert_has(&rt, &["persona-batch-enter", "persona-card-new"]);
+}
+
+fn right_click_key(rt: &mut Runtime<State>, key: &str) {
+    let el = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing element {key}"));
+    let x = el.rect[0] + el.rect[2] * 0.5;
+    let y = el.rect[1] + el.rect[3] * 0.5;
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn persona_card_context_menu_use_and_delete_flow() {
+    let mut rt = runtime(many_personas_state(4));
+
+    // Active / default persona: menu opens with both actions disabled.
+    right_click_key(&mut rt, "persona-card-default");
+    assert_has(
+        &rt,
+        &[
+            "persona-context-menu",
+            "persona-context-use",
+            "persona-context-delete",
+        ],
+    );
+    assert_a11y(&rt);
+    let use_btn = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("persona-context-use"))
+        .expect("persona-context-use");
+    let del_btn = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("persona-context-delete"))
+        .expect("persona-context-delete");
+    assert!(use_btn.disabled, "active persona cannot be activated again");
+    assert!(del_btn.disabled, "default/active persona cannot be deleted");
+
+    // Escape closes context menu.
+    press_key(&mut rt, Key::Escape);
+    assert!(!has(&rt, "persona-context-menu"));
+    assert!(rt.state.persona_form.context_menu.is_none());
+
+    // Non-active persona: both Use and Delete are enabled.
+    right_click_key(&mut rt, "persona-card-persona-1");
+    assert_has(
+        &rt,
+        &[
+            "persona-context-menu",
+            "persona-context-use",
+            "persona-context-delete",
+        ],
+    );
+    assert_a11y(&rt);
+    let use_btn = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("persona-context-use"))
+        .expect("persona-context-use");
+    let del_btn = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("persona-context-delete"))
+        .expect("persona-context-delete");
+    assert!(!use_btn.disabled);
+    assert!(!del_btn.disabled);
+
+    // Clicking outside scrim closes context menu.
+    rt.click("persona-context-scrim");
+    rt.frame(0.0);
+    assert!(!has(&rt, "persona-context-menu"));
+
+    // Clicking Delete opens outer inline confirmation and closes context menu.
+    right_click_key(&mut rt, "persona-card-persona-1");
+    rt.click("persona-context-delete");
+    rt.frame(0.0);
+    assert!(!has(&rt, "persona-context-menu"));
+    assert_eq!(
+        rt.state.persona_form.delete_confirm_id.as_deref(),
+        Some("persona-1")
+    );
+    assert_has(
+        &rt,
+        &["inline-confirm", "inline-confirm-yes", "inline-confirm-no"],
+    );
+    assert_a11y(&rt);
+
+    // Cancel dismisses inline confirm.
+    rt.click("inline-confirm-no");
+    rt.frame(0.0);
+    assert!(rt.state.persona_form.delete_confirm_id.is_none());
+    assert!(!has(&rt, "inline-confirm"));
+
+    // Batch mode suppresses single-card context menu.
+    rt.click("persona-batch-enter");
+    rt.frame(0.0);
+    right_click_key(&mut rt, "persona-card-persona-1");
+    assert!(!has(&rt, "persona-context-menu"));
+}

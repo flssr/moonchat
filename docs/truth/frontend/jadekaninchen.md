@@ -51,7 +51,7 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 ## 人格独立模块与侧边栏入口
 
 - 人格（`ViewKey::Persona`）从账号详情页抽离为独立侧边栏模块，导航顺序为概览（`1`）、会话（`2`）、人格（`3`）、预设（`4`）、设置（`5`/`,`）；账号详情页仅保留基础、策略与凭据三段，`DetailAnchor::Persona` 已移除。
-- 人格页采用两层结构：外层（`views/persona.rs`）为横向栅栏式立绘卡片（`scroll_x()` 横向排列，点击卡片进入内层，末尾附 `+ 新建人格` 虚线卡）；内层（`views/persona_detail.rs`）为双栏详情（左栏竖版封面预览与本地 PNG/JPG/WebP 上传入口，右栏 Markdown 编辑表单，`textarea_control` 使用 `rune::auto_grow` 内部滚动）。
+- 人格页采用两层结构：外层（`views/persona.rs`）为横向栅栏式立绘卡片（`scroll_x()` + `scroll_mouse_drag(true)` + `scroll_x_wheel(true)` + `scroll_edge_fade(20.0)` 支持鼠标拖拽与滚轮横向浏览；卡片底部 `pin(Some(0.0), None, Some(0.0), Some(0.0))` 叠放渐隐渐变与克制中等字重人格名；非批量模式下右键卡片弹出「使用 / 删除」上下文菜单，选中「使用」调用 `PUT /api/accounts/:id` 即时切换当前人格，选中「删除」经内联确认删除非默认且非激活人格；顶部工具栏提供「批量删除」入口，进入多选模式后可勾选非默认且非当前激活的人格并通过内联确认批量删除，普通模式下点击卡片进入内层，末尾附 `+ 新建人格` 虚线卡）；内层（`views/persona_detail.rs`）为双栏详情（左栏竖版封面预览与本地 PNG/JPG/WebP 上传入口，右栏 Markdown 编辑表单，`textarea_control` 使用 `rune::auto_grow` 内部滚动）。
 - 内置 5 张预设立绘与人设（`claude`、`gpt`、`gemini`、`deepseek`、`default`/玉兔）随 `@jadekaninchen/companion` 的 `personas/presets/` 打包；`ensurePresetPersonas` 通过 `.presets-seeded` 标记每账号只播种一次（删除后不复活）。封面经 daemon `GET/PUT/DELETE /api/accounts/:id/personas/:personaId/cover` 读写，客户端按 `coverRev` 增量拉取并由 `rune::ImageCache` 异步解码缓存（启用 `jpeg`/`webp` 特性）。
 - 表单状态挂在顶层 `State.persona_form`（`forms/persona.rs`），动作与封面同步逻辑独立在 `actions/api_persona.rs`。切换视图、切换账号、打开账号编辑页或从详情返回卡片列表时，若存在未保存改动，统一弹出 `leave-confirm-modal` 确认；详情态按 `Cmd/Ctrl+S` 触发保存。概览页顶部 `overview-chip-persona` 点击可直达人格页。
 

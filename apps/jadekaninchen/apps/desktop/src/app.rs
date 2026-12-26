@@ -238,6 +238,28 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 actions::clear_checked_accounts(s);
                 return true;
             }
+            if s.view == crate::state::ViewKey::Persona
+                && s.persona_form.sub_view == crate::forms::PersonaSubView::Gallery
+            {
+                if s.persona_form.context_menu.is_some() {
+                    actions::close_persona_context_menu(s);
+                    return true;
+                }
+                if s.persona_form.busy.is_empty() {
+                    if s.persona_form.delete_confirm_id.is_some() {
+                        actions::cancel_persona_delete(s);
+                        return true;
+                    }
+                    if s.persona_form.batch_mode {
+                        if s.persona_form.batch_confirming {
+                            actions::cancel_persona_batch_delete(s);
+                        } else {
+                            actions::exit_persona_batch_mode(s);
+                        }
+                        return true;
+                    }
+                }
+            }
             false
         }
         _ => false,
