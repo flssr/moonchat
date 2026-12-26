@@ -45,7 +45,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
         }
         ViewKey::Conversations => conversations::conversations_view(s, &p, &mut overlays),
-        ViewKey::Persona => persona::persona_view(s, &p),
+        ViewKey::Persona => persona::persona_view(s, &p, &mut overlays),
         ViewKey::Presets => presets::presets_view(s, &p, &mut overlays),
         ViewKey::Settings => settings::settings_view(s, &p, &mut overlays),
     };

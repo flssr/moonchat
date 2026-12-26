@@ -37,6 +37,9 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
     if s.view == ViewKey::Persona && next != ViewKey::Persona {
         s.persona_form.select_open = false;
         s.persona_form.confirming_delete = false;
+        s.persona_form.context_menu = None;
+        s.persona_form.delete_confirm_id = None;
+        s.persona_form.clear_batch();
     }
     if next == ViewKey::Persona {
         s.persona_form.sub_view = PersonaSubView::Gallery;

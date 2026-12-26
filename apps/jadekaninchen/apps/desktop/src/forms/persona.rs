@@ -1,7 +1,7 @@
 use super::*;
 use crate::model::PersonaItem;
 use rune::TextEdit;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PersonaSubView {
@@ -18,6 +18,13 @@ pub struct PersonaSnapshot {
     pub description: String,
     pub tags: String,
     pub body: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PersonaContextMenu {
+    pub persona_id: String,
+    pub x: f32,
+    pub y: f32,
 }
 
 pub struct PersonaForm {
@@ -38,6 +45,11 @@ pub struct PersonaForm {
     pub notice: String,
     pub error: String,
     pub confirming_delete: bool,
+    pub context_menu: Option<PersonaContextMenu>,
+    pub delete_confirm_id: Option<String>,
+    pub batch_mode: bool,
+    pub batch_selected: BTreeSet<String>,
+    pub batch_confirming: bool,
     pub synced_signature: String,
     pub baseline: Option<PersonaSnapshot>,
 }
@@ -62,6 +74,11 @@ impl Default for PersonaForm {
             notice: String::new(),
             error: String::new(),
             confirming_delete: false,
+            context_menu: None,
+            delete_confirm_id: None,
+            batch_mode: false,
+            batch_selected: BTreeSet::new(),
+            batch_confirming: false,
             synced_signature: String::new(),
             baseline: None,
         }
@@ -69,6 +86,11 @@ impl Default for PersonaForm {
 }
 
 impl PersonaForm {
+    pub fn clear_batch(&mut self) {
+        self.batch_mode = false;
+        self.batch_selected.clear();
+        self.batch_confirming = false;
+    }
     pub fn snapshot(&self) -> PersonaSnapshot {
         PersonaSnapshot {
             creating: self.creating,

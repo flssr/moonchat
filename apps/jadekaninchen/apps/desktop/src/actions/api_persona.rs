@@ -15,8 +15,45 @@ pub fn persona_is_dirty(s: &State) -> bool {
     s.persona_form.sub_view == PersonaSubView::Detail && s.persona_form.is_dirty()
 }
 
+pub fn persona_deletable(persona_id: &str, current_id: &str) -> bool {
+    !persona_id.is_empty() && persona_id != "default" && persona_id != current_id
+}
+
 pub fn persona_cover_key(account_id: &str, persona_id: &str) -> String {
     format!("{account_id}/{persona_id}")
+}
+
+pub(super) fn prune_persona_batch_selection(s: &mut State) {
+    let Some(resp) = s.personas.as_ref() else {
+        s.persona_form.batch_selected.clear();
+        s.persona_form.batch_confirming = false;
+        s.persona_form.context_menu = None;
+        s.persona_form.delete_confirm_id = None;
+        return;
+    };
+    let current = resp.current.as_str();
+    let deletable: std::collections::BTreeSet<&str> = resp
+        .personas
+        .iter()
+        .map(|p| p.id.as_str())
+        .filter(|id| persona_deletable(id, current))
+        .collect();
+    s.persona_form
+        .batch_selected
+        .retain(|id| deletable.contains(id.as_str()));
+    if s.persona_form.batch_selected.is_empty() {
+        s.persona_form.batch_confirming = false;
+    }
+    if let Some(menu) = &s.persona_form.context_menu {
+        if !resp.personas.iter().any(|p| p.id == menu.persona_id) {
+            s.persona_form.context_menu = None;
+        }
+    }
+    if let Some(delete_id) = &s.persona_form.delete_confirm_id {
+        if !deletable.contains(delete_id.as_str()) {
+            s.persona_form.delete_confirm_id = None;
+        }
+    }
 }
 
 pub(super) fn active_persona_signature(resp: &PersonasResponse) -> Option<String> {
@@ -35,6 +72,9 @@ pub(super) fn active_persona_signature(resp: &PersonasResponse) -> Option<String
 }
 
 pub(super) fn sync_persona_form(s: &mut State) {
+    if s.persona_form.busy.is_empty() {
+        prune_persona_batch_selection(s);
+    }
     let active_id = s.active_account_id();
     if active_id.is_empty()
         || s.persona_form.creating
@@ -127,11 +167,17 @@ pub(super) fn sync_persona_covers(s: &mut State) {
 }
 
 pub fn open_persona_card(s: &mut State, id: &str) {
+    s.persona_form.clear_batch();
+    s.persona_form.context_menu = None;
+    s.persona_form.delete_confirm_id = None;
     select_persona_option(s, id);
     s.persona_form.sub_view = PersonaSubView::Detail;
 }
 
 pub fn open_new_persona(s: &mut State) {
+    s.persona_form.clear_batch();
+    s.persona_form.context_menu = None;
+    s.persona_form.delete_confirm_id = None;
     select_persona_option(s, "");
     s.persona_form.sub_view = PersonaSubView::Detail;
 }
@@ -335,11 +381,15 @@ pub fn upload_persona_cover(s: &mut State, path: &Path) {
 }
 
 pub fn delete_persona(s: &mut State) {
+    let persona_id = s.persona_form.persona_id.text.trim().to_string();
+    run_delete_persona(s, persona_id, true);
+}
+
+pub(super) fn run_delete_persona(s: &mut State, persona_id: String, return_to_gallery: bool) {
     if !s.persona_form.busy.is_empty() {
         return;
     }
     let account_id = s.active_account_id();
-    let persona_id = s.persona_form.persona_id.text.trim().to_string();
     if account_id.is_empty() || persona_id.is_empty() || persona_id == "default" {
         return;
     }
@@ -361,10 +411,18 @@ pub fn delete_persona(s: &mut State) {
                 Ok(_) => {
                     s.persona_covers
                         .remove(&persona_cover_key(&account_id, &persona_id));
-                    s.persona_form.confirming_delete = false;
-                    s.persona_form.creating = false;
-                    s.persona_form.baseline = None;
-                    s.persona_form.sub_view = PersonaSubView::Gallery;
+                    if let Some(resp) = s.personas.as_mut() {
+                        resp.personas.retain(|p| p.id != persona_id);
+                    }
+                    s.persona_form.delete_confirm_id = None;
+                    if return_to_gallery || s.persona_form.persona_id.text.trim() == persona_id {
+                        s.persona_form.confirming_delete = false;
+                        s.persona_form.creating = false;
+                        s.persona_form.baseline = None;
+                    }
+                    if return_to_gallery {
+                        s.persona_form.sub_view = PersonaSubView::Gallery;
+                    }
                     s.persona_form.notice = s.t("personaDeleted");
                     s.persona_form.synced_signature.clear();
                     refresh_core_now(s);

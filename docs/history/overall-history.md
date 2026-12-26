@@ -18,6 +18,22 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 人格卡支持右键菜单「使用 / 删除」
+
+2026-12-26 22:28 CST   [2026-12-26 14:28 UTC]
+
+决策：在外层人格栅栏（`views/persona.rs`）非批量模式下为每张人格卡接入 `on_secondary_press`（兼容鼠标右键及键盘聚焦后的 Menu / Shift+F10），在指针位置通过 `anchored_rect_fit` 弹出根级上下文菜单，包含「使用」与「删除」两项。「使用」直接调用既有 `PUT /api/accounts/:id`（`{ persona: id }`）切换当前人格并复用 daemon 的会话重置与切换播报逻辑；「删除」弹出外层内联确认条（保护 `default` 与当前激活人格），复用统一的 `run_delete_persona` 删除路径。
+
+原因：此前切换或删除单个人格都必须先点进内层编辑页，日常浏览立绘卡片时操作路径过长；右键菜单可直接完成「启用」与「删除」，同时保持内层编辑器与外层批量删除行为一致。
+
+## Jadekaninchen 人格卡底部标题重设计、拖拽横滚与外层批量删除
+
+2026-12-26 21:48 CST   [2026-12-26 13:48 UTC]
+
+决策：修复 `views/persona.rs` 中人格卡底部遮罩 `.pin(None, Some(0.0), Some(0.0), Some(0.0))` 的参数错位，改为 `.pin(Some(0.0), None, Some(0.0), Some(0.0))` 贴底定位，并将生硬黑底粗体改为多段缓动纵向渐变（`linear_gradient`）配 13.5pt / 500 字重、微距字间距与柔和阴影的克制标题；外层横向栅栏容器启用 `scroll_mouse_drag(true)`、`scroll_x_wheel(true)` 与 `scroll_edge_fade(20.0)`，提供惯性鼠标拖拽横向浏览；外层头部新增「批量删除」按钮与多选删除模式（自动保护 `default` 与当前激活人格，支持全选/取消、Escape 退出与内联确认后依次调用 `DELETE /api/accounts/:id/personas/:personaId`）。
+
+原因：原 `.pin` 将 `left` 置为 `None` 而 `top` 置为 `0`，导致人格名位置偏离底部且黑底粗字与立绘冲突；桌面端 `scroll_x()` 默认仅响应触控拖拽，缺少直观的横向拖拽操作；逐个点进内层删除多个人格过于繁琐。
+
 ## Jadekaninchen 将人格抽离为独立侧边栏模块并采用横向栅栏式人格卡
 
 2026-12-26 03:10 CST   [2026-12-25 19:10 UTC]
