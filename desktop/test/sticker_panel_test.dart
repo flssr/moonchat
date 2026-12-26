@@ -15,6 +15,7 @@ import 'package:mondchat/image_processor.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/sticker_cache.dart';
 import 'package:mondchat/theme.dart';
+import 'package:mondchat/ui/sticker_pack_cover.dart';
 import 'package:mondchat/ui/sticker_panel.dart';
 import 'package:mondchat/ui/widgets.dart';
 
@@ -193,11 +194,17 @@ void main() {
       find.byKey(const ValueKey<String>('sticker-$_stickerId')),
       findsOneWidget,
     );
-    await tester.tap(find.text('表情包'));
-    await tester.pumpAndSettle();
-    expect(find.text('日常'), findsNWidgets(2));
-    expect(find.text('表情包 1/20'), findsOneWidget);
-    expect(find.text('本包 1/100'), findsOneWidget);
+    expect(find.text('日常'), findsOneWidget);
+    // The panel opens next to its trigger and stays inside the window.
+    final Rect panel = tester.getRect(find.byType(StickerPanel));
+    expect(
+      panel.top,
+      greaterThanOrEqualTo(tester.getRect(find.text('open')).bottom),
+    );
+    expect(
+      const Rect.fromLTWH(0, 0, 800, 600).contains(panel.bottomRight),
+      isTrue,
+    );
     await tester.tap(find.byKey(const ValueKey<String>('sticker-$_stickerId')));
     await tester.pumpAndSettle();
 
@@ -230,7 +237,7 @@ void main() {
     expect(find.text('去管理'), findsOneWidget);
   });
 
-  testWidgets('离线先渲染本地副本；版本未变（304）不重绘；点刷新按钮强制拉取', (WidgetTester tester) async {
+  testWidgets('离线先渲染本地副本；版本未变（304）不重绘；管理弹窗刷新强制拉取', (WidgetTester tester) async {
     final _MemoryStickerCache cache = _MemoryStickerCache();
     final Directory tempDir = Directory.systemTemp.createTempSync(
       'mondchat-sticker-panel-test-',
@@ -321,9 +328,7 @@ void main() {
     // 1) 离线打开：直接渲染本地副本（不显示错误态）。
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('表情包'));
-    await tester.pumpAndSettle();
-    expect(find.text('离线本地包'), findsNWidgets(2));
+    expect(find.text('离线本地包'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('sticker-$_stickerId')),
       findsOneWidget,
@@ -339,11 +344,15 @@ void main() {
     expect(notifyCount, 0);
     expect(lastIfNoneMatch, '"sp-v1"');
 
-    // 3) 点击主动刷新按钮：强制拉取（不带 If-None-Match），更新界面与本地副本。
-    await tester.tap(find.byKey(const ValueKey<String>('sticker-refresh')));
+    // 3) 在管理弹窗点主动刷新：强制拉取（不带 If-None-Match），更新界面与本地副本。
+    await tester.tap(find.byKey(const ValueKey<String>('sticker-manage')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('sticker-manager-refresh')),
+    );
     await tester.pumpAndSettle();
     expect(lastIfNoneMatch, isNull);
-    expect(find.text('服务端刷新包'), findsNWidgets(2));
+    expect(find.text('服务端刷新包'), findsOneWidget);
     expect(cache.load(1)?.etag, '"sp-v2"');
     expect(cache.load(1)?.packs.first.name, '服务端刷新包');
   });
@@ -379,11 +388,16 @@ void main() {
 
     await open();
     expect(find.text('最近使用'), findsOneWidget);
-    expect(find.text('全部表情'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('sticker-$_stickerId')),
-      findsNWidgets(2),
+      findsOneWidget,
     );
+    await tester.tap(find.byKey(const ValueKey<String>('sticker-tab-7')));
+    await tester.pumpAndSettle();
+    expect(find.text('最近使用'), findsNothing);
+    expect(find.text('日常'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('sticker-tab-search')));
+    await tester.pumpAndSettle();
 
     await tester.enterText(
       find.byKey(const ValueKey<String>('sticker-search')),
@@ -494,7 +508,7 @@ void main() {
     // The pack is identified by its first sticker, never by name.
     expect(
       find.descendant(
-        of: find.byType(StickerPackLabel),
+        of: find.byType(StickerPackCover),
         matching: find.byType(StickerImage),
       ),
       findsOneWidget,
@@ -503,10 +517,9 @@ void main() {
     expect(find.textContaining('本包'), findsNothing);
     // Only the dialog's own close button remains; tiles have no delete badge.
     expect(find.byIcon(Icons.close), findsOneWidget);
-    await tester.tap(find.text('重命名'));
-    await tester.tap(find.text('删除表情包'));
-    await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('添加表情'), findsNothing);
+    expect(find.text('重命名'), findsNothing);
+    expect(find.text('删除表情包'), findsNothing);
 
     await state.createStickerPack('日常');
     await tester.pumpAndSettle();
