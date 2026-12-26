@@ -15,54 +15,18 @@ pub const WINDOW_TITLE: &str = "Jadekaninchen";
 pub const WINDOW_SIZE: (f32, f32) = (1140.0, 780.0);
 pub const MIN_WINDOW_SIZE: (f32, f32) = (880.0, 600.0);
 
-fn tray_icon() -> TrayIcon {
-    let size = 32u32;
-    let mut pixels = vec![0u8; (size * size * 4) as usize];
-    // Simple indigo rounded square with three white chat dots, matching the brand mark.
-    let radius = 7.0f32;
-    let half = 14.0f32;
-    for y in 0..size {
-        for x in 0..size {
-            let px = x as f32 + 0.5 - 16.0;
-            let py = y as f32 + 0.5 - 16.0;
-            let qx = (px.abs() - (half - radius)).max(0.0);
-            let qy = (py.abs() - (half - radius)).max(0.0);
-            let dist = (qx * qx + qy * qy).sqrt()
-                + (px.abs() - (half - radius))
-                    .max(py.abs() - (half - radius))
-                    .min(0.0)
-                - radius;
-            let idx = ((y * size + x) * 4) as usize;
-            if dist <= 0.0 {
-                let dot = [(-6.0, 0.0), (0.0, 0.0), (6.0, 0.0)]
-                    .iter()
-                    .any(|(dx, dy)| {
-                        let ddx = px - dx;
-                        let ddy = py - dy;
-                        ddx * ddx + ddy * ddy <= 6.0
-                    });
-                if dot {
-                    pixels[idx] = 255;
-                    pixels[idx + 1] = 255;
-                    pixels[idx + 2] = 255;
-                    pixels[idx + 3] = 255;
-                } else {
-                    pixels[idx] = 79;
-                    pixels[idx + 1] = 70;
-                    pixels[idx + 2] = 229;
-                    pixels[idx + 3] = 255;
-                }
-            }
-        }
-    }
-    TrayIcon::rgba(size, size, pixels)
-}
+/// The 32px image of `assets/icon.ico`, extracted by `build.rs`.
+const TRAY_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tray.png"));
+/// Must match `GROUP_ID` in `build.rs`.
+#[cfg(windows)]
+const ICON_RESOURCE_ID: u16 = 1;
 
 fn install_tray(handle: AppHandle<State>) {
     // The ready hook runs before any queued state update, so labels resolve
     // from the same persisted-or-system locale that State::new hydrates.
     let (locale, _) = state::startup_locale();
-    let spec = TraySpec::new(APP_ID, WINDOW_TITLE, tray_icon())
+    let icon = TrayIcon::from_png(TRAY_PNG).expect("bundled tray icon is a valid PNG");
+    let spec = TraySpec::new(APP_ID, WINDOW_TITLE, icon)
         .tooltip(WINDOW_TITLE)
         .menu(state::tray_menu(locale));
     let tray_handle = handle.clone();
@@ -272,6 +236,9 @@ pub fn run() {
     if !headless && !rune::single_instance(APP_ID) {
         return;
     }
+    // Rune leaves windows on the default Windows icon unless told which resource to use.
+    #[cfg(windows)]
+    rune::set_app_icon_resource(ICON_RESOURCE_ID);
     let spec = AppSpec::<State> {
         min_size: Some(MIN_WINDOW_SIZE),
         on_key: Some(on_key),

@@ -29,6 +29,12 @@ fn app_id_pins_the_single_instance_identity() {
 }
 
 #[test]
+fn bundled_tray_icon_decodes() {
+    // install_tray only runs with a real window, so a bad icon would otherwise surface at launch.
+    assert!(TrayIcon::from_png(TRAY_PNG).is_ok());
+}
+
+#[test]
 fn close_request_hook_routes_to_the_marker_aware_action() {
     let home = temp_dir("app-close-hook");
     let mut state = state_with_home(&home);
