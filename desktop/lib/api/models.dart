@@ -620,6 +620,9 @@ class Sticker {
   final DateTime? createdAt;
 }
 
+/// Reserved by the server for the read-only pack every account gets.
+const int kBuiltinStickerPackId = 0;
+
 class StickerPack {
   const StickerPack({
     required this.packId,
@@ -648,6 +651,8 @@ class StickerPack {
   final String name;
   final DateTime? createdAt;
   final List<Sticker> stickers;
+
+  bool get isBuiltin => packId == kBuiltinStickerPackId;
 }
 
 /// 带 ETag 版本信息的表情包列表响应；命中 `304 Not Modified` 时 `packs` 为 null。

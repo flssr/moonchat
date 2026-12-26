@@ -11,6 +11,7 @@ import '../i18n/context_tr.dart';
 import '../image_processor.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'sticker_pack_cover.dart';
 import 'widgets.dart';
 
 /// 与后端 `StickerServiceImpl` 对齐的额度：只用于界面提示与入口置灰，服务端仍会校验。
@@ -469,7 +470,11 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
       );
     }
     final List<StickerPack> packs = widget.state.stickerPacks;
-    final bool packLimit = packs.length >= kStickerPackLimit;
+    final int ownPacks = packs
+        .where((StickerPack pack) => !pack.isBuiltin)
+        .length;
+    final bool packLimit = ownPacks >= kStickerPackLimit;
+    final bool editable = selected != null && !selected.isBuiltin;
     return Row(
       children: <Widget>[
         SizedBox(
@@ -490,7 +495,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                 child: MonoText(
                   trArgs(context, '表情包 {n}/{limit}', <String, String>{
-                    'n': '${packs.length}',
+                    'n': '$ownPacks',
                     'limit': '$kStickerPackLimit',
                   }),
                 ),
@@ -515,7 +520,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
-                            vertical: 9,
+                            vertical: 6,
                           ),
                           color: pack.packId == selected?.packId
                               ? p.surface2
@@ -523,14 +528,30 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                           child: Row(
                             children: <Widget>[
                               Expanded(
-                                child: Text(
-                                  pack.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: p.ink,
-                                  ),
+                                child: Row(
+                                  children: <Widget>[
+                                    Semantics(
+                                      label: pack.isBuiltin ? pack.name : null,
+                                      child: StickerPackCover(
+                                        pack: pack,
+                                        size: 32,
+                                      ),
+                                    ),
+                                    if (!pack.isBuiltin) ...<Widget>[
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          pack.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: p.ink,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                               MonoText('${pack.stickers.length}'),
@@ -551,55 +572,39 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    MoonButton(
-                      label: context.tr('添加表情'),
-                      small: true,
-                      busy: _busy,
-                      onPressed:
-                          selected == null ||
-                              _busy ||
-                              selected.stickers.length >= kStickerPerPackLimit
-                          ? null
-                          : _addSticker,
-                    ),
-                    const SizedBox(width: 4),
-                    // 重试只跟着目标包显示：切到别的包不再给出「会传进上一个包」的按钮。
-                    if (_pendingBytes != null &&
-                        _pendingPackId == selected?.packId)
-                      MoonButton(
-                        label: context.tr('重试上传'),
-                        kind: MoonButtonKind.secondary,
-                        small: true,
-                        onPressed: _busy ? null : _uploadPendingSticker,
-                      ),
-                    if (_pendingBytes != null &&
-                        _pendingPackId == selected?.packId)
-                      const SizedBox(width: 4),
-                    MoonButton(
-                      label: context.tr('重命名'),
-                      kind: MoonButtonKind.text,
-                      small: true,
-                      onPressed: selected == null || _busy ? null : _renamePack,
-                    ),
-                    const SizedBox(width: 4),
-                    MoonButton(
-                      label: context.tr('删除表情包'),
-                      kind: MoonButtonKind.text,
-                      small: true,
-                      onPressed: selected == null || _busy ? null : _deletePack,
-                    ),
-                    const Spacer(),
-                    if (selected != null)
+                if (editable)
+                  Row(
+                    children: <Widget>[
                       MonoText(
                         trArgs(context, '本包 {n}/{limit}', <String, String>{
                           'n': '${selected.stickers.length}',
                           'limit': '$kStickerPerPackLimit',
                         }),
                       ),
-                  ],
-                ),
+                      const Spacer(),
+                      // 重试只跟着目标包显示：切到别的包不再给出「会传进上一个包」的按钮。
+                      if (_pendingBytes != null &&
+                          _pendingPackId == selected.packId)
+                        MoonButton(
+                          label: context.tr('重试上传'),
+                          kind: MoonButtonKind.secondary,
+                          small: true,
+                          onPressed: _busy ? null : _uploadPendingSticker,
+                        ),
+                      MoonButton(
+                        label: context.tr('重命名'),
+                        kind: MoonButtonKind.text,
+                        small: true,
+                        onPressed: _busy ? null : _renamePack,
+                      ),
+                      MoonButton(
+                        label: context.tr('删除表情包'),
+                        kind: MoonButtonKind.text,
+                        small: true,
+                        onPressed: _busy ? null : _deletePack,
+                      ),
+                    ],
+                  ),
                 if (selected != null &&
                     selected.stickers.length >= kStickerPerPackLimit)
                   Padding(
@@ -625,77 +630,114 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                     style: TextStyle(fontSize: 10.5, color: p.ink3),
                   ),
                 ],
-                const SizedBox(height: 10),
+                if (editable) const SizedBox(height: 8),
                 Expanded(
-                  child: selected == null || selected.stickers.isEmpty
+                  child: selected == null
                       ? Center(
                           child: Text(
-                            context.tr('这个表情包还是空的'),
+                            context.tr('还没有表情包'),
                             style: TextStyle(fontSize: 12, color: p.ink3),
                           ),
                         )
-                      : GridView.builder(
-                          gridDelegate:
-                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 84,
-                                mainAxisSpacing: 8,
-                                crossAxisSpacing: 8,
-                              ),
-                          itemCount: selected.stickers.length,
-                          itemBuilder: (BuildContext context, int index) {
-                            final Sticker sticker = selected.stickers[index];
-                            return Stack(
-                              children: <Widget>[
-                                Positioned.fill(
-                                  child: Container(
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(
-                                      border: Border.all(color: p.line),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: StickerImage(
-                                      stickerId: sticker.stickerId,
-                                      size: 52,
-                                      errorBuilder: (BuildContext ctx) => Icon(
-                                        Icons.broken_image_outlined,
-                                        size: 26,
-                                        color: ctx.moon.ink3,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  right: 0,
-                                  top: 0,
-                                  child: InkWell(
-                                    onTap: _busy
-                                        ? null
-                                        : () => _deleteSticker(sticker),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(2),
-                                      decoration: BoxDecoration(
-                                        color: p.surface,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(color: p.line),
-                                      ),
-                                      child: Icon(
-                                        Icons.close,
-                                        size: 12,
-                                        color: p.ink3,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
+                      : _grid(context, p, selected, editable),
                 ),
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _grid(
+    BuildContext context,
+    MoonPalette p,
+    StickerPack pack,
+    bool editable,
+  ) {
+    final bool canAdd = editable && pack.stickers.length < kStickerPerPackLimit;
+    final int lead = canAdd ? 1 : 0;
+    return GridView.builder(
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 88,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 6,
+      ),
+      itemCount: pack.stickers.length + lead,
+      itemBuilder: (BuildContext context, int index) {
+        if (index < lead) {
+          return _addTile(context, p);
+        }
+        final Sticker sticker = pack.stickers[index - lead];
+        return Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: Center(
+                child: StickerImage(
+                  stickerId: sticker.stickerId,
+                  size: 68,
+                  errorBuilder: (BuildContext ctx) => Icon(
+                    Icons.broken_image_outlined,
+                    size: 26,
+                    color: ctx.moon.ink3,
+                  ),
+                ),
+              ),
+            ),
+            if (editable)
+              Positioned(
+                right: 0,
+                top: 0,
+                child: InkWell(
+                  onTap: _busy ? null : () => _deleteSticker(sticker),
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: p.line),
+                    ),
+                    child: Icon(Icons.close, size: 12, color: p.ink3),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _addTile(BuildContext context, MoonPalette p) {
+    return Material(
+      color: p.surface2,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: _busy ? null : _addSticker,
+        borderRadius: BorderRadius.circular(8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            if (_busy)
+              SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.5,
+                  color: p.ink3,
+                ),
+              )
+            else
+              Icon(Icons.add, size: 24, color: p.ink2),
+            const SizedBox(height: 4),
+            Text(
+              context.tr('添加表情'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10.5, color: p.ink3),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -151,20 +151,23 @@ class MessageComposer extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: <Widget>[
-              IconButton(
-                tooltip: context.tr('表情'),
-                visualDensity: VisualDensity.compact,
-                onPressed: sending
-                    ? null
-                    : () => showStickerPanel(
-                        context,
-                        state,
-                        onSend: onSendSticker,
-                      ),
-                icon: Icon(
-                  Icons.emoji_emotions_outlined,
-                  size: 20,
-                  color: p.ink3,
+              // The panel anchors to this button, so it needs the button's own context.
+              Builder(
+                builder: (BuildContext context) => IconButton(
+                  tooltip: context.tr('表情'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: sending
+                      ? null
+                      : () => showStickerPanel(
+                          context,
+                          state,
+                          onSend: onSendSticker,
+                        ),
+                  icon: Icon(
+                    Icons.emoji_emotions_outlined,
+                    size: 20,
+                    color: p.ink3,
+                  ),
                 ),
               ),
               const SizedBox(width: 4),

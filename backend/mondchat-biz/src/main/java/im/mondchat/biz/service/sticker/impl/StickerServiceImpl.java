@@ -14,6 +14,7 @@ import im.mondchat.biz.service.limiter.MediaUploadRateLimiter;
 import im.mondchat.biz.service.media.ImageRules;
 import im.mondchat.biz.service.media.MediaEtags;
 import im.mondchat.biz.service.media.ObjectStorage;
+import im.mondchat.biz.service.sticker.BuiltinStickers;
 import im.mondchat.biz.service.sticker.StickerService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -45,6 +46,7 @@ public class StickerServiceImpl implements StickerService {
     private final StickerMapper stickerMapper;
     private final ObjectStorage objectStorage;
     private final MediaUploadRateLimiter mediaUploadRateLimiter;
+    private final BuiltinStickers builtinStickers;
 
     @Override
     public VersionedPacks packs(CurrentAccount me, String ifNoneMatch) {
@@ -58,7 +60,7 @@ public class StickerServiceImpl implements StickerService {
                 .orderByAsc(StickerPack::getCreatedAt)
                 .orderByAsc(StickerPack::getId));
         if (packs.isEmpty()) {
-            return new VersionedPacks(new StickerResponses.PacksResponse(List.of()), etag, false);
+            return new VersionedPacks(new StickerResponses.PacksResponse(List.of(builtinStickers.pack())), etag, false);
         }
         List<Long> packIds = packs.stream().map(StickerPack::getId).toList();
         Map<Long, List<Sticker>> stickers = stickerMapper
@@ -69,7 +71,7 @@ public class StickerServiceImpl implements StickerService {
                         .orderByAsc(Sticker::getStickerId))
                 .stream()
                 .collect(Collectors.groupingBy(Sticker::getPackId));
-        List<StickerResponses.PackItem> items = new ArrayList<>(packs.size());
+        List<StickerResponses.PackItem> items = new ArrayList<>(packs.size() + 1);
         for (StickerPack pack : packs) {
             List<StickerResponses.StickerItem> stickersOfPack = stickers.getOrDefault(pack.getId(), List.of()).stream()
                     .map(StickerServiceImpl::toItem)
@@ -77,6 +79,7 @@ public class StickerServiceImpl implements StickerService {
             items.add(new StickerResponses.PackItem(
                     pack.getId(), pack.getName(), instant(pack.getCreatedAt()), stickersOfPack));
         }
+        items.add(builtinStickers.pack());
         return new VersionedPacks(new StickerResponses.PacksResponse(items), etag, false);
     }
 
@@ -257,6 +260,12 @@ public class StickerServiceImpl implements StickerService {
 
     @Override
     public StickerImage stickerImage(String stickerId, String ifNoneMatch) {
+        StickerImage builtin = builtinStickers.image(stickerId);
+        if (builtin != null) {
+            return MediaEtags.matches(ifNoneMatch, builtin.etag())
+                    ? new StickerImage(builtin.etag(), null, null, true)
+                    : builtin;
+        }
         Sticker sticker = stickerMapper.selectById(stickerId);
         if (sticker == null) {
             throw ApiException.notFound("表情不存在");
@@ -307,7 +316,7 @@ public class StickerServiceImpl implements StickerService {
     private String computeEtag(long ownerAccountId) {
         String fingerprint = packMapper.versionFingerprint(ownerAccountId);
         String source = fingerprint == null ? "empty" : fingerprint;
-        return "\"sp-" + sha256Prefix(source) + "\"";
+        return "\"sp-" + sha256Prefix(source + "|" + builtinStickers.version()) + "\"";
     }
 
     private static String sha256Prefix(String value) {

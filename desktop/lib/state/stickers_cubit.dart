@@ -346,8 +346,10 @@ class StickersCubit extends Cubit<StickersState> {
       return created.value;
     }
     final List<StickerPack> next = List<StickerPack>.unmodifiable(<StickerPack>[
-      ...state.packs,
+      // Match the server order: own packs first, the built-in one last.
+      ...state.packs.where((StickerPack p) => !p.isBuiltin),
       created.value,
+      ...state.packs.where((StickerPack p) => p.isBuiltin),
     ]);
     _saveCache(
       meId,

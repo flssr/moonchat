@@ -13,10 +13,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import im.mondchat.biz.common.MediaFormats;
 import im.mondchat.biz.service.sticker.StickerService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
@@ -125,7 +127,66 @@ class StickerApiTest extends ApiTestSupport {
                 .andExpect(header().exists(HttpHeaders.ETAG));
         mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items").isEmpty());
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].pack_id").value(0));
+    }
+
+    @Test
+    void 新账号自带内置表情包且可发可读但不能改() throws Exception {
+        Caller me = newCaller();
+        Caller friend = newCaller();
+        makeFriends(me, friend);
+
+        String body = mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].pack_id").value(0))
+                .andExpect(jsonPath("$.items[0].name").value("Jadekaninchen"))
+                .andExpect(jsonPath("$.items[0].stickers.length()").value(16))
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        List<String> ids = JsonPath.read(body, "$.items[0].stickers[*].sticker_id");
+        assertThat(ids).doesNotHaveDuplicates().allMatch(id -> id.matches(MediaFormats.UUID_REGEX));
+        // Ids live in message history, so a changed derivation must fail here.
+        assertThat(ids.get(0)).isEqualTo("b1b41d59-cf3c-3c11-b6bc-6395a80ff0c0");
+
+        int readsBefore = storage.readCalls.get();
+        for (String id : ids) {
+            byte[] image = mockMvc.perform(
+                            get("/api/stickers/" + id).header(HttpHeaders.AUTHORIZATION, bearer(friend.token())))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/webp"))
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsByteArray();
+            assertThat(new String(image, 8, 4, StandardCharsets.US_ASCII)).isEqualTo("WEBP");
+            assertThat(image.length).isLessThanOrEqualTo(1024 * 1024);
+        }
+        assertThat(storage.readCalls.get()).isEqualTo(readsBefore);
+
+        String etag = mockMvc.perform(
+                        get("/api/stickers/" + ids.get(0)).header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.ETAG);
+        mockMvc.perform(get("/api/stickers/" + ids.get(0))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isNotModified());
+
+        mockMvc.perform(delete("/api/sticker-packs/0").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/sticker-packs/0/stickers/" + ids.get(0))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isNotFound());
+
+        // Own packs come first, the built-in one stays last.
+        long packId = createPack(me, "日常");
+        mockMvc.perform(get("/api/sticker-packs").header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].pack_id").value(packId))
+                .andExpect(jsonPath("$.items[1].pack_id").value(0));
     }
 
     @Test
