@@ -526,17 +526,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                               : Colors.transparent,
                           child: Row(
                             children: <Widget>[
-                              Expanded(
-                                child: Text(
-                                  pack.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: p.ink,
-                                  ),
-                                ),
-                              ),
+                              Expanded(child: StickerPackLabel(pack: pack)),
                               MonoText('${pack.stickers.length}'),
                             ],
                           ),
@@ -701,6 +691,38 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Pack list entry: the built-in pack is shown by its first sticker instead of a name.
+class StickerPackLabel extends StatelessWidget {
+  const StickerPackLabel({super.key, required this.pack});
+
+  final StickerPack pack;
+
+  @override
+  Widget build(BuildContext context) {
+    final MoonPalette p = context.moon;
+    final Widget name = Text(
+      pack.name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 12.5, color: p.ink),
+    );
+    if (!pack.isBuiltin || pack.stickers.isEmpty) {
+      return name;
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Semantics(
+        label: pack.name,
+        child: StickerImage(
+          stickerId: pack.stickers.first.stickerId,
+          size: 36,
+          errorBuilder: (_) => name,
+        ),
+      ),
     );
   }
 }

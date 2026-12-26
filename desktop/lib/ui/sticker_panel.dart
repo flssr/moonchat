@@ -11,7 +11,11 @@ import 'sticker_manager_dialog.dart';
 import 'widgets.dart';
 
 export 'sticker_manager_dialog.dart'
-    show StickerManagerDialog, kStickerPackLimit, kStickerPerPackLimit;
+    show
+        StickerManagerDialog,
+        StickerPackLabel,
+        kStickerPackLimit,
+        kStickerPerPackLimit;
 
 /// 会话输入框旁的表情面板：打开先渲染本地副本，再按 ETag 静默确认版本（未变化不重绘）；
 /// 选一个表情后关闭面板并把 `[sticker:uuid]` 发给当前会话。
@@ -433,17 +437,7 @@ class _StickerPanelState extends State<StickerPanel> {
                               : Colors.transparent,
                           child: Row(
                             children: <Widget>[
-                              Expanded(
-                                child: Text(
-                                  pack.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: p.ink,
-                                  ),
-                                ),
-                              ),
+                              Expanded(child: StickerPackLabel(pack: pack)),
                               MonoText('${pack.stickers.length}'),
                             ],
                           ),
@@ -460,32 +454,32 @@ class _StickerPanelState extends State<StickerPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        selected.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: p.ink,
+              if (!selected.isBuiltin)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          selected.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.ink,
+                          ),
                         ),
                       ),
-                    ),
-                    if (!selected.isBuiltin)
                       MonoText(
                         trArgs(context, '本包 {n}/{limit}', <String, String>{
                           'n': '${selected.stickers.length}',
                           'limit': '$kStickerPerPackLimit',
                         }),
                       ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               Expanded(
                 child: selected.stickers.isEmpty
                     ? Center(
@@ -507,6 +501,7 @@ class _StickerPanelState extends State<StickerPanel> {
                           final Sticker sticker = selected.stickers[index];
                           return _StickerTile(
                             packName: selected.name,
+                            showName: !selected.isBuiltin,
                             sticker: sticker,
                             index: index,
                             onTap: () => _send(sticker),
@@ -571,6 +566,7 @@ class _StickerPanelState extends State<StickerPanel> {
           final _StickerEntry entry = entries[index];
           return _StickerTile(
             packName: entry.pack.name,
+            showName: !entry.pack.isBuiltin,
             sticker: entry.sticker,
             index: index,
             onTap: () => _send(entry.sticker),
@@ -639,12 +635,14 @@ class _TabButton extends StatelessWidget {
 class _StickerTile extends StatefulWidget {
   const _StickerTile({
     required this.packName,
+    required this.showName,
     required this.sticker,
     required this.index,
     required this.onTap,
   });
 
   final String packName;
+  final bool showName;
   final Sticker sticker;
   final int index;
   final VoidCallback onTap;
@@ -660,7 +658,7 @@ class _StickerTileState extends State<_StickerTile> {
   Widget build(BuildContext context) {
     final MoonPalette p = context.moon;
     return Tooltip(
-      message: widget.packName,
+      message: widget.showName ? widget.packName : '',
       waitDuration: const Duration(milliseconds: 350),
       child: Semantics(
         button: true,

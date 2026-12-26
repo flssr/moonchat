@@ -16,6 +16,7 @@ import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/sticker_cache.dart';
 import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/sticker_panel.dart';
+import 'package:mondchat/ui/widgets.dart';
 
 class _MemoryStickerCache implements StickerCacheStore {
   final Map<int, StickerCacheSnapshot> data = <int, StickerCacheSnapshot>{};
@@ -490,7 +491,14 @@ void main() {
     await tester.pumpWidget(_app(StickerManagerDialog(state: state)));
     await tester.pumpAndSettle();
 
-    expect(find.text('Jadekaninchen'), findsOneWidget);
+    // The pack is identified by its first sticker, never by name.
+    expect(
+      find.descendant(
+        of: find.byType(StickerPackLabel),
+        matching: find.byType(StickerImage),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('表情包 0/20'), findsOneWidget);
     expect(find.textContaining('本包'), findsNothing);
     // Only the dialog's own close button remains; tiles have no delete badge.
