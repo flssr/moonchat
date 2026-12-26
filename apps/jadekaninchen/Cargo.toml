@@ -4,3 +4,8 @@ members = ["apps/desktop"]
 
 [profile.dev.package."*"]
 opt-level = 2
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true

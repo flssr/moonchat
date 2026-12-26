@@ -964,6 +964,43 @@ describe("check-rust-layers", () => {
       "rust-layers: dependency cycle demo -> state -> demo. Break it by moving the shared code into the lowest layer that needs it.",
     ]);
   });
+
+  it('enforces lib.rs and main.rs #[cfg(feature = "hot")] module parity', () => {
+    const synced = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs":
+            'pub mod model;\npub mod app;\n#[cfg(test)]\n#[path = "property_tests.rs"]\nmod property_tests;\n',
+          "main.rs":
+            '#[cfg(feature = "hot")]\nmod app;\n#[cfg(feature = "hot")]\nmod model;\nfn main() {}\n',
+          "model.rs": "pub struct M;",
+          "app.rs": "pub fn run() {}",
+          "property_tests.rs": "",
+        },
+      },
+    ]);
+    assert.deepEqual(synced.violations, []);
+
+    const drifted = checkLayerFixture([
+      {
+        member: "apps/desktop",
+        src: {
+          "lib.rs": "pub mod model;\npub mod app;\npub mod views;\n",
+          "main.rs":
+            '#[cfg(feature = "hot")]\nmod app;\n#[cfg(feature = "hot")]\nmod legacy;\nfn main() {}\n',
+          "model.rs": "pub struct M;",
+          "app.rs": "pub fn run() {}",
+          "views.rs": "pub fn view() {}",
+        },
+      },
+    ]);
+    assert.deepEqual(drifted.violations, [
+      `${SRC}/main.rs:1: missing \`#[cfg(feature = "hot")] mod model;\` to mirror \`pub mod model;\` in ${SRC}/lib.rs. Keep main.rs hot modules synced with lib.rs so dx --hot-patch patches every module.`,
+      `${SRC}/main.rs:1: missing \`#[cfg(feature = "hot")] mod views;\` to mirror \`pub mod views;\` in ${SRC}/lib.rs. Keep main.rs hot modules synced with lib.rs so dx --hot-patch patches every module.`,
+      `${SRC}/main.rs:1: stale \`#[cfg(feature = "hot")] mod legacy;\` has no matching top-level \`pub mod legacy;\` in ${SRC}/lib.rs. Remove the unused hot mirror declaration.`,
+    ]);
+  });
 });
 
 describe("release notices and update manifest", () => {

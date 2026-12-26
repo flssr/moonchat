@@ -386,7 +386,51 @@ export function discoverRustCrates(root) {
 // merely looks like a mount inside a string literal is accepted as noise:
 // it can only add an allowance for a file that does not exist.
 const CFG_TEST_ATTR_RE = /#\[cfg\([^\]]*\btest\b[^\]]*\)\]/;
+const CFG_HOT_ATTR_RE = /#\[cfg\([^\]]*feature\s*=\s*"hot"[^\]]*\)\]/;
 const PATH_ATTR_RE = /#\[path\s*=\s*"([^"]*)"\]/;
+
+function collectHotMirrorViolations(files, sources) {
+  const libFile = files.find((f) => f.rel === "lib.rs");
+  const mainFile = files.find((f) => f.rel === "main.rs");
+  if (!libFile || !mainFile) return [];
+
+  const scanRootMods = (src, requireHotAttr) => {
+    const { comments } = scanCStyleTokens(src, { allowRust: true });
+    const mods = new Set();
+    const pattern = requireHotAttr
+      ? /\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/g
+      : /\bpub\s+mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/g;
+    for (const m of src.matchAll(pattern)) {
+      if (comments.some((c) => m.index >= c.start && m.index < c.end)) continue;
+      const back = src.slice(Math.max(0, m.index - 200), m.index);
+      const attrs = /((?:#\[[^\]]*\]\s*)+)$/.exec(back)?.[1] ?? "";
+      if (CFG_TEST_ATTR_RE.test(attrs)) continue;
+      if (requireHotAttr && !CFG_HOT_ATTR_RE.test(attrs)) continue;
+      mods.add(m[1]);
+    }
+    return mods;
+  };
+
+  const hotMods = scanRootMods(sources.get(mainFile.full), true);
+  if (hotMods.size === 0) return [];
+  const libMods = scanRootMods(sources.get(libFile.full), false);
+  const violations = [];
+  for (const modName of [...libMods].sort()) {
+    if (!hotMods.has(modName)) {
+      violations.push(
+        `${mainFile.repoRel}:1: missing \`#[cfg(feature = "hot")] mod ${modName};\` to mirror \`pub mod ${modName};\` in ${libFile.repoRel}. Keep main.rs hot modules synced with lib.rs so dx --hot-patch patches every module.`,
+      );
+    }
+  }
+  for (const modName of [...hotMods].sort()) {
+    if (!libMods.has(modName)) {
+      violations.push(
+        `${mainFile.repoRel}:1: stale \`#[cfg(feature = "hot")] mod ${modName};\` has no matching top-level \`pub mod ${modName};\` in ${libFile.repoRel}. Remove the unused hot mirror declaration.`,
+      );
+    }
+  }
+  return violations;
+}
 
 function collectModuleMounts(files, sources) {
   const testMounted = new Set();
@@ -432,6 +476,7 @@ export function scanRustLayerGraph(root) {
     };
   }
   const edges = [];
+  const hotMirrorViolations = [];
   const discoveredUnits = new Map(); // unit -> first file repoRel (sorted input)
   for (const crate of discovery.crates) {
     const libNameRe = new RegExp(`\\b${crate.libName}::`, "g");
@@ -439,6 +484,9 @@ export function scanRustLayerGraph(root) {
     for (const file of crate.files) {
       sources.set(file.full, fs.readFileSync(file.full, "utf8"));
     }
+    hotMirrorViolations.push(
+      ...collectHotMirrorViolations(crate.files, sources),
+    );
     const { testMounted, pathMounts } = collectModuleMounts(
       crate.files,
       sources,
@@ -520,6 +568,7 @@ export function scanRustLayerGraph(root) {
   return {
     crates: discovery.crates,
     edges,
+    hotMirrorViolations,
     discoveredUnits: [...discoveredUnits.entries()].sort(),
     error: null,
   };
@@ -645,6 +694,10 @@ export function checkRustLayers(root) {
       `cycle:${cycle.join("->")}`,
       `rust-layers: dependency cycle ${cycle.join(" -> ")}. Break it by moving the shared code into the lowest layer that needs it.`,
     );
+  }
+
+  for (const msg of scan.hotMirrorViolations ?? []) {
+    pushViolation(`hot-mirror:${msg}`, msg);
   }
 
   violations.sort();

@@ -104,6 +104,24 @@ pnpm run package:win    # 产物在 apps/jadekaninchen/release/（win-unpacked +
 cargo run --manifest-path Cargo.toml --bin jadekaninchen
 ```
 
+### 开发期热重载（Rune Hot Reload）
+
+仓库已内置 `rune-cli` 热重载配置与启动封装（`apps/desktop/scripts/dev-hot.mjs`，自动读取 `apps/desktop/Cargo.toml` 锁定的 Rune 版本与注入 `JK_DAEMON_CLI_PATH`）。首次使用先运行 `pnpm run dev -- --help` 查看精确的 `rune-cli` / `dx` 一次性安装命令，或直接执行：
+
+```bash
+cd apps/jadekaninchen
+pnpm run dev:doctor      # 诊断 rustc / cargo / dx / rune.toml / Rune pins
+pnpm run dev             # 自动模式（macOS/Linux 有 dx 走 hot；Windows 默认走 watch-and-restart）
+pnpm run dev:hot         # 显式启用 dx 函数体热替换（Windows 需手动 opt-in；可用 RUNE_DX / RUNE_DX_UNPINNED=1 指定修复版或新版 dx）
+pnpm run dev:restart     # 显式启用保存后自动重编重启
+pnpm run dev:headless    # 另开终端持续编译 TS daemon/packages
+```
+
+注意事项：
+- **单实例静默退出**：系统托盘已有 Jadekaninchen 常驻时，`pnpm run dev*` 或 `cargo run` 会把焦点交给旧窗口并以退出码 `0` 静默退出；修改 `JADEKANINCHEN_HOME` 无法绕过单实例锁。启动前请先右键托盘图标点击「退出」，静态 UI 检查可直接改用下方无窗口 `--scene`。
+- **TypeScript daemon 不随 `rune dev` 热重载**：改了 `apps/daemon/` 或 `packages/*` 后，运行 `pnpm run dev:headless`（改了预设人格还需跑 `node packages/companion/scripts/copy-personas.mjs` 或启动时传 `pnpm run dev -- --build-headless`），然后重启 `pnpm run dev*` 让 Node 守护进程重新加载新 ESM 输出。
+- **静态 UI 快照与无窗口热更**：无需守护进程与单实例锁，适合快速调界面；`pnpm run dev:hot -- --scene overview --snap-on-patch target/overview.png`（无 `dx` 时直接用下方 `cargo run ... -- --scene overview --snap target/overview.png`）。
+
 Rune 无窗口渲染 / 元素树检查（不依赖守护进程，使用内置演示数据）：
 
 ```bash

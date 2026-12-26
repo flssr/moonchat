@@ -70,7 +70,7 @@ V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。�
 - Rust / Rune（工作目录 `apps/jadekaninchen`）：`cargo fmt --all --check`、`cargo clippy --all-targets -- -D warnings`（或仓库根 `cargo clippy --manifest-path apps/jadekaninchen/Cargo.toml --all-targets -- -D warnings`）、`cargo test --manifest-path apps/jadekaninchen/Cargo.toml`
 - TS / 脚本 / 官网：`pnpm --dir apps/jadekaninchen run format:check`、`pnpm --dir apps/jadekaninchen run lint`（Biome lint + JS/TS 边界检查）
 - Flutter / Dart：`node .github/scripts/check-dart-format.mjs`、`flutter analyze`（工作目录 `desktop/`，启用 `strict-casts`/`strict-inference`/`strict-raw-types`）
-- 跨端护栏：`node .github/scripts/check-boundaries.mjs`、`node .github/scripts/check-proto-sync.mjs`、`node .github/scripts/check-ratchet.mjs`（含 `apps/jadekaninchen/apps/desktop/src/**` 的 `.rs` 指标 `cjkCommentLines.rs`、`todosAndWorkarounds` 与 800 行神文件上限）、`node .github/scripts/check-rust-layers.mjs`（Rust 分层边界，按 Cargo 工作区发现源码根）、`node --test .github/scripts/guardrails.test.mjs`、`node .github/scripts/check-docs.mjs`、`node .github/scripts/check-site.mjs`
+- 跨端护栏：`node .github/scripts/check-boundaries.mjs`、`node .github/scripts/check-proto-sync.mjs`、`node .github/scripts/check-ratchet.mjs`（含 `apps/jadekaninchen/apps/desktop/src/**` 的 `.rs` 指标 `cjkCommentLines.rs`、`todosAndWorkarounds` 与 800 行神文件上限）、`node .github/scripts/check-rust-layers.mjs`（Rust 分层边界与 `lib.rs`/`main.rs` 的 `hot` 模块镜像一致性，按 Cargo 工作区发现源码根）、`node apps/jadekaninchen/apps/desktop/scripts/generate-third-party-notices.mjs --check`（改动 Cargo/npm 依赖或 `Cargo.lock` 后须先 `cargo fetch --manifest-path apps/jadekaninchen/Cargo.toml --locked` 并 `--write` 重生成）、`node --test .github/scripts/guardrails.test.mjs`、`node .github/scripts/check-docs.mjs`、`node .github/scripts/check-site.mjs`
 
 ## 提交与自检
 

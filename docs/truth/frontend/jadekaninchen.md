@@ -59,6 +59,13 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 
 固定 2s tick 的账户数据轮询（会话/记忆/人格/主动配置/成本/心情六端点）失败时，首个错误文本写入 `State.account_data_error`、下次成功即清空，核心状态健康也不再静默展示陈旧账户数据。写入点 `apply_account_data_error`（`actions/api_core.rs`）只在转入错误态或错误文本变化时发一条 `toast_error`（键 `accountDataErrorToast`，`{error}` 占位，带「查看日志」动作）；同一文本随后续 tick 重复送达不再通知，无计数器与状态增长，轮询契约（固定 2s tick、`stop` 标志、守护进程意外退出即 break、无重试退避）不变。陈旧守卫沿用 `apply_account_result` 入口既有的 `active_account_id() != account_id` 判定：登出、切号或会话替换后迟到的结果整体丢弃；`reset_account_scoped_state` 同步清除该字段。界面呈现为「连接详情」抽屉账户主体内的独立警告框（`connection-account-data-error`，复用 `error_box`，标题键 `accountDataErrorTitle`），与平台连接错误区并存，连接健康而数据通道降级时两者同时可见。旧的 `s.status.is_none()` 门槛分支已删除：账户轮询仅在核心轮询成功并设置 `poll_shared.account_id` 后才会发起，该分支在生产路径不可达，实际效果只是吞错。
 
+## 开发期热重载配置
+
+- `apps/jadekaninchen/Cargo.toml` 定义 `[profile.rune-hot]`（`inherits = "dev"`、`debug = 0`、`incremental = true`）；`apps/jadekaninchen/apps/desktop/Cargo.toml` 定义 opt-in `[features] hot = ["rune/hot"]`（不进入默认与发布构建）；`apps/jadekaninchen/apps/desktop/rune.toml` 配置 `[dev] patch = ["src/**/*.rs"]` 与 `bin = "jadekaninchen"`。
+- `dx --hot-patch` 仅对 binary tip crate 打补丁，因此 `apps/desktop/src/main.rs` 在 `#[cfg(feature = "hot")]` 下直接将顶层模块树编入 `jadekaninchen` 二进制目标（非 `hot` 构建仍调用 `jadekaninchen_desktop::app::run()`）。`check-rust-layers.mjs` 静态强制 `lib.rs` 顶层 `pub mod` 与 `main.rs` 的 `#[cfg(feature = "hot")] mod` 列表一致。
+- `apps/jadekaninchen/package.json` 暴露 `dev`、`dev:hot`、`dev:restart`、`dev:doctor`、`dev:headless`，由 `apps/desktop/scripts/dev-hot.mjs` 从 `apps/desktop/Cargo.toml` 动态读取锁定 rev、自动指定 `--manifest-path apps/desktop/Cargo.toml`、按需构建缺失的 `apps/daemon/dist/cli.js` 并注入 `JK_DAEMON_CLI_PATH`（由 `shell/launcher_assets.rs` 在非打包开发态优先采用，支持任意自定义 target 目录）。
+- 当前锁定的 Rune rev 下 `App::run` 未接入 `Runtime::set_hot_view_slot` 且桌面壳禁用 `unsafe`，不启用 `--cdylib`；Windows 默认走 `watch-and-restart`，原地函数体热替换通过 `pnpm run dev:hot` 显式 opt-in。开发运行方式见 [run.md](../../../apps/jadekaninchen/docs/run.md)。
+
 ## Windows 发布与手工冒烟清单
 
 `jadekaninchen-release`（[`ci.yml`](../../../.github/workflows/ci.yml)）在 `windows-latest` 上自动化覆盖打包布局校验、`THIRD-PARTY-NOTICES.txt` 校验、无窗口 `--scene overview --tree` 输出校验与内置 `node.exe` + daemon 的健康/鉴权/优雅关停冒烟。以下带真实 OS 副作用的路径无法在无窗口 CI 覆盖，发版或合并前需在 Windows 真机逐项确认：

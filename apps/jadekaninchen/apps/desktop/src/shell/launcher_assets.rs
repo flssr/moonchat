@@ -111,12 +111,25 @@ pub struct RuntimeAssets {
 
 pub fn resolve_runtime_assets(executable_path: &Path) -> RuntimeAssets {
     let jk_node = std::env::var("JK_NODE_PATH").ok();
-    resolve_runtime_assets_with(executable_path, jk_node.as_deref())
+    let jk_daemon_cli = std::env::var("JK_DAEMON_CLI_PATH").ok();
+    resolve_runtime_assets_with_overrides(
+        executable_path,
+        jk_node.as_deref(),
+        jk_daemon_cli.as_deref(),
+    )
 }
 
 pub fn resolve_runtime_assets_with(
     executable_path: &Path,
     jk_node_path: Option<&str>,
+) -> RuntimeAssets {
+    resolve_runtime_assets_with_overrides(executable_path, jk_node_path, None)
+}
+
+pub fn resolve_runtime_assets_with_overrides(
+    executable_path: &Path,
+    jk_node_path: Option<&str>,
+    jk_daemon_cli_path: Option<&str>,
 ) -> RuntimeAssets {
     let exe_dir = executable_path
         .parent()
@@ -131,8 +144,14 @@ pub fn resolve_runtime_assets_with(
             packaged: true,
         };
     }
-    let daemon_cli_path =
-        find_dev_daemon_cli(exe_dir).unwrap_or_else(|| default_dev_daemon_cli(exe_dir));
+    // Allow dev launchers (such as rune dev with a custom target dir) to point directly
+    // at apps/daemon/dist/cli.js without relying on ancestor walking from current_exe().
+    let daemon_cli_path = jk_daemon_cli_path
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| find_dev_daemon_cli(exe_dir))
+        .unwrap_or_else(|| default_dev_daemon_cli(exe_dir));
     RuntimeAssets {
         daemon_cli_path,
         ws_proto_path: None,

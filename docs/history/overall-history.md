@@ -18,6 +18,22 @@
 
 新条目在上，旧条目保留。
 
+## 移除热重载独立 skill，将机械校验下沉到代码与 CI 护栏
+
+2026-12-27 00:40 CST   [2026-12-26 16:40 UTC]
+
+决策：移除 PR #201 新增的 `skills/` 目录（`skills/README.md` 与 `skills/using-jadekaninchen-hot-reload/SKILL.md`）以及 `AGENTS.md` / `README.md` / `run.md` / `jadekaninchen.md` 中的技能引流链接，将机械约束全部下沉为可执行代码与机器门禁：(1) `apps/desktop/src/shell/launcher_assets.rs` 仿照 `JK_NODE_PATH` 在开发态增加 `JK_DAEMON_CLI_PATH` 环境变量覆盖，`apps/desktop/scripts/dev-hot.mjs` 自动注入该变量并改为直接从 `apps/desktop/Cargo.toml` 解析锁定 Rune rev（消除 5 处 SHA 硬编码与外部 `RUNE_DEV_TARGET_DIR` 找不到 daemon 的缺陷）；(2) `.github/scripts/check-rust-layers.mjs` 静态断言 `lib.rs` 顶层 `pub mod` 与 `main.rs` 的 `#[cfg(feature = "hot")] mod` 列表一致并在 `guardrails.test.mjs` 补充单测；(3) `AGENTS.md` 机器门禁补齐 `generate-third-party-notices.mjs --check`（对齐 CI `guardrails`）；(4) 剩余 4 条非显而易见的运行提示（托盘单实例静默退出、TS daemon 需重启、Windows 默认 `restart`、`--scene` 离线快照）精炼收敛到唯一运行手册 `apps/jadekaninchen/docs/run.md`。
+
+原因：独立审查发现该 skill 的宽泛触发词会在普通 `apps/jadekaninchen` Rust 逻辑改动与依赖更新时反复误触发灌入噪音，强纪律口吻与“内联 `crate::` 路径规避重启”技巧存在稀释硬边界及污染代码风格的风险，且 7 条坑点中有 5 条本可由代码、脚本与 CI 直接消除或拦截，无需靠文字记忆维护。
+
+## Jadekaninchen 落地 Rune 开发期热重载配置、启动封装与仓库 agent 技能目录
+
+2026-12-26 23:59 CST   [2026-12-26 15:59 UTC]
+
+决策：在 `apps/jadekaninchen` 落地官方 `rune-cli` 开发期热重载配置与一键启动封装，并在仓库根新增 `skills/` 目录沉淀 `using-jadekaninchen-hot-reload` 技能：(1) 工作区根 `apps/jadekaninchen/Cargo.toml` 新增 `[profile.rune-hot]`，`apps/desktop/Cargo.toml` 新增 opt-in `[features] hot = ["rune/hot"]`，新增 `apps/desktop/rune.toml`（`patch = ["src/**/*.rs"]`、`bin = "jadekaninchen"`）；(2) `apps/desktop/src/main.rs` 在 `#[cfg(feature = "hot")]` 下直接编译模块树进 `jadekaninchen` binary tip crate（规避 `dx --hot-patch` 无法热替换 `rlib` 内 `views/*` 的限制），常规构建与发布仍沿用 `jadekaninchen_desktop::app::run()`；(3) 新增 `apps/desktop/scripts/dev-hot.mjs` 与 `package.json` 的 `dev` / `dev:hot` / `dev:restart` / `dev:doctor` / `dev:headless` 脚本，自动指定 `--manifest-path apps/desktop/Cargo.toml`、按需编译缺失的 `apps/daemon/dist/cli.js` 并在 `RUNE_DEV_TARGET_DIR` 逃逸工作区时告警；(4) 不启用 `--cdylib`（当前锁定 rev `c43facd` 的 `App` 未暴露 `HotViewSlot` 且桌面壳禁止 `unsafe`）；(5) 通过 `cargo fetch --locked` 拉齐 `rune/hot` 引入的 14 个外部 crate（全部为 MIT / Apache-2.0 / ISC / LLVM-exception 宽松许可，零 copyleft）并重新生成 `THIRD-PARTY-NOTICES.txt`（`rustExternal=161/162`、`notCachedRust=0`）；(6) 新增 `skills/README.md` 与 `skills/using-jadekaninchen-hot-reload/SKILL.md`，在 `AGENTS.md`、`README.md`、`apps/jadekaninchen/docs/run.md` 与 `docs/truth/frontend/jadekaninchen.md` 建立索引。
+
+原因：此前每次修改 Jadekaninchen Rust 界面都需手工重新编译重启（增量约十余秒），且直接运行 `rune dev` 存在虚拟 workspace 报错、Windows `dx` 默认回退、`main.rs` 调 `rlib` 导致热补丁不生效、系统托盘 `single_instance` 静默退出、外部 `RUNE_DEV_TARGET_DIR` 找不到 daemon、TS daemon 需单独重启以及 `THIRD-PARTY-NOTICES.txt` 门禁等多处隐性陷阱；将入口封装为 `pnpm run dev*` 并将避坑规则固化为仓库级 agent skill，避免开发者与后续 agent 重复踩坑。
+
 ## Jadekaninchen 人格卡支持右键菜单「使用 / 删除」
 
 2026-12-26 22:28 CST   [2026-12-26 14:28 UTC]

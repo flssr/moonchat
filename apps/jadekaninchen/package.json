@@ -9,6 +9,11 @@
     "node": ">=22.0.0"
   },
   "scripts": {
+    "dev": "node apps/desktop/scripts/dev-hot.mjs",
+    "dev:hot": "node apps/desktop/scripts/dev-hot.mjs --mode hot",
+    "dev:restart": "node apps/desktop/scripts/dev-hot.mjs --mode restart",
+    "dev:doctor": "node apps/desktop/scripts/dev-hot.mjs --doctor",
+    "dev:headless": "tsc -b --watch packages/core packages/companion packages/runtime-acp apps/daemon",
     "build:headless": "tsc -b packages/core packages/companion packages/runtime-acp apps/daemon && node packages/companion/scripts/copy-personas.mjs",
     "build": "tsc -b packages/core packages/companion packages/runtime-acp apps/daemon && node packages/companion/scripts/copy-personas.mjs && cargo build --manifest-path Cargo.toml",
     "typecheck": "tsc -b packages/core packages/companion packages/runtime-acp apps/daemon",

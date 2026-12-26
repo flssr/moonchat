@@ -262,6 +262,19 @@ fn resolves_dev_runtime_assets_from_workspace() {
     assert_eq!(assets.daemon_cli_path, daemon_cli);
     assert_eq!(assets.ws_proto_path, None);
     assert_eq!(assets.node_exec_path, PathBuf::from("node"));
+
+    let external_exe = root
+        .join("external-target")
+        .join("debug")
+        .join("jadekaninchen.exe");
+    let explicit_cli = daemon_cli.to_string_lossy().to_string();
+    let overridden =
+        resolve_runtime_assets_with_overrides(&external_exe, None, Some(&explicit_cli));
+    assert!(!overridden.packaged);
+    assert_eq!(overridden.daemon_cli_path, daemon_cli);
+
+    let blank_override = resolve_runtime_assets_with_overrides(&exe, None, Some("  "));
+    assert_eq!(blank_override.daemon_cli_path, daemon_cli);
     cleanup(&root);
 }
 
