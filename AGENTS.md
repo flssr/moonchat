@@ -16,7 +16,7 @@
 - 文档按总体、后端、前端和功能模块分层；跨模块事实在总体文档只写一次，模块文档链接引用。
 - 代码、迁移、测试与 `docs/openapi.json`（由测试从运行时 `/v3/api-docs` 落盘并校验）是可执行事实。旧 spec 与模块 `SPEC.md` 已退出仓库，不恢复。
 - 施工中的临时计划与草稿不进入 `docs`，也不在仓库新增临时 markdown。
-- 当前入口：[真相索引](docs/truth/README.md)；[历史索引](docs/history/README.md)。
+- 当前入口：[真相索引](docs/truth/README.md)；[历史索引](docs/history/README.md)；[Agent 技能索引](skills/README.md)。
 
 ## 硬边界
 

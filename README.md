@@ -23,6 +23,7 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 ├── backend/      Maven 父工程：common、biz、dispatch
 ├── desktop/      Windows 客户端（Flutter）
 ├── apps/         Jadekaninchen 桌面端 agent 宿主应用（`apps/jadekaninchen`）
+├── skills/       仓库级 AI agent 可复用工作流技能（索引见 [`skills/README.md`](skills/README.md)）
 ├── site/         产品官网静态页
 └── infra/        生产 Compose
 ```
