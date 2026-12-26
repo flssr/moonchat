@@ -1,0 +1,13 @@
+{
+  "id": "codex-acp",
+  "name": "Codex (ACP)",
+  "type": "acp",
+  "description": "OpenAI Codex via the codex-acp adapter (sign in with `codex login`; install @agentclientprotocol/codex-acp)",
+  "command": "codex-acp",
+  "args": [],
+  "env": {},
+  "passEnv": ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"],
+  "idleTimeoutMs": 45000,
+  "totalTimeoutMs": 180000,
+  "allowInBandFallback": false
+}

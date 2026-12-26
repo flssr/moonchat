@@ -59,12 +59,30 @@ fn sample_presets() -> Vec<PresetItem> {
             ..PresetItem::default()
         },
         PresetItem {
-            id: "gemini-acp".into(),
-            name: "Gemini CLI (ACP)".into(),
+            id: "antigravity-acp".into(),
+            name: "Antigravity (ACP)".into(),
             r#type: "acp".into(),
-            description: Some("Official Gemini ACP CLI".into()),
-            command: "gemini".into(),
-            args: vec!["--experimental-acp".into()],
+            description: Some("Google Antigravity ACP CLI".into()),
+            command: "agy".into(),
+            args: vec!["acp".into()],
+            ..PresetItem::default()
+        },
+        PresetItem {
+            id: "codex-acp".into(),
+            name: "Codex (ACP)".into(),
+            r#type: "acp".into(),
+            description: Some("OpenAI Codex ACP adapter".into()),
+            command: "codex-acp".into(),
+            args: vec![],
+            ..PresetItem::default()
+        },
+        PresetItem {
+            id: "dsh-acp".into(),
+            name: "DeepSeek Harness (ACP)".into(),
+            r#type: "acp".into(),
+            description: Some("DeepSeek Harness ACP profile".into()),
+            command: "dsh".into(),
+            args: vec!["--profile".into(), "acp".into()],
             ..PresetItem::default()
         },
     ]

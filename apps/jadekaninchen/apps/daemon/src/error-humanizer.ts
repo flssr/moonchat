@@ -58,7 +58,7 @@ export function humanizeError(
         : "ACP agent failed to start or run",
       suggestion: isTimeout
         ? "The agent produced no output for 45s or exceeded the 180s turn limit. Check API keys, network connectivity, or switch to a faster model."
-        : "Verify that the preset command (e.g. opencode or gemini) is on PATH and required API key environment variables are configured.",
+        : "Verify that the preset command (e.g. opencode, agy, codex-acp or dsh) is detectable or set its absolute path in the preset, and required credentials (API key or agent login) are configured.",
       raw,
     };
   }

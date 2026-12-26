@@ -46,7 +46,7 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 - 左栏点击账号等于「打开该账号的编辑页」：任何视图下都会切到概览视图的账号详情，点当前已选中的账号同样生效（`actions::request_account_detail`）。顶栏账号下拉与命令面板只切换账号，停留在当前视图（`request_select_account`）。
 - 「添加账号」是覆盖在当前视图上的对话框（`State.quick_add_open`，`views/onboarding.rs` 的 `quick_add_dialog`），不改变底下的视图，因此打开时不触发未保存拦截。只有还没有任何账号时才显示整页三步引导。已填写内容时关闭会先确认，关闭后立即清空表单（含密钥）；提交中不可关闭。创建成功后切到新账号概览；若底下页面有未保存修改，则保留原页面，只弹出提示。
 - 离开有未保存修改的页面统一用对话框确认（`leave-confirm-modal`），不再用页面顶部的内联条。该对话框或添加账号对话框打开时，全局导航快捷键不生效。
-- Jadekaninchen 仅使用 ACP 运行时（已移除 Direct-LLM、`@jadekaninchen/runtime-direct-llm`、`llmApiKey` 与 `llm_auth`）。全局配置 `defaultPresetId`（默认 `opencode-acp`）可在「设置 → 常规」修改；首次启动三步引导的第 2 步直接引导选择默认 ACP 预设并在创建首账号时写入全局配置。
+- Jadekaninchen 仅使用 ACP 运行时（已移除 Direct-LLM、`@jadekaninchen/runtime-direct-llm`、`llmApiKey` 与 `llm_auth`）。内置默认 ACP 预设为 `opencode-acp`（`opencode acp`）、`antigravity-acp`（`agy acp`，替代 Gemini CLI）、`codex-acp`（`codex-acp` 适配器）与 `dsh-acp`（`dsh --profile acp`）。预设命令启动时先查 `PATH`，未找到再对已知 Agent 尽力探测常见安装目录（npm/pnpm 全局、`%LOCALAPPDATA%\agy\bin`、opencode 桌面资源目录、DeepSeek Harness 默认目录等）并解析 Windows 开始菜单 `.lnk`（仅接受本机盘符目标，拒绝 UNC/设备路径；如由 DeepSeek Harness 快捷方式推导 `dsh` 启动器），探测到的 npm `.cmd` 垫片可借助内置 Node 运行；便携版或自定义安装路径未命中时仍需加入 `PATH` 或在预设中填写绝对路径。全局配置 `defaultPresetId`（默认 `opencode-acp`）可在「设置 → 常规」修改；首次启动三步引导的第 2 步直接引导选择默认 ACP 预设并在创建首账号时写入全局配置。
 
 ## 人格独立模块与侧边栏入口
 

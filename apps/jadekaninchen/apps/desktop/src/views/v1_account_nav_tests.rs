@@ -10,7 +10,7 @@ fn two_accounts() -> State {
         let mut second = status.accounts[0].clone();
         second.id = "acc-second".into();
         second.label = "Second".into();
-        second.preset_id = "gemini-acp".into();
+        second.preset_id = "antigravity-acp".into();
         status.accounts.push(second);
     }
     // The daemon poll normally seeds this form; unseeded defaults would count as edits.
@@ -115,11 +115,11 @@ fn add_account_dialog_preset_picker_and_submit_lock() {
     reveal_in(
         &mut rt,
         "quick-add-scroll",
-        "onboarding-preset-option-gemini-acp",
+        "onboarding-preset-option-antigravity-acp",
     );
-    rt.click("onboarding-preset-option-gemini-acp");
+    rt.click("onboarding-preset-option-antigravity-acp");
     rt.frame(0.0);
-    assert_eq!(rt.state.onboarding.preset_id, "gemini-acp");
+    assert_eq!(rt.state.onboarding.preset_id, "antigravity-acp");
     assert!(rt.state.quick_add_open);
 
     rt.update(|s, _| s.onboarding.submitting = true);

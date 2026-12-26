@@ -62,16 +62,17 @@ fn onboarding_steps_validation_and_modes() {
         &[
             "onboarding-presets",
             "onboarding-preset-option-opencode-acp",
-            "onboarding-preset-option-gemini-acp",
+            "onboarding-preset-option-antigravity-acp",
             "onboarding-advanced-toggle",
         ],
     );
-    rt.click("onboarding-preset-option-gemini-acp");
+    rt.click("onboarding-preset-option-antigravity-acp");
     rt.frame(0.0);
-    assert_eq!(rt.state.onboarding.preset_id, "gemini-acp");
+    assert_eq!(rt.state.onboarding.preset_id, "antigravity-acp");
     // Step 1 already toggled onboarding.advanced_open on, so the workspace controls are visible.
     assert_has(&rt, &["onboarding-workspace", "onboarding-workspace-pick"]);
 
+    reveal_in(&mut rt, "onboarding", "onboarding-primary");
     rt.click("onboarding-primary");
     rt.frame(0.0);
     assert_eq!(rt.state.onboarding.step, 3);
@@ -87,14 +88,17 @@ fn onboarding_steps_validation_and_modes() {
     let review_tree = rt.a11y_json();
     assert!(review_tree.contains("Default ACP preset"));
     assert!(!review_tree.contains("Agent preset"));
+    reveal_in(&mut rt, "onboarding", "onboarding-primary");
     rt.click("onboarding-primary");
     rt.frame(0.0);
     assert!(!rt.state.onboarding.submit_error.is_empty());
     assert_has(&rt, &["onboarding-submit-error"]);
 
+    reveal_in(&mut rt, "onboarding", "onboarding-back");
     rt.click("onboarding-back");
     rt.frame(0.0);
     assert_eq!(rt.state.onboarding.step, 2);
+    reveal_in(&mut rt, "onboarding", "onboarding-back");
     rt.click("onboarding-back");
     rt.frame(0.0);
     assert_eq!(rt.state.onboarding.step, 1);

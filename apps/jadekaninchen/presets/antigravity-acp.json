@@ -1,0 +1,13 @@
+{
+  "id": "antigravity-acp",
+  "name": "Antigravity (ACP)",
+  "type": "acp",
+  "description": "Google Antigravity agent via `agy acp` (sign in with `agy login` first)",
+  "command": "agy",
+  "args": ["acp"],
+  "env": {},
+  "passEnv": [],
+  "idleTimeoutMs": 45000,
+  "totalTimeoutMs": 180000,
+  "allowInBandFallback": false
+}
