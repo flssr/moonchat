@@ -32,6 +32,16 @@ function assertGuiSubsystem(exePath) {
   }
 }
 
+/** Without the linked icon resource, Explorer and the taskbar fall back to the generic icon. */
+function assertAppIcon(exePath, unpackedDir) {
+  const png = fs.readFileSync(
+    path.join(unpackedDir, "resources", "assets", "icon.png"),
+  );
+  if (!fs.readFileSync(exePath).includes(png)) {
+    throw new Error("Packaged exe does not embed the app icon");
+  }
+}
+
 function runSceneSmoke(exePath, outDir, scene) {
   const treePath = path.join(outDir, `${scene}-tree.json`);
   const res = spawnSync(exePath, ["--scene", scene, "--tree", treePath], {
@@ -261,6 +271,8 @@ async function main() {
 
   assertGuiSubsystem(exePath);
   console.log("[smoke] Packaged exe opens no console window.");
+  assertAppIcon(exePath, unpackedDir);
+  console.log("[smoke] Packaged exe embeds the app icon.");
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-pkg-smoke-"));
   try {

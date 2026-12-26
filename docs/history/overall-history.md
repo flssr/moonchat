@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 换用新应用图标，并写入 exe、窗口与托盘
+
+2026-12-27 04:50 CST   [2026-12-26 20:50 UTC]
+
+决策：`apps/desktop/assets/icon.ico` 成为 Jadekaninchen 唯一图标来源，移除 `icon.svg` 与脚本内的图标绘制代码。`apps/desktop/build.rs` 将其写成 `.res` 链接进 Windows exe，并提取 32px 图像供托盘使用；窗口与任务栏经 `rune::set_app_icon_resource` 使用同一资源；`smoke-package.mjs` 校验打包后的 exe 含有该图标。
+
+原因：Rust 版 exe 此前没有嵌入图标，资源管理器、快捷方式与任务栏只显示系统默认图标，托盘则是代码画出的另一套图案。`.res` 由构建脚本直接写出，不引入资源编译 crate，也不依赖 `rc.exe`。
+
 ## Jadekaninchen 增加 ACP Agent 命令探测，未配置 PATH 也能找到本机 Agent
 
 2026-12-27 01:09 CST   [2026-12-26 17:09 UTC]
