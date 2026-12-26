@@ -65,6 +65,7 @@ OSS 客户端显式设置连接超时 `2s`、读超时 `5s`、失败重试 `1` �
 | `DELETE /api/sticker-packs/{packId}/stickers/{stickerId}` | 软删单个表情；响应头带最新 `ETag` |
 | `GET /api/stickers/{stickerId}` | 读取表情图片；任何已认证账号都能读 |
 
+- **平台内置表情包**：每个账号的列表末尾都带一个只读包 `Jadekaninchen`（`pack_id` 固定为保留值 `0`，16 张 320×320 WebP）。清单与图片随 Biz 打包在类路径 `stickers/builtin/`，由 `BuiltinStickers` 直接返回，不入库、不存 OSS，未配置 OSS 也能用；改名、删除、添加对它一律 `404 not_found`，也不占 20 个包的额度。`sticker_id` 由固定名字派生，历史消息与客户端不可变缓存都依赖它：换图必须换新名字，已发布的名字不得删除或原地换图。列表 `ETag` 计入内置包版本，内置包变化后旧副本会自动刷新。
 - 每个账号最多 20 个包，每个包最多 100 个未删除表情；超出回 `409 limit_exceeded`。
 - 表情允许 jpg/png/webp/gif，≤ 1MB；客户端对静态图将长边缩到 ≤512 并编码 WebP（质量 80，超限重试一次），**GIF 与 WebP 动图不重编码**，保留原文件仅做大小与类型校验。
 - `sticker_id` 仍是 UUID 文本（作为消息引用的稳定身份）；对象 key 改为内容寻址 `stickers/{packId}/{sha256}.{ext}`。同包重复上传同图时 `upload-ticket` 经 `HEAD` 命中返回 `already_exists: true`，直接复用同一对象不再产生第二份文件。

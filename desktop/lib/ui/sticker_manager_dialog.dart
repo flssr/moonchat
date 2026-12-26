@@ -469,7 +469,11 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
       );
     }
     final List<StickerPack> packs = widget.state.stickerPacks;
-    final bool packLimit = packs.length >= kStickerPackLimit;
+    final int ownPacks = packs
+        .where((StickerPack pack) => !pack.isBuiltin)
+        .length;
+    final bool packLimit = ownPacks >= kStickerPackLimit;
+    final bool editable = selected != null && !selected.isBuiltin;
     return Row(
       children: <Widget>[
         SizedBox(
@@ -490,7 +494,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                 child: MonoText(
                   trArgs(context, '表情包 {n}/{limit}', <String, String>{
-                    'n': '${packs.length}',
+                    'n': '$ownPacks',
                     'limit': '$kStickerPackLimit',
                   }),
                 ),
@@ -558,7 +562,7 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                       small: true,
                       busy: _busy,
                       onPressed:
-                          selected == null ||
+                          !editable ||
                               _busy ||
                               selected.stickers.length >= kStickerPerPackLimit
                           ? null
@@ -581,17 +585,17 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                       label: context.tr('重命名'),
                       kind: MoonButtonKind.text,
                       small: true,
-                      onPressed: selected == null || _busy ? null : _renamePack,
+                      onPressed: !editable || _busy ? null : _renamePack,
                     ),
                     const SizedBox(width: 4),
                     MoonButton(
                       label: context.tr('删除表情包'),
                       kind: MoonButtonKind.text,
                       small: true,
-                      onPressed: selected == null || _busy ? null : _deletePack,
+                      onPressed: !editable || _busy ? null : _deletePack,
                     ),
                     const Spacer(),
-                    if (selected != null)
+                    if (editable)
                       MonoText(
                         trArgs(context, '本包 {n}/{limit}', <String, String>{
                           'n': '${selected.stickers.length}',
@@ -664,28 +668,29 @@ class _StickerManagerDialogState extends State<StickerManagerDialog> {
                                     ),
                                   ),
                                 ),
-                                Positioned(
-                                  right: 0,
-                                  top: 0,
-                                  child: InkWell(
-                                    onTap: _busy
-                                        ? null
-                                        : () => _deleteSticker(sticker),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(2),
-                                      decoration: BoxDecoration(
-                                        color: p.surface,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(color: p.line),
-                                      ),
-                                      child: Icon(
-                                        Icons.close,
-                                        size: 12,
-                                        color: p.ink3,
+                                if (editable)
+                                  Positioned(
+                                    right: 0,
+                                    top: 0,
+                                    child: InkWell(
+                                      onTap: _busy
+                                          ? null
+                                          : () => _deleteSticker(sticker),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(2),
+                                        decoration: BoxDecoration(
+                                          color: p.surface,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: p.line),
+                                        ),
+                                        child: Icon(
+                                          Icons.close,
+                                          size: 12,
+                                          color: p.ink3,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
                               ],
                             );
                           },

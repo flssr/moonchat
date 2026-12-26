@@ -409,7 +409,8 @@ class _StickerPanelState extends State<StickerPanel> {
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
                 child: MonoText(
                   trArgs(context, '表情包 {n}/{limit}', <String, String>{
-                    'n': '${packs.length}',
+                    'n':
+                        '${packs.where((StickerPack pack) => !pack.isBuiltin).length}',
                     'limit': '$kStickerPackLimit',
                   }),
                 ),
@@ -475,12 +476,13 @@ class _StickerPanelState extends State<StickerPanel> {
                         ),
                       ),
                     ),
-                    MonoText(
-                      trArgs(context, '本包 {n}/{limit}', <String, String>{
-                        'n': '${selected.stickers.length}',
-                        'limit': '$kStickerPerPackLimit',
-                      }),
-                    ),
+                    if (!selected.isBuiltin)
+                      MonoText(
+                        trArgs(context, '本包 {n}/{limit}', <String, String>{
+                          'n': '${selected.stickers.length}',
+                          'limit': '$kStickerPerPackLimit',
+                        }),
+                      ),
                   ],
                 ),
               ),

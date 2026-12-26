@@ -452,6 +452,60 @@ void main() {
     expect(cache.load(1)?.etag, '"sp-v2"');
   });
 
+  testWidgets('自带表情包在管理面板只读、不占额度，新建的包排在它前面', (WidgetTester tester) async {
+    Map<String, Object?> pack(int id, String name, List<Object?> stickers) =>
+        <String, Object?>{
+          'pack_id': id,
+          'name': name,
+          'created_at': '2026-12-26T00:00:00Z',
+          'stickers': stickers,
+        };
+    final AppState state = _state(
+      MockClient((http.Request req) async {
+        if (req.method == 'GET' && req.url.path == '/api/sticker-packs') {
+          return _json(<String, Object?>{
+            'items': <Object?>[
+              pack(kBuiltinStickerPackId, 'Jadekaninchen', <Object?>[
+                <String, Object?>{
+                  'sticker_id': _stickerId,
+                  'content_type': 'image/webp',
+                  'size_bytes': 3,
+                  'created_at': '2026-12-26T00:00:00Z',
+                },
+              ]),
+            ],
+          }, etag: '"sp-v1"');
+        }
+        if (req.method == 'POST' && req.url.path == '/api/sticker-packs') {
+          return _json(
+            pack(7, '日常', <Object?>[]),
+            etag: '"sp-v2"',
+            status: 201,
+          );
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(StickerManagerDialog(state: state)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Jadekaninchen'), findsOneWidget);
+    expect(find.text('表情包 0/20'), findsOneWidget);
+    expect(find.textContaining('本包'), findsNothing);
+    // Only the dialog's own close button remains; tiles have no delete badge.
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    await tester.tap(find.text('重命名'));
+    await tester.tap(find.text('删除表情包'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await state.createStickerPack('日常');
+    await tester.pumpAndSettle();
+    expect(state.stickerPacks.map((StickerPack p) => p.packId), <int>[7, 0]);
+    expect(find.text('表情包 1/20'), findsOneWidget);
+  });
+
   testWidgets('管理面板新建表情包本地即时增量更新，不再整表重拉', (WidgetTester tester) async {
     int getCalls = 0;
     final _MemoryStickerCache cache = _MemoryStickerCache();
