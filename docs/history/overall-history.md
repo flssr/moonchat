@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 增加 ACP Agent 命令探测，未配置 PATH 也能找到本机 Agent
+
+2026-12-27 01:09 CST   [2026-12-26 17:09 UTC]
+
+决策：在 `@jadekaninchen/runtime-acp` 新增命令探测并在 `resolveSpawnSpec` 中使用：预设命令先按 `PATH` + `PATHEXT` 解析（Windows 仅接受 `.com`/`.exe`/`.bat`/`.cmd`，忽略无扩展名 POSIX 垫片），未命中时对已知 Agent 探测常见安装位置（npm/pnpm 全局、`%LOCALAPPDATA%\agy\bin`、opencode 桌面资源目录、DeepSeek Harness 默认目录等）并解析 Windows 开始菜单 `.lnk` 快捷方式以推导 GUI 安装目录内的 CLI（如 DeepSeek Harness 快捷方式 → `resources\runtime\cli\bin\dsh.cmd`，仅接受本机盘符目标并拒绝 UNC/设备路径，限制快捷方式文件大小与数量并缓存 30s）；探测到的 `.cmd`/`.bat` 继续经 `cmd.exe` 安全引用后启动，子进程 PATH 以兜底方式追加内置 Node 目录（不覆盖用户 PATH 优先级）以便 npm 垫片在未安装系统 Node 时运行。探测逻辑传入仅用于解析的宿主机环境，子进程仍只接收 `sanitizeChildEnv` 白名单环境（Windows 下预设 `env` 覆盖同名大小写变量时去重）。
+
+原因：默认预设的 `dsh`、`agy`、`codex-acp` 等命令在用户未配置 `PATH` 时无法被 `spawn` 找到；按已知安装目录与快捷方式尽力自动探测，可让标准安装的默认预设开箱即用，无需用户手工改 PATH 或填写绝对路径；便携版或自定义路径未命中时仍需 PATH 或绝对路径。
+
 ## 移除热重载独立 skill，将机械校验下沉到代码与 CI 护栏
 
 2026-12-27 00:40 CST   [2026-12-26 16:40 UTC]
@@ -25,6 +33,14 @@
 决策：移除 PR #201 新增的 `skills/` 目录（`skills/README.md` 与 `skills/using-jadekaninchen-hot-reload/SKILL.md`）以及 `AGENTS.md` / `README.md` / `run.md` / `jadekaninchen.md` 中的技能引流链接，将机械约束全部下沉为可执行代码与机器门禁：(1) `apps/desktop/src/shell/launcher_assets.rs` 仿照 `JK_NODE_PATH` 在开发态增加 `JK_DAEMON_CLI_PATH` 环境变量覆盖，`apps/desktop/scripts/dev-hot.mjs` 自动注入该变量并改为直接从 `apps/desktop/Cargo.toml` 解析锁定 Rune rev（消除 5 处 SHA 硬编码与外部 `RUNE_DEV_TARGET_DIR` 找不到 daemon 的缺陷）；(2) `.github/scripts/check-rust-layers.mjs` 静态断言 `lib.rs` 顶层 `pub mod` 与 `main.rs` 的 `#[cfg(feature = "hot")] mod` 列表一致并在 `guardrails.test.mjs` 补充单测；(3) `AGENTS.md` 机器门禁补齐 `generate-third-party-notices.mjs --check`（对齐 CI `guardrails`）；(4) 剩余 4 条非显而易见的运行提示（托盘单实例静默退出、TS daemon 需重启、Windows 默认 `restart`、`--scene` 离线快照）精炼收敛到唯一运行手册 `apps/jadekaninchen/docs/run.md`。
 
 原因：独立审查发现该 skill 的宽泛触发词会在普通 `apps/jadekaninchen` Rust 逻辑改动与依赖更新时反复误触发灌入噪音，强纪律口吻与“内联 `crate::` 路径规避重启”技巧存在稀释硬边界及污染代码风格的风险，且 7 条坑点中有 5 条本可由代码、脚本与 CI 直接消除或拦截，无需靠文字记忆维护。
+
+## Jadekaninchen 内置默认 ACP 预设改为 Antigravity / Codex / DeepSeek Harness
+
+2026-12-27 00:02 CST   [2026-12-26 16:02 UTC]
+
+决策：在 `DEFAULT_PRESETS` 与 `presets/*.json` 中移除 `gemini-acp`，新增 `antigravity-acp`（`agy acp`）、`codex-acp`（`codex-acp` 官方 ACP 适配器）、`dsh-acp`（`dsh --profile acp`），保留 `opencode-acp` 为默认预设；同步更新四语言预设/错误文案、桌面演示夹具与相关测试、运行与安全文档。
+
+原因：Google 侧 ACP Agent 已从 Gemini CLI 切换为 Antigravity（CLI 入口 `agy acp`）；Codex CLI 本身不实现 ACP，需经 `@agentclientprotocol/codex-acp` 适配器接入；DeepSeek Harness 提供内置 `acp` profile。三者作为软件默认预设开箱即用，相关命令须在 PATH 中。
 
 ## Jadekaninchen 落地 Rune 开发期热重载配置、启动封装与仓库 agent 技能目录
 

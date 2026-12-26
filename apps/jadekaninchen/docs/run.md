@@ -37,9 +37,13 @@ Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用：桌面壳与�
 应用首次初始化会自动写入内置预设到 `$JADEKANINCHEN_HOME/presets.json`：
 
 - `opencode-acp`：`opencode acp`（开源原生 ACP，支持 DeepSeek / OpenAI / Anthropic / Gemini / Ollama BYOK）
-- `gemini-acp`：`gemini --experimental-acp`（官方第一方 ACP；请配置 `GEMINI_API_KEY`，勿使用消费者 OAuth）
+- `antigravity-acp`：`agy acp`（Google Antigravity CLI；先运行 `agy login` 登录）
+- `codex-acp`：`codex-acp`（OpenAI Codex 的 ACP 适配器；需安装 `@agentclientprotocol/codex-acp`，先运行 `codex login` 登录）
+- `dsh-acp`：`dsh --profile acp`（DeepSeek Harness 的 ACP profile）
 
 > 安全提示：为防止宿主环境变量中的第三方密钥泄漏，ACP 子进程采用环境变量白名单，对应 CLI 所需的变量名需在预设的 `passEnv` 或 `env` 中显式声明。
+
+> 命令探测：预设命令先在 `PATH` 中查找；未找到时会按已知 Agent 的常见安装目录与 Windows 开始菜单快捷方式尽力探测（例如 `%LOCALAPPDATA%\agy\bin\agy.cmd/.exe`、npm/pnpm 全局的 `codex-acp`、`opencode` 桌面资源目录、由 DeepSeek Harness 快捷方式推导的 `dsh` 启动器），探测到的 npm `.cmd` 垫片可借助内置 Node 运行。便携版或自定义安装路径未命中时，仍请将命令加入 `PATH` 或在预设中填写绝对路径。
 
 ACP 预设可在预设编辑器填写可选的「ACP 模型」：留空时使用 Agent 自身默认模型；填写模型 ID 后，Jadekaninchen 会在 `session/new` 之后通过 ACP `session/set_config_option`（`configId: "model"`）选择该模型，若 Agent 返回可选模型列表但不包含该模型、拒绝选择或不支持该方法，会给出明确错误。
 

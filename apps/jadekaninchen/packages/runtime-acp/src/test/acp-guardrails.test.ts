@@ -409,26 +409,47 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       true,
     );
 
-    // R1: Default presets (gemini-acp & opencode-acp) explicitly pass ONLY their declared provider credentials,
+    // R1: Default presets pass ONLY their declared provider credentials,
     // while ALWAYS stripping MondChat & Jadekaninchen platform secrets.
     const hostEnv = {
       PATH: "/usr/bin",
       GEMINI_API_KEY: "gem-host-key",
       OPENAI_API_KEY: "oa-host-key",
+      DEEPSEEK_API_KEY: "ds-host-key",
       MONDCHAT_ACCOUNT_KEY: "mc-host-secret",
     };
 
-    const geminiPreset = DEFAULT_PRESETS.find(
-      (p) => p.id === "gemini-acp",
+    const antigravityPreset = DEFAULT_PRESETS.find(
+      (p) => p.id === "antigravity-acp",
     ) as AcpPresetConfig;
-    const geminiEnv = sanitizeChildEnv(
+    const antigravityEnv = sanitizeChildEnv(
       hostEnv,
-      geminiPreset.env,
-      geminiPreset.passEnv,
+      antigravityPreset.env,
+      antigravityPreset.passEnv,
     );
-    assert.equal(geminiEnv.GEMINI_API_KEY, "gem-host-key");
-    assert.equal(geminiEnv.OPENAI_API_KEY, undefined);
-    assert.equal(geminiEnv.MONDCHAT_ACCOUNT_KEY, undefined);
+    assert.equal(antigravityEnv.GEMINI_API_KEY, undefined);
+    assert.equal(antigravityEnv.OPENAI_API_KEY, undefined);
+    assert.equal(antigravityEnv.MONDCHAT_ACCOUNT_KEY, undefined);
+
+    const codexPreset = DEFAULT_PRESETS.find(
+      (p) => p.id === "codex-acp",
+    ) as AcpPresetConfig;
+    const codexEnv = sanitizeChildEnv(
+      hostEnv,
+      codexPreset.env,
+      codexPreset.passEnv,
+    );
+    assert.equal(codexEnv.OPENAI_API_KEY, "oa-host-key");
+    assert.equal(codexEnv.DEEPSEEK_API_KEY, undefined);
+    assert.equal(codexEnv.MONDCHAT_ACCOUNT_KEY, undefined);
+
+    const dshPreset = DEFAULT_PRESETS.find(
+      (p) => p.id === "dsh-acp",
+    ) as AcpPresetConfig;
+    const dshEnv = sanitizeChildEnv(hostEnv, dshPreset.env, dshPreset.passEnv);
+    assert.equal(dshEnv.DEEPSEEK_API_KEY, "ds-host-key");
+    assert.equal(dshEnv.OPENAI_API_KEY, undefined);
+    assert.equal(dshEnv.MONDCHAT_ACCOUNT_KEY, undefined);
 
     const opencodePreset = DEFAULT_PRESETS.find(
       (p) => p.id === "opencode-acp",

@@ -171,13 +171,13 @@ describe("Control API defaultPresetId persistence and fallback", () => {
       const updateRes = await fetch(`${address.url}/api/config`, {
         method: "PUT",
         headers,
-        body: JSON.stringify({ defaultPresetId: "  gemini-acp  " }),
+        body: JSON.stringify({ defaultPresetId: "  antigravity-acp  " }),
       });
       assert.equal(updateRes.status, 200);
       const updated = (await updateRes.json()) as {
         config: { defaultPresetId: string };
       };
-      assert.equal(updated.config.defaultPresetId, "gemini-acp");
+      assert.equal(updated.config.defaultPresetId, "antigravity-acp");
 
       const blankRes = await fetch(`${address.url}/api/config`, {
         method: "PUT",
@@ -188,12 +188,12 @@ describe("Control API defaultPresetId persistence and fallback", () => {
       const afterBlank = (await blankRes.json()) as {
         config: { defaultPresetId: string };
       };
-      assert.equal(afterBlank.config.defaultPresetId, "gemini-acp");
+      assert.equal(afterBlank.config.defaultPresetId, "antigravity-acp");
 
       const persisted = JSON.parse(
         fs.readFileSync(path.join(tmpHome, "config.json"), "utf8"),
       ) as { defaultPresetId?: string };
-      assert.equal(persisted.defaultPresetId, "gemini-acp");
+      assert.equal(persisted.defaultPresetId, "antigravity-acp");
 
       for (const body of [
         {
@@ -219,7 +219,7 @@ describe("Control API defaultPresetId persistence and fallback", () => {
         const created = (await res.json()) as {
           account: { presetId: string };
         };
-        assert.equal(created.account.presetId, "gemini-acp");
+        assert.equal(created.account.presetId, "antigravity-acp");
       }
     } finally {
       await daemon.stop();

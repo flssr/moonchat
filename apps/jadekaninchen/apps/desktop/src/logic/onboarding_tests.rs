@@ -284,10 +284,10 @@ fn preset_action_updates_draft() {
     let state = reduce_onboarding(
         &state,
         OnboardingAction::Preset {
-            preset_id: "gemini-acp".into(),
+            preset_id: "antigravity-acp".into(),
         },
     );
-    assert_eq!(state.draft.preset_id, "gemini-acp");
+    assert_eq!(state.draft.preset_id, "antigravity-acp");
     let state = reduce_onboarding(
         &state,
         OnboardingAction::Preset {
@@ -307,17 +307,17 @@ fn effective_preset_prefers_current_then_default_then_first() {
             ..Default::default()
         },
         crate::model::PresetItem {
-            id: "gemini-acp".into(),
+            id: "antigravity-acp".into(),
             ..Default::default()
         },
     ];
     assert_eq!(
-        effective_preset_id(&presets, "gemini-acp", "opencode-acp").as_deref(),
-        Some("gemini-acp")
+        effective_preset_id(&presets, "antigravity-acp", "opencode-acp").as_deref(),
+        Some("antigravity-acp")
     );
     assert_eq!(
-        effective_preset_id(&presets, "", "gemini-acp").as_deref(),
-        Some("gemini-acp")
+        effective_preset_id(&presets, "", "antigravity-acp").as_deref(),
+        Some("antigravity-acp")
     );
     assert_eq!(
         effective_preset_id(&presets, "missing", "also-missing").as_deref(),

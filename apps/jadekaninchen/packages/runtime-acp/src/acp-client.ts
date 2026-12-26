@@ -17,6 +17,7 @@ import {
   killProcessTree,
   sanitizeChildEnv,
   type StderrBuffer,
+  withNodeRuntimeOnPath,
 } from "./process-tree.js";
 import { resolveSpawnSpec } from "./spawn-command.js";
 
@@ -334,10 +335,8 @@ export class AcpSessionClient {
 
     const spawnCwd = this.preset.cwd?.trim() || this.workspaceDir;
 
-    const childEnv = sanitizeChildEnv(
-      process.env,
-      this.preset.env,
-      this.preset.passEnv,
+    const childEnv = withNodeRuntimeOnPath(
+      sanitizeChildEnv(process.env, this.preset.env, this.preset.passEnv),
     );
     const spawnSpec = resolveSpawnSpec(this.preset.command, this.preset.args, {
       cwd: spawnCwd,

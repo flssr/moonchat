@@ -1,4 +1,5 @@
 import { execFile, execFileSync, type ChildProcess } from "node:child_process";
+import path from "node:path";
 
 const FORBIDDEN_ENV_KEYS = new Set([
   "MONDCHAT_ACCOUNT_KEY",
@@ -52,6 +53,7 @@ export function sanitizeChildEnv(
   baseEnv: NodeJS.ProcessEnv,
   extraEnv: Record<string, string> = {},
   passEnv: string[] = [],
+  platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
   const passSet = new Set(
     passEnv.map((k) => String(k).trim().toUpperCase()).filter(Boolean),
@@ -73,9 +75,31 @@ export function sanitizeChildEnv(
     if (FORBIDDEN_ENV_KEYS.has(upper) || upper.startsWith("JK_SECRET_")) {
       continue;
     }
+    if (platform === "win32") {
+      for (const existing of Object.keys(result)) {
+        if (existing.toUpperCase() === upper) delete result[existing];
+      }
+    }
     result[key] = value;
   }
   return result;
+}
+
+export function withNodeRuntimeOnPath(
+  env: Record<string, string>,
+): Record<string, string> {
+  const nodeDir = path.dirname(process.execPath);
+  const pathKey =
+    Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+  const current = env[pathKey] ?? "";
+  const normalize = (dir: string) => dir.replace(/[\\/]+$/, "").toLowerCase();
+  const dirs = current.split(path.delimiter).filter(Boolean);
+  if (dirs.some((dir) => normalize(dir) === normalize(nodeDir))) return env;
+  // Bundled Node is a fallback so system Node and user PATH keep precedence.
+  return {
+    ...env,
+    [pathKey]: [current, nodeDir].filter(Boolean).join(path.delimiter),
+  };
 }
 
 /**

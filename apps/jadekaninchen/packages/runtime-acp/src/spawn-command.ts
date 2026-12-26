@@ -1,57 +1,9 @@
-import fs from "node:fs";
-import path from "node:path";
+import { readEnvValue, resolveCommandPath } from "./agent-probe.js";
 
 export interface ResolvedSpawnSpec {
   command: string;
   args: string[];
   windowsVerbatimArguments?: boolean;
-}
-
-function readEnv(env: NodeJS.ProcessEnv, name: string): string | undefined {
-  if (env[name] !== undefined) return env[name];
-  const upper = name.toUpperCase();
-  for (const [key, value] of Object.entries(env)) {
-    if (key.toUpperCase() === upper) return value;
-  }
-  return undefined;
-}
-
-function findFile(base: string, pathExt: string[]): string | undefined {
-  if (fs.existsSync(base) && fs.statSync(base).isFile()) return base;
-  if (path.extname(base)) return undefined;
-  for (const ext of pathExt) {
-    const candidate = `${base}${ext}`;
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile())
-      return candidate;
-  }
-  return undefined;
-}
-
-function resolveWindowsCommand(
-  command: string,
-  env: NodeJS.ProcessEnv,
-  cwd?: string,
-): string | undefined {
-  const pathExt = (readEnv(env, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
-    .split(";")
-    .map((ext) => ext.trim().toLowerCase())
-    .filter(Boolean);
-
-  if (/[\\/]/.test(command) || /^[a-zA-Z]:/.test(command)) {
-    const base = path.isAbsolute(command)
-      ? command
-      : path.resolve(cwd ?? process.cwd(), command);
-    return findFile(base, pathExt);
-  }
-
-  const pathValue = readEnv(env, "PATH") ?? "";
-  for (const rawDir of pathValue.split(";")) {
-    const dir = rawDir.trim().replace(/^"(.*)"$/, "$1");
-    if (!dir) continue;
-    const found = findFile(path.join(dir, command), pathExt);
-    if (found) return found;
-  }
-  return undefined;
 }
 
 function quoteBatchArgument(arg: string): string {
@@ -88,9 +40,9 @@ function quoteBatchCommand(command: string): string {
 
 /**
  * Resolves a preset command for spawning. On Windows, Node cannot execute `.cmd`/`.bat`
- * batch shims directly (e.g. npm/pnpm-installed CLIs found on PATH), so route batch files
- * through `cmd.exe` with arguments quoted for cmd's second parse of `%*` (BatBadBut-safe).
- * POSIX and direct executables are returned unchanged.
+ * batch shims directly (e.g. npm/pnpm-installed CLIs found on PATH or via probing), so route
+ * batch files through `cmd.exe` with arguments quoted for cmd's second parse of `%*`.
+ * Bare commands fall back to known installer paths and Start Menu shortcuts when PATH misses.
  */
 export function resolveSpawnSpec(
   command: string,
@@ -102,19 +54,37 @@ export function resolveSpawnSpec(
   } = {},
 ): ResolvedSpawnSpec {
   const platform = options.platform ?? process.platform;
-  if (platform !== "win32") return { command, args };
-
   const env = options.env ?? process.env;
-  const resolved = resolveWindowsCommand(command, env, options.cwd);
-  if (!resolved || !/\.(cmd|bat)$/i.test(resolved)) return { command, args };
+  const probeEnv: NodeJS.ProcessEnv = { ...process.env };
+  for (const [key, value] of Object.entries(env)) {
+    if (platform === "win32") {
+      const upper = key.toUpperCase();
+      for (const existing of Object.keys(probeEnv)) {
+        if (existing.toUpperCase() === upper) delete probeEnv[existing];
+      }
+    }
+    probeEnv[key] = value;
+  }
+  const resolved = resolveCommandPath(command, {
+    env: probeEnv,
+    cwd: options.cwd,
+    platform,
+  });
+  if (platform !== "win32") {
+    return resolved ? { command: resolved.path, args } : { command, args };
+  }
+  if (!resolved) return { command, args };
+  if (!/\.(cmd|bat)$/i.test(resolved.path)) {
+    return { command: resolved.path, args };
+  }
 
   // Batch files re-parse `%*`, so keep meta chars inside double quotes instead of caret escaping.
   const cmdLine = [
-    quoteBatchCommand(resolved),
+    quoteBatchCommand(resolved.path),
     ...args.map(quoteBatchArgument),
   ].join(" ");
   return {
-    command: readEnv(env, "COMSPEC") || "cmd.exe",
+    command: readEnvValue(env, "COMSPEC") || "cmd.exe",
     args: ["/d", "/e:on", "/v:off", "/s", "/c", `"${cmdLine}"`],
     windowsVerbatimArguments: true,
   };

@@ -314,11 +314,11 @@ mod tests {
         let accounts = vec![
             account("a", "opencode-acp"),
             account("b", "opencode-acp"),
-            account("c", "gemini-acp"),
+            account("c", "antigravity-acp"),
         ];
         let usage = count_preset_usage(&accounts);
         assert_eq!(usage.get("opencode-acp"), Some(&2));
-        assert_eq!(usage.get("gemini-acp"), Some(&1));
+        assert_eq!(usage.get("antigravity-acp"), Some(&1));
         assert_eq!(preset_usage_count(&accounts, "opencode-acp"), 2);
         assert_eq!(preset_usage_count(&accounts, "missing"), 0);
     }

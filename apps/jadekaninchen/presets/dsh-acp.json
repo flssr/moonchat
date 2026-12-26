@@ -1,0 +1,13 @@
+{
+  "id": "dsh-acp",
+  "name": "DeepSeek Harness (ACP)",
+  "type": "acp",
+  "description": "DeepSeek Harness ACP profile via `dsh --profile acp`",
+  "command": "dsh",
+  "args": ["--profile", "acp"],
+  "env": {},
+  "passEnv": ["DEEPSEEK_API_KEY", "DSH_HOME"],
+  "idleTimeoutMs": 45000,
+  "totalTimeoutMs": 180000,
+  "allowInBandFallback": false
+}
