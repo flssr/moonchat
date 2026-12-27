@@ -11,7 +11,7 @@ export function buildConversationAgentsMd(context: TurnContext): string {
     "1. You are replying inside a single MondChat conversation. Use the injected MCP tools:",
     "   - `mondchat_unread`: read the incoming unread messages for this conversation.",
     "   - `mondchat_send`: send your reply to this conversation.",
-    "2. If you decide not to reply (especially in group chat), simply do NOT call `mondchat_send`.",
+    "2. Only text passed to `mondchat_send` reaches the chat. Anything you write as a normal answer is discarded and nobody sees it, so every reply, in every turn, needs a `mondchat_send` call. If you decide not to reply (especially in group chat), simply do NOT call it.",
     "3. Keep replies concise and natural for IM chat (MondChat enforces 500 UTF-16 code units per message).",
     "4. Host filesystem (`fs`) and `terminal` tools are disabled by policy. Do not attempt to access local files or other conversations.",
     "",
@@ -71,7 +71,13 @@ export function buildTurnPromptText(context: TurnContext): string {
     `New incoming MondChat message(s) in ${context.conversationKey}:`,
     formatted,
     "",
-    "You may inspect details with `mondchat_unread` and reply via `mondchat_send`.",
+    "You may inspect details with `mondchat_unread`. To reply, call `mondchat_send`; text written outside that tool is never delivered.",
     "If no reply is needed, finish without calling `mondchat_send`.",
   ].join("\n");
 }
+
+export const UNSENT_REPLY_REMINDER = [
+  "Your last answer was NOT delivered, because you did not call `mondchat_send`.",
+  "If it was meant for the chat, call `mondchat_send` now with that reply.",
+  "If you had decided not to reply, finish without calling any tool.",
+].join("\n");

@@ -5,6 +5,8 @@ import type { ConversationKey, RuntimeToolHandlers } from "@jadekaninchen/core";
 
 export interface ActiveTurnTools {
   handlers: RuntimeToolHandlers;
+  /** Also true when a send failed, because part of it may already be delivered. */
+  sendAttempted: boolean;
   sentViaTool: boolean;
   sentCount: number;
 }
@@ -36,12 +38,18 @@ export class McpTurnBridge {
       this.activeTurn = null;
       return prev;
     }
-    this.activeTurn = { handlers, sentViaTool: false, sentCount: 0 };
+    this.activeTurn = {
+      handlers,
+      sendAttempted: false,
+      sentViaTool: false,
+      sentCount: 0,
+    };
     return this.activeTurn;
   }
 
-  getActiveTurnStats(): { sentViaTool: boolean; sentCount: number } {
+  getActiveTurnStats(): Omit<ActiveTurnTools, "handlers"> {
     return {
+      sendAttempted: this.activeTurn?.sendAttempted ?? false,
       sentViaTool: this.activeTurn?.sentViaTool ?? false,
       sentCount: this.activeTurn?.sentCount ?? 0,
     };
@@ -170,6 +178,7 @@ export class McpTurnBridge {
             ? args.reply_to_message_id.trim()
             : undefined;
 
+        this.activeTurn.sendAttempted = true;
         const result = await this.activeTurn.handlers.sendMessage({
           text,
           replyToMessageId,

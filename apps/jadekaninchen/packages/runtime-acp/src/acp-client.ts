@@ -14,6 +14,7 @@ import type {
 import {
   buildConversationAgentsMd,
   buildTurnPromptText,
+  UNSENT_REPLY_REMINDER,
 } from "./conversation-prompt.js";
 import { McpTurnBridge } from "./mcp-bridge.js";
 import {
@@ -450,7 +451,8 @@ export class AcpSessionClient {
    * - 45s idle timeout (reset on each `session/update`)
    * - 180s total turn timeout
    * - `session/cancel` -> process tree kill on timeout
-   * - STRICTLY NO automatic retry
+   * - STRICTLY NO automatic retry of a failed or timed-out prompt
+   * - at most one reminder when a finished turn left its reply text unsent
    */
   async runPrompt(
     context: TurnContext,
@@ -467,7 +469,12 @@ export class AcpSessionClient {
     const totalTimeoutMs =
       this.preset.totalTimeoutMs ?? DEFAULT_ACP_TOTAL_TIMEOUT_MS;
 
-    this.bridge.setActiveTurn(tools);
+    const sessionId = this.sessionId;
+    const bridge = this.bridge;
+    bridge.setActiveTurn(tools);
+    const allowInBand = Boolean(
+      this.preset.allowInBandFallback && context.conversationType === "dm",
+    );
 
     const streamedTextChunks: string[] = [];
     let idleTimer: NodeJS.Timeout | null = null;
@@ -493,11 +500,33 @@ export class AcpSessionClient {
       this.activeUpdateListener = null;
     };
 
+    const prompt = (text: string) =>
+      this.request("session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text }],
+      }) as Promise<{ stopReason?: string } | undefined>;
+    const hasUnsentReply = () =>
+      !bridge.getActiveTurnStats().sendAttempted &&
+      !isSilentText(streamedTextChunks.join(""));
+    const promptWithReminder = async () => {
+      const response = await prompt(buildTurnPromptText(context));
+      if (
+        settled ||
+        allowInBand ||
+        response?.stopReason !== "end_turn" ||
+        !hasUnsentReply()
+      ) {
+        return;
+      }
+      this.logUnsentReply("reminding the agent once");
+      await prompt(UNSENT_REPLY_REMINDER);
+      if (!settled && !bridge.getActiveTurnStats().sendAttempted) {
+        this.logUnsentReply("still unsent after the reminder");
+      }
+    };
+
     try {
-      const promptPromise = this.request("session/prompt", {
-        sessionId: this.sessionId,
-        prompt: [{ type: "text", text: buildTurnPromptText(context) }],
-      });
+      const promptPromise = promptWithReminder();
 
       const timeoutPromise = new Promise<never>((_resolve, reject) => {
         const triggerTimeout = (reason: string) => {
@@ -544,12 +573,9 @@ export class AcpSessionClient {
       settled = true;
       clearTimers();
 
-      const stats = this.bridge.getActiveTurnStats();
+      const stats = bridge.getActiveTurnStats();
       const combinedText = streamedTextChunks.join("").trim();
-      const allowInBand = Boolean(
-        this.preset.allowInBandFallback && context.conversationType === "dm",
-      );
-      const isSilenceSentinel = !combinedText || combinedText === "<silence/>";
+      const isSilenceSentinel = isSilentText(combinedText);
 
       return {
         sentViaTool: stats.sentViaTool,
@@ -560,7 +586,7 @@ export class AcpSessionClient {
             : null,
         silent: !stats.sentViaTool && (!allowInBand || isSilenceSentinel),
         durationMs: Date.now() - startedAt,
-        runtimeSessionId: this.sessionId,
+        runtimeSessionId: sessionId,
         stderrTail: this.stderrBuf?.lines().slice(-10) ?? [],
       };
     } catch (err) {
@@ -576,6 +602,14 @@ export class AcpSessionClient {
     } finally {
       this.bridge?.setActiveTurn(null);
     }
+  }
+
+  private logUnsentReply(outcome: string): void {
+    this.onLog?.({
+      level: "warn",
+      scope: "acp",
+      message: `Agent wrote text without calling mondchat_send (${this.conversationKey}); ${outcome}`,
+    });
   }
 
   private async cancelAndKillIfNeeded(): Promise<void> {
@@ -811,8 +845,15 @@ export class AcpSessionClient {
   }
 }
 
+function isSilentText(text: string): boolean {
+  const trimmed = text.trim();
+  return !trimmed || trimmed === "<silence/>";
+}
+
 function extractUpdateText(params: Record<string, unknown>): string {
   const update = (params.update ?? params) as Record<string, unknown>;
+  // Thought chunks carry text too, but private reasoning is never a reply.
+  if (update.sessionUpdate === "agent_thought_chunk") return "";
   const content = update.content as Record<string, unknown> | undefined;
   if (content && content.type === "text" && typeof content.text === "string") {
     return content.text;

@@ -5,6 +5,8 @@
  *   - `normal` (default): checks initialize capabilities, probes fs/terminal denial,
  *     probes permission denial & MCP allow, spawns narrow MCP server to call mondchat_unread + mondchat_send
  *   - `silent`: completes session/prompt WITHOUT calling mondchat_send
+ *   - `unsent`: answers the first prompt in plain text only and sends from the second prompt on
+ *   - `thought`: like `silent`, but streams only private reasoning
  *   - `hang`: ignores session/cancel and spawns a stubborn child process to verify process-tree kill
  */
 import { spawn } from "node:child_process";
@@ -75,6 +77,7 @@ const auditLog: Record<string, unknown> = {
   }>,
   selectedModel: null as string | null,
   methodOrder: [] as string[],
+  promptTexts: [] as string[],
 };
 
 function flushAudit(): void {
@@ -173,7 +176,12 @@ async function runNarrowMcp(replyText: string): Promise<void> {
     };
     auditLog.mcpUnreadResult = unreadParsed;
 
-    if (MODE !== "silent") {
+    const promptCount = (auditLog.promptTexts as string[]).length;
+    if (
+      MODE !== "silent" &&
+      MODE !== "thought" &&
+      !(MODE === "unsent" && promptCount === 1)
+    ) {
       const firstMsg = unreadParsed.messages?.[0];
       const textToSend = replyText || `ACP收到: ${firstMsg?.text ?? "ok"}`;
       const sendRes = await callMcp("tools/call", {
@@ -325,6 +333,8 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
 
   if (method === "session/prompt") {
     const sessionId = String(params.sessionId ?? "mock-session-1");
+    const promptParts = params.prompt as Array<{ text: string }>;
+    (auditLog.promptTexts as string[]).push(promptParts[0].text);
 
     if (MODE === "hang") {
       // Spawn a stubborn grandchild process and ignore session/cancel to verify process tree kill!
@@ -348,7 +358,8 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
       params: {
         sessionId,
         update: {
-          sessionUpdate: "agent_message_chunk",
+          sessionUpdate:
+            MODE === "thought" ? "agent_thought_chunk" : "agent_message_chunk",
           content: { type: "text", text: "thinking..." },
         },
       },
