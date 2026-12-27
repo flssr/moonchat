@@ -18,8 +18,8 @@ class OssObjectStorageTest {
         return new OssProperties(
                 "test-access-key",
                 "test-access-secret",
-                "moonchat-flssr",
-                "https://oss-cn-beijing.aliyuncs.com",
+                "example-bucket",
+                "https://oss.example.com",
                 Duration.ofMinutes(10),
                 false);
     }
@@ -44,8 +44,8 @@ class OssObjectStorageTest {
 
     @Test
     void 没配AKSK时签名直接回upstream_unavailable() {
-        OssObjectStorage storage = new OssObjectStorage(new OssProperties(
-                "", "", "bucket", "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false));
+        OssObjectStorage storage = new OssObjectStorage(
+                new OssProperties("", "", "bucket", "https://oss.example.com", Duration.ofMinutes(10), false));
         try {
             assertThat(storage.isConfigured()).isFalse();
             assertThatThrownBy(() -> storage.presignPut("avatars/1/a.png", "image/png"))

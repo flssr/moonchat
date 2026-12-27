@@ -30,9 +30,9 @@ class MailSenderImplTest {
                 "directmail",
                 "smtpdm.aliyun.com",
                 465,
-                "noreply@mondchat.com",
+                "noreply@example.com",
                 "secret-smtp",
-                "noreply@mondchat.com",
+                "noreply@example.com",
                 Duration.ofMinutes(5),
                 5);
 
