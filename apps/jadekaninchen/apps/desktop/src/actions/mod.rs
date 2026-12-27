@@ -14,6 +14,7 @@ mod api_presets;
 mod api_settings;
 mod daemon;
 mod nav;
+mod updater;
 
 pub use api_account::*;
 pub use api_core::*;
@@ -24,6 +25,7 @@ pub use api_presets::*;
 pub use api_settings::*;
 pub use daemon::*;
 pub use nav::*;
+pub use updater::*;
 
 pub fn client(s: &State) -> Option<ControlClient> {
     if s.control_url.trim().is_empty() {

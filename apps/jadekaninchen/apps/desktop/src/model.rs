@@ -501,6 +501,13 @@ pub struct UpdateCheckResult {
     pub current_version: String,
     pub latest_version: String,
     pub download_url: Option<String>,
+    pub sha256: Option<String>,
+    pub size: Option<u64>,
+    pub installer_url: Option<String>,
+    pub installer_sha256: Option<String>,
+    pub installer_size: Option<u64>,
+    pub release_notes_url: Option<String>,
+    pub channel: Option<String>,
     pub message: Option<String>,
     pub checked_at: String,
 }

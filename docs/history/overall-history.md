@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 升级双端客户端更新器：应用内下载校验、进度反馈、失败回滚与原地自动更新
+
+2026-12-28 02:15 CST   [2026-12-27 18:15 UTC]
+
+决策：(1) MondChat Flutter 端（`desktop/lib/update_channel.dart`、`updater_io.dart`、`updater.dart`、`ui/settings_dialog.dart`、`i18n/update_strings.dart`、`updater/update-mondchat.ps1`）将更新入口升级为显式状态流，复用 Schema v1 `latest.json` 并兼容旧清单，支持正式版/测试版通道切换、全链路 HTTPS 与 10 跳重定向限制、应用内流式下载与实时字节/百分比进度、取消与重试、大小与 SHA-256 强校验（失败即删 `.part` 绝不安装）；校验通过后按安装态自动选择静默 Inno Setup 或绿色包替换，由复制到 staging 的 detached PowerShell 5.1 helper（UTF-8 BOM）完成备份、替换、失败自动回滚（保护 `{app}\MondChat\` 用户数据）与自动重启，同时保持「更新 MondChat」快捷方式独立运行兼容；(2) Jadekaninchen Rust/Rune 端（`shell/updater.rs`、`shell/updater_install.rs`、`shell/updater_sha256.rs`、`actions/updater.rs`、`views/settings_update.rs` 及四语言字典）在严格保持 semver-only 清单契约与零外部依赖前提下，引入纯 Rust FIPS 180-4 SHA-256、通道切换、应用内流式下载校验与实时进度/取消/重试 UI；Windows 打包版/安装版在启动 detached PowerShell helper 前先经既有 `on_quit_cleanup` 优雅停止托管 Node daemon 释放文件锁，随后执行静默安装或带备份回滚的绿色包替换并自动重启（全程不碰用户 `{home}` 数据），启动时自动清理残留 staging 并回读 `last-result.json` 失败状态，保留下载页外链兜底。
+
+原因：第一轮发版流水线已产出 Schema v1 清单、`.sha256` 与双格式包，但此前 MondChat 更新全靠外置 PowerShell 静默拉起缺乏应用内进度/取消/回滚，而 Jadekaninchen 仅能跳转浏览器手下安装包。将下载、SHA-256 校验、进度反馈与带回滚的原地更新收拢到两端应用内，可防止半成品/损坏包破坏安装并消除用户手动解压操作。
+
 ## 拆分 CI 与客户端发布流水线，落地双轨通道、自动安装器与后端按需 CD
 
 2026-12-28 00:50 CST   [2026-12-27 16:50 UTC]

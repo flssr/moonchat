@@ -1,48 +1,232 @@
-﻿# 一键更新本机 MondChat。
+﻿# MondChat Windows in-place updater (UTF-8 BOM required for PowerShell 5.1).
 #
-# 从 GitHub Release 的 `preview` 标签取 latest.json，下载整份绿色包
-# （MondChat-win.zip ≈ Release 目录），校验 sha256 后原地覆盖，再重启。
-# 更新由 CI 在每次 main 构建后自动发布，不再打包安装器：
-#   https://github.com/flssr/moonchat/releases/download/preview/latest.json
-#
-# 覆盖只做“新增/替换”，从不删除 {app}\MondChat\（账号缓存、会话、设置）。
+# Supports two modes:
+# 1) Standalone shortcut (`更新-MondChat.cmd`): fetches latest.json over HTTPS,
+#    downloads the zip to a `.part` file, verifies size + SHA-256, and applies in-place.
+# 2) Staged in-app apply (`-StagedZip` or `-StagedInstaller`): re-verifies SHA-256,
+#    waits for parent PID exit, runs transactional backup + rollback on portable zips
+#    (never touching `{app}\MondChat\` user data) or silent Inno Setup, and relaunches.
 
 param(
     [string]$Feed = 'https://github.com/flssr/moonchat/releases/download/preview/latest.json',
+    [string]$AppDir = '',
+    [string]$StagedZip = '',
+    [string]$StagedInstaller = '',
+    [string]$ExpectedSha256 = '',
+    [int]$ParentPid = 0,
+    [string]$TargetVersion = '',
+    [int]$TargetBuild = 0,
+    [string]$TargetChannel = 'stable',
+    [string]$ResultFile = '',
     [switch]$Force,
     [switch]$NoLaunch
 )
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$app = Split-Path -Parent $here
+$app = if (-not [string]::IsNullOrWhiteSpace($AppDir)) { $AppDir } else { Split-Path -Parent $here }
+$updaterDir = Join-Path $app 'updater'
 $exe = Join-Path $app 'MondChat.exe'
-$versionFile = Join-Path $here 'version.txt'
-$buildFile = Join-Path $here 'build.txt'
-$logFile = Join-Path $here 'update.log'
+$versionFile = Join-Path $updaterDir 'version.txt'
+$buildFile = Join-Path $updaterDir 'build.txt'
+$channelFile = Join-Path $updaterDir 'channel.txt'
+$logFile = Join-Path $updaterDir 'update.log'
 
-# 和桌面壳共用同一个日志：app 记「拉起更新器」，脚本记「下载/校验/覆盖」的结果。
 function Write-UpdateLog([string]$text) {
     try {
+        if (-not (Test-Path $updaterDir)) { New-Item -ItemType Directory -Force $updaterDir | Out-Null }
         Add-Content -Path $logFile -Value ("{0} [script] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $text) -Encoding utf8
     } catch {
-        # 日志写不进去不影响更新。
+        # Logging failure must never block update apply or rollback.
     }
 }
 
-Write-UpdateLog "开始：current=/ feed="
+function Write-ApplyResult([string]$status, [string]$code, [string]$message) {
+    if ([string]::IsNullOrWhiteSpace($ResultFile)) { return }
+    try {
+        $parent = Split-Path -Parent $ResultFile
+        if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force $parent | Out-Null }
+        $payload = @{ status = $status; code = $code; message = $message } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($ResultFile, $payload, [Text.UTF8Encoding]::new($false))
+    } catch {
+        # Best-effort failure handoff to the next app launch.
+    }
+}
 
+function Test-Sha256Hex([string]$value) {
+    return (-not [string]::IsNullOrWhiteSpace($value)) -and ($value.Trim() -match '^[0-9a-fA-F]{64}$')
+}
+
+function Wait-MondChatExit {
+    if ($ParentPid -gt 0) {
+        for ($i = 0; $i -lt 60; $i++) {
+            if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    $running = Get-Process MondChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
+    if ($running) {
+        Write-Host '正在关闭运行中的 MondChat ...'
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+    for ($i = 0; $i -lt 40; $i++) {
+        if (-not (Get-Process MondChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" })) { break }
+        Start-Sleep -Milliseconds 250
+    }
+}
+
+function Invoke-PortableApplyWithRollback([string]$zipPath, [string]$expectedHash, [string]$newVer, [int]$newBld, [string]$newCh) {
+    if (-not (Test-Path $zipPath)) {
+        Write-ApplyResult 'error' 'missing_artifact' "Staged zip missing: $zipPath"
+        throw "Staged zip missing: $zipPath"
+    }
+    if (-not (Test-Sha256Hex $expectedHash)) {
+        Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+        Write-ApplyResult 'error' 'hash_mismatch' 'Expected SHA-256 digest is missing or malformed'
+        throw 'Expected SHA-256 digest is missing or malformed'
+    }
+    $actualHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+    if ($actualHash -ne $expectedHash.Trim().ToLower()) {
+        Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+        Write-UpdateLog "校验失败：$actualHash != $expectedHash"
+        Write-ApplyResult 'error' 'hash_mismatch' "SHA-256 mismatch: got $actualHash"
+        throw "SHA-256 校验失败：$actualHash != $expectedHash"
+    }
+
+    Wait-MondChatExit
+
+    $work = Split-Path -Parent $zipPath
+    $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $stage = Join-Path $work "unpack-$stamp"
+    $backup = Join-Path $work "backup-$stamp"
+    $excludeData = Join-Path $app 'MondChat'
+    $excludeStaging = Join-Path $updaterDir 'staging'
+
+    try {
+        if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+        Expand-Archive -Path $zipPath -DestinationPath $stage -Force
+        if (-not (Test-Path (Join-Path $stage 'MondChat.exe'))) {
+            throw '解压产物缺少 MondChat.exe，已中止替换'
+        }
+
+        New-Item -ItemType Directory -Force $backup | Out-Null
+        & robocopy $app $backup /E /R:3 /W:1 /NFL /NDL /NJH /NJS /XD $excludeData $excludeStaging | Out-Null
+        if ($LASTEXITCODE -ge 8) {
+            throw "创建回滚备份失败（robocopy 退出码 $LASTEXITCODE）"
+        }
+
+        # /E preserves user data under {app}\MondChat\ and never deletes excluded folders.
+        & robocopy $stage $app /E /R:5 /W:1 /NFL /NDL /NJH /NJS /XD $excludeData $excludeStaging | Out-Null
+        if ($LASTEXITCODE -ge 8) {
+            throw "覆盖安装目录失败（robocopy 退出码 $LASTEXITCODE）"
+        }
+
+        if (-not (Test-Path $updaterDir)) { New-Item -ItemType Directory -Force $updaterDir | Out-Null }
+        if (-not [string]::IsNullOrWhiteSpace($newVer)) { Set-Content -Path $versionFile -Value $newVer -Encoding utf8 }
+        if ($newBld -gt 0) { Set-Content -Path $buildFile -Value $newBld -Encoding utf8 }
+        if (-not [string]::IsNullOrWhiteSpace($newCh)) { Set-Content -Path $channelFile -Value $newCh -Encoding utf8 }
+
+        Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+        Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item $backup -Recurse -Force -ErrorAction SilentlyContinue
+        if ($ResultFile -and (Test-Path $ResultFile)) { Remove-Item $ResultFile -Force -ErrorAction SilentlyContinue }
+        Write-UpdateLog "完成：$newVer (build $newBld)"
+    } catch {
+        $errMsg = $_.Exception.Message
+        Write-UpdateLog "覆盖异常，开始回滚：$errMsg"
+        if (Test-Path $backup) {
+            & robocopy $backup $app /E /R:5 /W:1 /NFL /NDL /NJH /NJS /XD $excludeData $excludeStaging | Out-Null
+            Write-UpdateLog "回滚完成（robocopy=$LASTEXITCODE）"
+        }
+        Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+        Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item $backup -Recurse -Force -ErrorAction SilentlyContinue
+        Write-ApplyResult 'error' 'apply_failed' "更新失败已回滚：$errMsg"
+        if (-not $NoLaunch -and (Test-Path $exe)) {
+            Start-Process -FilePath $exe -WorkingDirectory $app
+        }
+        throw
+    }
+}
+
+if (-not [string]::IsNullOrWhiteSpace($StagedInstaller)) {
+    Write-UpdateLog "开始静默安装器更新：installer=$StagedInstaller version=$TargetVersion build=$TargetBuild"
+    if (-not (Test-Path $StagedInstaller)) {
+        Write-ApplyResult 'error' 'missing_artifact' "Staged installer missing: $StagedInstaller"
+        exit 1
+    }
+    if (-not (Test-Sha256Hex $ExpectedSha256)) {
+        Remove-Item $StagedInstaller -Force -ErrorAction SilentlyContinue
+        Write-ApplyResult 'error' 'hash_mismatch' 'Expected SHA-256 digest is missing or malformed'
+        exit 1
+    }
+    $actualHash = (Get-FileHash $StagedInstaller -Algorithm SHA256).Hash.ToLower()
+    if ($actualHash -ne $ExpectedSha256.Trim().ToLower()) {
+        Remove-Item $StagedInstaller -Force -ErrorAction SilentlyContinue
+        Write-UpdateLog "安装器校验失败：$actualHash != $ExpectedSha256"
+        Write-ApplyResult 'error' 'hash_mismatch' "Installer SHA-256 mismatch: $actualHash"
+        exit 1
+    }
+
+    Wait-MondChatExit
+    $installerLog = Join-Path (Split-Path -Parent $StagedInstaller) 'installer.log'
+    $proc = Start-Process -FilePath $StagedInstaller -ArgumentList @(
+        '/VERYSILENT',
+        '/SUPPRESSMSGBOXES',
+        '/NORESTART',
+        '/CLOSEAPPLICATIONS',
+        '/FORCECLOSEAPPLICATIONS',
+        "/DIR=$app",
+        "/LOG=$installerLog"
+    ) -Wait -PassThru
+    Remove-Item $StagedInstaller -Force -ErrorAction SilentlyContinue
+    if ($proc.ExitCode -ne 0) {
+        Write-UpdateLog "静默安装器失败：exit=$($proc.ExitCode)"
+        Write-ApplyResult 'error' 'installer_failed' "安装器退出码 $($proc.ExitCode)，已保留原版本"
+        if (-not $NoLaunch -and (Test-Path $exe)) {
+            Start-Process -FilePath $exe -WorkingDirectory $app
+        }
+        exit 1
+    }
+    if (-not (Test-Path $updaterDir)) { New-Item -ItemType Directory -Force $updaterDir | Out-Null }
+    if (-not [string]::IsNullOrWhiteSpace($TargetChannel)) { Set-Content -Path $channelFile -Value $TargetChannel -Encoding utf8 }
+    if ($ResultFile -and (Test-Path $ResultFile)) { Remove-Item $ResultFile -Force -ErrorAction SilentlyContinue }
+    Write-UpdateLog "安装器更新完成：$TargetVersion (build $TargetBuild)"
+    if (-not $NoLaunch -and (Test-Path $exe)) {
+        Start-Process -FilePath $exe -WorkingDirectory $app
+    }
+    exit 0
+}
+
+if (-not [string]::IsNullOrWhiteSpace($StagedZip)) {
+    Write-UpdateLog "开始已校验绿色包原地更新：zip=$StagedZip version=$TargetVersion build=$TargetBuild"
+    try {
+        Invoke-PortableApplyWithRollback $StagedZip $ExpectedSha256 $TargetVersion $TargetBuild $TargetChannel
+    } catch {
+        Write-Host "更新失败：$($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
+    if (-not $NoLaunch -and (Test-Path $exe)) {
+        Start-Process -FilePath $exe -WorkingDirectory $app
+    }
+    exit 0
+}
+
+# Standalone shortcut mode: check feed, download, verify SHA-256, then apply with rollback.
 $currentVersion = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { '未知' }
 $currentBuild = 0
 if (Test-Path $buildFile) { [void][int]::TryParse((Get-Content $buildFile -Raw).Trim(), [ref]$currentBuild) }
 
 Write-UpdateLog "开始：current=$currentVersion (build $currentBuild) feed=$Feed"
-
 Write-Host "MondChat 当前版本：$currentVersion (build $currentBuild)" -ForegroundColor Cyan
 Write-Host '正在检查更新 ...'
 
-# Release 资产按 octet-stream 下发：PS 5.1 的 Invoke-WebRequest 会给出 byte[]，
-# 必须自己按 UTF-8 解码再解析，不能指望它自动反序列化。
+if (-not $Feed.StartsWith('https://')) {
+    Write-UpdateLog "拒绝非 HTTPS 清单地址：$Feed"
+    Write-Host "检查更新失败：清单地址必须使用 HTTPS ($Feed)" -ForegroundColor Red
+    exit 1
+}
+
 try {
     $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $res = Invoke-WebRequest -Uri "$Feed`?t=$stamp" -UseBasicParsing -Headers @{ 'User-Agent' = 'MondChat-Updater' }
@@ -56,6 +240,9 @@ try {
 
 $newVersion = [string]$latest.version
 $newBuild = [int]$latest.build
+$downloadUrl = [string]$latest.url
+$expectedHash = [string]$latest.sha256
+$expectedSize = if ($null -ne $latest.size) { [int64]$latest.size } else { 0 }
 Write-Host "线上版本：$newVersion (build $newBuild)"
 
 if ($newBuild -le $currentBuild -and -not $Force) {
@@ -65,62 +252,46 @@ if ($newBuild -le $currentBuild -and -not $Force) {
     exit 0
 }
 
-# 下载到安装目录自己的 staging：从应用里拉起的 powershell 写系统 TEMP 可能被拒
-# （UnauthorizedAccessException），安装目录则一定可写（update.log 就写在这）。
-$work = Join-Path $here 'staging'
+if (-not $downloadUrl.StartsWith('https://')) {
+    Write-UpdateLog "拒绝非 HTTPS 下载地址：$downloadUrl"
+    Write-Host "下载失败：下载地址必须使用 HTTPS ($downloadUrl)" -ForegroundColor Red
+    exit 1
+}
+if (-not (Test-Sha256Hex $expectedHash)) {
+    Write-UpdateLog '清单缺少有效 sha256，拒绝更新'
+    Write-Host '更新失败：清单缺少有效的 SHA-256 校验值' -ForegroundColor Red
+    exit 1
+}
+
+$work = Join-Path $updaterDir 'staging'
 New-Item -ItemType Directory -Force $work | Out-Null
+$part = Join-Path $work "MondChat-win-$newBuild.zip.part"
 $zip = Join-Path $work "MondChat-win-$newBuild.zip"
+if (Test-Path $part) { Remove-Item $part -Force -ErrorAction SilentlyContinue }
 if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
-Write-UpdateLog "下载：$($latest.url) → $zip"
-Write-Host "下载 $($latest.url) ..."
+Write-UpdateLog "下载：$downloadUrl → $part"
+Write-Host "下载 $downloadUrl ..."
 try {
-    Invoke-WebRequest -Uri $latest.url -OutFile $zip -UseBasicParsing
+    Invoke-WebRequest -Uri $downloadUrl -OutFile $part -UseBasicParsing
+    $actualSize = (Get-Item $part).Length
+    if ($actualSize -le 0 -or ($expectedSize -gt 0 -and $actualSize -ne $expectedSize)) {
+        throw "下载文件大小异常：实际 $actualSize 字节，期望 $expectedSize 字节"
+    }
+    Move-Item -Path $part -Destination $zip -Force
 } catch {
+    if (Test-Path $part) { Remove-Item $part -Force -ErrorAction SilentlyContinue }
     Write-UpdateLog "下载失败：$($_.Exception.Message)"
     Write-Host "下载失败：$($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 
-$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-if ($latest.sha256 -and $hash -ne $latest.sha256.ToLower()) {
-    Remove-Item $zip -Force
-    Write-UpdateLog "校验失败：$hash != $($latest.sha256)"
-    Write-Host "校验失败：下载件 sha256 是 $hash，期望 $($latest.sha256)" -ForegroundColor Red
+try {
+    Invoke-PortableApplyWithRollback $zip $expectedHash $newVersion $newBuild $TargetChannel
+} catch {
+    Write-Host "更新失败：$($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 
-# 只关同目录的那个实例；别误杀用户从别处启动的副本。
-# 从设置里点「更新」时是 app 自己拉起本脚本再退出，所以要等它真的退出再覆盖文件。
-$running = Get-Process MondChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
-if ($running) {
-    Write-Host '关闭正在运行的 MondChat ...'
-    $running | Stop-Process -Force
-}
-for ($i = 0; $i -lt 40; $i++) {
-    if (-not (Get-Process MondChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" })) { break }
-    Start-Sleep -Milliseconds 250
-}
-
-$stage = Join-Path $work "unpack-$newBuild"
-if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-Expand-Archive -Path $zip -DestinationPath $stage -Force
-
-# /E 而不是 /MIR：产物里没有的文件一律不删，私有数据目录因此完全不受影响。
-& robocopy $stage $app /E /R:3 /W:2 /NFL /NDL /NJH /NJS /XD (Join-Path $app 'MondChat') | Out-Null
-if ($LASTEXITCODE -ge 8) {
-    Write-UpdateLog "覆盖失败：robocopy $LASTEXITCODE"
-    Write-Host "覆盖失败：robocopy 退出码 $LASTEXITCODE（新的 MondChat.exe 可能仍被占用）" -ForegroundColor Red
-    exit 1
-}
-
-# 绿色包里带的是构建时写好的版本戳；万一缺失，按线上值补齐。
-if (-not (Test-Path $versionFile)) { Set-Content -Path $versionFile -Value $newVersion -Encoding utf8 }
-if (-not (Test-Path $buildFile)) { Set-Content -Path $buildFile -Value $newBuild -Encoding utf8 }
-
-Remove-Item $zip -Force
-Remove-Item $stage -Recurse -Force
-
-Write-UpdateLog "完成：$newVersion (build $newBuild)"
 Write-Host "更新完成：$newVersion (build $newBuild)" -ForegroundColor Green
 if (-not $NoLaunch -and (Test-Path $exe)) {
     Start-Process -FilePath $exe -WorkingDirectory $app

@@ -3,7 +3,7 @@
 use super::*;
 use crate::forms::LogLevel;
 use crate::shell::{
-    background_close_marker_path, check_for_updates, resolve_home_dir, resolve_runtime_assets,
+    background_close_marker_path, resolve_home_dir, resolve_runtime_assets,
     write_crash_diagnostic_log, CrashDiagnosticInput, CrashPhase, DaemonHandle,
     DaemonLauncherOptions, ExitInfo, DEFAULT_STARTUP_TIMEOUT,
 };
@@ -54,6 +54,7 @@ pub fn boot_daemon(handle: rune::AppHandle<State>) {
         });
         return;
     }
+    cleanup_updater_on_boot(handle.clone());
     let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("jadekaninchen"));
     let assets = resolve_runtime_assets(&executable);
     let home = resolve_home_dir(None);
@@ -351,26 +352,6 @@ pub fn set_auto_launch(s: &mut State, enabled: bool) {
                     s.settings.desktop_error = format!("{err}");
                 }
             }
-        });
-    });
-}
-
-pub fn check_updates_now(s: &mut State) {
-    if s.settings.checking_update {
-        return;
-    }
-    s.settings.checking_update = true;
-    s.settings.update_result = None;
-    let version = s.app_version.clone();
-    let Some(handle) = s.app_handle.clone() else {
-        s.settings.checking_update = false;
-        return;
-    };
-    spawn("update check", move || {
-        let result = check_for_updates(&version, None).to_model();
-        handle.update(move |s, _| {
-            s.settings.checking_update = false;
-            s.settings.update_result = Some(result);
         });
     });
 }
