@@ -59,6 +59,10 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 - 内置 5 张预设立绘与人设（`claude`、`gpt`、`gemini`、`deepseek`、`default`/玉兔）随 `@jadekaninchen/companion` 的 `personas/presets/` 打包；`ensurePresetPersonas` 通过 `.presets-seeded` 标记每账号只播种一次（删除后不复活）。封面经 daemon `GET/PUT/DELETE /api/accounts/:id/personas/:personaId/cover` 读写，客户端按 `coverRev` 增量拉取并由 `rune::ImageCache` 异步解码缓存（启用 `jpeg`/`webp` 特性）。
 - 表单状态挂在顶层 `State.persona_form`（`forms/persona.rs`），动作与封面同步逻辑独立在 `actions/api_persona.rs`。切换视图、切换账号、打开账号编辑页或从详情返回卡片列表时，若存在未保存改动，统一弹出 `leave-confirm-modal` 确认；详情态按 `Cmd/Ctrl+S` 触发保存。概览页顶部 `overview-chip-persona` 点击可直达人格页。
 
+## 会话记忆工作台自动刷新
+
+`sync_workbench`（`actions/api_core.rs`）在已加载会话且没有未保存编辑时，会经 `refresh_memory_files_if_clean`（`actions/api_memory.rs`）随账户轮询拉取最新记忆文件：`memoryMd` / `summaryMd` 变化时更新对应编辑器、基线与文件快照，不重置当前页签、话题展开状态或召回内容，仅 `rawCount`、`topics`、`archiveMd` 等非编辑器字段变化时只更新快照；用户正在编辑（dirty）、加载或保存时跳过，后台刷新失败静默等待下一轮。手动加载与保存会递增 `load_seq` 使在途刷新失效，慢响应不会覆盖刚保存或刚加载的内容。
+
 ## 账户数据轮询错误状态
 
 固定 2s tick 的账户数据轮询（会话/记忆/人格/主动配置/成本/心情六端点）失败时，首个错误文本写入 `State.account_data_error`、下次成功即清空，核心状态健康也不再静默展示陈旧账户数据。写入点 `apply_account_data_error`（`actions/api_core.rs`）只在转入错误态或错误文本变化时发一条 `toast_error`（键 `accountDataErrorToast`，`{error}` 占位，带「查看日志」动作）；同一文本随后续 tick 重复送达不再通知，无计数器与状态增长，轮询契约（固定 2s tick、`stop` 标志、守护进程意外退出即 break、无重试退避）不变。陈旧守卫沿用 `apply_account_result` 入口既有的 `active_account_id() != account_id` 判定：登出、切号或会话替换后迟到的结果整体丢弃；`reset_account_scoped_state` 同步清除该字段。界面呈现为「连接详情」抽屉账户主体内的独立警告框（`connection-account-data-error`，复用 `error_box`，标题键 `accountDataErrorTitle`），与平台连接错误区并存，连接健康而数据通道降级时两者同时可见。旧的 `s.status.is_none()` 门槛分支已删除：账户轮询仅在核心轮询成功并设置 `poll_shared.account_id` 后才会发起，该分支在生产路径不可达，实际效果只是吞错。

@@ -311,6 +311,8 @@ pub fn sync_workbench(s: &mut State) {
         && !s.workbench.is_dirty()
     {
         load_memory_files(s, &key);
+    } else {
+        refresh_memory_files_if_clean(s);
     }
 }
 
