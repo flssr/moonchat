@@ -22,7 +22,7 @@
 | --- | --- | --- | --- |
 | 同邮箱重发冷却 | `60` 秒 | `MONDCHAT_LIMIT_EMAIL_CODE_COOLDOWN_SECONDS` | 发信失败时自动释放冷却，方便立即重试 |
 | 同邮箱每小时上限 | `5` 次 | `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_EMAIL` | 固定 1 小时窗口 |
-| 同 IP 每小时上限 | `20` 次 | `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_IP` | 宿主机回环 OpenResty 反代下取 `X-Forwarded-For` 最右端，防客户端伪造首项绕过 |
+| 同 IP 每小时上限 | `20` 次 | `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_IP` | 宿主机回环反向代理下取 `X-Forwarded-For` 最右端，防客户端伪造首项绕过 |
 | 验证码有效期 | `5m` | `MONDCHAT_MAIL_CODE_TTL` | 写入 Redis 即带 TTL |
 | 最大错误尝试次数 | `5` 次 | `MONDCHAT_MAIL_CODE_MAX_ATTEMPTS` | 累计错满 5 次立即删除 Redis 键并作废，需重新发码 |
 

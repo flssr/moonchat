@@ -49,7 +49,7 @@ public class OssObjectStorage implements ObjectStorage {
                                 configuration())
                 : null;
         if (client == null) {
-            log.warn("OSS 未启用：缺少 AK/SK，图片上传与读取将返回 upstream_unavailable");
+            log.warn("OSS 未启用：缺少 OSS 配置（AK/SK、bucket 或 endpoint），图片上传与读取将返回 upstream_unavailable");
         } else {
             log.info("OSS 已启用：bucket={} endpoint={}", properties.bucket(), properties.endpoint());
         }

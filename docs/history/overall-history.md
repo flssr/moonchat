@@ -18,6 +18,22 @@
 
 新条目在上，旧条目保留。
 
+## v1.0 独立深度复审阻断项收口：发布防呆、环境分流、基线精准提取与更新器白名单闭环
+
+2026-12-28 04:20 CST   [2026-12-27 20:20 UTC]
+
+决策：(1) `release-mondchat.yml` 与 `release-jadekaninchen.yml` 在 `build-and-release` 构建前强制校验 `vars.OFFICIAL_API_BASE` 非空且为非本地回环的 `https://` 地址，缺失或非法直接失败中断，不再静默回退到 `http://127.0.0.1:8080`（源码本地构建默认值不变），并在 Windows PowerShell 构建步骤显式启用 `$PSNativeCommandUseErrorActionPreference = $true`；(2) 两条桌面发布流水线的 `build-and-release` 按 `mode` 动态分流至 `environment: release`（`stable`）与 `environment: canary`（`canary`），`promote` 保持 `environment: release`；(3) `publish-images.yml` 顶层声明携带真实目标提交 SHA 的 `run-name`，`detect` 改为从最近成功运行的 `display_title` 正则提取 40 位目标 SHA（排除当前 run），并在 GHCR 清理步骤限定 `is_main == 'true'` 与修正组织包回退端点 `/orgs/<owner>/packages/container/<pkg>`；(4) 三端更新器白名单补齐：Jadekaninchen `release_notes_url` 改为走 `is_allowed_update_url`、authority 拒绝反斜杠且重定向边界识别 `['/', '?', '#']`，Flutter `validateUpdateUri` 拒绝 `uri.userInfo.isNotEmpty`，MondChat PowerShell 更新器丢弃 `-OutFile` 返回对象并按 `$Feed` 是否含 `?` 拼接缓存破坏参数；(5) `check-no-prod-literals.mjs` 同步对齐后端守卫，补充拦截 `@mondchat.com` 与 `oss-cn-beijing.aliyuncs.com`。
+
+原因：独立深度复审指出 `OFFICIAL_API_BASE` 缺失会打出指向回环地址的坏官方包、`canary` 与 `stable` 共用 `release` 环境在启用审批后会卡死自动 canary、`publish-images.yml` 取 `head_sha` 在连续合入时会误判已发布而漏发 `backend/` 或 `site/`，以及 Jadekaninchen `releaseNotesUrl` 与 Flutter `userinfo` 存在白名单缺口；一次性闭环上述 4 项公仓阻断项与对应加固项，确保合入发版切换安全可靠。
+
+## v1.0 复审阻断项收口：OutFile 响应与生产通知隔离
+
+2026-12-28 03:49 CST   [2026-12-27 19:49 UTC]
+
+决策：MondChat PowerShell 更新器在带 `-OutFile` 调用 `Invoke-WebRequest` 时同时启用 `-PassThru`，避免 Windows PowerShell 5.1 写盘成功后返回空对象被误判为下载失败；`publish-images.yml` 的 `detect` 输出 `is_main` 并打印 `prev_sha`，只有 `workflow_run` 或 `refs/heads/main` 才会执行私有 Ops 的生产通知步骤与 `notify-ops-site` job，非 `main` 手动触发仅构建推送 sha tag 供排查。私有 Ops 启动包的 `DEPLOY_DIR`/`SITE_ROOT` 额外拒绝 `..` 与 `//` 路径段，`deploy-site.yml` 同步步骤启用 `set -euo pipefail`。
+
+原因：V2 复审发现 PowerShell 5.1 下 `-OutFile` 返回空导致合法下载被误判失败，以及非 `main` 手动触发 `publish-images.yml` 仍会向私有 Ops 仓发送生产部署通知；两处均属于发布与更新链路的阻断级边界缺口。
+
 ## Jadekaninchen 会话记忆工作台随轮询同步后端写入
 
 2026-12-28 03:45 CST   [2026-12-27 19:45 UTC]
@@ -25,6 +41,22 @@
 决策：`sync_workbench` 在已加载会话且编辑器无未保存改动时，经 `refresh_memory_files_if_clean` 随账户轮询重新拉取 `GET /api/accounts/:id/memory/:convKey`；`memoryMd` 或 `summaryMd` 变化时更新对应编辑器、基线与文件快照，仅元数据或只读区变化只更新快照，不重置当前页签、话题展开状态或召回结果；加载、保存与有未保存编辑时跳过。`load_memory_files` 与 `save_memory_files` 递增 `load_seq` 并清除 `refreshing`，使在途后台刷新失效；后台刷新失败保持静默，由下一次轮询重试。
 
 原因：用户在聊天里要求记住事实时，MCP `mondchat_remember` 已把内容写入 `MEMORY.md`，但桌面会话记忆页只在切换会话或手动刷新时加载一次，界面仍停留在旧内容，看起来像记忆没有写入。随账户轮询自动刷新补齐了干净状态下的同步，同时不覆盖用户正在编辑的内容，也不打断当前页签、话题或召回区。
+
+## v1.0 发布门禁与安全审查问题收口
+
+2026-12-28 03:35 CST   [2026-12-27 19:35 UTC]
+
+决策：(1) `check-no-prod-literals.mjs` 精确豁免后端自身守卫测试 `BizConfigGuardTest.java`，并补齐正向与误报回归测试；(2) `publish-images.yml` 将权限按 job 最小化（顶层仅 `contents: read`，`detect` 增 `actions: read`，镜像推送 job 才持有 `packages`/`id-token`/`attestations: write`），`detect` 以全历史 checkout 对比上次成功运行的 `head_sha` 与目标提交，首次或历史缺失时安全默认全量发布，同一 SHA 跳过，且非 `main` 手动触发只推 sha tag 不移动 `latest`；(3) MondChat PowerShell 更新器新增下载与逐跳重定向主机白名单校验（默认仅 GitHub Releases 相关域名，可选 `-AllowedHosts` 追加），所有清单与安装包拉取统一走该校验；(4) Jadekaninchen 清单出现非白名单 `url` 或 `installerUrl` 直接返回错误，仅缺失 `url` 时回退 Releases 页面且清空无效校验字段，同时 Rust 默认 API 基址统一为 trim 后的 `default_api_base()`；(5) 后端 OSS 未配置日志与文档对齐为缺少 OSS 配置（AK/SK、bucket 或 endpoint），并补全文档占位域名与 CI 门禁列表；(6) 私有 Ops 启动包以 bash 严格校验 40 位 SHA 与换行注入，`repository_dispatch` 缺失 SHA 直接失败，并约束部署目录为安全绝对路径。
+
+原因：首轮自动化门禁与安全审查发现字面量门禁误报、发布流水线权限过宽且按单提交比较会漏检合并提交、PowerShell 更新器仅校验初始 HTTPS 而未校验主机与重定向、清单非法 URL 会带原校验值静默回退，以及若干日志、文档与私有部署脚本边界缺口；一次性收口这些阻断项与高价值建议项，确保 v1.0 发布门禁全绿且更新与部署链路不引入信任边界回退。
+
+## v1.0 开源治理、公私部署分离与发布信任边界
+
+2026-12-28 03:30 CST   [2026-12-27 19:30 UTC]
+
+决策：(1) 源码继续采用 MIT 许可证并新增 `TRADEMARK.md`、`SECURITY.md`、`CONTRIBUTING.md`：MIT 仅授予著作权许可，`MondChat` / `Jadekaninchen` 名称、Logo、图标、官网视觉、官方域名 `mondchat.com`、官方 GitHub Releases 渠道与官方构建身份（Artifact Attestations / 官方签名构建）归项目方所有，禁止修改版冒用官方名称或图标、默认指向官方生产服务或冒充官方渠道；安全问题仅经 GitHub Private Vulnerability Reporting 私密报告；贡献采用 Inbound = Outbound；(2) 公仓源码零硬编码私人资源与生产地址：自托管模板迁至 `infra/compose.example.yaml`，所有凭据、OSS 桶名与端点均无默认值，客户端默认连接 `http://127.0.0.1:8080`，官方发行包由 Release 在 `environment: release` 中编译期注入官方 API 地址；(3) 公私仓 CI/CD 拆分：公仓 `ci.yml` 只做只读校验，`publish-images.yml` 负责构建推送 Biz/Dispatch GHCR 镜像并生成 Artifact Attestation，检测到 `site/` 改动时通过 `repository_dispatch` 向私有 Ops 仓发 `deploy-site` 通知；真实生产编排、SSH 凭据、后端部署与站点部署保留在私有 Ops 仓，公仓移除旧 `cd.yml`、`site.yml` 与 `infra/prod/compose.yaml`；(4) 客户端发布通道保留双端独立版本线、canary/stable 双轨与原地更新契约，并补充 GitHub Artifact Attestations 构建溯源证明以及更新器下载与重定向主机白名单约束。
+
+原因：v1.0 公开发布前，仓库中的生产单机编排、服务器路径、私有 OSS 桶名、真实发信账号与部署流水线属于只有维护者需要的私人资产，公开后会泄露基础设施细节并把公仓提交与生产部署强耦合；将通用自托管模板、公开镜像构建与私有 Ops 部署分离，可让社区安全自托管并让公仓保持只读可复现。MIT 只解决代码版权而不保护品牌，若不单独声明商标边界，衍生版可能冒用官方名称、图标或默认指向官方生产服务；客户端源码默认指向本地地址、官方地址仅在受保护环境编译期注入并配合构建证明与更新下载主机白名单，可防止官方身份被冒用与更新链路被劫持。
 
 ## 升级双端客户端更新器：应用内下载校验、进度反馈、失败回滚与原地自动更新
 

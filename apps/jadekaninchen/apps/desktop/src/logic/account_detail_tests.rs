@@ -23,7 +23,7 @@ fn account() -> AccountItem {
     AccountItem {
         id: "acc-1".into(),
         label: "兔子一号".into(),
-        api_base: "https://api.mondchat.com".into(),
+        api_base: "https://api.example.com".into(),
         preset_id: "opencode-acp".into(),
         enabled: true,
         persona: Some("default".into()),
@@ -73,7 +73,7 @@ fn editing_one_section_marks_only_that_section_and_aggregates() {
     let patch = build_account_patch(&drafts, &account());
     assert_eq!(patch.label.as_deref(), Some("兔子二号"));
     assert_eq!(patch.preset_id.as_deref(), Some("opencode-acp"));
-    assert_eq!(patch.api_base.as_deref(), Some("https://api.mondchat.com"));
+    assert_eq!(patch.api_base.as_deref(), Some("https://api.example.com"));
 
     drafts.policy.require_mention = false;
     drafts.proactive.idle_minutes = 30;

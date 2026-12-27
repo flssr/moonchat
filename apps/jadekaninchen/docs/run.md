@@ -156,6 +156,6 @@ pnpm run jk -- stop
 
 ```bash
 export JADEKANINCHEN_HOME=/tmp/jk-smoke
-pnpm run jk -- account add --label "SmokeBot" --key "$MONDCHAT_ACCOUNT_KEY" --preset opencode-acp --api-base "https://api.mondchat.com"
+pnpm run jk -- account add --label "SmokeBot" --key "$MONDCHAT_ACCOUNT_KEY" --preset opencode-acp --api-base "https://api.example.com"
 pnpm run jk -- start
 ```

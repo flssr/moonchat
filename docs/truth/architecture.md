@@ -47,6 +47,6 @@ PostgreSQL 是业务与消息真相，`mondchat-biz` 是控制面，`mondchat-di
 
 ## 部署
 
-两个可执行 jar、两个进程、两个镜像。同机 Compose 常驻 PostgreSQL、Redis、Biz、Dispatch 四个容器。`10510` 仅绑定宿主机回环供 OpenResty 代理 `/im`；`10511` 与 Redis 不发布宿主机端口。同一仓库版本成对发布，不做新旧版本滚动兼容矩阵。精确配置见[部署](./deployment.md)。
+两个可执行 jar、两个进程、两个镜像。同机 Compose 常驻 PostgreSQL、Redis、Biz、Dispatch 四个容器。`10510` 仅绑定宿主机回环供反向代理转发 `/im`；`10511` 与 Redis 不发布宿主机端口。同一仓库版本成对发布，不做新旧版本滚动兼容矩阵。精确配置见[部署](./deployment.md)。
 
 Turms 已从仓库与生产移除，旧 Turms 数据不迁移；Windows 客户端已接 Dispatch。Jadekaninchen 桌面端（[`apps/jadekaninchen`](../../apps/jadekaninchen)）使用 Dispatch `/im` 实时事件 + Biz REST 发送；私聊「正在输入」由它在回复期间沿 agent 的 Dispatch 连接续发 `TypingSignal`（发出回复或超时即停），运行说明见 [Jadekaninchen 使用与运行指南](../../apps/jadekaninchen/docs/run.md)。

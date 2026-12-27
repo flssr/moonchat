@@ -25,9 +25,12 @@
 需要 Flutter SDK 和 **Visual Studio 2022「使用 C++ 的桌面开发」工作负载**（Windows 桌面构建的前置）。工程带原生插件，Flutter 在 Windows 上构建插件需要符号链接支持（系统设置里打开“开发者模式”）。
 
 ```powershell
-.\desktop\build.ps1                                  # 生产默认 https://api.mondchat.com
-.\desktop\build.ps1 -ApiBase http://127.0.0.1:8080   # 本地 biz
+.\desktop\build.ps1                                  # 默认指向 http://127.0.0.1:8080
+.\desktop\build.ps1 -ApiBase https://api.example.com # 指定 API 入口
+.\desktop\build.ps1 -AllowedUpdateHosts mirrors.example.com # 追加可信更新下载域名
 ```
+
+官方发版由 CI 在编译期通过 `--dart-define=MONDCHAT_API_BASE=...` 注入生产 API 地址，源码不硬编码生产域名；更新下载默认只信任 `github.com`、`objects.githubusercontent.com` 与 `release-assets.githubusercontent.com`，可用 `MONDCHAT_UPDATE_ALLOWED_HOSTS` 追加逗号分隔的主机名。
 
 产物：`desktop\build\windows\x64\runner\Release\MondChat.exe`。资源在 `desktop/assets/`，直接进仓库，不再从其它工程复制。
 

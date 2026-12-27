@@ -21,7 +21,8 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalConfig = {
   controlPort: 17890,
   timezone: "Asia/Shanghai",
   language: "",
-  defaultApiBase: "https://api.mondchat.com",
+  defaultApiBase:
+    process.env.MONDCHAT_DEFAULT_API_BASE?.trim() || "http://127.0.0.1:8080",
   defaultPresetId: "opencode-acp",
   backlogThresholdMs: 30 * 60 * 1000,
   debounceMs: 3000,

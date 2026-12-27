@@ -77,6 +77,9 @@ class BizConfigGuardTest {
 
     private static final Pattern PLACEHOLDER_NAME = Pattern.compile("^\\$\\{([^:}]+)");
 
+    private static final List<String> FORBIDDEN_PRIVATE_LITERALS =
+            List.of("moonchat-flssr", "api.mondchat.com", "@mondchat.com", "oss-cn-beijing.aliyuncs.com");
+
     @Test
     void application_configs_have_no_secret_defaults_or_sql_parameter_logging() throws IOException {
         List<String> violations = new ArrayList<>();
@@ -186,6 +189,62 @@ class BizConfigGuardTest {
         }
 
         assertTrue(violations.isEmpty(), () -> "@Value guard violations:\n" + String.join("\n", violations));
+    }
+
+    @Test
+    void main_sources_and_application_configs_have_no_private_resource_literals() throws IOException {
+        List<String> violations = new ArrayList<>();
+        try (Stream<Path> files = Files.list(RESOURCES_DIR)) {
+            List<Path> ymlFiles = files.filter(Files::isRegularFile)
+                    .filter(p -> {
+                        String name = p.getFileName().toString();
+                        return name.startsWith("application") && (name.endsWith(".yml") || name.endsWith(".yaml"));
+                    })
+                    .sorted()
+                    .toList();
+            for (Path file : ymlFiles) {
+                collectForbiddenLiterals(file, violations);
+            }
+        }
+        try (Stream<Path> files = Files.walk(MAIN_JAVA_DIR)) {
+            List<Path> javaFiles =
+                    files.filter(p -> p.toString().endsWith(".java")).sorted().toList();
+            for (Path file : javaFiles) {
+                collectForbiddenLiterals(file, violations);
+            }
+        }
+
+        assertTrue(
+                violations.isEmpty(), () -> "Private resource literal violations:\n" + String.join("\n", violations));
+    }
+
+    private static void collectForbiddenLiterals(Path file, List<String> violations) throws IOException {
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            for (String literal : FORBIDDEN_PRIVATE_LITERALS) {
+                if (line.contains(literal)) {
+                    violations.add(file + ":" + (i + 1) + " contains forbidden literal '" + literal + "'.");
+                }
+            }
+        }
+    }
+
+    @Test
+    void forbidden_literal_guard_detects_private_literals() throws IOException {
+        Path tempFile = Files.createTempFile("biz-config-guard", ".java");
+        try {
+            Files.writeString(
+                    tempFile,
+                    "String host = \"api.mondchat.com\";\nString mail = \"noreply@mondchat.com\";\n",
+                    StandardCharsets.UTF_8);
+            List<String> violations = new ArrayList<>();
+            collectForbiddenLiterals(tempFile, violations);
+            assertTrue(violations.stream().anyMatch(v -> v.contains("api.mondchat.com")));
+            assertTrue(violations.stream().anyMatch(v -> v.contains("@mondchat.com")));
+        } finally {
+            Files.deleteIfExists(tempFile);
+        }
     }
 
     @Test

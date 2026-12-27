@@ -5,7 +5,7 @@ use super::account_detail_policy::policy_section;
 use crate::actions;
 use crate::forms::DetailAnchor;
 use crate::logic::account_detail::{account_detail_errors, DetailField, DetailFieldError};
-use crate::model::AccountItem;
+use crate::model::{default_api_base, AccountItem};
 use crate::state::State;
 use crate::theme::{
     self, Palette, RADIUS_FULL, RADIUS_LG, RADIUS_MD, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
@@ -264,7 +264,7 @@ fn base_section(
         "detail-api-base",
         &s.detail.api_base,
         |s: &mut State| &mut s.detail.api_base,
-        "https://api.mondchat.com",
+        default_api_base(),
         false,
         (),
     )

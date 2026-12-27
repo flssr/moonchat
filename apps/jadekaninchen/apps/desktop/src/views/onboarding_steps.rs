@@ -4,6 +4,7 @@ use crate::actions;
 use crate::forms::OnboardingMode;
 use crate::logic::onboarding::CredentialField;
 use crate::logic::preset as preset_logic;
+use crate::model::default_api_base;
 use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_MD, SPACE_2, SPACE_3, SPACE_4};
 use crate::ui::{self, ButtonSize, ButtonVariant};
@@ -297,7 +298,7 @@ pub(super) fn credentials_step(
             "onboarding-api-base",
             &s.onboarding.api_base,
             |s: &mut State| &mut s.onboarding.api_base,
-            "https://api.mondchat.com",
+            default_api_base(),
             false,
             (),
         )
@@ -504,7 +505,7 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
         .as_ref()
         .map(|config| config.default_api_base.clone())
         .filter(|base| !base.trim().is_empty())
-        .unwrap_or_else(|| "https://api.mondchat.com".into());
+        .unwrap_or_else(|| default_api_base().into());
     let api_base = if draft.api_base.trim().is_empty() {
         default_api
     } else {

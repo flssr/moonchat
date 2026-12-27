@@ -68,8 +68,8 @@ mondchat:
     # 旧名 OSS_* 保留为兼容回退。AK/SK 没有默认值；缺省时上传接口回 upstream_unavailable。
     access-key-id: ${MONDCHAT_OSS_ACCESS_KEY_ID:${OSS_ACCESS_KEY_ID:}}
     access-key-secret: ${MONDCHAT_OSS_ACCESS_KEY_SECRET:${OSS_ACCESS_KEY_SECRET:}}
-    bucket: ${MONDCHAT_OSS_BUCKET:${OSS_BUCKET:moonchat-flssr}}
-    endpoint: ${MONDCHAT_OSS_ENDPOINT:${OSS_ENDPOINT:https://oss-cn-beijing.aliyuncs.com}}
+    bucket: ${MONDCHAT_OSS_BUCKET:${OSS_BUCKET:}}
+    endpoint: ${MONDCHAT_OSS_ENDPOINT:${OSS_ENDPOINT:}}
     upload-ttl: 10m
     # 启动时幂等把 9 张内置默认头像同步到私有桶（存在即跳过）；缺 AK/SK 自动跳过，不阻塞启动。
     init-builtin-avatars: ${MONDCHAT_OSS_INIT_BUILTIN_AVATARS:true}

@@ -1,20 +1,28 @@
 ﻿# 构建 Windows 客户端（MondChat.exe）。需要 Flutter SDK 与 Visual Studio 2022
 # 的「使用 C++ 的桌面开发」工作负载；没有这些的机器用 CI 的 desktop job 产物。
 #
-# 用法：
+# Usage:
 #   .\desktop\build.ps1
-#   .\desktop\build.ps1 -ApiBase http://127.0.0.1:8080
+#   .\desktop\build.ps1 -ApiBase https://api.example.com
+#   .\desktop\build.ps1 -AllowedUpdateHosts mirrors.example.com
 param(
-    [string]$ApiBase = 'https://api.mondchat.com',
-    # 更新用的构建序号；CI 传 GITHUB_RUN_NUMBER，本地构建留 0 即可（下次发布会自动补上）。
+    [string]$ApiBase = 'http://127.0.0.1:8080',
+    # Extra comma-separated hosts trusted for update downloads; defaults to MONDCHAT_UPDATE_ALLOWED_HOSTS.
+    [string]$AllowedUpdateHosts = $env:MONDCHAT_UPDATE_ALLOWED_HOSTS,
+    # Update build number; CI passes GITHUB_RUN_NUMBER, local builds can leave 0.
     [int]$Build = 0
 )
 
 $ErrorActionPreference = 'Stop'
 
+$dartDefines = @("--dart-define=MONDCHAT_API_BASE=$ApiBase")
+if (-not [string]::IsNullOrWhiteSpace($AllowedUpdateHosts)) {
+    $dartDefines += "--dart-define=MONDCHAT_UPDATE_ALLOWED_HOSTS=$AllowedUpdateHosts"
+}
+
 Push-Location $PSScriptRoot
 try {
-    flutter build windows --release --dart-define=MONDCHAT_API_BASE=$ApiBase
+    flutter build windows --release @dartDefines
 } finally {
     Pop-Location
 }

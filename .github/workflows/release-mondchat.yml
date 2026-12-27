@@ -151,10 +151,13 @@ jobs:
   build-and-release:
     needs: detect
     if: needs.detect.outputs.should_build == 'true'
+    environment: ${{ needs.detect.outputs.mode == 'stable' && 'release' || 'canary' }}
     runs-on: windows-latest
     timeout-minutes: 35
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       MODE: ${{ needs.detect.outputs.mode }}
       TARGET_REF: ${{ needs.detect.outputs.ref }}
@@ -167,6 +170,23 @@ jobs:
         with:
           ref: ${{ env.TARGET_REF }}
 
+      - name: Validate official release configuration
+        shell: pwsh
+        env:
+          OFFICIAL_API_BASE: ${{ vars.OFFICIAL_API_BASE }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $apiBase = if ($null -ne $env:OFFICIAL_API_BASE) { $env:OFFICIAL_API_BASE.Trim() } else { '' }
+          $uri = $null
+          $validUri = [Uri]::TryCreate($apiBase, [UriKind]::Absolute, [ref]$uri)
+          $hostLower = if ($validUri) { $uri.Host.ToLowerInvariant().Trim('[', ']') } else { '' }
+          if (-not $validUri -or $apiBase -notmatch '^https://[^/\s]+(/[^\s]*)?$' -or $uri.Scheme -ne 'https' -or -not [string]::IsNullOrEmpty($uri.UserInfo) -or $uri.IsLoopback -or $hostLower -in @('', 'localhost', '127.0.0.1', '::1')) {
+            Write-Host "::error::Missing or invalid OFFICIAL_API_BASE. Configure Repository or Environment variable OFFICIAL_API_BASE to the official https:// API origin (http://, localhost, and 127.0.0.1 are forbidden)."
+            exit 1
+          }
+          "VALIDATED_OFFICIAL_API_BASE=$apiBase" >> $env:GITHUB_ENV
+
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -178,17 +198,27 @@ jobs:
           cache: true
 
       - name: Verify and build Flutter Windows release
+        shell: pwsh
         working-directory: desktop
+        env:
+          OFFICIAL_UPDATE_ALLOWED_HOSTS: ${{ vars.OFFICIAL_UPDATE_ALLOWED_HOSTS }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           flutter pub get
           flutter analyze
           flutter test
-          flutter build windows --release
+          $buildArgs = @("--dart-define=MONDCHAT_API_BASE=$($env:VALIDATED_OFFICIAL_API_BASE)")
+          if ($env:OFFICIAL_UPDATE_ALLOWED_HOSTS) {
+            $buildArgs += "--dart-define=MONDCHAT_UPDATE_ALLOWED_HOSTS=$($env:OFFICIAL_UPDATE_ALLOWED_HOSTS)"
+          }
+          flutter build windows --release @buildArgs
 
       - name: Package portable archive, Inno Setup installer, and update manifest
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $rel = Resolve-Path 'desktop/build/windows/x64/runner/Release'
           $outDir = Join-Path $PWD 'release-out'
           New-Item -ItemType Directory -Force $outDir | Out-Null
@@ -231,6 +261,14 @@ jobs:
           "ZIP_NAME=$zipName" >> $env:GITHUB_OUTPUT
           "INSTALLER_NAME=$installerName" >> $env:GITHUB_OUTPUT
         id: pack
+
+      - name: Attest build provenance for release artifacts
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-out/*.zip
+            release-out/*.exe
+            release-out/latest.json
 
       - name: Publish release assets
         shell: pwsh
@@ -312,6 +350,7 @@ jobs:
   promote:
     needs: detect
     if: needs.detect.outputs.should_promote == 'true'
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -15,8 +15,7 @@ import org.springframework.boot.DefaultApplicationArguments;
 class BuiltinAvatarInitializerTest {
 
     private static OssProperties enabledProperties() {
-        return new OssProperties(
-                "ak", "sk", "moonchat-flssr", "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), true);
+        return new OssProperties("ak", "sk", "example-bucket", "https://oss.example.com", Duration.ofMinutes(10), true);
     }
 
     @Test
@@ -57,7 +56,7 @@ class BuiltinAvatarInitializerTest {
 
         storage.configured = true;
         OssProperties disabled = new OssProperties(
-                "ak", "sk", "moonchat-flssr", "https://oss-cn-beijing.aliyuncs.com", Duration.ofMinutes(10), false);
+                "ak", "sk", "example-bucket", "https://oss.example.com", Duration.ofMinutes(10), false);
         new BuiltinAvatarInitializer(disabled, storage).run(new DefaultApplicationArguments());
         assertThat(storage.objects).isEmpty();
     }

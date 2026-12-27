@@ -12,6 +12,53 @@ pub const CANARY_UPDATE_FEED_URL: &str =
     "https://github.com/flssr/moonchat/releases/download/jadekaninchen-canary/latest.json";
 const FALLBACK_DOWNLOAD_URL: &str = "https://github.com/flssr/moonchat/releases";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
+const DEFAULT_ALLOWED_UPDATE_HOSTS: [&str; 3] = [
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
+const EXTRA_ALLOWED_UPDATE_HOSTS: Option<&str> = option_env!("MONDCHAT_UPDATE_ALLOWED_HOSTS");
+
+fn update_url_host(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
+        return None;
+    }
+    let host = if authority.starts_with('[') {
+        let end = authority.find(']')?;
+        &authority[..=end]
+    } else {
+        authority.split(':').next()?
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some(host.to_ascii_lowercase())
+}
+
+fn is_allowed_update_host(host: &str) -> bool {
+    if DEFAULT_ALLOWED_UPDATE_HOSTS
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(host))
+    {
+        return true;
+    }
+    EXTRA_ALLOWED_UPDATE_HOSTS
+        .map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+                .any(|entry| entry.eq_ignore_ascii_case(host))
+        })
+        .unwrap_or(false)
+}
+
+pub(crate) fn is_allowed_update_url(url: &str) -> bool {
+    update_url_host(url)
+        .map(|host| is_allowed_update_host(&host))
+        .unwrap_or(false)
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UpdateChannel {
@@ -244,6 +291,11 @@ where
         if !feed.starts_with("https://") {
             return Err(format!("Update feed URL must use https://: {feed}"));
         }
+        if !is_allowed_update_url(feed) {
+            return Err(format!(
+                "Update feed URL must use https:// on a trusted host: {feed}"
+            ));
+        }
         let request_url = append_cache_buster(feed);
         let user_agent = format!("Jadekaninchen/{current}");
         let response = fetch(&request_url, &user_agent)?;
@@ -303,44 +355,79 @@ pub fn evaluate_manifest_for_channel(
     // Switching onto canary offers the canary prerelease even when major.minor.patch matches.
     let is_canary_offer = target_channel == UpdateChannel::Canary && latest != current;
     if cmp > 0 || is_canary_offer {
-        let download_url = manifest
+        let raw_download_url = manifest
             .url
             .as_deref()
             .map(str::trim)
-            .filter(|url| url.starts_with("https://"))
-            .unwrap_or(FALLBACK_DOWNLOAD_URL)
-            .to_string();
-        let installer_url = manifest
+            .filter(|url| !url.is_empty());
+        if let Some(url) = raw_download_url {
+            if !is_allowed_update_url(url) {
+                return UpdateCheckResult::Error {
+                    current_version: current.to_string(),
+                    message: format!("Rejected untrusted update URL: {url}"),
+                    checked_at: checked_at.to_string(),
+                };
+            }
+        }
+        let raw_installer_url = manifest
             .installer_url
             .as_deref()
             .map(str::trim)
-            .filter(|url| url.starts_with("https://"))
-            .map(str::to_string);
+            .filter(|url| !url.is_empty());
+        if let Some(url) = raw_installer_url {
+            if !is_allowed_update_url(url) {
+                return UpdateCheckResult::Error {
+                    current_version: current.to_string(),
+                    message: format!("Rejected untrusted installer update URL: {url}"),
+                    checked_at: checked_at.to_string(),
+                };
+            }
+        }
+        let uses_fallback = raw_download_url.is_none();
+        let download_url = raw_download_url
+            .unwrap_or(FALLBACK_DOWNLOAD_URL)
+            .to_string();
         let release_notes_url = manifest
             .release_notes_url
             .as_deref()
             .map(str::trim)
-            .filter(|url| url.starts_with("https://"))
+            .filter(|url| is_allowed_update_url(url))
             .map(str::to_string);
         UpdateCheckResult::Available {
             current_version: current.to_string(),
             latest_version: latest,
             download_url,
-            sha256: manifest
-                .sha256
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_string),
-            size: manifest.size.filter(|&n| n > 0),
-            installer_url,
-            installer_sha256: manifest
-                .installer_sha256
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_string),
-            installer_size: manifest.installer_size.filter(|&n| n > 0),
+            sha256: if uses_fallback {
+                None
+            } else {
+                manifest
+                    .sha256
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+            },
+            size: if uses_fallback {
+                None
+            } else {
+                manifest.size.filter(|&n| n > 0)
+            },
+            installer_url: raw_installer_url.map(str::to_string),
+            installer_sha256: if raw_installer_url.is_some() {
+                manifest
+                    .installer_sha256
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+            } else {
+                None
+            },
+            installer_size: if raw_installer_url.is_some() {
+                manifest.installer_size.filter(|&n| n > 0)
+            } else {
+                None
+            },
             release_notes: manifest.release_notes.clone(),
             release_notes_url,
             channel: manifest
@@ -362,6 +449,11 @@ pub fn fetch_update_feed(url: &str, user_agent: &str) -> Result<FeedResponse, St
     if !url.starts_with("https://") {
         return Err(format!("Update feed URL must use https://: {url}"));
     }
+    if !is_allowed_update_url(url) {
+        return Err(format!(
+            "Update feed URL must use https:// on a trusted host: {url}"
+        ));
+    }
     let agent = ureq::AgentBuilder::new()
         .timeout(HTTP_TIMEOUT)
         .redirects(0)
@@ -370,6 +462,11 @@ pub fn fetch_update_feed(url: &str, user_agent: &str) -> Result<FeedResponse, St
     for _ in 0..10 {
         if !current.starts_with("https://") {
             return Err(format!("Update feed URL must use https://: {current}"));
+        }
+        if !is_allowed_update_url(&current) {
+            return Err(format!(
+                "Update feed URL must use https:// on a trusted host: {current}"
+            ));
         }
         match agent
             .get(&current)
@@ -408,6 +505,11 @@ pub fn fetch_update_feed(url: &str, user_agent: &str) -> Result<FeedResponse, St
 
 pub(crate) fn resolve_update_redirect(base: &str, location: &str) -> Result<String, String> {
     if location.starts_with("https://") {
+        if !is_allowed_update_url(location) {
+            return Err(format!(
+                "Update redirect must use https:// on a trusted host: {location}"
+            ));
+        }
         return Ok(location.to_string());
     }
     if location.starts_with("http://") {
@@ -419,10 +521,16 @@ pub(crate) fn resolve_update_redirect(base: &str, location: &str) -> Result<Stri
         if let Some(scheme_end) = base.find("://") {
             let authority_start = scheme_end + 3;
             let authority_end = base[authority_start..]
-                .find('/')
+                .find(['/', '?', '#'])
                 .map(|index| authority_start + index)
                 .unwrap_or(base.len());
-            return Ok(format!("{}{}", &base[..authority_end], location));
+            let resolved = format!("{}{}", &base[..authority_end], location);
+            if !is_allowed_update_url(&resolved) {
+                return Err(format!(
+                    "Update redirect must use https:// on a trusted host: {resolved}"
+                ));
+            }
+            return Ok(resolved);
         }
     }
     Err(format!(
