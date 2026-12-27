@@ -258,9 +258,9 @@ export class AcpSessionClient {
   async ensureStarted(
     context: TurnContext,
     enableMemoryTools = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.writeIsolatedAgentsMd(context);
-    if (this.isAlive) return;
+    if (this.isAlive) return false;
 
     await this.terminate();
     this.closed = false;
@@ -385,6 +385,7 @@ export class AcpSessionClient {
           handshakeTimeoutMs,
         );
       }
+      return true;
     } catch (err) {
       await this.terminate();
       throw err;
@@ -459,7 +460,10 @@ export class AcpSessionClient {
     tools: RuntimeToolHandlers,
   ): Promise<RuntimeTurnResult> {
     const startedAt = Date.now();
-    await this.ensureStarted(context, Boolean(tools.recall || tools.remember));
+    const isNewSession = await this.ensureStarted(
+      context,
+      Boolean(tools.recall || tools.remember),
+    );
     if (!this.sessionId || !this.bridge) {
       throw new Error("ACP session failed to initialize");
     }
@@ -509,7 +513,9 @@ export class AcpSessionClient {
       !bridge.getActiveTurnStats().sendAttempted &&
       !isSilentText(streamedTextChunks.join(""));
     const promptWithReminder = async () => {
-      const response = await prompt(buildTurnPromptText(context));
+      const response = await prompt(
+        buildTurnPromptText(context, { includeRecentHistory: isNewSession }),
+      );
       if (
         settled ||
         allowInBand ||

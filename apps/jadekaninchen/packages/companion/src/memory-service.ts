@@ -19,7 +19,7 @@ import {
   SqliteMemoryIndex,
   type IndexedFactEntry,
 } from "./memory-index.js";
-import { readRawLog, type RawMessageLine } from "./raw-log.js";
+import * as rawLog from "./raw-log.js";
 import {
   isConflictingFact,
   similarity,
@@ -147,7 +147,7 @@ export function formatSummaryMarkdown(
  */
 export function heuristicExtract(
   previousSummary: string,
-  messages: RawMessageLine[],
+  messages: rawLog.RawMessageLine[],
 ): ExtractionResult {
   const facts: ExtractionResult["facts"] = [];
   const preferenceRe =
@@ -270,7 +270,7 @@ export class MemoryService {
     message: ChatMessage,
   ): void {
     const p = this.getConvPaths(accountId, convKey);
-    const entry: RawMessageLine = {
+    const entry: rawLog.RawMessageLine = {
       dir: "in",
       ts: message.sentAt || new Date(this.now()).toISOString(),
       messageId: message.messageId,
@@ -289,7 +289,7 @@ export class MemoryService {
     message: SendMessageResult,
   ): void {
     const p = this.getConvPaths(accountId, convKey);
-    const entry: RawMessageLine = {
+    const entry: rawLog.RawMessageLine = {
       dir: "out",
       ts: message.sentAt || new Date(this.now()).toISOString(),
       messageId: message.messageId,
@@ -301,9 +301,9 @@ export class MemoryService {
     appendJsonl(p.rawFile, entry);
   }
 
-  readRawLines(accountId: string, convKey: ConversationKey): RawMessageLine[] {
+  readRawLines(accountId: string, convKey: ConversationKey) {
     const p = this.getConvPaths(accountId, convKey);
-    return readRawLog(p.rawFile);
+    return rawLog.readRawLog(p.rawFile);
   }
 
   /**
@@ -534,7 +534,7 @@ export class MemoryService {
           if (qTokens.some((t) => low.includes(t))) {
             snippets.push({
               source: "raw",
-              text: `[${r.ts.slice(0, 10)} ${r.dir === "in" ? "peer" : "me"}] ${r.text}`,
+              text: rawLog.formatRawRecallText(r),
               score: 0.2,
             });
           }
@@ -605,7 +605,7 @@ export class MemoryService {
     const recentRawLines = this.readRawLines(accountId, convKey)
       .filter((r) => !(r.dir === "in" && current.has(r.messageId)))
       .slice(-TAIL_RAW_KEEP)
-      .map((r) => `[${r.dir === "in" ? r.senderId : "me"}] ${r.text}`);
+      .map(rawLog.formatRecentRawLine);
 
     return { summary, facts: selectedFacts, recentRawLines };
   }

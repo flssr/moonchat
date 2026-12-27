@@ -583,4 +583,93 @@ describe("CompanionService.buildContext", () => {
       });
     }
   });
+
+  it("includes full ISO timestamp, convSeq, and peer/me labels in raw recall fallback, ordered newest first with graceful fallback", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-raw-recall-"));
+    const memory = new MemoryService({ homeDir: tmp });
+    try {
+      memory.appendInbound("acc1", "dm:alice", {
+        ...makeMsg(10, "早上的火锅约定"),
+        sentAt: "2026-12-27T01:05:00.000Z",
+      });
+      memory.appendOutbound("acc1", "dm:alice", {
+        messageId: "m_11",
+        conversationId: "c_alice",
+        convSeq: "11",
+        senderId: "acc1",
+        clientMessageId: null,
+        text: "晚上吃火锅没问题",
+        sentAt: "2026-12-27T11:30:45.000Z",
+        conversationType: "dm",
+        conversationRef: "alice",
+        replyTo: null,
+      });
+      memory.appendInbound("acc1", "dm:alice", {
+        ...makeMsg(12, "那就八点火锅见"),
+        sentAt: "2026-12-27T12:00:00.000Z",
+      });
+      // Different conversation & different account must stay isolated.
+      memory.appendInbound("acc1", "dm:bob", {
+        ...makeMsg(1, "Bob的火锅", "bob"),
+        sentAt: "2026-12-27T12:05:00.000Z",
+      });
+      memory.appendInbound("acc2", "dm:alice", {
+        ...makeMsg(1, "acc2的火锅"),
+        sentAt: "2026-12-27T12:06:00.000Z",
+      });
+
+      const hits = memory.recall("acc1", "dm:alice", "火锅", 6);
+      assert.equal(hits.length, 3);
+      assert.equal(hits[0].source, "raw");
+      assert.equal(
+        hits[0].text,
+        "[2026-12-27T12:00:00.000Z seq=12 peer] 那就八点火锅见",
+      );
+      assert.equal(
+        hits[1].text,
+        "[2026-12-27T11:30:45.000Z seq=11 me] 晚上吃火锅没问题",
+      );
+      assert.equal(
+        hits[2].text,
+        "[2026-12-27T01:05:00.000Z seq=10 peer] 早上的火锅约定",
+      );
+
+      // Legacy/partial raw JSONL lines missing ts, convSeq, or text degrade cleanly without crashing.
+      const rawPath = memory.getConvPaths("acc1", "dm:alice").rawFile;
+      fs.appendFileSync(
+        rawPath,
+        `${[
+          JSON.stringify({
+            dir: "in",
+            messageId: "m_13",
+            text: "缺时间缺序号火锅",
+          }),
+          JSON.stringify({
+            dir: "out",
+            messageId: "m_14",
+            ts: "2026-12-27T13:00:00.000Z",
+            text: "只有时间火锅",
+          }),
+          JSON.stringify({ dir: "in", messageId: "m_bad" }),
+        ].join("\n")}\n`,
+        "utf8",
+      );
+      const degraded = memory.recall("acc1", "dm:alice", "火锅", 10);
+      assert.equal(degraded.length, 5);
+      assert.equal(
+        degraded[0].text,
+        "[2026-12-27T13:00:00.000Z me] 只有时间火锅",
+      );
+      assert.equal(degraded[1].text, "[peer] 缺时间缺序号火锅");
+      assert.ok(degraded.every((s) => !s.text.includes("undefined")));
+    } finally {
+      memory.closeAll();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
 });
