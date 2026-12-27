@@ -32,6 +32,13 @@
 - **连续无回应熔断（`unansweredStreak`）**：主动发言 1 次对方未回时沉默阈值翻倍（`idle * 2^streak`）；**连续 2 次无回复自动暂停沉默触发**，直到对方再次主动发言清零。
 - **断网与限流协同**：Transport 非 `LIVE` 时冻结主动触发；`P2`（沉默搭话）与 `P1`（到期提醒）走统一 `OutboundRateLimiter`，遭遇 Biz `429` 自动冻结低优主动流量。
 
+## 表情
+
+- Agent 看不到图片，因此 16 个自带表情各有固定中文名（`packages/core/src/orchestration/stickers.ts`），名字与含义写进每个会话的 `AGENTS.md`，由 Agent 按语境主动使用。
+- 入站的 `[sticker:<id>]`（含被引用的消息）在 `ConversationCoordinator` 入口换成 `[表情:开心]` 这类名字，记忆、心情与提示词都只见到名字；个人表情包没有名字，统一显示为 `[表情:自定义图片]`。
+- 出站正文里的 `[表情:名字]` 拆成单独一条表情消息，与文字分开发送，照常占用限流额度；不存在的名字不发出，记告警日志并通过工具结果的 `unknownStickers` 告知 Agent。
+- `sticker_id` 按 Biz 的固定规则由素材名派生，不请求表情列表；`stickers.test.ts` 核对清单与 `BuiltinStickers.java` 一致，新增自带表情须同时在两边登记。
+
 ## 4. 预算守卫（`CostGuard`）
 
 按账号每日落盘 `cost-usage.json`，记录后台调用次数、输入/输出 token 与估算费用。达到 `dailyBudgetUsd` 或 `dailyCallCap` 后自动将后台记忆抽取降级为本地规则兜底，前台聊天与回复不受任何影响。

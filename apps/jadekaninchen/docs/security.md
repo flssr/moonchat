@@ -25,7 +25,7 @@ Jadekaninchen 遵循**最小授权原则**：不向外部 Agent 注入宿主机�
 
 - **工具面**：
   - `mondchat_unread`：仅读取当前会话本轮待处理的入站消息。
-  - `mondchat_send`：仅向当前会话发文本消息（经 L2 500 UTF-16 切分 + 令牌桶限流）。
+  - `mondchat_send`：仅向当前会话发文本消息，正文里的 `[表情:名字]` 会换成自带表情单独发出（经 L2 500 UTF-16 切分 + 令牌桶限流）。
   - 开启陪伴模式（Phase 1）时额外挂载单会话作用域的 `mondchat_recall` 与 `mondchat_remember`。
 - **沉默语义**：若 Agent 结束 `session/prompt` 时未调用 `mondchat_send`，Jadekaninchen 保持静默不发任何消息。
 - **凭据零暴露**：窄 MCP 子进程通过本机临时回环端口（`127.0.0.1:0`）+ 单会话随机 256-bit `X-JK-Bridge-Token` 回调守护进程，完全不持有 `account_key` 或 JWT，且无法越权访问其他 `convKey`。

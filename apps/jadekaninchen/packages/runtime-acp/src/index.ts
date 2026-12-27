@@ -7,4 +7,5 @@ export {
 export * from "./spawn-command.js";
 export * from "./mcp-bridge.js";
 export * from "./acp-client.js";
+export * from "./conversation-prompt.js";
 export * from "./acp-adapter.js";

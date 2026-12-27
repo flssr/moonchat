@@ -78,6 +78,8 @@ OSS 客户端显式设置连接超时 `2s`、读超时 `5s`、失败重试 `1` �
 
 发送表情仍走现有 `POST /api/conversations/{type}/{ref}/messages`，正文是 `[sticker:{stickerId}]`。客户端看到整条正文符合该标记时渲染图片，会话预览、引用块与通知显示 `[表情]`。不新增消息类型、不改 WS Protobuf；不认识该标记的客户端会把它当普通文本显示。
 
+Jadekaninchen 接入的 AI 用中文名收发自带表情，名字与 `sticker_id` 的对应见[陪伴能力说明](../../../apps/jadekaninchen/docs/companion.md)。
+
 ## 数据库与回滚
 
 - `V12__biz_sticker.sql` 新建 `sticker_pack` 与 `sticker` 两张表；`account_info.avatar` 复用 V6 的列。
