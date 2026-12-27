@@ -1,10 +1,10 @@
 # 部署与运行
 
-生产是单机 Docker Compose 加宿主机 1Panel OpenResty。仓库编排为 [`infra/prod/compose.yaml`](../../infra/prod/compose.yaml)。Biz 与 Dispatch 使用同一仓库版本成对发布，不做新旧版本滚动兼容矩阵。
+公仓只保存通用自托管编排模板、只读校验与公开发布流水线；真实生产编排、服务器配置、SSH 凭据与站点部署都保留在私有 Ops 仓库。Biz 与 Dispatch 使用同一仓库版本成对发布，不做新旧版本滚动兼容矩阵。
 
-## 部署单元
+## 自托管参考编排
 
-两个可执行 jar、两个进程、两个镜像；同机 Compose 与 PostgreSQL、Redis 共四个常驻容器。
+[infra/compose.example.yaml](../../infra/compose.example.yaml) 是通用自托管模板，提供四个常驻容器：
 
 | 容器 | 宿主端口 | 用途 |
 | --- | --- | --- |
@@ -14,103 +14,73 @@
 | `mondchat-dispatch` | `127.0.0.1:10510` | WS 接入；gRPC `10511` 仅在 Compose 内网 |
 
 - `10511` 与 Redis 不发布宿主机端口。
-- `10510` 仅绑定宿主机回环，由 OpenResty 代理 `/im`。
+- `10510` 仅绑定宿主机回环，由宿主反向代理转发 `/im`。
 - 两个服务可独立启动、重启；同一版本成对发布。
 - 日志使用每容器 `3 × 10MB` json-file。
-- Biz 容器健康检查使用 Actuator；Dispatch 在已发布的 `10510` 上提供只读 `/health`，容器探针与宿主 CD 都用它，不依赖 Alpine `nc`，也不探内网 `10511`。`/health` 不是业务接口。Biz 的 readiness 不依赖 OSS：内置头像同步在后台虚拟线程执行，对象存储挂住也不会拖慢启动。
+- Biz 容器健康检查使用 Actuator；Dispatch 在已发布的 `10510` 上提供只读 `/health`，容器探针与部署方都用它，不依赖 Alpine `nc`，也不探内网 `10511`。`/health` 不是业务接口。Biz 的 readiness 不依赖 OSS：内置头像同步在后台虚拟线程执行，对象存储挂住也不会拖慢启动。
+- 模板中所有凭据、OSS 桶名与 OSS 端点均无默认值，必须通过环境变量显式提供；缺少必填项时模板启动失败，缺失 OSS 凭据时应用仍可启动但图片接口返回 `503 upstream_unavailable`。
 
 ## 环境变量
 
-服务器 `/opt/mondchat/.env`（CD 只追加缺失的 `MONDCHAT_OSS_*`、`MONDCHAT_MAIL_*` 与 `MONDCHAT_CAPTCHA_*`，不覆盖已有值）：
+自托管部署通过环境变量或本地未跟踪的 `.env` 注入配置，变量名示例见仓库 [`.env.example`](../../.env.example)；真实生产值只存在于私有 Ops 仓库或部署环境，不进入公仓。
 
 | 变量 | 用途 |
 | --- | --- |
-| `POSTGRES_PASSWORD` | PG 与 Biz 连接密码 |
+| `POSTGRES_PASSWORD` | PG 与 Biz 连接密码，无默认值 |
 | `MONDCHAT_AUTH_JWT_SECRET` | Biz 登录与 Dispatch WS 验签的 HMAC256 密钥，至少 32 字节，无默认值 |
 | `MONDCHAT_AUTH_ISSUER` / `MONDCHAT_AUTH_AUDIENCE` | 可选，两端必须一致；默认 `mondchat` / `mondchat-client` |
 | `MONDCHAT_AGENT_KEY_PEPPER` | agent 账号密钥 pepper，无默认值 |
-| `MONDCHAT_OSS_ACCESS_KEY_ID` / `MONDCHAT_OSS_ACCESS_KEY_SECRET` | 私有 OSS 桶 AK/SK 首选；本地用户级 `OSS_*` 不会盖过 `.env` |
-| `MONDCHAT_OSS_BUCKET` / `MONDCHAT_OSS_ENDPOINT` | 可选；默认 `moonchat-flssr` / `https://oss-cn-beijing.aliyuncs.com` |
+| `MONDCHAT_OSS_ACCESS_KEY_ID` / `MONDCHAT_OSS_ACCESS_KEY_SECRET` | 私有 OSS 桶 AK/SK，无默认值；`MONDCHAT_OSS_*` 优先于本地用户级 `OSS_*` |
+| `MONDCHAT_OSS_BUCKET` / `MONDCHAT_OSS_ENDPOINT` | 私有桶名与 OSS 端点，均无默认值，必须显式提供 |
 | `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_BUCKET` / `OSS_ENDPOINT` | 兼容旧名；`MONDCHAT_OSS_*` 存在时优先 |
-| `MONDCHAT_MAIL_MODE` | 注册验证码发信模式：`log`（默认，只写日志）或 `directmail`（阿里云 DirectMail SMTP）；生产必须是 `directmail` |
-| `MONDCHAT_MAIL_HOST` / `MONDCHAT_MAIL_PORT` | DirectMail 固定 `smtpdm.aliyun.com` / `465`（SSL）；默认值已写在编排里 |
-| `MONDCHAT_MAIL_USERNAME` / `MONDCHAT_MAIL_PASSWORD` | 登录的发信地址（如 `noreply@mondchat.com`）与该地址的 SMTP 密码 |
+| `MONDCHAT_MAIL_MODE` | 注册验证码发信模式：`log`（默认，只写日志）或 `directmail`（阿里云 DirectMail SMTP）；需要真实发信的自托管部署必须设为 `directmail` |
+| `MONDCHAT_MAIL_HOST` / `MONDCHAT_MAIL_PORT` | 部署方提供的 SMTP 主机与端口（SSL） |
+| `MONDCHAT_MAIL_USERNAME` / `MONDCHAT_MAIL_PASSWORD` | 登录的发信地址与该地址的 SMTP 密码，无默认值 |
 | `MONDCHAT_MAIL_FROM` | 发件人；必须就是上面的发信地址本身，带显示名会被 DirectMail 以 535 拒绝 |
-| `MAIL_MODE` / `MAIL_HOST` / `MAIL_PORT` / `MAIL_USERNAME` / `MAIL_PASSWORD` / `MAIL_FROM` | 兼容旧名；`MONDCHAT_MAIL_*` 未设置或为空时由生产 Compose 映射，直接跑 Biz 不认这组旧名 |
+| `MAIL_MODE` / `MAIL_HOST` / `MAIL_PORT` / `MAIL_USERNAME` / `MAIL_PASSWORD` / `MAIL_FROM` | 兼容旧名；`MONDCHAT_MAIL_*` 未设置或为空时由自托管编排映射，直接跑 Biz 不认这组旧名 |
 | `MONDCHAT_BIZ_IMAGE` | Biz 镜像全名 |
-| `MONDCHAT_BIZ_TAG` | 同一版本 tag，默认 `latest`；Biz 与 Dispatch 共用 |
+| `MONDCHAT_BIZ_TAG` | 同一版本 tag；Biz 与 Dispatch 共用 |
 | `MONDCHAT_DISPATCH_IMAGE` | Dispatch 镜像全名 |
-| `MONDCHAT_DISPATCH_GATEWAY_URL` | 客户端入口，例如 `wss://api.mondchat.com/im` |
+| `MONDCHAT_DISPATCH_GATEWAY_URL` | 客户端入口，例如 `wss://<your-domain>/im` |
 | `MONDCHAT_CAPTCHA_PREFIX` / `MONDCHAT_CAPTCHA_EKEY` / `MONDCHAT_CAPTCHA_SCENE_ID` | 阿里云验证码 2.0 场景配置；缺省不阻塞启动，发码接口回 `503 captcha_unavailable` |
 | `MONDCHAT_CAPTCHA_AK_ID` / `MONDCHAT_CAPTCHA_AK_SECRET` | 服务端调用 `VerifyIntelligentCaptcha` 的 RAM AK/SK；缺省回 `503 captcha_unavailable` |
 | `MONDCHAT_LIMIT_EMAIL_CODE_COOLDOWN_SECONDS` / `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_EMAIL` / `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_IP` | 可选；注册发码限频，默认 `60` 秒、`5` 次/邮箱/小时、`20` 次/IP/小时 |
 
-Compose 为 Biz 配置 `MONDCHAT_DISPATCH_TARGETS=mondchat-dispatch:10511`，与 Dispatch 路由中的 `grpc_target` 完全一致。Biz 与 Dispatch 必须使用同一个 Redis 逻辑库（DB0）才能查到路由；路由、限流、去重与授权正向缓存（`mondchat:authz:v1:*`）key 前缀不同，互不覆盖。
+自托管编排为 Biz 配置 `MONDCHAT_DISPATCH_TARGETS=mondchat-dispatch:10511`，与 Dispatch 路由中的 `grpc_target` 完全一致。Biz 与 Dispatch 必须使用同一个 Redis 逻辑库（DB0）才能查到路由；路由、限流、去重与授权正向缓存（`mondchat:authz:v1:*`）key 前缀不同，互不覆盖。
 
-头像与表情使用私有 OSS 桶：AK/SK 只从环境变量读，桶 ACL 保持私有，读取由 Biz 代理。缺少 AK/SK 时 Biz 仍能启动，只有图片上传/读取接口回 `upstream_unavailable`。桶的 CORS、预签名与对象 key 规则见[图片与表情](backend/media.md)。
+头像与表情使用私有 OSS 桶：AK/SK 只从环境变量读，桶名与端点同样由环境变量显式提供，桶 ACL 保持私有，读取由 Biz 代理。缺少 OSS 凭据时 Biz 仍能启动，只有图片上传/读取接口回 `503 upstream_unavailable`。桶的 CORS、预签名与对象 key 规则见[图片与表情](backend/media.md)。
 
-CD 用仓库 secrets `MONDCHAT_OSS_ACCESS_KEY_ID`、`MONDCHAT_OSS_ACCESS_KEY_SECRET` 补齐服务器 `.env`；可选 `MONDCHAT_OSS_BUCKET`、`MONDCHAT_OSS_ENDPOINT`，secret 未设置时分别写默认 `moonchat-flssr` 与 `https://oss-cn-beijing.aliyuncs.com`。AK/SK secret 缺失时跳过补齐，部署继续，图片接口仍回 `503 upstream_unavailable`。
+自托管编排对 `MONDCHAT_OSS_*` 与旧名 `OSS_*` 做嵌套回退（如 `${MONDCHAT_OSS_ACCESS_KEY_ID:-${OSS_ACCESS_KEY_ID:-}}`），但不再为任何凭据、桶名或端点填写默认值；未配置时保持为空。
 
-生产编排对四个 `MONDCHAT_OSS_*` 做嵌套回退（如 `${MONDCHAT_OSS_ACCESS_KEY_ID:-${OSS_ACCESS_KEY_ID:-}}`）：服务器 `.env` 只写旧名 `OSS_*` 也能进 Biz，不会被「变量存在但为空」遮蔽。
+注册邮箱验证码走同一套管道：编排把 `MONDCHAT_MAIL_*` 以嵌套回退传入 Biz，`mode` 缺省 `log`。`mode=log` 只把验证码写日志，注册仍能完成但不发信；需要真实发信时部署方必须提供 SMTP 凭据并设为 `directmail`。DirectMail 硬性要求 `MONDCHAT_MAIL_FROM` 就是登录的发信地址本身，写成带显示名会被 535 拒绝。SMTP 凭据缺失或错误时 Biz 照常启动，发码接口回 `503 mail_send_failed`，启动日志不打印密码。
 
-注册邮箱验证码走同一套管道：编排把六个 `MONDCHAT_MAIL_*` 以嵌套回退传入 Biz（如 `${MONDCHAT_MAIL_HOST:-${MAIL_HOST:-smtpdm.aliyun.com}}`），`mode` 缺省 `log`，`host` / `port` 缺省 `smtpdm.aliyun.com` / `465`。`mode=log` 只把验证码写日志，注册仍能完成但不发信；**生产必须是 `directmail`，否则注册用户收不到验证码**。
+注册发信的配置必须与注册验证码业务代码同批或更早到位：业务代码先上而配置没到位时 `mode` 会停在 `log`，注册流程看似正常但用户收不到验证码。上线后应先用真实邮箱跑一次注册验证收信。
 
-阿里云侧已就绪：发信域名 `mondchat.com` 已验证，发信地址 `noreply@mondchat.com` 已建好并单独设了 SMTP 密码。DirectMail 硬性要求 `MONDCHAT_MAIL_FROM` 就是登录的发信地址本身（`noreply@mondchat.com`）；写成带显示名的 `MoonChat <noreply@mondchat.com>` 会被 535 拒绝，这一点已实测。SMTP 凭据缺失或错误时 Biz 照常启动，发码接口回 `503 mail_send_failed`，启动日志不打印密码。
+注册人机验证（阿里云验证码 2.0）同样从环境变量读取；`MONDCHAT_CAPTCHA_REGION` 与 `MONDCHAT_CAPTCHA_ENDPOINT` 可由编排默认值（`cn` / `captcha.cn-shanghai.aliyuncs.com`）兜底，`MONDCHAT_LIMIT_EMAIL_CODE_*` 与 `MONDCHAT_MAIL_CODE_*` 均有安全默认值。
 
-CD 用仓库 secrets `MONDCHAT_MAIL_MODE`、`MONDCHAT_MAIL_HOST`、`MONDCHAT_MAIL_PORT`、`MONDCHAT_MAIL_USERNAME`、`MONDCHAT_MAIL_PASSWORD`、`MONDCHAT_MAIL_FROM` 补齐服务器 `.env`。只追加缺失的键：某个 secret 没配就跳过对应键并打印提示，六个都没配时整步跳过，都不让部署失败。注意 CD 不覆盖已有键，服务器上已有的空值或旧值（例如早先写入的 `MONDCHAT_MAIL_MODE=log`）需要人工改成生产值。
+## 反向代理
 
-注册发信的配置管道必须与注册验证码业务代码同批或更早上线：业务代码先上而管道没到位时 `mode` 会停在 `log`，注册流程看似正常但用户收不到验证码；管道先上、业务代码未上时这些变量只是闲置。上线后先用真实邮箱跑一次注册，确认能收到 `noreply@mondchat.com` 的验证码。
+对外入口需要把 `/api/` 原样转发到 Biz `127.0.0.1:8080`，并把 `/im` 转发到 Dispatch `127.0.0.1:10510` 且开启 HTTP/1.1 Upgrade 升级 WebSocket。`/api/` 必须保留前缀；生产不开 CORS；`/im` 的读写超时需要覆盖长连接（例如 3600 秒）。`X-Forwarded-For` 由受信反向代理追加，限流取最右端。具体域名、证书与站点配置属于部署方私有环境，不在公仓。
 
-注册人机验证（阿里云验证码 2.0）走同样的 CD 补齐管道：从仓库 secrets `MONDCHAT_CAPTCHA_PREFIX`、`MONDCHAT_CAPTCHA_EKEY`、`MONDCHAT_CAPTCHA_SCENE_ID`、`MONDCHAT_CAPTCHA_AK_ID`、`MONDCHAT_CAPTCHA_AK_SECRET` 追加服务器 `.env` 中缺失的键，已有键不覆盖；单个 secret 缺失跳过并提示，均缺失时整步跳过，不阻塞部署。`MONDCHAT_CAPTCHA_REGION` 与 `MONDCHAT_CAPTCHA_ENDPOINT` 由编排默认值（`cn` / `captcha.cn-shanghai.aliyuncs.com`）兜底，仅在配置了同名 secret 时才写入 `.env`。`MONDCHAT_LIMIT_EMAIL_CODE_*` 与 `MONDCHAT_MAIL_CODE_*` 均有安全默认值，不经 CD 写入。
+## 持续交付与公私仓边界
 
-## OpenResty
+公仓包含 4 条职责分离的 GitHub Actions 流水线：
 
-站点 `api.mondchat.com` 保留两个 location：
-
-```nginx
-location /api/ {
-    proxy_pass http://127.0.0.1:8080;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-}
-
-location /im {
-    proxy_pass http://127.0.0.1:10510;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-}
-```
-
-`/api/` 必须保留前缀。生产不开 CORS。浏览器与命令行 WebSocket 握手使用 HTTP/1.1；站点开 h2 时探测加 `--http1.1`。
-
-## 持续交付
-
-仓库将持续验证、后端部署、官网部署与两端桌面发布拆分为 5 条独立流水线，避免校验与发包互相阻塞：
-
-- [`ci.yml`](../../.github/workflows/ci.yml)（只读权限 `contents: read`）在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`、`site`、`docs` 与 `guardrails` 校验，不负责桌面打包或写 Release。
-- [`cd.yml`](../../.github/workflows/cd.yml) 由 `workflow_run` 监听 `CI` 在 `main` push 上 `success` 触发后端部署（PR 通过不触发）；部署前先读取服务器 `/opt/mondchat/.deployed-sha` 并对比与本次 `head_sha` 之间是否改动 `backend/` 或 `infra/prod/`，未改动时跳过构建与重启。`workflow_dispatch` 支持强制部署当前 ref，或填写 `target_sha`（40 位小写 commit SHA）跳过构建并直接回滚到已有 GHCR 镜像。
-- [`site.yml`](../../.github/workflows/site.yml) 同样监听 `CI` 在 `main` push 上 `success`，checkout 同一个 `head_sha`；仅当该提交相对父提交改动 `site/` 时才上传静态文件与冒烟，`workflow_dispatch` 强制部署当前 ref。
+- [`ci.yml`](../../.github/workflows/ci.yml)（只读权限 `contents: read`）在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`、`site`、`docs` 与 `guardrails` 校验，不负责部署、桌面打包或写 Release。
+- [`publish-images.yml`](../../.github/workflows/publish-images.yml) 负责构建并推送 Biz、Dispatch 两个镜像到 GHCR 的 `latest` 与提交 sha tag（保留 `latest` 与最近 10 个 sha），并为镜像生成 GitHub Artifact Attestations 构建溯源证明；需要时通过 `repository_dispatch` 通知私有 Ops 仓。检测到 `site/` 改动时同样向私有 Ops 仓发 `deploy-site` 通知。
 - [`release-mondchat.yml`](../../.github/workflows/release-mondchat.yml) 与 [`release-jadekaninchen.yml`](../../.github/workflows/release-jadekaninchen.yml) 各自独立负责对应 Windows 客户端的测试版（canary）与正式版（stable）发布。
 
-后端部署 checkout 与镜像构建、上机 `MONDCHAT_BIZ_TAG` 统一使用 CI 的 `workflow_run.head_sha`（手动触发用 `target_sha` 或 `github.sha`），不混用可能指向默认分支最新提交的 `GITHUB_SHA`。
-
-1. 构建并推送 Biz、Dispatch 两个镜像的 `latest` 与提交 sha tag（`target_sha` 回滚模式跳过此步）；部署时显式把 `MONDCHAT_BIZ_TAG` 设为目标 sha，使两个容器使用同一版本，不靠 `latest` 隐式对齐。
-2. 从 GitHub secrets 读取 OSS、MAIL 与 CAPTCHA 配置，SSH 把 `.env` 中缺失的 `MONDCHAT_OSS_*`、`MONDCHAT_MAIL_*`、`MONDCHAT_CAPTCHA_*` 追加进去：已有 key 不覆盖、其它行不动；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不进日志。MAIL 与 CAPTCHA 某个 secret 缺失时只跳过那个键，全部缺失时整步跳过。
-3. 将目标提交对应的 `compose.yaml` 复制到 `/opt/mondchat/compose.yaml`。
-4. SSH 上机 `docker compose pull` 与 `docker compose up -d --wait --wait-timeout 300 --remove-orphans`。
-5. 宿主轮询 Biz `/actuator/health` 与 Dispatch `/health`；`10511` 不发布宿主端口，也不需要宿主探测。两分钟内失败则部署失败。健康检查通过后将当前 sha 写入 `/opt/mondchat/.deployed-sha`。
-6. 独立 prune job 在实际推送新镜像并部署成功后清理两个 GHCR 包，保留 `latest` 与最近 10 个 sha。
-
-部署串行，不取消进行中的任务。回滚可通过 `cd.yml` 的 `workflow_dispatch` 传入 `target_sha`，或在宿主机把 `MONDCHAT_BIZ_TAG` 改成目标 sha 再执行 `docker compose up -d`。
+真实生产编排、服务器 `.env`、SSH 凭据、后端部署与回滚、`mondchat.com` 站点上传都由私有 Ops 仓执行；公仓不保存生产 Compose、服务器路径、真实发信账号、私有 OSS 桶名或部署密钥。Ops 仓消费 GHCR 镜像与 `repository_dispatch` 事件完成生产部署与回滚。
 
 ## 客户端发布与更新通道
 
 两端桌面客户端使用**独立语义化版本线**与**双轨通道（`canary` 测试版 + `stable` 不可变正式归档 + 固定指针通道）**，均仅托管于 GitHub Releases，且每个版本同时产出绿色压缩包（`.zip`）、Inno Setup 6 安装程序（`.exe`）、`.sha256` 校验和与统一 Schema v1 的 `latest.json`。
+
+### 发布信任与更新约束
+
+- 正式发布在受保护的 `environment: release` 中完成；MondChat 官方发行包由 Release 流水线在该环境编译期把官方 API 地址注入 `MONDCHAT_API_BASE`，源码默认地址为本地 `http://127.0.0.1:8080`，不硬编码官方生产地址。
+- 发布产物附带 GitHub Artifact Attestations 构建溯源证明，可独立验证构建来源与完整性。
+- 更新器对下载主机实施白名单约束：`latest.json` 与安装程序/压缩包的下载及重定向目标必须为 HTTPS，且主机名命中官方 GitHub Releases 相关域名白名单，非白名单主机直接拒绝，防止清单或重定向被劫持。
 
 ### 发版与回滚流程
 
@@ -156,6 +126,6 @@ location /im {
 
 Biz 需要 PostgreSQL、Redis 与 `MONDCHAT_AUTH_JWT_SECRET`、`MONDCHAT_AGENT_KEY_PEPPER`。Dispatch 需要 Redis 与同一 JWT 密钥。接口测试由 Testcontainers 注入依赖地址，不依赖生产编排。
 
-本地直接运行 Biz 不需要 SMTP：`MONDCHAT_MAIL_MODE` 默认 `log`，验证码只写日志；只有生产 Compose 需要配 `directmail` 与真实凭据。
+本地直接运行 Biz 不需要 SMTP：`MONDCHAT_MAIL_MODE` 默认 `log`，验证码只写日志；需要真实发信的自托管部署才需配置 `directmail` 与真实凭据。
 
-Turms 已从仓库与生产移除，旧 Turms 数据不迁移；CD 在部署前幂等清理旧 Turms 环境变量、容器、镜像与 Mongo 卷，PostgreSQL/Redis 数据卷保留。系统不包含 Pub/Sub、Streams、Transactional Outbox、持久通知队列、通知 ACK/重试、全局 `dispatch_id`、路由全库扫描、服务发现、全局锁或 mTLS。
+Turms 已从仓库移除，旧 Turms 数据不迁移；PostgreSQL/Redis 数据卷保留。系统不包含 Pub/Sub、Streams、Transactional Outbox、持久通知队列、通知 ACK/重试、全局 `dispatch_id`、路由全库扫描、服务发现、全局锁或 mTLS。

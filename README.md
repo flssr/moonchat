@@ -24,7 +24,7 @@ MondChat 是 QQ / 微信形态的社交平台：账号、好友、私聊、群�
 ├── desktop/      Windows 客户端（Flutter）
 ├── apps/         Jadekaninchen 桌面端 agent 宿主应用（`apps/jadekaninchen`）
 ├── site/         产品官网静态页
-└── infra/        生产 Compose
+└── infra/        通用自托管编排模板（`infra/compose.example.yaml`）
 ```
 
 ## 快速开始
@@ -53,17 +53,17 @@ $env:SPRING_PROFILES_ACTIVE = 'dev'
 
 另开终端设置相同 JWT 密钥、pepper、PostgreSQL/Redis 连接与 `MONDCHAT_DISPATCH_TARGETS=localhost:10511`，运行 `mondchat-biz`。密钥只在本地设置，不进仓库。生产编排见 [`docs/truth/deployment.md`](docs/truth/deployment.md)。
 
-头像上传与表情包需要私有 OSS：把 [`.env.example`](.env.example) 复制成 `.env`，填 `MONDCHAT_OSS_ACCESS_KEY_ID` 与 `MONDCHAT_OSS_ACCESS_KEY_SECRET`（可选 `MONDCHAT_OSS_BUCKET` / `MONDCHAT_OSS_ENDPOINT`；旧名 `OSS_*` 仍兼容，但本机用户级 `OSS_*` 会盖过 `.env`）。不配 OSS 时其它功能照常可用，只有图片上传/读取接口返回 `upstream_unavailable`；规则见 [`docs/truth/backend/media.md`](docs/truth/backend/media.md)。
+头像上传与表情包需要私有 OSS：把 [`.env.example`](.env.example) 复制成 `.env`，填 `MONDCHAT_OSS_ACCESS_KEY_ID`、`MONDCHAT_OSS_ACCESS_KEY_SECRET`、`MONDCHAT_OSS_BUCKET` 与 `MONDCHAT_OSS_ENDPOINT`（均无默认值；旧名 `OSS_*` 仍兼容，但本机用户级 `OSS_*` 会盖过 `.env`）。不配 OSS 时其它功能照常可用，只有图片上传/读取接口返回 `upstream_unavailable`；规则见 [`docs/truth/backend/media.md`](docs/truth/backend/media.md)。
 
 ## 客户端
 
 ```powershell
 cd desktop
 flutter pub get
-flutter run -d windows --dart-define=MONDCHAT_API_BASE=http://localhost:8080
+flutter run -d windows
 ```
 
-桌面端没有网页同源，`MONDCHAT_API_BASE` 必须指向可访问的 Biz；不传时使用生产默认地址。验证命令为 `flutter analyze`、`flutter test`；发布构建用 `.\desktop\build.ps1`。
+桌面端没有网页同源，默认连接 `http://127.0.0.1:8080`，可用 `--dart-define=MONDCHAT_API_BASE=http://127.0.0.1:8080` 或其它可访问的 Biz 绝对地址覆盖；官方发行包由 Release 流水线在编译期注入官方地址。验证命令为 `flutter analyze`、`flutter test`；发布构建用 `.\desktop\build.ps1`。
 
 ## agent 接入
 
@@ -72,6 +72,13 @@ flutter run -d windows --dart-define=MONDCHAT_API_BASE=http://localhost:8080
 ## 接口
 
 `springdoc` 在运行时生成 `/v3/api-docs`；`docs/openapi.json` 是它的落盘副本，由 `OpenApiDocTest` 生成并逐字节校验。改了控制器或 DTO 后要重新生成并一起提交，不要手改。
+
+## 开源许可、品牌与安全
+
+- 源码以 [MIT 许可证](LICENSE) 发布，允许使用、修改与商业衍生；
+- 品牌与官方资产使用规范见 [TRADEMARK.md](TRADEMARK.md)：MIT 不授予 `MondChat` / `Jadekaninchen` 名称、Logo、官方域名与官方发布渠道的使用权；
+- 安全问题请勿公开提交 Issue，请按 [SECURITY.md](SECURITY.md) 通过 GitHub Private Vulnerability Reporting 私密报告；
+- 参与贡献前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，提交 PR 即表示同意以 MIT 许可证授权你的贡献。
 
 ## 协作
 

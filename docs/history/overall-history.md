@@ -25,6 +25,13 @@
 决策：`sync_workbench` 在已加载会话且编辑器无未保存改动时，经 `refresh_memory_files_if_clean` 随账户轮询重新拉取 `GET /api/accounts/:id/memory/:convKey`；`memoryMd` 或 `summaryMd` 变化时更新对应编辑器、基线与文件快照，仅元数据或只读区变化只更新快照，不重置当前页签、话题展开状态或召回结果；加载、保存与有未保存编辑时跳过。`load_memory_files` 与 `save_memory_files` 递增 `load_seq` 并清除 `refreshing`，使在途后台刷新失效；后台刷新失败保持静默，由下一次轮询重试。
 
 原因：用户在聊天里要求记住事实时，MCP `mondchat_remember` 已把内容写入 `MEMORY.md`，但桌面会话记忆页只在切换会话或手动刷新时加载一次，界面仍停留在旧内容，看起来像记忆没有写入。随账户轮询自动刷新补齐了干净状态下的同步，同时不覆盖用户正在编辑的内容，也不打断当前页签、话题或召回区。
+## v1.0 开源治理、公私部署分离与发布信任边界
+
+2026-12-28 03:30 CST   [2026-12-27 19:30 UTC]
+
+决策：(1) 源码继续采用 MIT 许可证并新增 `TRADEMARK.md`、`SECURITY.md`、`CONTRIBUTING.md`：MIT 仅授予著作权许可，`MondChat` / `Jadekaninchen` 名称、Logo、图标、官网视觉、官方域名 `mondchat.com`、官方 GitHub Releases 渠道与官方构建身份（Artifact Attestations / 官方签名构建）归项目方所有，禁止修改版冒用官方名称或图标、默认指向官方生产服务或冒充官方渠道；安全问题仅经 GitHub Private Vulnerability Reporting 私密报告；贡献采用 Inbound = Outbound；(2) 公仓源码零硬编码私人资源与生产地址：自托管模板迁至 `infra/compose.example.yaml`，所有凭据、OSS 桶名与端点均无默认值，客户端默认连接 `http://127.0.0.1:8080`，官方发行包由 Release 在 `environment: release` 中编译期注入官方 API 地址；(3) 公私仓 CI/CD 拆分：公仓 `ci.yml` 只做只读校验，`publish-images.yml` 负责构建推送 Biz/Dispatch GHCR 镜像并生成 Artifact Attestation，检测到 `site/` 改动时通过 `repository_dispatch` 向私有 Ops 仓发 `deploy-site` 通知；真实生产编排、SSH 凭据、后端部署与站点部署保留在私有 Ops 仓，公仓移除旧 `cd.yml`、`site.yml` 与 `infra/prod/compose.yaml`；(4) 客户端发布通道保留双端独立版本线、canary/stable 双轨与原地更新契约，并补充 GitHub Artifact Attestations 构建溯源证明以及更新器下载与重定向主机白名单约束。
+
+原因：v1.0 公开发布前，仓库中的生产单机编排、服务器路径、私有 OSS 桶名、真实发信账号与部署流水线属于只有维护者需要的私人资产，公开后会泄露基础设施细节并把公仓提交与生产部署强耦合；将通用自托管模板、公开镜像构建与私有 Ops 部署分离，可让社区安全自托管并让公仓保持只读可复现。MIT 只解决代码版权而不保护品牌，若不单独声明商标边界，衍生版可能冒用官方名称、图标或默认指向官方生产服务；客户端源码默认指向本地地址、官方地址仅在受保护环境编译期注入并配合构建证明与更新下载主机白名单，可防止官方身份被冒用与更新链路被劫持。
 
 ## 升级双端客户端更新器：应用内下载校验、进度反馈、失败回滚与原地自动更新
 
