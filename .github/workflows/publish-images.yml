@@ -1,0 +1,213 @@
+name: Publish Images
+
+# Builds and publishes main-branch images and optionally notifies the private
+# ops repository. Public workflows never carry deployment credentials.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-images-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+jobs:
+  detect:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend_changed: ${{ steps.changes.outputs.backend_changed }}
+      site_changed: ${{ steps.changes.outputs.site_changed }}
+      target_sha: ${{ steps.changes.outputs.target_sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+
+      - name: Detect changed paths
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -eu
+          backend=false
+          site=false
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            backend=true
+            site=true
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            if git diff --name-only HEAD~1 HEAD -- backend/ | grep -q .; then
+              backend=true
+            fi
+            if git diff --name-only HEAD~1 HEAD -- site/ | grep -q .; then
+              site=true
+            fi
+          else
+            backend=true
+            site=true
+          fi
+          echo "backend_changed=$backend" >> "$GITHUB_OUTPUT"
+          echo "site_changed=$site" >> "$GITHUB_OUTPUT"
+          echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+
+  publish-backend-images:
+    needs: detect
+    if: needs.detect.outputs.backend_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TARGET_SHA: ${{ needs.detect.outputs.target_sha }}
+      REPO_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.detect.outputs.target_sha }}
+
+      - name: Compute image names
+        run: |
+          set -eu
+          owner=$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "BIZ_IMAGE=ghcr.io/${owner}/mondchat-biz" >> "$GITHUB_ENV"
+          echo "DISPATCH_IMAGE=ghcr.io/${owner}/mondchat-dispatch" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push mondchat-biz
+        id: biz
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/mondchat-biz/Dockerfile
+          push: true
+          tags: |
+            ${{ env.BIZ_IMAGE }}:latest
+            ${{ env.BIZ_IMAGE }}:${{ env.TARGET_SHA }}
+          cache-from: type=gha,scope=mondchat-biz
+          cache-to: type=gha,mode=max,scope=mondchat-biz
+
+      - name: Build and push mondchat-dispatch
+        id: dispatch
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/mondchat-dispatch/Dockerfile
+          push: true
+          tags: |
+            ${{ env.DISPATCH_IMAGE }}:latest
+            ${{ env.DISPATCH_IMAGE }}:${{ env.TARGET_SHA }}
+          cache-from: type=gha,scope=mondchat-dispatch
+          cache-to: type=gha,mode=max,scope=mondchat-dispatch
+
+      - name: Attest mondchat-biz provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.BIZ_IMAGE }}
+          subject-digest: ${{ steps.biz.outputs.digest }}
+          push-to-registry: true
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attest mondchat-dispatch provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.DISPATCH_IMAGE }}
+          subject-digest: ${{ steps.dispatch.outputs.digest }}
+          push-to-registry: true
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prune old image versions on GHCR
+        # Cleanup is best-effort and must not block already-published images.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_PAT }}
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "GHCR_PAT is not configured; skipping GHCR version pruning."
+            exit 0
+          fi
+          set -eu
+          keep=10
+          for pkg in mondchat-biz mondchat-dispatch; do
+            # Packages may belong to the user or the repository; use whichever is readable.
+            base="/user/packages/container/$pkg"
+            if ! gh api "$base/versions?per_page=1" >/dev/null 2>&1; then
+              base="/repos/${GITHUB_REPOSITORY}/packages/container/$pkg"
+            fi
+            echo "using $base"
+            ids=$(gh api "$base/versions?per_page=100" --paginate \
+              --jq "[.[] | select(.metadata.container.tags | any(test(\"^[0-9a-f]{40}$\")))]
+                    | sort_by(.created_at) | reverse | .[$keep:] | .[].id")
+            for id in $ids; do
+              gh api -X DELETE "$base/versions/$id" >/dev/null
+              echo "deleted $pkg version $id"
+            done
+          done
+
+      - name: Notify private ops repository
+        env:
+          OPS_REPO: ${{ vars.OPS_REPO }}
+          OPS_DISPATCH_TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
+          TARGET_SHA: ${{ needs.detect.outputs.target_sha }}
+        run: |
+          set -eu
+          if [ -z "${OPS_REPO:-}" ] || [ -z "${OPS_DISPATCH_TOKEN:-}" ]; then
+            echo "OPS_REPO or OPS_DISPATCH_TOKEN is not configured; skipping private ops notification (expected for forks)."
+            exit 0
+          fi
+          payload=$(printf '{"event_type":"deploy-backend","client_payload":{"sha":"%s"}}' "$TARGET_SHA")
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $OPS_DISPATCH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${OPS_REPO}/dispatches" \
+            -d "$payload"
+          echo "Notified ${OPS_REPO} for backend deploy at ${TARGET_SHA}"
+
+  notify-ops-site:
+    needs: detect
+    if: needs.detect.outputs.site_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Notify private ops repository
+        env:
+          OPS_REPO: ${{ vars.OPS_REPO }}
+          OPS_DISPATCH_TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
+          TARGET_SHA: ${{ needs.detect.outputs.target_sha }}
+        run: |
+          set -eu
+          if [ -z "${OPS_REPO:-}" ] || [ -z "${OPS_DISPATCH_TOKEN:-}" ]; then
+            echo "OPS_REPO or OPS_DISPATCH_TOKEN is not configured; skipping private ops notification (expected for forks)."
+            exit 0
+          fi
+          payload=$(printf '{"event_type":"deploy-site","client_payload":{"sha":"%s"}}' "$TARGET_SHA")
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $OPS_DISPATCH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${OPS_REPO}/dispatches" \
+            -d "$payload"
+          echo "Notified ${OPS_REPO} for site deploy at ${TARGET_SHA}"

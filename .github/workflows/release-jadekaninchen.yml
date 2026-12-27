@@ -145,10 +145,13 @@ jobs:
   build-and-release:
     needs: detect
     if: needs.detect.outputs.should_build == 'true'
+    environment: release
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     defaults:
       run:
         working-directory: apps/jadekaninchen
@@ -194,6 +197,9 @@ jobs:
         run: pnpm run build:headless
 
       - name: Package Windows portable archive and verify resources
+        env:
+          MONDCHAT_DEFAULT_API_BASE: ${{ vars.OFFICIAL_API_BASE || 'http://127.0.0.1:8080' }}
+          MONDCHAT_UPDATE_ALLOWED_HOSTS: ${{ vars.OFFICIAL_UPDATE_ALLOWED_HOSTS || '' }}
         run: node apps/desktop/scripts/pack-win.mjs
 
       - name: Verify repo and packaged third-party notices
@@ -208,6 +214,9 @@ jobs:
       - name: Build Inno Setup installer and generate update manifest
         id: pack
         shell: pwsh
+        env:
+          MONDCHAT_DEFAULT_API_BASE: ${{ vars.OFFICIAL_API_BASE || 'http://127.0.0.1:8080' }}
+          MONDCHAT_UPDATE_ALLOWED_HOSTS: ${{ vars.OFFICIAL_UPDATE_ALLOWED_HOSTS || '' }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:MODE -eq 'stable') {
@@ -239,6 +248,14 @@ jobs:
 
           "ZIP_NAME=$zipName" >> $env:GITHUB_OUTPUT
           "INSTALLER_NAME=$installerName" >> $env:GITHUB_OUTPUT
+
+      - name: Attest build provenance for release artifacts
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            apps/jadekaninchen/release/Jadekaninchen-*.zip
+            apps/jadekaninchen/release/Jadekaninchen-*.exe
+            apps/jadekaninchen/release/latest.json
 
       - name: Publish release assets
         shell: pwsh
@@ -331,6 +348,7 @@ jobs:
   promote:
     needs: detect
     if: needs.detect.outputs.should_promote == 'true'
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -151,10 +151,13 @@ jobs:
   build-and-release:
     needs: detect
     if: needs.detect.outputs.should_build == 'true'
+    environment: release
     runs-on: windows-latest
     timeout-minutes: 35
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       MODE: ${{ needs.detect.outputs.mode }}
       TARGET_REF: ${{ needs.detect.outputs.ref }}
@@ -179,11 +182,19 @@ jobs:
 
       - name: Verify and build Flutter Windows release
         working-directory: desktop
+        env:
+          OFFICIAL_API_BASE: ${{ vars.OFFICIAL_API_BASE }}
+          OFFICIAL_UPDATE_ALLOWED_HOSTS: ${{ vars.OFFICIAL_UPDATE_ALLOWED_HOSTS }}
         run: |
           flutter pub get
           flutter analyze
           flutter test
-          flutter build windows --release
+          $apiBase = if ($env:OFFICIAL_API_BASE) { $env:OFFICIAL_API_BASE } else { 'http://127.0.0.1:8080' }
+          $buildArgs = @("--dart-define=MONDCHAT_API_BASE=$apiBase")
+          if ($env:OFFICIAL_UPDATE_ALLOWED_HOSTS) {
+            $buildArgs += "--dart-define=MONDCHAT_UPDATE_ALLOWED_HOSTS=$($env:OFFICIAL_UPDATE_ALLOWED_HOSTS)"
+          }
+          flutter build windows --release @buildArgs
 
       - name: Package portable archive, Inno Setup installer, and update manifest
         shell: pwsh
@@ -231,6 +242,14 @@ jobs:
           "ZIP_NAME=$zipName" >> $env:GITHUB_OUTPUT
           "INSTALLER_NAME=$installerName" >> $env:GITHUB_OUTPUT
         id: pack
+
+      - name: Attest build provenance for release artifacts
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-out/*.zip
+            release-out/*.exe
+            release-out/latest.json
 
       - name: Publish release assets
         shell: pwsh
@@ -312,6 +331,7 @@ jobs:
   promote:
     needs: detect
     if: needs.detect.outputs.should_promote == 'true'
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
