@@ -10,7 +10,12 @@ use crate::theme::{
     SPACE_5, SPACE_6, SPACE_8,
 };
 use crate::ui::{self, ButtonSize, ButtonVariant};
-use rune::{col, el, row, text, Align, Color, Cursor, El, PointerPress, Side, SurfaceFit, Tx};
+use rune::{
+    col, el, row, text, Align, Color, Cursor, El, PointerPress, ScrollSpec, Side, SurfaceFit, Tx,
+};
+
+/// Room under the cards so the horizontal scroll bar never covers a persona name.
+const FENCE_BAR_SPACE: f32 = 14.0;
 
 fn empty_no_account(s: &State, p: &Palette) -> El {
     let card = col()
@@ -471,9 +476,10 @@ pub fn persona_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
 
     let mut fence = row()
         .key("persona-fence-row")
-        .h(420.0)
+        .h(420.0 + FENCE_BAR_SPACE)
         .gap(10.0)
-        .py(4.0)
+        .pt(4.0)
+        .pb(4.0 + FENCE_BAR_SPACE)
         .px(2.0)
         .items_stretch();
     for persona in personas {
@@ -680,7 +686,8 @@ pub fn persona_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
     }
 
     inner = inner
-        .child(
+        .child(ui::scroll_bar_x(
+            p,
             el().key("persona-fence-scroll")
                 .w_full()
                 .scroll_x()
@@ -689,7 +696,7 @@ pub fn persona_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
                 .scroll_edge_fade(20.0)
                 .cursor(Cursor::Grab)
                 .child(fence),
-        )
+        ))
         .child(
             text(hint_text)
                 .key("persona-fence-hint")
@@ -718,13 +725,18 @@ pub fn persona_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         );
     }
 
-    col()
+    let page = col()
         .key("persona")
         .role("region")
         .label(s.t("navPersona"))
         .w_full()
         .h_full()
+        .min_h(0.0)
         .fill(p.bg)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .items_center()
-        .child(inner)
+        .child(inner);
+    ui::scroll_bar_y(p, page)
 }

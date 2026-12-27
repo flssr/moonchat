@@ -287,6 +287,7 @@ pub(super) fn persona_detail_view(s: &State, p: &Palette, _account: &AccountItem
     )
     .disabled(busy)
     .dim(if busy { 0.7 } else { 1.0 });
+    let body_input = ui::scroll_bar_y(p, body_input);
 
     let id_name_row = row()
         .key("persona-id-name-row")
@@ -456,16 +457,18 @@ pub(super) fn persona_detail_view(s: &State, p: &Palette, _account: &AccountItem
         .child(top_bar)
         .child(split);
 
-    col()
+    let page = col()
         .key("persona")
         .role("region")
         .label(s.t("navPersona"))
         .w_full()
         .h_full()
+        .min_h(0.0)
         .fill(p.bg)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
         .items_center()
-        .child(inner)
+        .child(inner);
+    ui::scroll_bar_y(p, page)
 }
