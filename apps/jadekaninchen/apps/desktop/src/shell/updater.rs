@@ -22,7 +22,7 @@ const EXTRA_ALLOWED_UPDATE_HOSTS: Option<&str> = option_env!("MONDCHAT_UPDATE_AL
 fn update_url_host(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.is_empty() || authority.contains('@') {
+    if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
         return None;
     }
     let host = if authority.starts_with('[') {
@@ -391,7 +391,7 @@ pub fn evaluate_manifest_for_channel(
             .release_notes_url
             .as_deref()
             .map(str::trim)
-            .filter(|url| url.starts_with("https://"))
+            .filter(|url| is_allowed_update_url(url))
             .map(str::to_string);
         UpdateCheckResult::Available {
             current_version: current.to_string(),
@@ -521,7 +521,7 @@ pub(crate) fn resolve_update_redirect(base: &str, location: &str) -> Result<Stri
         if let Some(scheme_end) = base.find("://") {
             let authority_start = scheme_end + 3;
             let authority_end = base[authority_start..]
-                .find('/')
+                .find(['/', '?', '#'])
                 .map(|index| authority_start + index)
                 .unwrap_or(base.len());
             let resolved = format!("{}{}", &base[..authority_end], location);

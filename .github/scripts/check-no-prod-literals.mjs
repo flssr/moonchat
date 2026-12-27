@@ -28,7 +28,8 @@ const EXEMPT_FILES = new Set([
 const BASE_FORBIDDEN_LITERALS = [
   "moonchat-flssr",
   "api.mondchat.com",
-  "noreply@mondchat.com",
+  "@mondchat.com",
+  "oss-cn-beijing.aliyuncs.com",
 ];
 
 const WORKFLOW_INFRA_FORBIDDEN_LITERALS = [

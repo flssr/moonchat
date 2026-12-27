@@ -265,6 +265,37 @@ void main() {
         ),
       );
     });
+
+    test('rejects update URLs and redirects containing userinfo', () {
+      final Uri base = Uri.parse(
+        'https://github.com/flssr/moonchat/latest.json',
+      );
+      for (final String url in <String>[
+        'https://evil.example.com@github.com/flssr/moonchat/releases/download/x/MondChat.zip',
+        'https://user:pass@github.com/flssr/moonchat/releases/download/x/MondChat.zip',
+      ]) {
+        expect(
+          () => validateUpdateUri(Uri.parse(url)),
+          throwsA(
+            isA<UpdateFailure>().having(
+              (UpdateFailure e) => e.kind,
+              'kind',
+              UpdateErrorKind.insecureUrl,
+            ),
+          ),
+        );
+        expect(
+          () => resolveUpdateRedirectUri(base, url),
+          throwsA(
+            isA<UpdateFailure>().having(
+              (UpdateFailure e) => e.kind,
+              'kind',
+              UpdateErrorKind.insecureUrl,
+            ),
+          ),
+        );
+      }
+    });
   });
 
   group('in-app download, verification, progress, cancel and cleanup', () {

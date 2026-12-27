@@ -1,4 +1,5 @@
 name: Publish Images
+run-name: "Publish Images (${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }})"
 
 # Builds and publishes main-branch images and optionally notifies the private
 # ops repository. Public workflows never carry deployment credentials.
@@ -46,6 +47,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
@@ -59,7 +61,18 @@ jobs:
             backend=true
             site=true
           else
-            prev_sha=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/publish-images.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+            prev_sha=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/publish-images.yml/runs?branch=main&status=success&per_page=20" \
+              | jq -r --argjson cur_id "$CURRENT_RUN_ID" '
+                [.workflow_runs[]
+                 | select(.id != $cur_id)
+                 | (.display_title // .name // "")
+                 | select(test("\\([0-9a-f]{40}\\)$"))
+                 | capture("\\((?<sha>[0-9a-f]{40})\\)$").sha]
+                | .[0] // ""
+              ')
+            if ! printf '%s' "$prev_sha" | grep -Eq '^[0-9a-f]{40}$'; then
+              prev_sha=""
+            fi
             echo "prev_sha=${prev_sha:-<none>}"
             if [ "$prev_sha" = "$TARGET_SHA" ]; then
               echo "Target $TARGET_SHA already published; skipping."
@@ -167,6 +180,7 @@ jobs:
           registry-password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prune old image versions on GHCR
+        if: needs.detect.outputs.is_main == 'true'
         # Cleanup is best-effort and must not block already-published images.
         continue-on-error: true
         env:
@@ -179,10 +193,10 @@ jobs:
           set -eu
           keep=10
           for pkg in mondchat-biz mondchat-dispatch; do
-            # Packages may belong to the user or the repository; use whichever is readable.
+            # Packages may belong to the user or the organization; use whichever is readable.
             base="/user/packages/container/$pkg"
             if ! gh api "$base/versions?per_page=1" >/dev/null 2>&1; then
-              base="/repos/${GITHUB_REPOSITORY}/packages/container/$pkg"
+              base="/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/$pkg"
             fi
             echo "using $base"
             ids=$(gh api "$base/versions?per_page=100" --paginate \

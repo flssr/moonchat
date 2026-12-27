@@ -67,7 +67,7 @@
 公仓包含 4 条职责分离的 GitHub Actions 流水线：
 
 - [`ci.yml`](../../.github/workflows/ci.yml)（只读权限 `contents: read`）在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`、`site`、`docs` 与 `guardrails` 校验，不负责部署、桌面打包或写 Release。
-- [`publish-images.yml`](../../.github/workflows/publish-images.yml) 负责构建并推送 Biz、Dispatch 两个镜像到 GHCR 的提交 sha tag（`main` 自动触发与 `main` 手动触发同时更新 `latest`，其它分支手动触发只推 sha tag；保留 `latest` 与最近 10 个 sha），并为镜像生成 GitHub Artifact Attestations 构建溯源证明。只有 `workflow_run`（`main` 自动触发）或 `main` 分支手动触发才通过 `repository_dispatch` 通知私有 Ops 仓；检测到 `site/` 改动时同样发 `deploy-site` 通知，非 `main` 手动触发仅构建推送 sha tag 用于排查，绝不触发生产部署通知。
+- [`publish-images.yml`](../../.github/workflows/publish-images.yml) 负责构建并推送 Biz、Dispatch 两个镜像到 GHCR 的提交 sha tag（`main` 自动触发与 `main` 手动触发同时更新 `latest`，其它分支手动触发只推 sha tag；保留 `latest` 与最近 10 个 sha，且仅在 `main` 触发时执行 GHCR 清理并兼容用户与组织包端点），并为镜像生成 GitHub Artifact Attestations 构建溯源证明。`detect` 通过 workflow `run-name` 中的真实目标提交 SHA 查找上次成功基线（而非误用 `workflow_run` 触发时刻的 `head_sha`），避免连续合入 `main` 时漏发 `backend/` 或 `site/`；基线缺失或不在历史中时安全回退全量发布。只有 `workflow_run`（`main` 自动触发）或 `main` 分支手动触发才通过 `repository_dispatch` 通知私有 Ops 仓；检测到 `site/` 改动时同样发 `deploy-site` 通知，非 `main` 手动触发仅构建推送 sha tag 用于排查，绝不触发生产部署通知。
 - [`release-mondchat.yml`](../../.github/workflows/release-mondchat.yml) 与 [`release-jadekaninchen.yml`](../../.github/workflows/release-jadekaninchen.yml) 各自独立负责对应 Windows 客户端的测试版（canary）与正式版（stable）发布。
 
 真实生产编排、服务器 `.env`、SSH 凭据、后端部署与回滚、`mondchat.com` 站点上传都由私有 Ops 仓执行；公仓不保存生产 Compose、服务器路径、真实发信账号、私有 OSS 桶名或部署密钥。Ops 仓消费 GHCR 镜像与 `repository_dispatch` 事件完成生产部署与回滚。
@@ -78,9 +78,10 @@
 
 ### 发布信任与更新约束
 
-- 正式发布在受保护的 `environment: release` 中完成；MondChat 官方发行包由 Release 流水线在该环境编译期把官方 API 地址注入 `MONDCHAT_API_BASE`，源码默认地址为本地 `http://127.0.0.1:8080`，不硬编码官方生产地址。若给 `environment: release` 启用人工审批，建议将自动 canary 与受审批 stable 区分，避免阻塞 `main` 自动发 canary。
+- Release 流水线按通道区分 GitHub Environment：自动 `canary` 构建运行在 `environment: canary`（不设人工审批，仅限 `main`），正式版 `stable` 构建与 `promote` 指针切换运行在受保护的 `environment: release`（可开启 required reviewers），避免人工审批阻塞 `main` 自动发 canary。
+- 官方发行包在构建前强制校验 `vars.OFFICIAL_API_BASE`（可配在 Repository Variables 或对应 Environment Variables）：必须为非空、非 `http://`、非 `127.0.0.1` / `localhost` 的合法 `https://` 地址，缺失或非法时立即失败中断，绝不静默回退到本地地址；源码本地构建仍默认 `http://127.0.0.1:8080`，不硬编码官方生产地址。
 - 发布产物附带 GitHub Artifact Attestations 构建溯源证明，可独立验证构建来源与完整性。
-- 更新器对下载主机实施白名单约束：`latest.json` 与安装程序/压缩包的下载及重定向目标必须为 HTTPS，且主机名命中官方 GitHub Releases 相关域名白名单，非白名单主机直接拒绝，防止清单或重定向被劫持。
+- 三端更新器对下载与外链主机实施统一白名单约束：`latest.json`、安装包、压缩包、重定向目标以及 Jadekaninchen 清单 `releaseNotesUrl` 均须为白名单内的 HTTPS 地址，拒绝 `userinfo` 与含反斜杠的 authority，防止清单或重定向被劫持。
 
 ### 发版与回滚流程
 

@@ -145,7 +145,7 @@ jobs:
   build-and-release:
     needs: detect
     if: needs.detect.outputs.should_build == 'true'
-    environment: release
+    environment: ${{ needs.detect.outputs.mode == 'stable' && 'release' || 'canary' }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -165,6 +165,23 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ env.TARGET_REF }}
+
+      - name: Validate official release configuration
+        shell: pwsh
+        env:
+          OFFICIAL_API_BASE: ${{ vars.OFFICIAL_API_BASE }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $apiBase = if ($null -ne $env:OFFICIAL_API_BASE) { $env:OFFICIAL_API_BASE.Trim() } else { '' }
+          $uri = $null
+          $validUri = [Uri]::TryCreate($apiBase, [UriKind]::Absolute, [ref]$uri)
+          $hostLower = if ($validUri) { $uri.Host.ToLowerInvariant().Trim('[', ']') } else { '' }
+          if (-not $validUri -or $apiBase -notmatch '^https://[^/\s]+(/[^\s]*)?$' -or $uri.Scheme -ne 'https' -or -not [string]::IsNullOrEmpty($uri.UserInfo) -or $uri.IsLoopback -or $hostLower -in @('', 'localhost', '127.0.0.1', '::1')) {
+            Write-Host "::error::Missing or invalid OFFICIAL_API_BASE. Configure Repository or Environment variable OFFICIAL_API_BASE to the official https:// API origin (http://, localhost, and 127.0.0.1 are forbidden)."
+            exit 1
+          }
+          "VALIDATED_OFFICIAL_API_BASE=$apiBase" >> $env:GITHUB_ENV
 
       - uses: pnpm/action-setup@v4
         with:
@@ -186,7 +203,10 @@ jobs:
 
       - name: Run full headless checks on stable release
         if: env.MODE == 'stable'
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           pnpm typecheck
           pnpm run test:headless
           pnpm run selftest
@@ -198,13 +218,15 @@ jobs:
 
       - name: Package Windows portable archive and verify resources
         env:
-          MONDCHAT_DEFAULT_API_BASE: ${{ vars.OFFICIAL_API_BASE || 'http://127.0.0.1:8080' }}
+          MONDCHAT_DEFAULT_API_BASE: ${{ env.VALIDATED_OFFICIAL_API_BASE }}
           MONDCHAT_UPDATE_ALLOWED_HOSTS: ${{ vars.OFFICIAL_UPDATE_ALLOWED_HOSTS || '' }}
         run: node apps/desktop/scripts/pack-win.mjs
 
       - name: Verify repo and packaged third-party notices
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $nodeVer = (& 'release/win-unpacked/resources/node/node.exe' --version).Trim()
           node apps/desktop/scripts/generate-third-party-notices.mjs --check --staged-dir apps/desktop/staged-resources --packaged release/win-unpacked/THIRD-PARTY-NOTICES.txt --node-version $nodeVer
 
@@ -215,10 +237,11 @@ jobs:
         id: pack
         shell: pwsh
         env:
-          MONDCHAT_DEFAULT_API_BASE: ${{ vars.OFFICIAL_API_BASE || 'http://127.0.0.1:8080' }}
+          MONDCHAT_DEFAULT_API_BASE: ${{ env.VALIDATED_OFFICIAL_API_BASE }}
           MONDCHAT_UPDATE_ALLOWED_HOSTS: ${{ vars.OFFICIAL_UPDATE_ALLOWED_HOSTS || '' }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           if ($env:MODE -eq 'stable') {
             $zipName = "Jadekaninchen-$($env:APP_VERSION)-win-x64.zip"
             $installerBase = "Jadekaninchen-Setup-$($env:APP_VERSION)"

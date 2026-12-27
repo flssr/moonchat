@@ -321,7 +321,8 @@ if (-not (Test-AllowedUpdateUrl $Feed)) {
 
 try {
     $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    $res = Invoke-AllowedWebRequest -Url "$Feed`?t=$stamp"
+    $sep = if ($Feed.Contains('?')) { '&' } else { '?' }
+    $res = Invoke-AllowedWebRequest -Url "${Feed}${sep}t=${stamp}"
     $body = if ($res.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($res.Content) } else { [string]$res.Content }
     $latest = $body.TrimStart([char]0xFEFF) | ConvertFrom-Json
 } catch {
@@ -364,7 +365,7 @@ if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
 Write-UpdateLog "下载：$downloadUrl → $part"
 Write-Host "下载 $downloadUrl ..."
 try {
-    Invoke-AllowedWebRequest -Url $downloadUrl -OutFile $part
+    $null = Invoke-AllowedWebRequest -Url $downloadUrl -OutFile $part
     $actualSize = (Get-Item $part).Length
     if ($actualSize -le 0 -or ($expectedSize -gt 0 -and $actualSize -ne $expectedSize)) {
         throw "下载文件大小异常：实际 $actualSize 字节，期望 $expectedSize 字节"

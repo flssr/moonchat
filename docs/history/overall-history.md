@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## v1.0 独立深度复审阻断项收口：发布防呆、环境分流、基线精准提取与更新器白名单闭环
+
+2026-12-28 04:20 CST   [2026-12-27 20:20 UTC]
+
+决策：(1) `release-mondchat.yml` 与 `release-jadekaninchen.yml` 在 `build-and-release` 构建前强制校验 `vars.OFFICIAL_API_BASE` 非空且为非本地回环的 `https://` 地址，缺失或非法直接失败中断，不再静默回退到 `http://127.0.0.1:8080`（源码本地构建默认值不变），并在 Windows PowerShell 构建步骤显式启用 `$PSNativeCommandUseErrorActionPreference = $true`；(2) 两条桌面发布流水线的 `build-and-release` 按 `mode` 动态分流至 `environment: release`（`stable`）与 `environment: canary`（`canary`），`promote` 保持 `environment: release`；(3) `publish-images.yml` 顶层声明携带真实目标提交 SHA 的 `run-name`，`detect` 改为从最近成功运行的 `display_title` 正则提取 40 位目标 SHA（排除当前 run），并在 GHCR 清理步骤限定 `is_main == 'true'` 与修正组织包回退端点 `/orgs/<owner>/packages/container/<pkg>`；(4) 三端更新器白名单补齐：Jadekaninchen `release_notes_url` 改为走 `is_allowed_update_url`、authority 拒绝反斜杠且重定向边界识别 `['/', '?', '#']`，Flutter `validateUpdateUri` 拒绝 `uri.userInfo.isNotEmpty`，MondChat PowerShell 更新器丢弃 `-OutFile` 返回对象并按 `$Feed` 是否含 `?` 拼接缓存破坏参数；(5) `check-no-prod-literals.mjs` 同步对齐后端守卫，补充拦截 `@mondchat.com` 与 `oss-cn-beijing.aliyuncs.com`。
+
+原因：独立深度复审指出 `OFFICIAL_API_BASE` 缺失会打出指向回环地址的坏官方包、`canary` 与 `stable` 共用 `release` 环境在启用审批后会卡死自动 canary、`publish-images.yml` 取 `head_sha` 在连续合入时会误判已发布而漏发 `backend/` 或 `site/`，以及 Jadekaninchen `releaseNotesUrl` 与 Flutter `userinfo` 存在白名单缺口；一次性闭环上述 4 项公仓阻断项与对应加固项，确保合入发版切换安全可靠。
+
 ## v1.0 复审阻断项收口：OutFile 响应与生产通知隔离
 
 2026-12-28 03:49 CST   [2026-12-27 19:49 UTC]

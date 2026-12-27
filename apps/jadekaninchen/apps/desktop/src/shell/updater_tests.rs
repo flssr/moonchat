@@ -335,9 +335,20 @@ fn allows_trusted_update_hosts_and_rejects_untrusted_https_urls() {
         "https://evil.example.com/Jadekaninchen.zip",
         "https://github.com.evil.example.com/Jadekaninchen.zip",
         "https://evil.example.com@github.com/Jadekaninchen.zip",
+        r"https://evil.example.com\@github.com/Jadekaninchen.zip",
+        r"https://github.com\evil.example.com/Jadekaninchen.zip",
     ] {
         assert!(!is_allowed_update_url(url), "{url}");
     }
+
+    assert_eq!(
+        resolve_update_redirect("https://github.com?t=1", "/cdn/latest.json").unwrap(),
+        "https://github.com/cdn/latest.json"
+    );
+    assert_eq!(
+        resolve_update_redirect("https://github.com#frag", "/cdn/latest.json").unwrap(),
+        "https://github.com/cdn/latest.json"
+    );
 
     assert!(resolve_update_redirect(
         "https://github.com/flssr/moonchat/releases/latest/latest.json",
@@ -457,6 +468,39 @@ fn parses_schema_v1_manifest_with_installer_and_ignores_unknown_fields() {
         Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
     );
     assert_eq!(model.installer_size, Some(45000));
+}
+
+#[test]
+fn filters_untrusted_release_notes_url_and_keeps_allowlisted_host() {
+    let untrusted_body = r#"{"version":"0.2.0","url":"https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip","releaseNotesUrl":"https://evil.example.com/fake-setup.exe"}"#;
+    let (untrusted_result, _) = run_check(200, untrusted_body, "0.1.0", None, None);
+    match untrusted_result {
+        UpdateCheckResult::Available {
+            release_notes_url, ..
+        } => assert_eq!(release_notes_url, None),
+        other => panic!("expected available, got {other:?}"),
+    }
+
+    let userinfo_body = r#"{"version":"0.2.0","url":"https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip","releaseNotesUrl":"https://evil.example.com@github.com/flssr/moonchat/releases/tag/v0.2.0"}"#;
+    let (userinfo_result, _) = run_check(200, userinfo_body, "0.1.0", None, None);
+    match userinfo_result {
+        UpdateCheckResult::Available {
+            release_notes_url, ..
+        } => assert_eq!(release_notes_url, None),
+        other => panic!("expected available, got {other:?}"),
+    }
+
+    let trusted_body = r#"{"version":"0.2.0","url":"https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip","releaseNotesUrl":"https://github.com/flssr/moonchat/releases/tag/jadekaninchen-v0.2.0"}"#;
+    let (trusted_result, _) = run_check(200, trusted_body, "0.1.0", None, None);
+    match trusted_result {
+        UpdateCheckResult::Available {
+            release_notes_url, ..
+        } => assert_eq!(
+            release_notes_url.as_deref(),
+            Some("https://github.com/flssr/moonchat/releases/tag/jadekaninchen-v0.2.0")
+        ),
+        other => panic!("expected available, got {other:?}"),
+    }
 }
 
 #[test]

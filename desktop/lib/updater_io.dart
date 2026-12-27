@@ -103,7 +103,10 @@ Uri validateUpdateUri(Uri uri, {bool allowInsecure = false}) {
   if (allowInsecure && (uri.scheme == 'http' || uri.scheme == 'https')) {
     return uri;
   }
-  if (uri.scheme != 'https' || uri.host.isEmpty || !_isAllowedUpdateHost(uri)) {
+  if (uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      !_isAllowedUpdateHost(uri)) {
     throw UpdateFailure(
       UpdateErrorKind.insecureUrl,
       'Update URL must use https:// on a trusted host: $uri',

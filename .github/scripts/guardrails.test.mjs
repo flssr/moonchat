@@ -247,7 +247,9 @@ describe("check-no-prod-literals", () => {
     const cases = [
       ["moonchat-flssr", "infra/compose.example.yaml"],
       ["api.mondchat.com", "desktop/lib/main.dart"],
-      ["noreply@mondchat.com", ".env.example"],
+      ["@mondchat.com", ".env.example"],
+      ["support@mondchat.com", "desktop/lib/main.dart"],
+      ["oss-cn-beijing.aliyuncs.com", "infra/compose.example.yaml"],
     ];
     for (const [literal, rel] of cases) {
       const violations = checkNoProdLiterals(`value: ${literal}\n`, rel);
@@ -256,7 +258,7 @@ describe("check-no-prod-literals", () => {
         violations[0],
         new RegExp(`^${rel.replaceAll("/", "\\/")}:1:`),
       );
-      assert.match(violations[0], new RegExp(literal.replaceAll(".", "\\.")));
+      assert.match(violations[0], /forbidden production\/private literal/);
     }
   });
 
@@ -292,7 +294,8 @@ describe("check-no-prod-literals", () => {
   });
 
   it("exempts only BizConfigGuardTest and still scans other backend tests", () => {
-    const content = "api.mondchat.com noreply@mondchat.com moonchat-flssr\n";
+    const content =
+      "api.mondchat.com noreply@mondchat.com moonchat-flssr oss-cn-beijing.aliyuncs.com\n";
     assert.deepEqual(
       checkNoProdLiterals(
         content,
@@ -303,7 +306,7 @@ describe("check-no-prod-literals", () => {
     const otherTest =
       "backend/mondchat-biz/src/test/java/im/mondchat/biz/OtherConfigTest.java";
     const violations = checkNoProdLiterals(content, otherTest);
-    assert.equal(violations.length, 3);
+    assert.equal(violations.length, 4);
     assert.match(
       violations[0],
       /^backend\/mondchat-biz\/src\/test\/java\/im\/mondchat\/biz\/OtherConfigTest\.java:1:/,
