@@ -26,6 +26,14 @@
 
 原因：独立深度复审指出 `OFFICIAL_API_BASE` 缺失会打出指向回环地址的坏官方包、`canary` 与 `stable` 共用 `release` 环境在启用审批后会卡死自动 canary、`publish-images.yml` 取 `head_sha` 在连续合入时会误判已发布而漏发 `backend/` 或 `site/`，以及 Jadekaninchen `releaseNotesUrl` 与 Flutter `userinfo` 存在白名单缺口；一次性闭环上述 4 项公仓阻断项与对应加固项，确保合入发版切换安全可靠。
 
+## Jadekaninchen 新 ACP 会话补齐最近聊天历史并标明召回时间
+
+2026-12-28 04:19 CST   [2026-12-27 20:19 UTC]
+
+决策：ACP 运行时在新建会话的首个 `session/prompt` 中附带 `recentRawLines`（最近 12 条原始消息，排除当前批次，按从旧到新排列，并经 `<recent_history data-only="true">` 围栏、单行化与字符预算裁剪）作为只读旧上下文，同一会话后续回合不再重复注入；`mondchat_recall` 的 raw 兜底片段补充完整 ISO 时间与 `conv_seq`（缺失时间或序号时优雅省略对应段），避免同日更早记录被误认为上一句；回合失败仍严格不重试。
+
+原因：上游模型调用超过 45 秒无输出触发空闲超时会中止并清理 ACP 会话，对应入站批次不会重试；下一回合新建的 ACP 会话只带当前批次，看不到被中止的上一条消息，且 `recentRawLines` 早已构建却从未注入 prompt。模型询问 `mondchat_recall` 时，raw 兜底只显示日期，于是把同一天更早命中的旧消息误当成「上句话」。新会话补回最近历史后，新用户消息与旧历史有明确先后，召回结果也能凭时间与序号区分新旧。
+
 ## v1.0 复审阻断项收口：OutFile 响应与生产通知隔离
 
 2026-12-28 03:49 CST   [2026-12-27 19:49 UTC]

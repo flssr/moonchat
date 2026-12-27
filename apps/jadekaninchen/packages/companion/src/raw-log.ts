@@ -23,15 +23,49 @@ export function readRawLog(rawFile: string): RawMessageLine[] {
     const trimmed = raw.trim();
     if (!trimmed) continue;
     try {
-      const line = JSON.parse(trimmed) as RawMessageLine;
-      if (line.messageId) {
-        if (seenIds.has(line.messageId)) continue;
-        seenIds.add(line.messageId);
+      const parsed = JSON.parse(trimmed) as Record<string, unknown> | null;
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        typeof parsed.text !== "string"
+      ) {
+        continue;
       }
-      lines.push(line);
+      const messageId =
+        typeof parsed.messageId === "string" ? parsed.messageId : "";
+      if (messageId) {
+        if (seenIds.has(messageId)) continue;
+        seenIds.add(messageId);
+      }
+      lines.push({
+        dir: parsed.dir === "out" ? "out" : "in",
+        ts: typeof parsed.ts === "string" ? parsed.ts.trim() : "",
+        messageId,
+        convSeq:
+          parsed.convSeq !== undefined && parsed.convSeq !== null
+            ? String(parsed.convSeq).trim()
+            : "",
+        senderId: typeof parsed.senderId === "string" ? parsed.senderId : "",
+        text: parsed.text,
+        replyTo: (parsed.replyTo as RawMessageLine["replyTo"]) ?? undefined,
+        isBacklog:
+          typeof parsed.isBacklog === "boolean" ? parsed.isBacklog : undefined,
+      });
     } catch {
       // skip malformed line
     }
   }
   return lines;
+}
+
+export function formatRawRecallText(line: RawMessageLine): string {
+  const meta: string[] = [];
+  if (line.ts) meta.push(line.ts);
+  if (line.convSeq) meta.push(`seq=${line.convSeq}`);
+  meta.push(line.dir === "in" ? "peer" : "me");
+  return `[${meta.join(" ")}] ${line.text}`;
+}
+
+export function formatRecentRawLine(line: RawMessageLine): string {
+  return `[${line.dir === "in" ? line.senderId || "peer" : "me"}] ${line.text}`;
 }
