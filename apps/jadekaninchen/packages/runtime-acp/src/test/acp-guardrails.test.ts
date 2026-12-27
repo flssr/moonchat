@@ -490,7 +490,7 @@ describe("L4 ACP Runtime Security Guardrails", () => {
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         model: "  mock/allowed  ",
-        env: { MOCK_ACP_MODE: "silent", MOCK_ACP_AUDIT_FILE: auditFile },
+        env: { MOCK_ACP_MODE: "thought", MOCK_ACP_AUDIT_FILE: auditFile },
         idleTimeoutMs: 10_000,
         totalTimeoutMs: 20_000,
       },

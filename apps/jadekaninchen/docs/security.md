@@ -17,7 +17,7 @@ Jadekaninchen 遵循**最小授权原则**：不向外部 Agent 注入宿主机�
 | **命令探测边界** | 预设命令先按 `PATH`/`PATHEXT` 解析；未命中时仅对已知 Agent 探测常见本机安装目录与 Windows 开始菜单 `.lnk`（仅接受本机盘符目标，拒绝 UNC/设备路径；单文件 ≤64 KB、最多 512 个并缓存 30s）。Windows 仅执行 `.com`/`.exe`/`.bat`/`.cmd`，`.cmd`/`.bat` 经 `cmd.exe` 安全引用后启动 | 不执行远程共享路径；探测只用于解析命令，不改变子进程环境白名单 |
 | **握手 + 回合三超时与进程树强杀** | 握手超时：**30s**（覆盖 `initialize` 与 `session/new`）；回合双超时：**45s 空闲** + **180s 总时长**。触发后 `session/cancel` 宽限 2s 未退即杀整棵进程树 | Windows 执行 `taskkill /PID <pid> /T /F`；POSIX 使用独立进程组 `process.kill(-pid, 'SIGKILL')`，不留孤儿进程，不卡死会话队列 |
 | **Windows `stderr` 独立消费** | `attachStderrDrainer` 独立监听并持续消费 `child.stderr` 写入有界环形缓冲（100 行） | 防止子进程写 `stderr` 填满管道触发 Windows stdio 崩溃 |
-| **严禁重试 `session/prompt`** | `ConversationCoordinator` 与 `AcpAgentAdapter` 在 `session/prompt` 失败或超时时直接中止并清理进程，**永不自动重试**；单回合内 `mondchat_send` 采用基于 `(turnId, text, chunkIndex)` 的确定性 `client_message_id` | 避免重复发言事故 |
+| **严禁重试 `session/prompt`** | `ConversationCoordinator` 与 `AcpAgentAdapter` 在 `session/prompt` 失败或超时时直接中止并清理进程，**永不自动重试**（正常结束但正文没有发出时的一次提醒见下方「沉默语义」，它不是重试）；单回合内 `mondchat_send` 采用基于 `(turnId, text, chunkIndex)` 的确定性 `client_message_id` | 避免重复发言事故 |
 
 ## 2. 窄 MCP Server（单会话作用域）
 
@@ -27,7 +27,7 @@ Jadekaninchen 遵循**最小授权原则**：不向外部 Agent 注入宿主机�
   - `mondchat_unread`：仅读取当前会话本轮待处理的入站消息。
   - `mondchat_send`：仅向当前会话发文本消息，正文里的 `[表情:名字]` 会换成自带表情单独发出（经 L2 500 UTF-16 切分 + 令牌桶限流）。
   - 开启陪伴模式（Phase 1）时额外挂载单会话作用域的 `mondchat_recall` 与 `mondchat_remember`。
-- **沉默语义**：若 Agent 结束 `session/prompt` 时未调用 `mondchat_send`，Jadekaninchen 保持静默不发任何消息。
+- **沉默语义**：若 Agent 结束 `session/prompt` 时未调用 `mondchat_send`，Jadekaninchen 不会代发它写的正文（可能是内心独白或小结）。回合以 `end_turn` 正常结束、从未尝试发送、又留有非空且不是 `<silence/>` 的正文时，在同一 ACP 会话里提醒**一次**：要回复就调用 `mondchat_send`，不回复就直接结束；提醒后仍未发送则保持静默。提醒与首个提示共用 180s 总时限，思考内容不算正文；尝试过发送（含失败）就不提醒，避免重复发言。守护进程日志记 `warn`，不含正文。开启 `allowInBandFallback` 的私聊会直接发送正文，不走提醒。
 - **凭据零暴露**：窄 MCP 子进程通过本机临时回环端口（`127.0.0.1:0`）+ 单会话随机 256-bit `X-JK-Bridge-Token` 回调守护进程，完全不持有 `account_key` 或 JWT，且无法越权访问其他 `convKey`。
 
 ## 3. 密钥与控制面鉴权
