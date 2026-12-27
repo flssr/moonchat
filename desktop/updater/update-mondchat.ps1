@@ -107,6 +107,7 @@ function Invoke-AllowedWebRequest {
         }
         if (-not [string]::IsNullOrWhiteSpace($OutFile)) {
             $params['OutFile'] = $OutFile
+            $params['PassThru'] = $true
         }
         $response = $null
         $requestError = $null

@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## v1.0 复审阻断项收口：OutFile 响应与生产通知隔离
+
+2026-12-28 03:49 CST   [2026-12-27 19:49 UTC]
+
+决策：MondChat PowerShell 更新器在带 `-OutFile` 调用 `Invoke-WebRequest` 时同时启用 `-PassThru`，避免 Windows PowerShell 5.1 写盘成功后返回空对象被误判为下载失败；`publish-images.yml` 的 `detect` 输出 `is_main` 并打印 `prev_sha`，只有 `workflow_run` 或 `refs/heads/main` 才会执行私有 Ops 的生产通知步骤与 `notify-ops-site` job，非 `main` 手动触发仅构建推送 sha tag 供排查。私有 Ops 启动包的 `DEPLOY_DIR`/`SITE_ROOT` 额外拒绝 `..` 与 `//` 路径段，`deploy-site.yml` 同步步骤启用 `set -euo pipefail`。
+
+原因：V2 复审发现 PowerShell 5.1 下 `-OutFile` 返回空导致合法下载被误判失败，以及非 `main` 手动触发 `publish-images.yml` 仍会向私有 Ops 仓发送生产部署通知；两处均属于发布与更新链路的阻断级边界缺口。
+
 ## Jadekaninchen 会话记忆工作台随轮询同步后端写入
 
 2026-12-28 03:45 CST   [2026-12-27 19:45 UTC]

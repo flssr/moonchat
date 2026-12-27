@@ -33,6 +33,7 @@ jobs:
       backend_changed: ${{ steps.changes.outputs.backend_changed }}
       site_changed: ${{ steps.changes.outputs.site_changed }}
       target_sha: ${{ steps.changes.outputs.target_sha }}
+      is_main: ${{ steps.changes.outputs.is_main }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,17 +44,23 @@ jobs:
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
           backend=false
           site=false
+          is_main=false
+          if [ "$EVENT_NAME" = "workflow_run" ] || [ "$REF" = "refs/heads/main" ]; then
+            is_main=true
+          fi
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             backend=true
             site=true
           else
             prev_sha=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/publish-images.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+            echo "prev_sha=${prev_sha:-<none>}"
             if [ "$prev_sha" = "$TARGET_SHA" ]; then
               echo "Target $TARGET_SHA already published; skipping."
             elif [ -n "$prev_sha" ] && git cat-file -e "${prev_sha}^{commit}" 2>/dev/null; then
@@ -71,6 +78,7 @@ jobs:
           echo "backend_changed=$backend" >> "$GITHUB_OUTPUT"
           echo "site_changed=$site" >> "$GITHUB_OUTPUT"
           echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+          echo "is_main=$is_main" >> "$GITHUB_OUTPUT"
 
   publish-backend-images:
     needs: detect
@@ -187,6 +195,7 @@ jobs:
           done
 
       - name: Notify private ops repository
+        if: needs.detect.outputs.is_main == 'true'
         env:
           OPS_REPO: ${{ vars.OPS_REPO }}
           OPS_DISPATCH_TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
@@ -208,7 +217,7 @@ jobs:
 
   notify-ops-site:
     needs: detect
-    if: needs.detect.outputs.site_changed == 'true'
+    if: needs.detect.outputs.site_changed == 'true' && needs.detect.outputs.is_main == 'true'
     permissions:
       contents: read
     runs-on: ubuntu-latest

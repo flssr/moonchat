@@ -67,7 +67,7 @@
 公仓包含 4 条职责分离的 GitHub Actions 流水线：
 
 - [`ci.yml`](../../.github/workflows/ci.yml)（只读权限 `contents: read`）在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`、`site`、`docs` 与 `guardrails` 校验，不负责部署、桌面打包或写 Release。
-- [`publish-images.yml`](../../.github/workflows/publish-images.yml) 负责构建并推送 Biz、Dispatch 两个镜像到 GHCR 的提交 sha tag（`main` 自动触发与 `main` 手动触发同时更新 `latest`，其它分支手动触发只推 sha tag；保留 `latest` 与最近 10 个 sha），并为镜像生成 GitHub Artifact Attestations 构建溯源证明；需要时通过 `repository_dispatch` 通知私有 Ops 仓。检测到 `site/` 改动时同样向私有 Ops 仓发 `deploy-site` 通知。
+- [`publish-images.yml`](../../.github/workflows/publish-images.yml) 负责构建并推送 Biz、Dispatch 两个镜像到 GHCR 的提交 sha tag（`main` 自动触发与 `main` 手动触发同时更新 `latest`，其它分支手动触发只推 sha tag；保留 `latest` 与最近 10 个 sha），并为镜像生成 GitHub Artifact Attestations 构建溯源证明。只有 `workflow_run`（`main` 自动触发）或 `main` 分支手动触发才通过 `repository_dispatch` 通知私有 Ops 仓；检测到 `site/` 改动时同样发 `deploy-site` 通知，非 `main` 手动触发仅构建推送 sha tag 用于排查，绝不触发生产部署通知。
 - [`release-mondchat.yml`](../../.github/workflows/release-mondchat.yml) 与 [`release-jadekaninchen.yml`](../../.github/workflows/release-jadekaninchen.yml) 各自独立负责对应 Windows 客户端的测试版（canary）与正式版（stable）发布。
 
 真实生产编排、服务器 `.env`、SSH 凭据、后端部署与回滚、`mondchat.com` 站点上传都由私有 Ops 仓执行；公仓不保存生产 Compose、服务器路径、真实发信账号、私有 OSS 桶名或部署密钥。Ops 仓消费 GHCR 镜像与 `repository_dispatch` 事件完成生产部署与回滚。
