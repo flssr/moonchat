@@ -541,3 +541,77 @@ fn persona_card_context_menu_use_and_delete_flow() {
     right_click_key(&mut rt, "persona-card-persona-1");
     assert!(!has(&rt, "persona-context-menu"));
 }
+
+fn rect_of(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing element {key}"))
+        .rect
+}
+
+fn drag(rt: &mut Runtime<State>, from: (f32, f32), to: (f32, f32)) {
+    rt.pointer_down(from.0, from.1);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(to.0, to.1);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(to.0, to.1);
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn persona_fence_scroll_bar_drags_to_the_last_card() {
+    let mut rt = runtime(many_personas_state(20));
+    rt.frame(1.0 / 60.0);
+    let viewport = rect_of(&rt, "persona-fence-scroll");
+    let y = viewport[1] + viewport[3] - 4.0;
+    drag(
+        &mut rt,
+        (viewport[0] + 20.0, y),
+        (viewport[0] + viewport[2], y),
+    );
+    let add = rect_of(&rt, "persona-card-new");
+    assert!(
+        rt.scroll_offset_f64("persona-fence-scroll").unwrap().0 > 0.0
+            && add[0] + add[2] <= viewport[0] + viewport[2] + 1.0,
+        "dragging the bar to its end must reveal the last card: add={add:?}, viewport={viewport:?}"
+    );
+}
+
+#[test]
+fn persona_pages_scroll_vertically_at_minimum_window_size() {
+    for sub_view in [PersonaSubView::Gallery, PersonaSubView::Detail] {
+        let mut state = many_personas_state(10);
+        state.persona_form.sub_view = sub_view;
+        let mut rt = Runtime::new(state, app_view, (880.0, 600.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        let page = rect_of(&rt, "persona");
+        let x = page[0] + page[2] - 4.0;
+        drag(&mut rt, (x, page[1] + 20.0), (x, page[1] + page[3]));
+        let inner = rect_of(&rt, "persona-inner");
+        assert!(
+            rt.scroll_offset_f64("persona").unwrap().1 > 0.0
+                && inner[1] + inner[3] <= page[1] + page[3] + 1.0,
+            "page bottom must be reachable: inner={inner:?}, page={page:?}"
+        );
+    }
+}
+
+#[test]
+fn persona_body_scroll_bar_reaches_the_end_of_long_text() {
+    let mut state = many_personas_state(2);
+    state.persona_form.sub_view = PersonaSubView::Detail;
+    state.persona_form.body = rune::TextEdit::new("line\n".repeat(80));
+    let mut rt = runtime(state);
+    rt.frame(1.0 / 60.0);
+    reveal_in(&mut rt, "persona", "persona-body");
+    let body = rect_of(&rt, "persona-body");
+    let x = body[0] + body[2] - 4.0;
+    drag(&mut rt, (x, body[1] + 12.0), (x, body[1] + body[3]));
+    let offset = rt.scroll_offset_f64("persona-body").unwrap().1;
+    assert!(
+        offset > 1000.0,
+        "long persona text must scroll, got {offset}"
+    );
+}

@@ -16,6 +16,7 @@ pub mod feedback;
 pub mod form;
 pub mod icons;
 pub mod overlay;
+pub mod scroll;
 pub mod select;
 pub mod tabs;
 pub mod toast;
@@ -35,6 +36,7 @@ pub use form::{
 };
 pub use icons::{icon, icon_colored};
 pub use overlay::{drawer, form_modal, inline_confirm, modal, modal_blocking, popover, popover_at};
+pub use scroll::{scroll_bar_x, scroll_bar_y};
 pub use select::{radio_group, select_field};
 pub use tabs::{segmented_control, tabs};
 pub use toast::{toast_host, toast_host_with_actions, ToastAction, ToastItem, ToastTone};
