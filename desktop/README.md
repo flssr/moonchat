@@ -18,6 +18,8 @@
 
 窗口用 `window_manager` 的 `TitleBarStyle.hidden` 去掉系统标题栏；`DesktopTitleBar` 负责拖动、双击最大化、最小化/最大化/关闭。登录页以 `edgeToEdge: true` 铺满客户区，不再保留网页的居中卡片边距。
 
+最小化只收到任务栏，进程继续收消息；标题栏关闭、Alt+F4 与任务栏关闭都先落盘会话缓存再退出。客户端没有托盘图标，也没有关闭确认弹窗。
+
 ## 构建
 
 需要 Flutter SDK 和 **Visual Studio 2022「使用 C++ 的桌面开发」工作负载**（Windows 桌面构建的前置）。工程带原生插件，Flutter 在 Windows 上构建插件需要符号链接支持（系统设置里打开“开发者模式”）。

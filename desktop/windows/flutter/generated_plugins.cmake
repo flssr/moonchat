@@ -6,7 +6,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   file_selector_windows
   local_notifier
   screen_retriever_windows
-  tray_manager
   window_manager
 )
 
