@@ -2,6 +2,8 @@
     [Parameter(Mandatory = $true)][string]$PayloadDir,
     [string]$OutputDir = (Join-Path $PSScriptRoot '..\..\dist'),
     [string]$Version = '1.0.0',
+    [string]$DisplayVersion = '',
+    [string]$OutputBaseFilename = '',
     # 更新用的构建序号，和线上 latest.json 对齐；本地打包留 0。
     [int]$Build = 0,
     [string]$Iscc,
@@ -10,6 +12,10 @@
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($DisplayVersion)) { $DisplayVersion = $Version }
+if ([string]::IsNullOrWhiteSpace($OutputBaseFilename)) { $OutputBaseFilename = "MondChat-Setup-$Version" }
+New-Item -ItemType Directory -Force $OutputDir | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $root 'redist') | Out-Null
 
 if (-not (Test-Path (Join-Path $PayloadDir 'MondChat.exe'))) {
     throw "PayloadDir 里没有 MondChat.exe：$PayloadDir（先用 CI 的 mondchat-windows 产物解压）"
@@ -25,7 +31,7 @@ if (Test-Path (Join-Path $PayloadDir 'MondChat')) {
 $updater = Join-Path $PayloadDir 'updater'
 New-Item -ItemType Directory -Force $updater | Out-Null
 Copy-Item (Join-Path (Split-Path -Parent $root) 'updater\*') $updater -Force
-Set-Content (Join-Path $updater 'version.txt') $Version -Encoding utf8
+Set-Content (Join-Path $updater 'version.txt') $DisplayVersion -Encoding utf8
 Set-Content (Join-Path $updater 'build.txt') $Build -Encoding utf8
 
 if (-not $Iscc) {
@@ -43,7 +49,10 @@ if (-not $Iscc) {
 
 # VC++ 运行库随身带，体验用户不装 vc_redist 也能跑
 foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
-    Copy-Item (Join-Path $env:WINDIR "System32\$dll") (Join-Path $root 'redist') -Force
+    $sysDll = Join-Path $env:WINDIR "System32\$dll"
+    if (Test-Path $sysDll) {
+        Copy-Item $sysDll (Join-Path $root 'redist') -Force
+    }
 }
 
 # 自定义卸载程序（带 logo、再想想 / 残忍离开）
@@ -60,8 +69,10 @@ if ($LASTEXITCODE -ne 0) { throw '卸载程序编译失败' }
     "/DPayloadDir=$PayloadDir" `
     "/DOutputDir=$OutputDir" `
     "/DMyAppVersion=$Version" `
+    "/DMyAppVerName=MondChat $DisplayVersion" `
+    "/DOutputBaseFilename=$OutputBaseFilename" `
     "$root\setup.iss"
 if ($LASTEXITCODE -ne 0) { throw '安装包编译失败' }
 
-$out = Join-Path $OutputDir "MondChat-Setup-$Version.exe"
+$out = Join-Path $OutputDir "$OutputBaseFilename.exe"
 "安装包：$out ($([math]::Round((Get-Item $out).Length / 1MB, 1)) MB)"

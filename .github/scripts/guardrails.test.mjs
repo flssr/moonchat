@@ -37,6 +37,16 @@ import {
   VERIFIED_NPM_LICENSES,
 } from "../../apps/jadekaninchen/apps/desktop/scripts/generate-third-party-notices.mjs";
 import { writeUpdateManifest } from "../../apps/jadekaninchen/apps/desktop/scripts/write-update-manifest.mjs";
+import { extractNumericVersion } from "../../apps/jadekaninchen/apps/desktop/scripts/build-installer.mjs";
+import {
+  bumpJadekaninchenVersion,
+  bumpMondchatVersion,
+  validateReleaseArgs,
+} from "./release.mjs";
+import {
+  computeStableBuildNumber,
+  writeMondchatManifest,
+} from "./write-mondchat-manifest.mjs";
 
 const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPTS_DIR, "../..");
@@ -1220,5 +1230,173 @@ describe("release notices and update manifest", () => {
       assert.equal(res.exitCode, 1);
       assert.match(res.output, /duplicate entry for ws@8\.23\.2/);
     });
+  });
+
+  it("writes Jadekaninchen manifest with installer metadata and sha256 sidecar", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-manifest-inst-"));
+    try {
+      fs.writeFileSync(
+        path.join(dir, "Jadekaninchen-0.2.0-win-x64.zip"),
+        "zip-body",
+      );
+      fs.writeFileSync(
+        path.join(dir, "Jadekaninchen-Setup-0.2.0.exe"),
+        "exe-body",
+      );
+      const { manifest, installerShaPath } = writeUpdateManifest({
+        releaseDir: dir,
+        assetName: "Jadekaninchen-0.2.0-win-x64.zip",
+        installerName: "Jadekaninchen-Setup-0.2.0.exe",
+        releaseTag: "jadekaninchen-v0.2.0",
+        channel: "stable",
+        version: "0.2.0",
+      });
+      assert.equal(manifest.schemaVersion, 1);
+      assert.equal(manifest.product, "jadekaninchen");
+      assert.equal(manifest.channel, "stable");
+      assert.equal("build" in manifest, false);
+      assert.equal(
+        manifest.installerUrl,
+        "https://github.com/flssr/moonchat/releases/download/jadekaninchen-v0.2.0/Jadekaninchen-Setup-0.2.0.exe",
+      );
+      assert.match(manifest.installerSha256, /^[0-9a-f]{64}$/);
+      assert.equal(manifest.installerSize, Buffer.byteLength("exe-body"));
+      assert.equal(
+        fs.readFileSync(installerShaPath, "utf8").trim(),
+        `${manifest.installerSha256}  Jadekaninchen-Setup-0.2.0.exe`,
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("release pipeline scripts", () => {
+  it("computes deterministic monotonic build numbers for MondChat semver", () => {
+    assert.equal(computeStableBuildNumber("1.2.5"), 1_002_005);
+    assert.equal(computeStableBuildNumber("1.3.0"), 1_003_000);
+    assert.ok(
+      computeStableBuildNumber("1.3.0") > computeStableBuildNumber("1.2.5"),
+    );
+    assert.throws(() => computeStableBuildNumber("invalid"), /Invalid semver/);
+    assert.throws(() => computeStableBuildNumber("1.1000.0"), /< 1000/);
+  });
+
+  it("writes MondChat schema v1 latest.json with portable and installer checksums", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mc-manifest-"));
+    try {
+      fs.writeFileSync(path.join(dir, "MondChat-1.3.0-win-x64.zip"), "mc-zip");
+      fs.writeFileSync(path.join(dir, "MondChat-Setup-1.3.0.exe"), "mc-exe");
+      const { manifest, manifestPath, shaPath, installerShaPath } =
+        writeMondchatManifest({
+          releaseDir: dir,
+          assetName: "MondChat-1.3.0-win-x64.zip",
+          installerName: "MondChat-Setup-1.3.0.exe",
+          releaseTag: "mondchat-v1.3.0",
+          channel: "stable",
+          version: "1.3.0",
+        });
+      assert.equal(manifest.schemaVersion, 1);
+      assert.equal(manifest.product, "mondchat");
+      assert.equal(manifest.channel, "stable");
+      assert.equal(manifest.build, 1_003_000);
+      assert.equal(
+        manifest.url,
+        "https://github.com/flssr/moonchat/releases/download/mondchat-v1.3.0/MondChat-1.3.0-win-x64.zip",
+      );
+      assert.equal(
+        manifest.installerUrl,
+        "https://github.com/flssr/moonchat/releases/download/mondchat-v1.3.0/MondChat-Setup-1.3.0.exe",
+      );
+      assert.equal(
+        JSON.parse(fs.readFileSync(manifestPath, "utf8")).build,
+        1_003_000,
+      );
+      assert.equal(
+        fs.readFileSync(shaPath, "utf8").trim(),
+        `${manifest.sha256}  MondChat-1.3.0-win-x64.zip`,
+      );
+      assert.equal(
+        fs.readFileSync(installerShaPath, "utf8").trim(),
+        `${manifest.installerSha256}  MondChat-Setup-1.3.0.exe`,
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("bumps MondChat and Jadekaninchen version files in lockstep", () => {
+    assert.deepEqual(validateReleaseArgs("mondchat", "1.3.0"), {
+      product: "mondchat",
+      version: "1.3.0",
+      tag: "mondchat-v1.3.0",
+    });
+    assert.throws(
+      () => validateReleaseArgs("unknown", "1.0.0"),
+      /Unsupported product/,
+    );
+    assert.throws(
+      () => validateReleaseArgs("jadekaninchen", "0.2.0-beta.1"),
+      /strict X\.Y\.Z/,
+    );
+    assert.equal(extractNumericVersion("0.2.0-canary.42"), "0.2.0");
+
+    withTempRepo(
+      {
+        "desktop/pubspec.yaml": "name: mondchat\nversion: 1.2.5+13\n",
+        "apps/jadekaninchen/package.json":
+          '{"name":"root","version":"0.1.0"}\n',
+        "apps/jadekaninchen/apps/daemon/package.json":
+          '{"name":"daemon","version":"0.1.0"}\n',
+        "apps/jadekaninchen/apps/desktop/package.json":
+          '{"name":"desktop","version":"0.1.0"}\n',
+        "apps/jadekaninchen/packages/core/package.json":
+          '{"name":"core","version":"0.1.0"}\n',
+        "apps/jadekaninchen/packages/companion/package.json":
+          '{"name":"companion","version":"0.1.0"}\n',
+        "apps/jadekaninchen/packages/runtime-acp/package.json":
+          '{"name":"acp","version":"0.1.0"}\n',
+        "apps/jadekaninchen/apps/desktop/Cargo.toml":
+          '[package]\nname = "jadekaninchen-desktop"\nversion = "0.1.0"\n',
+        "apps/jadekaninchen/Cargo.lock":
+          '[[package]]\nname = "serde"\nversion = "1.0.0"\n\n[[package]]\nname = "jadekaninchen-desktop"\nversion = "0.1.0"\n',
+      },
+      (tmp) => {
+        const mc = bumpMondchatVersion(tmp, "1.3.0");
+        assert.equal(mc.buildCode, 1_003_000);
+        assert.match(
+          fs.readFileSync(path.join(tmp, "desktop/pubspec.yaml"), "utf8"),
+          /^version: 1\.3\.0\+1003000$/m,
+        );
+
+        const jk = bumpJadekaninchenVersion(tmp, "0.2.0");
+        assert.equal(jk.changedFiles.length, 8);
+        assert.equal(
+          JSON.parse(
+            fs.readFileSync(
+              path.join(tmp, "apps/jadekaninchen/package.json"),
+              "utf8",
+            ),
+          ).version,
+          "0.2.0",
+        );
+        assert.match(
+          fs.readFileSync(
+            path.join(tmp, "apps/jadekaninchen/apps/desktop/Cargo.toml"),
+            "utf8",
+          ),
+          /^version = "0\.2\.0"$/m,
+        );
+        const lock = fs.readFileSync(
+          path.join(tmp, "apps/jadekaninchen/Cargo.lock"),
+          "utf8",
+        );
+        assert.match(lock, /name = "serde"\nversion = "1\.0\.0"/);
+        assert.match(
+          lock,
+          /name = "jadekaninchen-desktop"\nversion = "0\.2\.0"/,
+        );
+      },
+    );
   });
 });

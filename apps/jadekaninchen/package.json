@@ -25,7 +25,8 @@
     "selftest": "npm run build:headless && node apps/daemon/dist/selftest.js",
     "jk": "node apps/daemon/dist/cli.js",
     "package:win": "pnpm run build && node apps/desktop/scripts/pack-win.mjs",
-    "package:dir": "pnpm run build && node apps/desktop/scripts/pack-win.mjs --dir"
+    "package:dir": "pnpm run build && node apps/desktop/scripts/pack-win.mjs --dir",
+    "package:installer": "node apps/desktop/scripts/build-installer.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

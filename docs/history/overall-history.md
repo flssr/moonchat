@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 拆分 CI 与客户端发布流水线，落地双轨通道、自动安装器与后端按需 CD
+
+2026-12-28 00:50 CST   [2026-12-27 16:50 UTC]
+
+决策：(1) 从 `.github/workflows/ci.yml` 移除 `desktop` 与 `jadekaninchen-release`，使 CI 回归只读门禁；新建 `.github/workflows/release-mondchat.yml` 与 `.github/workflows/release-jadekaninchen.yml` 独立承载两端 Windows 发布；(2) 建立双轨通道：`main` 上 CI 绿灯且通过 `detect` job 确认改动对应客户端目录或 `ws.proto` 后自动发布至独立预发布测试通道（`mondchat-canary` / `jadekaninchen-canary`），推送独立语义化 Tag（`mondchat-v<X.Y.Z>` / `jadekaninchen-v<X.Y.Z>`）时才创建不可变正式 Release，并自动同步固定指针 Release（`preview` / `jadekaninchen-latest`）以保持与老客户端和官网的 100% 兼容，且支持 `channel: promote` 秒级无编译回滚；(3) 两端每个版本均在 CI 自动构建绿色压缩包与 Inno Setup 6 安装器（复用了 `desktop/installer/build.ps1`，并为 Jadekaninchen 新增 `apps/desktop/installer/setup.iss` 与 `scripts/build-installer.mjs`）；(4) 统一两端 `latest.json` 至 Schema v1（纯 GitHub Releases，不引入外部镜像），MondChat 正式版采用确定性单调编码 `major * 1_000_000 + minor * 1_000 + patch` 作为 `build` 以兼容按整型 `build` 比较的老客户端，同时新增 `.github/scripts/release.mjs` 一键同步版本号与创建 Tag；(5) `cd.yml` 增加基于服务器 `/opt/mondchat/.deployed-sha` 的 `backend/` + `infra/prod/` 改动检测、`target_sha` 一键回滚输入并将 GHCR 保留数增至 10；(6) 官网 `site/app.js` 与 `site/index.html` 移除过时的 `1.1.2` 硬编码，直接指向两端正式版固定指针资产。
+
+原因：此前桌面发包与 CI 校验并行运行且无 `needs` 依赖，既可能把未过门禁的包推上线，又会因 Windows runner 偶发失败卡住后端与官网部署；任意 `main` 提交（含纯文档改动）都会触发两端 Windows 全量构建、后端重启并递增 `GITHUB_RUN_NUMBER` 逼迫线上 Flutter 客户端无效更新；滚动覆盖 tag 缺乏不可变版本归档与回滚手段，而 Jadekaninchen 版本长期停在 `0.1.0` 且安装器与官网链接手工维护导致严重脱节。
+
 ## Jadekaninchen 对写了正文却没发出的回合提醒一次
 
 2026-12-27 14:27 CET   [2026-12-27 13:27 UTC]

@@ -72,7 +72,7 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 
 ## Windows 发布与手工冒烟清单
 
-`jadekaninchen-release`（[`ci.yml`](../../../.github/workflows/ci.yml)）在 `windows-latest` 上自动化覆盖打包布局校验、`THIRD-PARTY-NOTICES.txt` 校验、无窗口 `--scene overview --tree` 输出校验与内置 `node.exe` + daemon 的健康/鉴权/优雅关停冒烟。以下带真实 OS 副作用的路径无法在无窗口 CI 覆盖，发版或合并前需在 Windows 真机逐项确认：
+[`release-jadekaninchen.yml`](../../../.github/workflows/release-jadekaninchen.yml) 在 `windows-latest` 上自动化覆盖打包布局校验、`THIRD-PARTY-NOTICES.txt` 校验、无窗口 `--scene overview --tree` 输出校验、内置 `node.exe` + daemon 的健康/鉴权/优雅关停冒烟，以及 Inno Setup 安装器编译。以下带真实 OS 副作用的路径无法在无窗口 CI 覆盖，发版或合并前需在 Windows 真机逐项确认：
 
 1. **非中文系统托盘文案**：在 `en` / `ja` / `de` 语言下首次启动解压后的 `Jadekaninchen.exe`，右键系统托盘图标，确认两项菜单文案与当前语言一致（非中文硬编码）。
 2. **运行中热切换语言重标**：不重启应用，在设置页或命令面板切换语言，立即右键托盘确认两项菜单文字即时更新。
