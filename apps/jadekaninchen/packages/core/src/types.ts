@@ -355,6 +355,8 @@ export interface RuntimeToolHandlers {
   sendMessage: (input: { text: string; replyToMessageId?: string }) => Promise<{
     sentCount: number;
     messageIds: string[];
+    /** Sticker names in the text that do not exist and were left out. */
+    unknownStickers?: string[];
   }>;
   // Phase 1 optional narrow memory tools
   recall?: (query: string, limit?: number) => Promise<MemorySnippet[]>;

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { BUILTIN_STICKERS } from "@jadekaninchen/core";
 import {
   DEFAULT_PRESETS,
   type AcpPresetConfig,
@@ -149,6 +150,13 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       });
       // 2. isolated cwd has ONLY AGENTS.md
       assert.deepEqual(audit.cwdFiles, ["AGENTS.md"]);
+      const agentsMd = fs.readFileSync(
+        path.join(workspaceDir, "AGENTS.md"),
+        "utf8",
+      );
+      for (const sticker of BUILTIN_STICKERS) {
+        assert.ok(agentsMd.includes(`[表情:${sticker.name}]`));
+      }
       // 3. secret & host LLM API keys stripped (C)
       assert.equal(audit.hasSecretEnv, false);
       assert.equal(audit.hasLeakedLlmEnv, false);

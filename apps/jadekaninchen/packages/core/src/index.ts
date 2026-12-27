@@ -10,6 +10,7 @@ export * from "./transport/sync-engine.js";
 export * from "./transport/mondchat-transport.js";
 export * from "./companion/noop-companion.js";
 export * from "./orchestration/text-splitter.js";
+export * from "./orchestration/stickers.js";
 export * from "./orchestration/rate-limiter.js";
 export * from "./orchestration/group-gate.js";
 export * from "./orchestration/conversation-coordinator.js";

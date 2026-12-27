@@ -14,7 +14,7 @@ import {
 } from "../types.js";
 import { GroupGate } from "./group-gate.js";
 import { OutboundRateLimiter } from "./rate-limiter.js";
-import { splitOutboundText } from "./text-splitter.js";
+import { describeStickerText, splitOutboundMessages } from "./stickers.js";
 import { sleep } from "../sleep.js";
 
 export interface ConversationCoordinatorOptions {
@@ -176,8 +176,17 @@ export class ConversationCoordinator {
   /**
    * Entry point for every inbound message delivered by L1 Transport.
    */
-  async handleInboundMessage(message: ChatMessage): Promise<void> {
+  async handleInboundMessage(incoming: ChatMessage): Promise<void> {
     if (this.stopped) return;
+    // Named here once so memory, mood and prompts never see an opaque sticker id.
+    const message: ChatMessage = {
+      ...incoming,
+      text: describeStickerText(incoming.text),
+      replyTo: incoming.replyTo && {
+        ...incoming.replyTo,
+        text: describeStickerText(incoming.replyTo.text),
+      },
+    };
     this.stats.inboundReceived += 1;
 
     const selfId = this.transport.accountId ?? this.accountId;
@@ -561,10 +570,22 @@ export class ConversationCoordinator {
       turnId?: string;
       sentInTurnKeys?: Map<string, string>;
     } = {},
-  ): Promise<{ sentCount: number; messageIds: string[] }> {
-    const chunks = splitOutboundText(text);
+  ): Promise<{
+    sentCount: number;
+    messageIds: string[];
+    unknownStickers?: string[];
+  }> {
+    const { chunks, unknownStickers } = splitOutboundMessages(text);
+    const unknown = unknownStickers.length > 0 ? { unknownStickers } : {};
+    if (unknownStickers.length > 0) {
+      this.log(
+        "warn",
+        "orchestrator",
+        `Dropped unknown sticker name(s) (${convKey}): ${unknownStickers.join(", ")}`,
+      );
+    }
     if (chunks.length === 0) {
-      return { sentCount: 0, messageIds: [] };
+      return { sentCount: 0, messageIds: [], ...unknown };
     }
 
     const { type, ref } = parseConversationKey(convKey);
@@ -648,7 +669,10 @@ export class ConversationCoordinator {
       this.stats.outboundSent += 1;
 
       try {
-        await this.companion.recordOutbound(this.accountId, convKey, sent);
+        await this.companion.recordOutbound(this.accountId, convKey, {
+          ...sent,
+          text: describeStickerText(sent.text),
+        });
       } catch {
         // non-fatal
       }
@@ -664,7 +688,7 @@ export class ConversationCoordinator {
       }
     }
 
-    return { sentCount: messageIds.length, messageIds };
+    return { sentCount: messageIds.length, messageIds, ...unknown };
   }
 
   private log(level: LogEntry["level"], scope: string, message: string): void {

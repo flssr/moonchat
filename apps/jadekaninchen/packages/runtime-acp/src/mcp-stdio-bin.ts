@@ -34,7 +34,8 @@ const BASE_TOOLS = [
       properties: {
         text: {
           type: "string",
-          description: "Reply text to send to this conversation.",
+          description:
+            "Reply text to send to this conversation. Write [表情:名字] to send a built-in sticker (names are listed in AGENTS.md).",
         },
         reply_to_message_id: {
           type: "string",

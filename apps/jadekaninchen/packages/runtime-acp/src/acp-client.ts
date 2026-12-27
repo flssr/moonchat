@@ -11,6 +11,10 @@ import type {
   RuntimeTurnResult,
   TurnContext,
 } from "@jadekaninchen/core";
+import {
+  buildConversationAgentsMd,
+  buildTurnPromptText,
+} from "./conversation-prompt.js";
 import { McpTurnBridge } from "./mcp-bridge.js";
 import {
   attachStderrDrainer,
@@ -138,75 +142,6 @@ export function buildPermissionResponse(
     return { outcome: { outcome: "selected", optionId: rejectOpt.optionId } };
   }
   return { outcome: { outcome: "cancelled" } };
-}
-
-export function buildConversationAgentsMd(context: TurnContext): string {
-  const lines: string[] = [
-    "# Jadekaninchen Conversation Sandbox",
-    "",
-    `- Conversation: \`${context.conversationKey}\` (${context.conversationType})`,
-    `- Account Display Name: ${context.selfDisplayName || context.accountId}`,
-    "",
-    "## Rules",
-    "1. You are replying inside a single MondChat conversation. Use the injected MCP tools:",
-    "   - `mondchat_unread`: read the incoming unread messages for this conversation.",
-    "   - `mondchat_send`: send your reply to this conversation.",
-    "2. If you decide not to reply (especially in group chat), simply do NOT call `mondchat_send`.",
-    "3. Keep replies concise and natural for IM chat (MondChat enforces 500 UTF-16 code units per message).",
-    "4. Host filesystem (`fs`) and `terminal` tools are disabled by policy. Do not attempt to access local files or other conversations.",
-  ];
-
-  if (context.persona?.content) {
-    lines.push("", "## Persona", context.persona.content.trim());
-  }
-  if (context.mood && context.mood.level !== "normal") {
-    lines.push(
-      "",
-      "## Mood Guidance",
-      `<mood level="${context.mood.level}"${context.mood.toneTag ? ` tone="${context.mood.toneTag}"` : ""}${context.mood.reason ? ` reason="${context.mood.reason}"` : ""}>`,
-      "Reflect this tone naturally without announcing your numeric mood score.",
-      "</mood>",
-    );
-  }
-  if (context.memorySummary) {
-    lines.push(
-      "",
-      "## Memory Summary",
-      '<memory data-only="true">',
-      context.memorySummary.trim(),
-      "</memory>",
-    );
-  }
-  if (context.memoryFacts.length > 0) {
-    lines.push(
-      "",
-      "## Key Facts",
-      '<memory data-only="true">',
-      ...context.memoryFacts.map((f) => `- ${f}`),
-      "</memory>",
-    );
-  }
-
-  return `${lines.join("\n")}\n`;
-}
-
-export function buildTurnPromptText(context: TurnContext): string {
-  const formatted = context.messages
-    .map((m) => {
-      const replyPrefix = m.replyTo
-        ? `[reply to ${m.replyTo.senderId}: "${m.replyTo.text.slice(0, 60)}"] `
-        : "";
-      return `- [${m.convSeq}] sender=${m.senderId} (msgId=${m.messageId}): ${replyPrefix}${m.text}`;
-    })
-    .join("\n");
-
-  return [
-    `New incoming MondChat message(s) in ${context.conversationKey}:`,
-    formatted,
-    "",
-    "You may inspect details with `mondchat_unread` and reply via `mondchat_send`.",
-    "If no reply is needed, finish without calling `mondchat_send`.",
-  ].join("\n");
 }
 
 export function resolveMcpStdioBinPath(): string {
