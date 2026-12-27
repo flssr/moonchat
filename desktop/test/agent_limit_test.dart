@@ -69,15 +69,24 @@ MoonButton _createButton(WidgetTester tester) =>
     tester.widget<MoonButton>(find.widgetWithText(MoonButton, '创建'));
 
 void main() {
-  testWidgets('名下已有多个 agent：创建入口仍然可用，没有数量上限文案', (WidgetTester tester) async {
-    final AppState state = _state(5);
+  testWidgets('已有四个 agent：创建按钮置灰并提示上限', (WidgetTester tester) async {
+    final AppState state = _state(4);
     addTearDown(state.dispose);
 
     await tester.pumpWidget(_page(state));
 
-    expect(find.textContaining('最多创建 4 个'), findsNothing);
-    expect(find.textContaining('已达到 4 个'), findsNothing);
+    expect(find.text('已达到 4 个 agent 上限，删除一个后才能继续创建。'), findsOneWidget);
+    expect(_createButton(tester).onPressed, isNull);
+  });
+
+  testWidgets('不足四个 agent：按钮可用并显示当前数量', (WidgetTester tester) async {
+    final AppState state = _state(3);
+    addTearDown(state.dispose);
+
+    await tester.pumpWidget(_page(state));
+
+    expect(find.text('每个真人账号最多创建 4 个 agent 账号（当前 3/4）。'), findsOneWidget);
     expect(_createButton(tester).onPressed, isNotNull);
-    expect(state.accounts.where((Account a) => a.isAgent).length, 5);
+    expect(state.accounts.where((Account a) => a.isAgent).length, 3);
   });
 }

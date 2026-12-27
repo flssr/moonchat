@@ -14,6 +14,7 @@ void main() {
       'not_friend',
       'blocked',
       'blocklist_full',
+      'agent_limit_reached',
       'not_room_member',
       'room_full',
       'invalid_reply',
