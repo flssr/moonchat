@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:mondchat/api/api_client.dart';
 import 'package:mondchat/api/models.dart';
 import 'package:mondchat/state/app_state.dart';
@@ -336,5 +338,57 @@ void main() {
     expect(find.text('操作失败，请重试', skipOffstage: false), findsOneWidget);
     expect(find.text('正在压缩图片', skipOffstage: false), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('选图后先裁剪：取消不留预览，完成后才出现待应用的头像', (WidgetTester tester) async {
+    final Directory dir = Directory.systemTemp.createTempSync('avatar-crop');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final File photo = File('${dir.path}/photo.png')
+      ..writeAsBytesSync(img.encodePng(img.Image(width: 400, height: 200)));
+    const MethodChannel channel = MethodChannel(
+      'plugins.flutter.io/file_selector',
+    );
+    final TestDefaultBinaryMessenger messenger =
+        tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (MethodCall call) async => <String>[photo.path],
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    Future<void> waitFor(Finder finder) async {
+      for (int i = 0; i < 200 && finder.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(finder, findsOneWidget);
+    }
+
+    final AppState state = _state(_biz());
+    addTearDown(state.dispose);
+    await _pumpShell(tester, state);
+    await _openEditor(tester);
+
+    await tester.tap(find.text('更换头像'));
+    await waitFor(find.text('裁剪头像'));
+    // The busy spinner behind the dialog never settles.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('取消').last);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('裁剪头像'), findsNothing);
+    expect(find.text('应用头像'), findsNothing);
+
+    await tester.tap(find.text('更换头像'));
+    await waitFor(find.text('完成裁剪'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('完成裁剪'));
+    await waitFor(find.text('应用头像'));
+    expect(find.text('上传预览，尚未保存'), findsOneWidget);
+    expect(state.avatarOf(1), isNull);
   });
 }
