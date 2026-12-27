@@ -5,7 +5,7 @@ fn valid_draft() -> OnboardingDraft {
     OnboardingDraft {
         label: "兔子一号".into(),
         account_key: "mc_agent_test".into(),
-        api_base: "https://api.mondchat.com".into(),
+        api_base: "https://api.example.com".into(),
         ..Default::default()
     }
 }
@@ -23,7 +23,7 @@ fn make_account(runtime: AccountRuntimeStatus, has_account_key: bool) -> Account
     AccountItem {
         id: "acc_1".into(),
         label: "兔子一号".into(),
-        api_base: "https://api.mondchat.com".into(),
+        api_base: "https://api.example.com".into(),
         preset_id: "opencode-acp".into(),
         enabled: true,
         has_account_key,
@@ -89,10 +89,10 @@ fn credential_errors_report_first_invalid_field_in_visual_order() {
 fn api_base_validation_only_accepts_http_and_treats_blank_as_default() {
     assert!(is_api_base_valid(""));
     assert!(is_api_base_valid("   "));
-    assert!(is_api_base_valid("https://api.mondchat.com"));
+    assert!(is_api_base_valid("https://api.example.com"));
     assert!(is_api_base_valid("http://127.0.0.1:17890"));
-    assert!(!is_api_base_valid("api.mondchat.com"));
-    assert!(!is_api_base_valid("ftp://api.mondchat.com"));
+    assert!(!is_api_base_valid("api.example.com"));
+    assert!(!is_api_base_valid("ftp://api.example.com"));
     assert!(!is_api_base_valid("https://"));
 }
 

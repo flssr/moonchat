@@ -6,7 +6,7 @@
 //! or silently installs the update, rolls back on failure, and relaunches the app.
 
 use super::launcher_assets::resolve_runtime_assets;
-use super::updater::resolve_update_redirect;
+use super::updater::{is_allowed_update_url, resolve_update_redirect};
 use super::updater_sha256::{is_valid_sha256_hex, Sha256};
 use crate::model::UpdateCheckResult;
 use std::fs::{self, File};
@@ -119,9 +119,9 @@ pub fn select_update_artifact(
             result.installer_sha256.as_deref().map(str::trim),
         ) {
             if !url.is_empty() && is_valid_sha256_hex(sha) {
-                if !url.starts_with("https://") {
+                if !is_allowed_update_url(url) {
                     return Err(UpdateApplyError::InsecureUrl(format!(
-                        "Installer URL must use https://: {url}"
+                        "Installer URL must use https:// on a trusted host: {url}"
                     )));
                 }
                 return Ok(VerifiedUpdateTarget {
@@ -145,9 +145,9 @@ pub fn select_update_artifact(
             "Update manifest is missing a verified download URL or SHA-256 digest".into(),
         ));
     }
-    if !url.starts_with("https://") {
+    if !is_allowed_update_url(url) {
         return Err(UpdateApplyError::InsecureUrl(format!(
-            "Download URL must use https://: {url}"
+            "Download URL must use https:// on a trusted host: {url}"
         )));
     }
     Ok(VerifiedUpdateTarget {
@@ -169,9 +169,9 @@ pub fn download_and_verify_artifact<F>(
 where
     F: FnMut(DownloadPhase),
 {
-    if !target.url.starts_with("https://") {
+    if !is_allowed_update_url(&target.url) {
         return Err(UpdateApplyError::InsecureUrl(format!(
-            "Download URL must use https://: {}",
+            "Download URL must use https:// on a trusted host: {}",
             target.url
         )));
     }
@@ -197,9 +197,9 @@ where
         if cancel_flag.load(Ordering::Relaxed) {
             return Err(UpdateApplyError::Cancelled);
         }
-        if !current.starts_with("https://") {
+        if !is_allowed_update_url(&current) {
             return Err(UpdateApplyError::InsecureUrl(format!(
-                "Download redirect must stay on https://: {current}"
+                "Download redirect must use https:// on a trusted host: {current}"
             )));
         }
         match agent

@@ -95,12 +95,12 @@ mod tests {
 
     #[test]
     fn http_url_check_requires_scheme_and_host() {
-        assert!(is_http_url("https://api.mondchat.com"));
+        assert!(is_http_url("https://api.example.com"));
         assert!(is_http_url("http://127.0.0.1:17890"));
         assert!(is_http_url("HTTPS://example.com/path?q=1"));
         assert!(is_http_url("http://[::1]:8080"));
-        assert!(!is_http_url("api.mondchat.com"));
-        assert!(!is_http_url("ftp://api.mondchat.com"));
+        assert!(!is_http_url("api.example.com"));
+        assert!(!is_http_url("ftp://api.example.com"));
         assert!(!is_http_url("https://"));
         assert!(!is_http_url("http://host:notaport"));
         assert!(!is_http_url("http://bad host"));

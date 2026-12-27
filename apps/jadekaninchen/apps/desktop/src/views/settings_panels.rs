@@ -4,6 +4,7 @@ use super::settings::line;
 use crate::actions;
 use crate::i18n::Locale;
 use crate::logic::settings::{self as settings_logic, SettingsField, SettingsFieldError};
+use crate::model::DEFAULT_API_BASE;
 use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_MD, SPACE_2, SPACE_3, SPACE_4};
 use crate::ui::{self, ButtonSize, ButtonVariant};
@@ -206,7 +207,7 @@ pub(super) fn general_panel(s: &State, p: &Palette, overlays: &mut Vec<El>) -> E
         p,
         "settings-default-api-base",
         &api_label,
-        "https://api.mondchat.com",
+        DEFAULT_API_BASE,
         &s.settings.default_api_base,
         |s: &mut State| &mut s.settings.default_api_base,
         Some(api_hint.as_str()),

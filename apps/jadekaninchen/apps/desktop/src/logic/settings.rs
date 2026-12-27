@@ -3,7 +3,7 @@
 use crate::format::format_duration_human as format_duration_impl;
 use crate::i18n::Locale;
 use crate::logic::is_http_url;
-use crate::model::GlobalConfig;
+use crate::model::{GlobalConfig, DEFAULT_API_BASE};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +49,7 @@ impl Default for SettingsDraft {
         Self {
             timezone: "Asia/Shanghai".into(),
             language: "en".into(),
-            default_api_base: "https://api.mondchat.com".into(),
+            default_api_base: DEFAULT_API_BASE.into(),
             default_preset_id: "opencode-acp".into(),
             workspace_root: String::new(),
             debounce_ms: 3000,
@@ -302,7 +302,7 @@ mod tests {
             control_port: 17890,
             timezone: "Asia/Shanghai".into(),
             language: "zh-CN".into(),
-            default_api_base: "https://api.mondchat.com".into(),
+            default_api_base: "https://api.example.com".into(),
             default_preset_id: "opencode-acp".into(),
             workspace_root: Some(String::new()),
             backlog_threshold_ms: 30 * 60 * 1000,
@@ -371,7 +371,7 @@ mod tests {
         ));
         assert!(!is_settings_dirty(
             &SettingsDraft {
-                default_api_base: "https://api.mondchat.com ".into(),
+                default_api_base: "https://api.example.com ".into(),
                 ..draft.clone()
             },
             Some(&config()),
@@ -557,7 +557,7 @@ mod tests {
         );
         assert_eq!(
             keys(&SettingsDraft {
-                default_api_base: "api.mondchat.com".into(),
+                default_api_base: "api.example.com".into(),
                 ..base.clone()
             }),
             vec!["settingsErrApiBase"]

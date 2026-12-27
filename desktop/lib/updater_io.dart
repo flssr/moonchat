@@ -15,6 +15,28 @@ const Duration kProgressEmitInterval = Duration(milliseconds: 100);
 
 final RegExp _sha256HexRe = RegExp(r'^[0-9a-fA-F]{64}$');
 
+const String _extraAllowedUpdateHosts = String.fromEnvironment(
+  'MONDCHAT_UPDATE_ALLOWED_HOSTS',
+  defaultValue: '',
+);
+
+const Set<String> _defaultAllowedUpdateHosts = <String>{
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+};
+
+final Set<String> _allowedUpdateHosts = <String>{
+  ..._defaultAllowedUpdateHosts,
+  ..._extraAllowedUpdateHosts
+      .split(',')
+      .map((String host) => host.trim().toLowerCase())
+      .where((String host) => host.isNotEmpty),
+};
+
+bool _isAllowedUpdateHost(Uri uri) =>
+    _allowedUpdateHosts.contains(uri.host.toLowerCase());
+
 class UpdateFailure implements Exception {
   const UpdateFailure(this.kind, this.detail);
 
@@ -76,15 +98,15 @@ abstract interface class UpdateHttpTransport {
 bool isValidSha256Hex(String? raw) =>
     raw != null && _sha256HexRe.hasMatch(raw.trim());
 
-/// Enforces HTTPS on every request and redirect hop unless explicitly bypassed in tests.
+/// Enforces HTTPS on a trusted host for every request and redirect hop unless explicitly bypassed in tests.
 Uri validateUpdateUri(Uri uri, {bool allowInsecure = false}) {
   if (allowInsecure && (uri.scheme == 'http' || uri.scheme == 'https')) {
     return uri;
   }
-  if (uri.scheme != 'https' || uri.host.isEmpty) {
+  if (uri.scheme != 'https' || uri.host.isEmpty || !_isAllowedUpdateHost(uri)) {
     throw UpdateFailure(
       UpdateErrorKind.insecureUrl,
-      'Update URL must use https://: $uri',
+      'Update URL must use https:// on a trusted host: $uri',
     );
   }
   return uri;

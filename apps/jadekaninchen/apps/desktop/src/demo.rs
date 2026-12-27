@@ -10,7 +10,7 @@ fn sample_account() -> AccountItem {
     AccountItem {
         id: "acc-rabbit".into(),
         label: "玉兔一号".into(),
-        api_base: "https://api.mondchat.com".into(),
+        api_base: DEFAULT_API_BASE.into(),
         preset_id: "opencode-acp".into(),
         enabled: true,
         persona: Some("default".into()),
@@ -307,7 +307,7 @@ pub fn apply_scene(s: &mut State, scene: &str) {
                     s.quick_add_open = true;
                     s.onboarding = OnboardingForm::new(
                         OnboardingMode::QuickAdd,
-                        "https://api.mondchat.com",
+                        DEFAULT_API_BASE,
                         "",
                         "opencode-acp",
                     );

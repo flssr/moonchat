@@ -292,7 +292,7 @@ mod tests {
         AccountItem {
             id: id.into(),
             label: id.into(),
-            api_base: "https://api.mondchat.com".into(),
+            api_base: "https://api.example.com".into(),
             preset_id: preset_id.into(),
             enabled: true,
             group_policy: GroupPolicyConfig::default(),

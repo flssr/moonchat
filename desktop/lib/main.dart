@@ -14,11 +14,12 @@ import 'shell.dart';
 import 'storage.dart';
 import 'updater.dart';
 
-/// 桌面端没有网页同源，必须给绝对地址；生产默认走反代入口，
-/// 开发时用 `--dart-define=MONDCHAT_API_BASE=http://127.0.0.1:8080` 覆盖。
+/// Desktop builds have no same-origin server, so the API base must be absolute.
+/// Release CI injects the production endpoint at compile time; local builds
+/// default to loopback.
 const String _apiBase = String.fromEnvironment(
   'MONDCHAT_API_BASE',
-  defaultValue: 'https://api.mondchat.com',
+  defaultValue: 'http://127.0.0.1:8080',
 );
 
 /// 无边框窗口里的自定义标题栏：在 MaterialApp 的 builder 内插入，
