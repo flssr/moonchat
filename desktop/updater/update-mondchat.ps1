@@ -9,6 +9,7 @@
 
 param(
     [string]$Feed = 'https://github.com/flssr/moonchat/releases/download/preview/latest.json',
+    [string]$AllowedHosts = '',
     [string]$AppDir = '',
     [string]$StagedZip = '',
     [string]$StagedInstaller = '',
@@ -55,6 +56,96 @@ function Write-ApplyResult([string]$status, [string]$code, [string]$message) {
 
 function Test-Sha256Hex([string]$value) {
     return (-not [string]::IsNullOrWhiteSpace($value)) -and ($value.Trim() -match '^[0-9a-fA-F]{64}$')
+}
+
+function Get-AllowedUpdateHostList {
+    $hosts = @(
+        'github.com',
+        'objects.githubusercontent.com',
+        'release-assets.githubusercontent.com'
+    )
+    if (-not [string]::IsNullOrWhiteSpace($AllowedHosts)) {
+        foreach ($entry in $AllowedHosts.Split(',')) {
+            $candidate = $entry.Trim().ToLowerInvariant()
+            if ($candidate.Length -gt 0 -and $hosts -notcontains $candidate) {
+                $hosts += $candidate
+            }
+        }
+    }
+    return $hosts
+}
+
+function Test-AllowedUpdateUrl([string]$url) {
+    if ([string]::IsNullOrWhiteSpace($url)) { return $false }
+    $uri = $null
+    if (-not [Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri)) { return $false }
+    if ($uri.Scheme -ne 'https') { return $false }
+    if ([string]::IsNullOrWhiteSpace($uri.Host)) { return $false }
+    if (-not [string]::IsNullOrEmpty($uri.UserInfo)) { return $false }
+    $allowedHosts = Get-AllowedUpdateHostList
+    return $allowedHosts -contains $uri.Host.ToLowerInvariant()
+}
+
+function Invoke-AllowedWebRequest {
+    param(
+        [string]$Url,
+        [string]$OutFile = ''
+    )
+    $redirectStatuses = @(301, 302, 303, 307, 308)
+    $maxRedirects = 10
+    $redirects = 0
+    $current = $Url
+    while ($true) {
+        if (-not (Test-AllowedUpdateUrl $current)) {
+            throw "拒绝不受信任的更新地址：$current"
+        }
+        $params = @{
+            Uri = $current
+            UseBasicParsing = $true
+            MaximumRedirection = 0
+            Headers = @{ 'User-Agent' = 'MondChat-Updater' }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($OutFile)) {
+            $params['OutFile'] = $OutFile
+        }
+        $response = $null
+        $requestError = $null
+        $status = 0
+        $location = ''
+        try {
+            $response = Invoke-WebRequest @params -ErrorAction SilentlyContinue -ErrorVariable requestError
+        } catch {
+            $webResponse = $_.Exception.Response
+            if ($null -eq $webResponse) { throw }
+            $status = [int]$webResponse.StatusCode
+            if ($redirectStatuses -notcontains $status) { throw }
+            $location = [string]$webResponse.Headers['Location']
+        }
+        if ($null -ne $response) {
+            $status = [int]$response.StatusCode
+            if ($redirectStatuses -contains $status) {
+                $location = [string]$response.Headers['Location']
+            }
+        } elseif ($status -eq 0) {
+            if ($null -ne $requestError -and $requestError.Count -gt 0) { throw $requestError[0] }
+            throw "更新地址请求失败：$current"
+        }
+        if ($redirectStatuses -notcontains $status) {
+            return $response
+        }
+        if ([string]::IsNullOrWhiteSpace($location)) {
+            throw "更新地址重定向缺少 Location：HTTP $status"
+        }
+        if ($redirects -ge $maxRedirects) {
+            throw "更新地址重定向次数超过 $maxRedirects 次"
+        }
+        $next = [Uri]::new([Uri]$current, $location)
+        $current = $next.AbsoluteUri
+        if (-not (Test-AllowedUpdateUrl $current)) {
+            throw "拒绝不受信任的更新重定向地址：$current"
+        }
+        $redirects += 1
+    }
 }
 
 function Wait-MondChatExit {
@@ -221,15 +312,15 @@ Write-UpdateLog "开始：current=$currentVersion (build $currentBuild) feed=$Fe
 Write-Host "MondChat 当前版本：$currentVersion (build $currentBuild)" -ForegroundColor Cyan
 Write-Host '正在检查更新 ...'
 
-if (-not $Feed.StartsWith('https://')) {
-    Write-UpdateLog "拒绝非 HTTPS 清单地址：$Feed"
-    Write-Host "检查更新失败：清单地址必须使用 HTTPS ($Feed)" -ForegroundColor Red
+if (-not (Test-AllowedUpdateUrl $Feed)) {
+    Write-UpdateLog "拒绝不受信任的清单地址：$Feed"
+    Write-Host "检查更新失败：清单地址必须为白名单内的 HTTPS 地址 ($Feed)" -ForegroundColor Red
     exit 1
 }
 
 try {
     $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    $res = Invoke-WebRequest -Uri "$Feed`?t=$stamp" -UseBasicParsing -Headers @{ 'User-Agent' = 'MondChat-Updater' }
+    $res = Invoke-AllowedWebRequest -Url "$Feed`?t=$stamp"
     $body = if ($res.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($res.Content) } else { [string]$res.Content }
     $latest = $body.TrimStart([char]0xFEFF) | ConvertFrom-Json
 } catch {
@@ -252,9 +343,9 @@ if ($newBuild -le $currentBuild -and -not $Force) {
     exit 0
 }
 
-if (-not $downloadUrl.StartsWith('https://')) {
-    Write-UpdateLog "拒绝非 HTTPS 下载地址：$downloadUrl"
-    Write-Host "下载失败：下载地址必须使用 HTTPS ($downloadUrl)" -ForegroundColor Red
+if (-not (Test-AllowedUpdateUrl $downloadUrl)) {
+    Write-UpdateLog "拒绝不受信任的下载地址：$downloadUrl"
+    Write-Host "下载失败：下载地址必须为白名单内的 HTTPS 地址 ($downloadUrl)" -ForegroundColor Red
     exit 1
 }
 if (-not (Test-Sha256Hex $expectedHash)) {
@@ -272,7 +363,7 @@ if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
 Write-UpdateLog "下载：$downloadUrl → $part"
 Write-Host "下载 $downloadUrl ..."
 try {
-    Invoke-WebRequest -Uri $downloadUrl -OutFile $part -UseBasicParsing
+    Invoke-AllowedWebRequest -Url $downloadUrl -OutFile $part
     $actualSize = (Get-Item $part).Length
     if ($actualSize -le 0 -or ($expectedSize -gt 0 -and $actualSize -ne $expectedSize)) {
         throw "下载文件大小异常：实际 $actualSize 字节，期望 $expectedSize 字节"

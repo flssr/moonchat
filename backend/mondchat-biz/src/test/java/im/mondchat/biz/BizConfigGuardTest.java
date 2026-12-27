@@ -77,12 +77,8 @@ class BizConfigGuardTest {
 
     private static final Pattern PLACEHOLDER_NAME = Pattern.compile("^\\$\\{([^:}]+)");
 
-    private static final List<String> FORBIDDEN_PRIVATE_LITERALS = List.of(
-            "moonchat-flssr",
-            "api.mondchat.com",
-            "noreply@mondchat.com",
-            "@mondchat.com",
-            "oss-cn-beijing.aliyuncs.com");
+    private static final List<String> FORBIDDEN_PRIVATE_LITERALS =
+            List.of("moonchat-flssr", "api.mondchat.com", "@mondchat.com", "oss-cn-beijing.aliyuncs.com");
 
     @Test
     void application_configs_have_no_secret_defaults_or_sql_parameter_logging() throws IOException {
@@ -231,6 +227,23 @@ class BizConfigGuardTest {
                     violations.add(file + ":" + (i + 1) + " contains forbidden literal '" + literal + "'.");
                 }
             }
+        }
+    }
+
+    @Test
+    void forbidden_literal_guard_detects_private_literals() throws IOException {
+        Path tempFile = Files.createTempFile("biz-config-guard", ".java");
+        try {
+            Files.writeString(
+                    tempFile,
+                    "String host = \"api.mondchat.com\";\nString mail = \"noreply@mondchat.com\";\n",
+                    StandardCharsets.UTF_8);
+            List<String> violations = new ArrayList<>();
+            collectForbiddenLiterals(tempFile, violations);
+            assertTrue(violations.stream().anyMatch(v -> v.contains("api.mondchat.com")));
+            assertTrue(violations.stream().anyMatch(v -> v.contains("@mondchat.com")));
+        } finally {
+            Files.deleteIfExists(tempFile);
         }
     }
 

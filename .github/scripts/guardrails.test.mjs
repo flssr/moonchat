@@ -291,6 +291,25 @@ describe("check-no-prod-literals", () => {
     }
   });
 
+  it("exempts only BizConfigGuardTest and still scans other backend tests", () => {
+    const content = "api.mondchat.com noreply@mondchat.com moonchat-flssr\n";
+    assert.deepEqual(
+      checkNoProdLiterals(
+        content,
+        "backend/mondchat-biz/src/test/java/im/mondchat/biz/BizConfigGuardTest.java",
+      ),
+      [],
+    );
+    const otherTest =
+      "backend/mondchat-biz/src/test/java/im/mondchat/biz/OtherConfigTest.java";
+    const violations = checkNoProdLiterals(content, otherTest);
+    assert.equal(violations.length, 3);
+    assert.match(
+      violations[0],
+      /^backend\/mondchat-biz\/src\/test\/java\/im\/mondchat\/biz\/OtherConfigTest\.java:1:/,
+    );
+  });
+
   it("walks the scanned roots in a temp repo", () => {
     withTempRepo(
       {

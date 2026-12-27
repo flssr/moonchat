@@ -3,7 +3,7 @@
 use crate::format::format_duration_human as format_duration_impl;
 use crate::i18n::Locale;
 use crate::logic::is_http_url;
-use crate::model::{GlobalConfig, DEFAULT_API_BASE};
+use crate::model::{default_api_base, GlobalConfig};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +49,7 @@ impl Default for SettingsDraft {
         Self {
             timezone: "Asia/Shanghai".into(),
             language: "en".into(),
-            default_api_base: DEFAULT_API_BASE.into(),
+            default_api_base: default_api_base().into(),
             default_preset_id: "opencode-acp".into(),
             workspace_root: String::new(),
             debounce_ms: 3000,

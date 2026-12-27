@@ -25,6 +25,15 @@
 决策：`sync_workbench` 在已加载会话且编辑器无未保存改动时，经 `refresh_memory_files_if_clean` 随账户轮询重新拉取 `GET /api/accounts/:id/memory/:convKey`；`memoryMd` 或 `summaryMd` 变化时更新对应编辑器、基线与文件快照，仅元数据或只读区变化只更新快照，不重置当前页签、话题展开状态或召回结果；加载、保存与有未保存编辑时跳过。`load_memory_files` 与 `save_memory_files` 递增 `load_seq` 并清除 `refreshing`，使在途后台刷新失效；后台刷新失败保持静默，由下一次轮询重试。
 
 原因：用户在聊天里要求记住事实时，MCP `mondchat_remember` 已把内容写入 `MEMORY.md`，但桌面会话记忆页只在切换会话或手动刷新时加载一次，界面仍停留在旧内容，看起来像记忆没有写入。随账户轮询自动刷新补齐了干净状态下的同步，同时不覆盖用户正在编辑的内容，也不打断当前页签、话题或召回区。
+
+## v1.0 发布门禁与安全审查问题收口
+
+2026-12-28 03:35 CST   [2026-12-27 19:35 UTC]
+
+决策：(1) `check-no-prod-literals.mjs` 精确豁免后端自身守卫测试 `BizConfigGuardTest.java`，并补齐正向与误报回归测试；(2) `publish-images.yml` 将权限按 job 最小化（顶层仅 `contents: read`，`detect` 增 `actions: read`，镜像推送 job 才持有 `packages`/`id-token`/`attestations: write`），`detect` 以全历史 checkout 对比上次成功运行的 `head_sha` 与目标提交，首次或历史缺失时安全默认全量发布，同一 SHA 跳过，且非 `main` 手动触发只推 sha tag 不移动 `latest`；(3) MondChat PowerShell 更新器新增下载与逐跳重定向主机白名单校验（默认仅 GitHub Releases 相关域名，可选 `-AllowedHosts` 追加），所有清单与安装包拉取统一走该校验；(4) Jadekaninchen 清单出现非白名单 `url` 或 `installerUrl` 直接返回错误，仅缺失 `url` 时回退 Releases 页面且清空无效校验字段，同时 Rust 默认 API 基址统一为 trim 后的 `default_api_base()`；(5) 后端 OSS 未配置日志与文档对齐为缺少 OSS 配置（AK/SK、bucket 或 endpoint），并补全文档占位域名与 CI 门禁列表；(6) 私有 Ops 启动包以 bash 严格校验 40 位 SHA 与换行注入，`repository_dispatch` 缺失 SHA 直接失败，并约束部署目录为安全绝对路径。
+
+原因：首轮自动化门禁与安全审查发现字面量门禁误报、发布流水线权限过宽且按单提交比较会漏检合并提交、PowerShell 更新器仅校验初始 HTTPS 而未校验主机与重定向、清单非法 URL 会带原校验值静默回退，以及若干日志、文档与私有部署脚本边界缺口；一次性收口这些阻断项与高价值建议项，确保 v1.0 发布门禁全绿且更新与部署链路不引入信任边界回退。
+
 ## v1.0 开源治理、公私部署分离与发布信任边界
 
 2026-12-28 03:30 CST   [2026-12-27 19:30 UTC]

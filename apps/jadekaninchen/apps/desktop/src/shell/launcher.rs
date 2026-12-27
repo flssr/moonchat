@@ -200,7 +200,7 @@ impl DaemonLauncher {
         if !has_default_api_base {
             base_env.insert(
                 "MONDCHAT_DEFAULT_API_BASE".to_string(),
-                crate::model::DEFAULT_API_BASE.to_string(),
+                crate::model::default_api_base().to_string(),
             );
         }
         let env = build_daemon_spawn_env(

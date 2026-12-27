@@ -165,7 +165,7 @@ pub fn sync_onboarding_defaults(s: &mut State) {
     if let Some(config) = s.config.clone() {
         if !s.onboarding.custom_api_base {
             let base = if config.default_api_base.trim().is_empty() {
-                crate::model::DEFAULT_API_BASE
+                crate::model::default_api_base()
             } else {
                 config.default_api_base.trim()
             };

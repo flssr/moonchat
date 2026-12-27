@@ -20,6 +20,11 @@ const SKIPPED_FILE_NAMES = new Set([
   "THIRD-PARTY-NOTICES.txt",
 ]);
 
+// This test is the backend's own forbidden-literal guard, so it must contain the literals.
+const EXEMPT_FILES = new Set([
+  "backend/mondchat-biz/src/test/java/im/mondchat/biz/BizConfigGuardTest.java",
+]);
+
 const BASE_FORBIDDEN_LITERALS = [
   "moonchat-flssr",
   "api.mondchat.com",
@@ -46,6 +51,7 @@ function toPosix(p) {
 }
 
 function isSkippedPath(relPosix) {
+  if (EXEMPT_FILES.has(relPosix)) return true;
   if (relPosix === "site" || relPosix.startsWith("site/")) return true;
   if (
     relPosix === "installer/setup.iss" ||

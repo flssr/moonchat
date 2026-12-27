@@ -395,7 +395,7 @@ impl State {
             checklist_dismissed: BTreeSet::new(),
             onboarding: OnboardingForm::new(
                 OnboardingMode::Onboarding,
-                DEFAULT_API_BASE,
+                default_api_base(),
                 "",
                 "opencode-acp",
             ),

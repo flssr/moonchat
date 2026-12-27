@@ -355,19 +355,38 @@ pub fn evaluate_manifest_for_channel(
     // Switching onto canary offers the canary prerelease even when major.minor.patch matches.
     let is_canary_offer = target_channel == UpdateChannel::Canary && latest != current;
     if cmp > 0 || is_canary_offer {
-        let download_url = manifest
+        let raw_download_url = manifest
             .url
             .as_deref()
             .map(str::trim)
-            .filter(|url| is_allowed_update_url(url))
-            .unwrap_or(FALLBACK_DOWNLOAD_URL)
-            .to_string();
-        let installer_url = manifest
+            .filter(|url| !url.is_empty());
+        if let Some(url) = raw_download_url {
+            if !is_allowed_update_url(url) {
+                return UpdateCheckResult::Error {
+                    current_version: current.to_string(),
+                    message: format!("Rejected untrusted update URL: {url}"),
+                    checked_at: checked_at.to_string(),
+                };
+            }
+        }
+        let raw_installer_url = manifest
             .installer_url
             .as_deref()
             .map(str::trim)
-            .filter(|url| is_allowed_update_url(url))
-            .map(str::to_string);
+            .filter(|url| !url.is_empty());
+        if let Some(url) = raw_installer_url {
+            if !is_allowed_update_url(url) {
+                return UpdateCheckResult::Error {
+                    current_version: current.to_string(),
+                    message: format!("Rejected untrusted installer update URL: {url}"),
+                    checked_at: checked_at.to_string(),
+                };
+            }
+        }
+        let uses_fallback = raw_download_url.is_none();
+        let download_url = raw_download_url
+            .unwrap_or(FALLBACK_DOWNLOAD_URL)
+            .to_string();
         let release_notes_url = manifest
             .release_notes_url
             .as_deref()
@@ -378,21 +397,37 @@ pub fn evaluate_manifest_for_channel(
             current_version: current.to_string(),
             latest_version: latest,
             download_url,
-            sha256: manifest
-                .sha256
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_string),
-            size: manifest.size.filter(|&n| n > 0),
-            installer_url,
-            installer_sha256: manifest
-                .installer_sha256
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_string),
-            installer_size: manifest.installer_size.filter(|&n| n > 0),
+            sha256: if uses_fallback {
+                None
+            } else {
+                manifest
+                    .sha256
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+            },
+            size: if uses_fallback {
+                None
+            } else {
+                manifest.size.filter(|&n| n > 0)
+            },
+            installer_url: raw_installer_url.map(str::to_string),
+            installer_sha256: if raw_installer_url.is_some() {
+                manifest
+                    .installer_sha256
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+            } else {
+                None
+            },
+            installer_size: if raw_installer_url.is_some() {
+                manifest.installer_size.filter(|&n| n > 0)
+            } else {
+                None
+            },
             release_notes: manifest.release_notes.clone(),
             release_notes_url,
             channel: manifest

@@ -28,7 +28,7 @@ Content-Type: application/json
 ```json
 {
   "dispatch": {
-    "gateway_url": "wss://api.mondchat.com/im",
+    "gateway_url": "wss://<your-domain>/im",
     "credential": "<登录 JWT>"
   }
 }
@@ -38,7 +38,7 @@ Content-Type: application/json
 
 ## 2. 建立 WebSocket
 
-- 地址：`dispatch.gateway_url`，生产通常为 `wss://api.mondchat.com/im`。
+- 地址：`dispatch.gateway_url`，生产通常为 `wss://<your-domain>/im`。
 - 只使用二进制消息。
 - 每条 WS 消息是一帧：`varint32` 长度前缀 + 一个 `ClientFrame` 或 `ServerFrame` 的 Protobuf 序列化字节。
 - Schema 在 `backend/mondchat-common/src/main/proto/ws.proto`，客户端按自己的语言生成模型，不要手写字段编号。

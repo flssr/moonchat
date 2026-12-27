@@ -9,7 +9,7 @@ fn onboarding_steps_validation_and_modes() {
     let mut state = without_accounts(state);
     state.onboarding = OnboardingForm::new(
         OnboardingMode::Onboarding,
-        crate::model::DEFAULT_API_BASE,
+        crate::model::default_api_base(),
         "",
         "opencode-acp",
     );
@@ -270,7 +270,7 @@ fn review_step_uses_mode_specific_preset_label() {
         let mut state = without_accounts(overview_state());
         state.locale = crate::i18n::Locale::En;
         state.onboarding =
-            OnboardingForm::new(mode, crate::model::DEFAULT_API_BASE, "", "opencode-acp");
+            OnboardingForm::new(mode, crate::model::default_api_base(), "", "opencode-acp");
         let mut rt = Runtime::new(
             state,
             |s, _cx| {

@@ -139,23 +139,59 @@ fn available_result_includes_url_and_release_notes() {
 }
 
 #[test]
-fn available_falls_back_to_release_page_without_https_url() {
-    for body in [
-        r#"{"version":"0.2.0"}"#,
-        r#"{"version":"0.2.0","url":"http://insecure.test/dl"}"#,
-        r#"{"version":"0.2.0","url":"https://evil.example.com/dl"}"#,
+fn available_falls_back_to_release_page_only_when_url_is_missing() {
+    let (result, _) = run_check(
+        200,
+        r#"{"version":"0.2.0","sha256":"abc","size":123,"installerSha256":"def","installerSize":456}"#,
+        "0.1.0",
+        None,
+        None,
+    );
+    match result {
+        UpdateCheckResult::Available {
+            download_url,
+            sha256,
+            size,
+            installer_url,
+            installer_sha256,
+            installer_size,
+            release_notes,
+            ..
+        } => {
+            assert_eq!(download_url, "https://github.com/flssr/moonchat/releases");
+            assert_eq!(sha256, None);
+            assert_eq!(size, None);
+            assert_eq!(installer_url, None);
+            assert_eq!(installer_sha256, None);
+            assert_eq!(installer_size, None);
+            assert_eq!(release_notes, None);
+        }
+        other => panic!("expected available, got {other:?}"),
+    }
+}
+
+#[test]
+fn rejects_untrusted_download_and_installer_urls() {
+    for (body, expected) in [
+        (
+            r#"{"version":"0.2.0","url":"http://insecure.test/dl"}"#,
+            "Rejected untrusted update URL",
+        ),
+        (
+            r#"{"version":"0.2.0","url":"https://evil.example.com/dl"}"#,
+            "Rejected untrusted update URL",
+        ),
+        (
+            r#"{"version":"0.2.0","installerUrl":"https://evil.example.com/setup.exe"}"#,
+            "Rejected untrusted installer update URL",
+        ),
     ] {
         let (result, _) = run_check(200, body, "0.1.0", None, None);
         match result {
-            UpdateCheckResult::Available {
-                download_url,
-                release_notes,
-                ..
-            } => {
-                assert_eq!(download_url, "https://github.com/flssr/moonchat/releases");
-                assert_eq!(release_notes, None);
+            UpdateCheckResult::Error { message, .. } => {
+                assert!(message.contains(expected), "{message}");
             }
-            other => panic!("expected available, got {other:?}"),
+            other => panic!("expected error, got {other:?}"),
         }
     }
 }

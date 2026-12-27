@@ -18,7 +18,7 @@
 - 两个服务可独立启动、重启；同一版本成对发布。
 - 日志使用每容器 `3 × 10MB` json-file。
 - Biz 容器健康检查使用 Actuator；Dispatch 在已发布的 `10510` 上提供只读 `/health`，容器探针与部署方都用它，不依赖 Alpine `nc`，也不探内网 `10511`。`/health` 不是业务接口。Biz 的 readiness 不依赖 OSS：内置头像同步在后台虚拟线程执行，对象存储挂住也不会拖慢启动。
-- 模板中所有凭据、OSS 桶名与 OSS 端点均无默认值，必须通过环境变量显式提供；缺少必填项时模板启动失败，缺失 OSS 凭据时应用仍可启动但图片接口返回 `503 upstream_unavailable`。
+- 模板中所有凭据、OSS 桶名与 OSS 端点均无默认值，必须通过环境变量显式提供；缺少必填项时模板启动失败，缺少 OSS 配置（AK/SK、bucket 或 endpoint）时应用仍可启动但图片接口返回 `503 upstream_unavailable`。
 
 ## 环境变量
 
@@ -48,7 +48,7 @@
 
 自托管编排为 Biz 配置 `MONDCHAT_DISPATCH_TARGETS=mondchat-dispatch:10511`，与 Dispatch 路由中的 `grpc_target` 完全一致。Biz 与 Dispatch 必须使用同一个 Redis 逻辑库（DB0）才能查到路由；路由、限流、去重与授权正向缓存（`mondchat:authz:v1:*`）key 前缀不同，互不覆盖。
 
-头像与表情使用私有 OSS 桶：AK/SK 只从环境变量读，桶名与端点同样由环境变量显式提供，桶 ACL 保持私有，读取由 Biz 代理。缺少 OSS 凭据时 Biz 仍能启动，只有图片上传/读取接口回 `503 upstream_unavailable`。桶的 CORS、预签名与对象 key 规则见[图片与表情](backend/media.md)。
+头像与表情使用私有 OSS 桶：AK/SK 只从环境变量读，桶名与端点同样由环境变量显式提供，桶 ACL 保持私有，读取由 Biz 代理。缺少 OSS 配置（AK/SK、bucket 或 endpoint）时 Biz 仍能启动，只有图片上传/读取接口回 `503 upstream_unavailable`。桶的 CORS、预签名与对象 key 规则见[图片与表情](backend/media.md)。
 
 自托管编排对 `MONDCHAT_OSS_*` 与旧名 `OSS_*` 做嵌套回退（如 `${MONDCHAT_OSS_ACCESS_KEY_ID:-${OSS_ACCESS_KEY_ID:-}}`），但不再为任何凭据、桶名或端点填写默认值；未配置时保持为空。
 
@@ -67,7 +67,7 @@
 公仓包含 4 条职责分离的 GitHub Actions 流水线：
 
 - [`ci.yml`](../../.github/workflows/ci.yml)（只读权限 `contents: read`）在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`、`site`、`docs` 与 `guardrails` 校验，不负责部署、桌面打包或写 Release。
-- [`publish-images.yml`](../../.github/workflows/publish-images.yml) 负责构建并推送 Biz、Dispatch 两个镜像到 GHCR 的 `latest` 与提交 sha tag（保留 `latest` 与最近 10 个 sha），并为镜像生成 GitHub Artifact Attestations 构建溯源证明；需要时通过 `repository_dispatch` 通知私有 Ops 仓。检测到 `site/` 改动时同样向私有 Ops 仓发 `deploy-site` 通知。
+- [`publish-images.yml`](../../.github/workflows/publish-images.yml) 负责构建并推送 Biz、Dispatch 两个镜像到 GHCR 的提交 sha tag（`main` 自动触发与 `main` 手动触发同时更新 `latest`，其它分支手动触发只推 sha tag；保留 `latest` 与最近 10 个 sha），并为镜像生成 GitHub Artifact Attestations 构建溯源证明；需要时通过 `repository_dispatch` 通知私有 Ops 仓。检测到 `site/` 改动时同样向私有 Ops 仓发 `deploy-site` 通知。
 - [`release-mondchat.yml`](../../.github/workflows/release-mondchat.yml) 与 [`release-jadekaninchen.yml`](../../.github/workflows/release-jadekaninchen.yml) 各自独立负责对应 Windows 客户端的测试版（canary）与正式版（stable）发布。
 
 真实生产编排、服务器 `.env`、SSH 凭据、后端部署与回滚、`mondchat.com` 站点上传都由私有 Ops 仓执行；公仓不保存生产 Compose、服务器路径、真实发信账号、私有 OSS 桶名或部署密钥。Ops 仓消费 GHCR 镜像与 `repository_dispatch` 事件完成生产部署与回滚。
@@ -78,7 +78,7 @@
 
 ### 发布信任与更新约束
 
-- 正式发布在受保护的 `environment: release` 中完成；MondChat 官方发行包由 Release 流水线在该环境编译期把官方 API 地址注入 `MONDCHAT_API_BASE`，源码默认地址为本地 `http://127.0.0.1:8080`，不硬编码官方生产地址。
+- 正式发布在受保护的 `environment: release` 中完成；MondChat 官方发行包由 Release 流水线在该环境编译期把官方 API 地址注入 `MONDCHAT_API_BASE`，源码默认地址为本地 `http://127.0.0.1:8080`，不硬编码官方生产地址。若给 `environment: release` 启用人工审批，建议将自动 canary 与受审批 stable 区分，避免阻塞 `main` 自动发 canary。
 - 发布产物附带 GitHub Artifact Attestations 构建溯源证明，可独立验证构建来源与完整性。
 - 更新器对下载主机实施白名单约束：`latest.json` 与安装程序/压缩包的下载及重定向目标必须为 HTTPS，且主机名命中官方 GitHub Releases 相关域名白名单，非白名单主机直接拒绝，防止清单或重定向被劫持。
 
