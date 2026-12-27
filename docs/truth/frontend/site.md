@@ -24,12 +24,13 @@
 
 ## 下载入口
 
-- Release `preview` 的资产 URL 统一收在 `site/app.js` 顶部的 `RELEASE_ASSETS` 常量里（`site/index.html` 中对应 `<a data-release-asset="portable|kit|installer|manifest">` 的 `href` 仅作无 JS 兜底，指向 `preview` 发布页）：
-  - **桌面绿色压缩包（主下载）**（`portable`，首屏「现在体验 MondChat」及弹窗「下载压缩包 (.zip)」）：固定指向 `https://github.com/flssr/moonchat/releases/download/preview/MondChat-win.zip`，由 CI 每次 `main` 构建覆盖（见 [deployment.md](../deployment.md)）。页面与文档不写死版本号和哈希，**版本、`build` 与 `sha256` 的事实来源是同发布下的 `latest.json`**（`manifest`，`https://github.com/flssr/moonchat/releases/download/preview/latest.json`）。
-  - **Jadekaninchen 连接套件**（`kit`，弹窗内链接）：指向 `preview` 下的 `jadekaninchen-mondchat-kit-<版本>.zip`，独立发版，换套件时只改 `RELEASE_ASSETS`。
-  - **旧版安装器（迁移用途）**（`installer`，弹窗底部的次要文字链接，不作为按钮或主下载入口）：指向 `preview` 上手动上传的 `MondChat-Setup-<版本>.exe`（由 `desktop/installer/build.ps1` 构建并上传），仅用于旧更新器迁移等安装向导场景，装完后会自动更新到最新版本。
-- 有 JS 时点「现在体验 MondChat」先弹原生 `<dialog>`，说明为绿色压缩包 `MondChat-win.zip`，提示「只支持 x64 平台的 Windows 10 及以上」与「下载后解压，运行 `MondChat.exe`，无需安装」，并附带 Jadekaninchen 连接套件链接以及底部的旧版安装器 / `latest.json` 次要说明；「下载压缩包 (.zip)」关掉弹窗并跳下载 `MondChat-win.zip`，「取消」、`Esc`、点遮罩都只关弹窗。
-- 浏览器不支持 `dialog.showModal` 时不拦链接，直接按 `RELEASE_ASSETS.portable` 下载绿色压缩包；没有 JS 时退回 `https://github.com/flssr/moonchat/releases/tag/preview` 发布页。提醒只是告知，不是门禁。
+- 两个桌面端的正式版固定指针资产 URL 统一收在 `site/app.js` 顶部的 `RELEASE_ASSETS` 常量里（`site/index.html` 中对应 `<a data-release-asset="...">` 的 `href` 仅作无 JS 兜底，指向对应 GitHub Releases 页面），发新版本无需改动官网代码：
+  - **MondChat 安装程序（主下载）**（`installer`，首屏「现在体验 MondChat」及弹窗「下载安装程序 (.exe)」）：固定指向 `https://github.com/flssr/moonchat/releases/download/preview/MondChat-Setup.exe`，每次 `mondchat-v*` 正式发版自动更新（见 [deployment.md](../deployment.md)）。
+  - **MondChat 绿色压缩包**（`portable`，弹窗内次要链接）：固定指向 `https://github.com/flssr/moonchat/releases/download/preview/MondChat-win.zip`，解压后双击 `MondChat.exe` 即可运行。
+  - **Jadekaninchen 桌面端**（`jadekaninchenInstaller` / `jadekaninchenPortable`，弹窗内链接）：固定指向 `jadekaninchen-latest` 指针通道的 `Jadekaninchen-Setup.exe` 与 `Jadekaninchen-win.zip`，每次 `jadekaninchen-v*` 正式发版自动更新。
+  - **版本号与校验和清单**（`manifest` / `jadekaninchenManifest`，弹窗底部链接）：分别指向 `preview/latest.json` 与 `jadekaninchen-latest/latest.json`，官网不写死版本号与哈希。
+- 有 JS 时点「现在体验 MondChat」先弹原生 `<dialog>`，提示「只支持 Windows 10 及以上版本（x64）」，提供 MondChat 安装程序主按钮、绿色压缩包链接、Jadekaninchen 桌面端安装版/绿色版链接以及两端 `latest.json` 说明；点「下载安装程序 (.exe)」关掉弹窗并下载 `MondChat-Setup.exe`，「取消」、`Esc`、点遮罩都只关弹窗。
+- 浏览器不支持 `dialog.showModal` 时不拦链接，直接按 `RELEASE_ASSETS.installer` 下载安装程序；没有 JS 时退回 `https://github.com/flssr/moonchat/releases/latest` 发布页。提醒只是告知，不是门禁。
 
 
 ## 暗色与星空

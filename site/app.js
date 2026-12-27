@@ -1,15 +1,17 @@
 (() => {
-  // Release preview 资产唯一出处：
-  // - portable / manifest 由 CI 每次 main 构建覆盖，文件名固定（版本与 sha256 以 latest.json 为准）；
-  // - kit 与旧版 installer 独立发版，换包只改这里；
-  // index.html 上的 href 仅作无 JS 兜底，指向 preview 发布页。
-  const RELEASE_BASE =
+  // Stable pointer asset URLs updated automatically by tag release workflows;
+  // index.html hrefs remain fallback links to GitHub Releases when JS is disabled.
+  const MONDCHAT_RELEASE_BASE =
     "https://github.com/flssr/moonchat/releases/download/preview/";
+  const JADEKANINCHEN_RELEASE_BASE =
+    "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/";
   const RELEASE_ASSETS = {
-    portable: `${RELEASE_BASE}MondChat-win.zip`,
-    manifest: `${RELEASE_BASE}latest.json`,
-    kit: `${RELEASE_BASE}jadekaninchen-mondchat-kit-1.1.2.zip`,
-    installer: `${RELEASE_BASE}MondChat-Setup-1.1.2.exe`,
+    installer: `${MONDCHAT_RELEASE_BASE}MondChat-Setup.exe`,
+    portable: `${MONDCHAT_RELEASE_BASE}MondChat-win.zip`,
+    manifest: `${MONDCHAT_RELEASE_BASE}latest.json`,
+    jadekaninchenInstaller: `${JADEKANINCHEN_RELEASE_BASE}Jadekaninchen-Setup.exe`,
+    jadekaninchenPortable: `${JADEKANINCHEN_RELEASE_BASE}Jadekaninchen-win.zip`,
+    jadekaninchenManifest: `${JADEKANINCHEN_RELEASE_BASE}latest.json`,
   };
 
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -21,10 +23,10 @@
   });
 
   const gate = document.getElementById("getGate");
-  const download = document.querySelector("[data-release-asset=portable]");
+  const download = document.querySelector("[data-release-asset=installer]");
 
   download.addEventListener("click", (event) => {
-    // 没有原生 dialog 就把链接让过去（直接下载绿色压缩包）；没有 JS 时退回到 preview 发布页。
+    // Fall back to direct download when native <dialog> is unavailable.
     if (typeof gate?.showModal !== "function") return;
     event.preventDefault();
     gate.showModal();
@@ -35,11 +37,11 @@
       const target = event.target;
       if (target.closest("[data-confirm]")) {
         gate.close();
-        window.location.href = RELEASE_ASSETS.portable;
+        window.location.href = RELEASE_ASSETS.installer;
       } else if (target.closest("[data-close]")) {
         gate.close();
       } else if (target === gate) {
-        // 只有点面板外的遮罩才关，点面板里的留白不算。
+        // Close only when clicking outside the dialog bounds.
         const box = gate.getBoundingClientRect();
         const outside =
           event.clientX < box.left ||

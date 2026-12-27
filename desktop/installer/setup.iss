@@ -11,12 +11,18 @@
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
 #endif
+#ifndef MyAppVerName
+  #define MyAppVerName "MondChat " + MyAppVersion
+#endif
+#ifndef OutputBaseFilename
+  #define OutputBaseFilename "MondChat-Setup-" + MyAppVersion
+#endif
 
 [Setup]
 AppId=MondChat
 AppName=MondChat
 AppVersion={#MyAppVersion}
-AppVerName=MondChat {#MyAppVersion}
+AppVerName={#MyAppVerName}
 AppPublisher=MondChat
 AppPublisherURL=https://mondchat.com
 AppSupportURL=https://mondchat.com
@@ -36,7 +42,7 @@ WizardSmallImageFile=assets\wizard-small.bmp
 WizardResizable=no
 SetupIconFile=assets\app_icon.ico
 OutputDir={#OutputDir}
-OutputBaseFilename=MondChat-Setup-{#MyAppVersion}
+OutputBaseFilename={#OutputBaseFilename}
 CloseApplications=yes
 RestartApplications=no
 VersionInfoVersion={#MyAppVersion}.0

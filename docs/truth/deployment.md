@@ -90,40 +90,60 @@ location /im {
 
 ## 持续交付
 
-[`ci.yml`](../../.github/workflows/ci.yml) 在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`（含 TS 测试、Rust Rune 桌面 `cargo fmt --all --check`、`cargo clippy --all-targets -- -D warnings` 与 `cargo build/test`）、`site`、`docs` 与 `guardrails` 校验；`desktop` 与 `jadekaninchen-release` 只在 `main` 或手动触发构建发布。`push` 到 `main` 的 CI 成功后，[`cd.yml`](../../.github/workflows/cd.yml) 由 `workflow_run` 监听 `CI` 的 `completed` 触发部署：仅当结论为 `success`、事件为 `push` 且 `head_branch` 为 `main` 时执行，PR 的 CI 通过不会触发生产部署；`workflow_dispatch` 保留手动应急触发，直接部署当前 ref。
+仓库将持续验证、后端部署、官网部署与两端桌面发布拆分为 5 条独立流水线，避免校验与发包互相阻塞：
 
-部署 checkout 与镜像构建、上机 `MONDCHAT_BIZ_TAG` 统一使用 CI 的 `workflow_run.head_sha`（手动触发用 `github.sha`），不混用可能指向默认分支最新提交的 `GITHUB_SHA`。
+- [`ci.yml`](../../.github/workflows/ci.yml)（只读权限 `contents: read`）在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`、`site`、`docs` 与 `guardrails` 校验，不负责桌面打包或写 Release。
+- [`cd.yml`](../../.github/workflows/cd.yml) 由 `workflow_run` 监听 `CI` 在 `main` push 上 `success` 触发后端部署（PR 通过不触发）；部署前先读取服务器 `/opt/mondchat/.deployed-sha` 并对比与本次 `head_sha` 之间是否改动 `backend/` 或 `infra/prod/`，未改动时跳过构建与重启。`workflow_dispatch` 支持强制部署当前 ref，或填写 `target_sha`（40 位小写 commit SHA）跳过构建并直接回滚到已有 GHCR 镜像。
+- [`site.yml`](../../.github/workflows/site.yml) 同样监听 `CI` 在 `main` push 上 `success`，checkout 同一个 `head_sha`；仅当该提交相对父提交改动 `site/` 时才上传静态文件与冒烟，`workflow_dispatch` 强制部署当前 ref。
+- [`release-mondchat.yml`](../../.github/workflows/release-mondchat.yml) 与 [`release-jadekaninchen.yml`](../../.github/workflows/release-jadekaninchen.yml) 各自独立负责对应 Windows 客户端的测试版（canary）与正式版（stable）发布。
 
-1. 构建并推送 Biz、Dispatch 两个镜像的 `latest` 与提交 sha tag；部署时显式把 `MONDCHAT_BIZ_TAG` 设为本次提交的 sha，使两个容器使用同一版本，不靠 `latest` 隐式对齐。
+后端部署 checkout 与镜像构建、上机 `MONDCHAT_BIZ_TAG` 统一使用 CI 的 `workflow_run.head_sha`（手动触发用 `target_sha` 或 `github.sha`），不混用可能指向默认分支最新提交的 `GITHUB_SHA`。
+
+1. 构建并推送 Biz、Dispatch 两个镜像的 `latest` 与提交 sha tag（`target_sha` 回滚模式跳过此步）；部署时显式把 `MONDCHAT_BIZ_TAG` 设为目标 sha，使两个容器使用同一版本，不靠 `latest` 隐式对齐。
 2. 从 GitHub secrets 读取 OSS、MAIL 与 CAPTCHA 配置，SSH 把 `.env` 中缺失的 `MONDCHAT_OSS_*`、`MONDCHAT_MAIL_*`、`MONDCHAT_CAPTCHA_*` 追加进去：已有 key 不覆盖、其它行不动；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不进日志。MAIL 与 CAPTCHA 某个 secret 缺失时只跳过那个键，全部缺失时整步跳过。
-3. 将最新 `compose.yaml` 复制到 `/opt/mondchat/compose.yaml`。
+3. 将目标提交对应的 `compose.yaml` 复制到 `/opt/mondchat/compose.yaml`。
 4. SSH 上机 `docker compose pull` 与 `docker compose up -d --wait --wait-timeout 300 --remove-orphans`。
-5. 宿主轮询 Biz `/actuator/health` 与 Dispatch `/health`；`10511` 不发布宿主端口，也不需要宿主探测。两分钟内失败则部署失败。
-6. 独立 prune job 在 `deploy` 成功后清理两个 GHCR 包，仅保留 `latest` 与最近 3 个 sha。
+5. 宿主轮询 Biz `/actuator/health` 与 Dispatch `/health`；`10511` 不发布宿主端口，也不需要宿主探测。两分钟内失败则部署失败。健康检查通过后将当前 sha 写入 `/opt/mondchat/.deployed-sha`。
+6. 独立 prune job 在实际推送新镜像并部署成功后清理两个 GHCR 包，保留 `latest` 与最近 10 个 sha。
 
-部署串行，不取消进行中的任务。回滚把 `MONDCHAT_BIZ_TAG` 改成目标 sha，再执行 `docker compose up -d`。
+部署串行，不取消进行中的任务。回滚可通过 `cd.yml` 的 `workflow_dispatch` 传入 `target_sha`，或在宿主机把 `MONDCHAT_BIZ_TAG` 改成目标 sha 再执行 `docker compose up -d`。
 
-[`site.yml`](../../.github/workflows/site.yml) 同样由 `workflow_run` 等待 `CI` 在 `main` push 上成功，并 checkout 同一个 `head_sha`；仅当该提交相对父提交改动 `site/` 时才上传静态文件与冒烟，未改动时干净跳过；`workflow_dispatch` 强制部署当前 ref。
+## 客户端发布与更新通道
 
-## 客户端更新通道
+两端桌面客户端使用**独立语义化版本线**与**双轨通道（`canary` 测试版 + `stable` 不可变正式归档 + 固定指针通道）**，均仅托管于 GitHub Releases，且每个版本同时产出绿色压缩包（`.zip`）、Inno Setup 6 安装程序（`.exe`）、`.sha256` 校验和与统一 Schema v1 的 `latest.json`。
 
-Windows 客户端不靠安装包升级：[`ci.yml`](../../.github/workflows/ci.yml) 的 `desktop` job 在 `main` 构建后把整份 `Release/` 打成 `MondChat-win.zip`，连同 `latest.json` 覆盖到 Release `preview`（该 job 需要 `contents: write`，用自带 `GITHUB_TOKEN`）。资产名固定，所以清单地址稳定：`https://github.com/flssr/moonchat/releases/download/preview/latest.json`。
+### 发版与回滚流程
 
-- `latest.json` 字段：`version`（`desktop/pubspec.yaml` 的版本）、`build`（`GITHUB_RUN_NUMBER`）、`sha256`、`size`、`url`。
-- 版本号按改动量进位：小改动第三位 +1（`1.1.1 → 1.1.2`），大改动第二位 +1（`1.1.2 → 1.2.0`），巨大改动第一位 +1（`1.2.0 → 2.0.0`）。客户端只比较 `build`，`version` 只给人看。
-- 更新入口是 `{app}\updater\`：`update-mondchat.ps1` 取清单，`build` 大于本机 `build.txt` 才下载；校验 `sha256`；只关同目录的 `MondChat.exe`；`robocopy /E` 覆盖（不是 `/MIR`，绝不删除 `{app}\MondChat\` 里的账号缓存、会话与设置）；再重启。桌面与开始菜单的「更新 MondChat」就是它。
-- `desktop/updater/` 是脚本唯一来源：`desktop/build.ps1` 与 `ci.yml` 都会把它复制进产物并写 `version.txt` / `build.txt`，所以整份 `Release/` 目录自带更新能力，解压即可用。
-- 客户端内也有入口：设置 → 版本，显示当前版本与「检查更新 / 立即更新」。检查只读同一份清单（`desktop/lib/update_channel.dart` 定义接口，`desktop/lib/updater.dart` 实现）；点「立即更新」拉起同一个脚本后进程退出，脚本等它真的退出再覆盖并重启。
-- 安装包只服务两件事：全新安装，以及旧更新器（下载安装包静默重装那版）迁移一次。用 `desktop\installer\build.ps1 -PayloadDir <CI 的 Release 产物> -Version <版本> -Build <build>` 出包（Inno Setup 6；payload 里混进本机 `MondChat\` 数据目录时脚本直接报错），产物 `MondChat-Setup-<版本>.exe` 用 `gh release upload preview` 传到同一个 release；卸载器是自绘的 `desktop\installer\uninstaller\uninstall.exe`（带 logo 与二次确认）。
-- PowerShell 5.1 的两个硬约束：`.ps1` 必须带 UTF-8 BOM，否则中文按 ANSI 解析直接语法错；Release 资产按 `octet-stream` 下发，`Invoke-WebRequest` 的 `Content` 是 `byte[]`，要先按 UTF-8 解码再 `ConvertFrom-Json`。
+- 本地准备正式版使用 [`.github/scripts/release.mjs`](../../.github/scripts/release.mjs)：
+  - `node .github/scripts/release.mjs mondchat <X.Y.Z>`：校验工作区干净且位于 `main`，更新 `desktop/pubspec.yaml`（`version: <X.Y.Z>+<buildCode>`），创建提交与注释 Tag `mondchat-v<X.Y.Z>`（不自动推送）。
+  - `node .github/scripts/release.mjs jadekaninchen <X.Y.Z>`：同步更新 6 个 `package.json`、`apps/desktop/Cargo.toml` 与 `Cargo.lock` 的本地包版本，创建提交与注释 Tag `jadekaninchen-v<X.Y.Z>`。
+- 推送 `git push origin main --follow-tags` 后，对应 Release Workflow 在 `detect` job（Ubuntu）先校验 Tag 与源码版本号严格一致，再启动 `windows-latest` 构建、打包与发布。
+- 紧急回滚正式版指针无需重编译：在对应 Release Workflow 手动触发 `workflow_dispatch`，选择 `channel: promote` 并填写历史不可变 Tag（如 `mondchat-v1.3.0` / `jadekaninchen-v0.2.0`），即可把固定指针通道的 `latest.json` 与固定名安装包切回目标版本。
 
-Jadekaninchen（Rune 桌面端）使用独立更新通道，不抢占 `preview` 的 GitHub Latest 标记：
+### MondChat Windows 客户端（Flutter）
 
-- [`ci.yml`](../../.github/workflows/ci.yml) 的 `jadekaninchen-release` job（`windows-latest`，仅 `main` push 或手动 `workflow_dispatch`，`permissions: contents: write`）先运行 `pnpm install --frozen-lockfile` 与 `pnpm run build:headless`（避免重复编译 debug Rust），再运行 `node apps/desktop/scripts/pack-win.mjs`（生成图标、暂存解引用 `node_modules` 与 Node `>= 22` 的 `node.exe`、生成 `THIRD-PARTY-NOTICES.txt`、编译 `cargo build --release`、校验资源布局并强制用 `tar.exe` 打出 `Jadekaninchen-win.zip`）。
-- 打包后依次运行：第三方许可声明核对（仓库与打包产物一致，含 `node.exe` MIT 原文、实时 staged `node_modules` `license` 与 `Cargo.lock` 计数）、打包冒烟（`smoke-package.mjs`：无窗口运行 `Jadekaninchen.exe --scene overview --tree` 校验退出码 0 与非空 JSON，并拉起内置 `node.exe` + daemon 校验 `/api/health`、`/api/status` 鉴权、`daemon.pid` 不含令牌与 `/api/shutdown` 优雅退出）、清单生成（`write-update-manifest.mjs` 输出 `Jadekaninchen-win.zip.sha256` 与 `latest.json`）。
-- 发布到预发布 Release `jadekaninchen-latest`（不存在时以 `--prerelease` 自动创建，随后 `gh release upload ... --clobber` 覆盖三份资产）；清单地址：`https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json`。
-- 更新清单采用**仅 semver 契约**：字段为 `version`（来自锁步的 `apps/jadekaninchen/package.json`）、`sha256`、`size`、`url`（不含 `build`）。客户端只提示下载链接、不做原地静默替换，界面只展示版本号，因此移除 `shell/updater.rs` 中不可达的 `has_newer_build` 分支；仍强制 HTTPS 与 10 跳重定向上限，遇到包含未知 `build` 字段的旧清单也只会安全忽略。
-- 许可与声明：仓库根目录为 [`LICENSE`](../../LICENSE)（MIT，`Copyright (c) 2026 flssr`），`apps/jadekaninchen` 各 `package.json` 与 `apps/desktop/Cargo.toml` 均声明 `MIT`；所钉 `anomalyco/rune`（`c43facd477adbae0c5ea95717e046e9df0780620`）为 MIT（其中 `rune-svg` 为 `MIT AND BSD-3-Clause`，`rune-text-fonts` 为 `MIT AND OFL-1.1`），与 MIT 分发兼容。根目录 [`THIRD-PARTY-NOTICES.txt`](../../THIRD-PARTY-NOTICES.txt) 与包内同名文件由 `generate-third-party-notices.mjs` 汇总生成。
+由 [`release-mondchat.yml`](../../.github/workflows/release-mondchat.yml) 驱动：
+
+- **Canary 测试通道（`mondchat-canary` 预发布）**：`CI` 在 `main` push 绿灯后，先在 `detect` job 对比上次 `mondchat-canary` 记录的 commit SHA，仅当 `desktop/**` 或 `backend/mondchat-common/src/main/proto/ws.proto` 发生改动时才启动 Windows 构建，产出 `MondChat-canary-win-x64.zip`、`MondChat-Setup-canary.exe`、`.sha256` 与 `latest.json`，不影响正式版用户。
+- **Stable 不可变归档（`mondchat-v<X.Y.Z>`，标记 GitHub `Latest`）**：推 Tag 触发，产出 `MondChat-<X.Y.Z>-win-x64.zip`、`MondChat-Setup-<X.Y.Z>.exe`、对应 `.sha256` 与 `latest.json`，自动生成 Release Notes。
+- **Stable 固定指针（`preview`）**：每次 `stable` 发版或 `promote` 回滚时自动同步：
+  - `latest.json`（其中 `url` 与 `installerUrl` 指向不可变的 `mondchat-v<X.Y.Z>` 资产，清单地址保持 `https://github.com/flssr/moonchat/releases/download/preview/latest.json` 兼容所有已安装客户端）；
+  - 固定文件名副本 `MondChat-win.zip`、`MondChat-Setup.exe` 与对应 `.sha256`（供官网稳定直链使用）。
+- **`latest.json` 契约**（由 [`.github/scripts/write-mondchat-manifest.mjs`](../../.github/scripts/write-mondchat-manifest.mjs) 生成）：包含 `schemaVersion: 1`、`product: "mondchat"`、`channel`、`version`、`build`、`publishedAt`、`url`、`sha256`、`size`、`installerUrl`、`installerSha256`、`installerSize`、`releaseNotesUrl`。正式版 `build` 采用确定性单调编码 `major * 1_000_000 + minor * 1_000 + patch`（如 `1.3.0 → 1003000`），确保仍按整数 `build` 比较的老客户端可无缝升级且不受新 workflow `GITHUB_RUN_NUMBER` 重置影响。
+- **安装器与原地更新**：
+  - 安装器由 [`desktop/installer/build.ps1`](../../desktop/installer/build.ps1) + [`desktop/installer/setup.iss`](../../desktop/installer/setup.iss) 在 CI 自动构建（Inno Setup 6 + 自绘 `uninstall.exe`；若 payload 混入本机 `MondChat\` 数据目录直接报错）。
+  - 客户端更新入口为 `{app}\updater\update-mondchat.ps1`（与客户端「设置 → 版本」共走同一路径，`desktop/lib/update_channel.dart` 定义接口，`desktop/lib/updater.dart` 实现）：按 `build` 判定更新、校验 `sha256`、只关同目录 `MondChat.exe`、`robocopy /E` 覆盖且排除 `{app}\MondChat\` 数据目录并重启。
+  - PowerShell 5.1 约束：`.ps1` 须带 UTF-8 BOM；`Invoke-WebRequest` 读取 `octet-stream` 资产得到 `byte[]`，须先 UTF-8 解码再 `ConvertFrom-Json`。
+
+### Jadekaninchen Windows 桌面端（Rust/Rune + Node Daemon）
+
+由 [`release-jadekaninchen.yml`](../../.github/workflows/release-jadekaninchen.yml) 驱动，不抢占 MondChat 的 GitHub `Latest` 标记：
+
+- **Canary 测试通道（`jadekaninchen-canary` 预发布）**：`CI` 在 `main` push 绿灯后，由 `detect` job 对比上次 `jadekaninchen-canary` 记录的 commit SHA，仅当 `apps/jadekaninchen/**` 或 `ws.proto` 改动时构建，产出 `Jadekaninchen-canary-win-x64.zip`、`Jadekaninchen-Setup-canary.exe`、`.sha256` 与 `latest.json`。
+- **Stable 不可变归档（`jadekaninchen-v<X.Y.Z>`，`--latest=false`）**：推 Tag 触发，先跑完整无头类型检查/单测/自测，再经 `pack-win.mjs`、`generate-third-party-notices.mjs --check`、`smoke-package.mjs`、`build-installer.mjs`（Inno Setup 6，脚本位于 [`apps/jadekaninchen/apps/desktop/installer/setup.iss`](../../apps/jadekaninchen/apps/desktop/installer/setup.iss)，卸载只清 `{app}` 不碰用户数据目录）与 [`write-update-manifest.mjs`](../../apps/jadekaninchen/apps/desktop/scripts/write-update-manifest.mjs) 产出版本化 `.zip`、`.exe`、`.sha256` 与 `latest.json`。
+- **Stable 固定指针（`jadekaninchen-latest` 预发布）**：每次 `stable` 发版或 `promote` 回滚时自动同步 `latest.json`（`url` / `installerUrl` 指向不可变 `jadekaninchen-v<X.Y.Z>` 资产，清单地址 `https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json` 兼容所有 `0.1.0+` 客户端）以及固定名 `Jadekaninchen-win.zip`、`Jadekaninchen-Setup.exe` 与对应 `.sha256`。
+- **更新清单契约**：保持**仅 semver**（不含 `build` 字段），包含 `schemaVersion: 1`、`product: "jadekaninchen"`、`channel`、`version`、`publishedAt`、`url`、`sha256`、`size`、`installerUrl`、`installerSha256`、`installerSize`、`releaseNotesUrl`。`shell/updater.rs` 强制 HTTPS 与 10 跳重定向上限，按 semver 提示下载链接。
+- **许可与声明**：仓库根目录为 [`LICENSE`](../../LICENSE)（MIT，`Copyright (c) 2026 flssr`），`apps/jadekaninchen` 各 `package.json` 与 `apps/desktop/Cargo.toml` 均声明 `MIT`；所钉 `anomalyco/rune`（`c43facd477adbae0c5ea95717e046e9df0780620`）为 MIT（其中 `rune-svg` 为 `MIT AND BSD-3-Clause`，`rune-text-fonts` 为 `MIT AND OFL-1.1`），与 MIT 分发兼容。根目录 [`THIRD-PARTY-NOTICES.txt`](../../THIRD-PARTY-NOTICES.txt) 与包内同名文件由 `generate-third-party-notices.mjs` 汇总生成。
 
 ## 本地开发
 

@@ -1,0 +1,351 @@
+name: Release MondChat
+
+on:
+  push:
+    tags:
+      - "mondchat-v*"
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "canary (prerelease), stable (publish versioned release), or promote (switch preview pointer to an existing mondchat-vX.Y.Z release)"
+        type: choice
+        default: canary
+        options:
+          - canary
+          - stable
+          - promote
+      promote_tag:
+        description: "Existing stable release tag for promote/rollback (e.g. mondchat-v1.3.0)"
+        type: string
+        default: ""
+
+concurrency:
+  group: release-mondchat-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    if: >
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      should_build: ${{ steps.plan.outputs.should_build }}
+      should_promote: ${{ steps.plan.outputs.should_promote }}
+      ref: ${{ steps.plan.outputs.ref }}
+      release_tag: ${{ steps.plan.outputs.release_tag }}
+      version: ${{ steps.plan.outputs.version }}
+      display_version: ${{ steps.plan.outputs.display_version }}
+      build_number: ${{ steps.plan.outputs.build_number }}
+      promote_tag: ${{ steps.plan.outputs.promote_tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: ${{ github.event_name == 'workflow_run' && 0 || 1 }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Determine release plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_PROMOTE_TAG: ${{ inputs.promote_tag }}
+        run: |
+          set -eu
+          raw_ver=$(awk '/^version:[[:space:]]*/ { print $2; exit }' desktop/pubspec.yaml | tr -d '\r')
+          ver="${raw_ver%%+*}"
+          if ! printf '%s' "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Invalid version in desktop/pubspec.yaml: $raw_ver" >&2
+            exit 1
+          fi
+
+          emit() {
+            echo "$1=$2" >> "$GITHUB_OUTPUT"
+          }
+
+          emit ref "$TARGET_REF"
+          emit version "$ver"
+          emit should_build "false"
+          emit should_promote "false"
+          emit promote_tag ""
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_CHANNEL" = "promote" ]; then
+            if ! printf '%s' "$INPUT_PROMOTE_TAG" | grep -Eq '^mondchat-v[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "promote_tag must match mondchat-vX.Y.Z, got: $INPUT_PROMOTE_TAG" >&2
+              exit 1
+            fi
+            gh release view "$INPUT_PROMOTE_TAG" >/dev/null
+            emit mode "promote"
+            emit should_promote "true"
+            emit promote_tag "$INPUT_PROMOTE_TAG"
+            emit release_tag "$INPUT_PROMOTE_TAG"
+            emit display_version "${INPUT_PROMOTE_TAG#mondchat-v}"
+            emit build_number "0"
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "push" ] || ([ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_CHANNEL" = "stable" ]); then
+            expected_tag="mondchat-v${ver}"
+            if [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" != "$expected_tag" ]; then
+              echo "Tag $REF_NAME does not match desktop/pubspec.yaml version $ver (expected $expected_tag)" >&2
+              exit 1
+            fi
+            build_num=$(node -e "import('./.github/scripts/write-mondchat-manifest.mjs').then(m => console.log(m.computeStableBuildNumber(process.argv[1])))" "$ver")
+            emit mode "stable"
+            emit should_build "true"
+            emit release_tag "$expected_tag"
+            emit display_version "$ver"
+            emit build_number "$build_num"
+            exit 0
+          fi
+
+          # Canary path (main workflow_run or manual canary dispatch).
+          emit mode "canary"
+          emit release_tag "mondchat-canary"
+          emit display_version "${ver}-canary.${GITHUB_RUN_NUMBER}"
+          emit build_number "${GITHUB_RUN_NUMBER}"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            emit should_build "true"
+            exit 0
+          fi
+
+          prev_body=$(gh release view mondchat-canary --json body --jq '.body' 2>/dev/null || true)
+          prev_sha=$(printf '%s' "$prev_body" | sed -nE 's/.*<!-- commit:([0-9a-f]{40}) -->.*/\1/p' | head -n1 || true)
+          if [ -z "$prev_sha" ] || ! git cat-file -e "${prev_sha}^{commit}" 2>/dev/null; then
+            echo "No previous mondchat-canary commit marker in history; building canary."
+            emit should_build "true"
+            exit 0
+          fi
+          if [ "$prev_sha" = "$TARGET_REF" ]; then
+            echo "mondchat-canary is already at $TARGET_REF; skipping."
+            exit 0
+          fi
+          if git diff --name-only "$prev_sha" "$TARGET_REF" -- desktop/ backend/mondchat-common/src/main/proto/ws.proto | grep -q .; then
+            echo "Detected MondChat desktop or ws.proto changes since $prev_sha; building canary."
+            emit should_build "true"
+          else
+            echo "No MondChat desktop or ws.proto changes since $prev_sha; skipping canary build."
+          fi
+
+  build-and-release:
+    needs: detect
+    if: needs.detect.outputs.should_build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    env:
+      MODE: ${{ needs.detect.outputs.mode }}
+      TARGET_REF: ${{ needs.detect.outputs.ref }}
+      RELEASE_TAG: ${{ needs.detect.outputs.release_tag }}
+      APP_VERSION: ${{ needs.detect.outputs.version }}
+      DISPLAY_VERSION: ${{ needs.detect.outputs.display_version }}
+      BUILD_NUMBER: ${{ needs.detect.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TARGET_REF }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.9
+          channel: stable
+          cache: true
+
+      - name: Verify and build Flutter Windows release
+        working-directory: desktop
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build windows --release
+
+      - name: Package portable archive, Inno Setup installer, and update manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rel = Resolve-Path 'desktop/build/windows/x64/runner/Release'
+          $outDir = Join-Path $PWD 'release-out'
+          New-Item -ItemType Directory -Force $outDir | Out-Null
+
+          New-Item -ItemType Directory -Force "$rel/updater" | Out-Null
+          Copy-Item 'desktop/updater/*' "$rel/updater" -Force
+          [IO.File]::WriteAllText("$rel/updater/version.txt", $env:DISPLAY_VERSION)
+          [IO.File]::WriteAllText("$rel/updater/build.txt", $env:BUILD_NUMBER)
+
+          if ($env:MODE -eq 'stable') {
+            $zipName = "MondChat-$($env:APP_VERSION)-win-x64.zip"
+            $installerBase = "MondChat-Setup-$($env:APP_VERSION)"
+          } else {
+            $zipName = "MondChat-canary-win-x64.zip"
+            $installerBase = "MondChat-Setup-canary"
+          }
+          $installerName = "$installerBase.exe"
+
+          $zipPath = Join-Path $outDir $zipName
+          Compress-Archive -Path "$rel/*" -DestinationPath $zipPath -Force
+
+          & 'desktop/installer/build.ps1' `
+            -PayloadDir $rel `
+            -OutputDir $outDir `
+            -Version $env:APP_VERSION `
+            -DisplayVersion $env:DISPLAY_VERSION `
+            -OutputBaseFilename $installerBase `
+            -Build ([int]$env:BUILD_NUMBER)
+
+          node .github/scripts/write-mondchat-manifest.mjs `
+            --release-dir $outDir `
+            --asset $zipName `
+            --installer $installerName `
+            --tag $env:RELEASE_TAG `
+            --repo $env:GITHUB_REPOSITORY `
+            --channel $env:MODE `
+            --version $env:DISPLAY_VERSION `
+            --build $env:BUILD_NUMBER
+
+          "ZIP_NAME=$zipName" >> $env:GITHUB_OUTPUT
+          "INSTALLER_NAME=$installerName" >> $env:GITHUB_OUTPUT
+        id: pack
+
+      - name: Publish release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ZIP_NAME: ${{ steps.pack.outputs.ZIP_NAME }}
+          INSTALLER_NAME: ${{ steps.pack.outputs.INSTALLER_NAME }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outDir = Join-Path $PWD 'release-out'
+          $zipFile = Join-Path $outDir $env:ZIP_NAME
+          $zipShaFile = "$zipFile.sha256"
+          $exeFile = Join-Path $outDir $env:INSTALLER_NAME
+          $exeShaFile = "$exeFile.sha256"
+          $manifestFile = Join-Path $outDir 'latest.json'
+
+          if ($env:MODE -eq 'stable') {
+            gh release view $env:RELEASE_TAG *> $null
+            if ($LASTEXITCODE -ne 0) {
+              gh release create $env:RELEASE_TAG `
+                --title "MondChat $($env:APP_VERSION)" `
+                --generate-notes `
+                --target $env:TARGET_REF `
+                --latest
+            }
+            gh release upload $env:RELEASE_TAG $zipFile $zipShaFile $exeFile $exeShaFile $manifestFile --clobber
+
+            # Update stable pointer release (`preview`) for legacy clients and website direct links.
+            $pointerDir = Join-Path $PWD 'pointer-out'
+            New-Item -ItemType Directory -Force $pointerDir | Out-Null
+            Copy-Item $manifestFile (Join-Path $pointerDir 'latest.json') -Force
+            Copy-Item $zipFile (Join-Path $pointerDir 'MondChat-win.zip') -Force
+            Copy-Item $exeFile (Join-Path $pointerDir 'MondChat-Setup.exe') -Force
+            $zipHash = (Get-FileHash (Join-Path $pointerDir 'MondChat-win.zip') -Algorithm SHA256).Hash.ToLower()
+            $exeHash = (Get-FileHash (Join-Path $pointerDir 'MondChat-Setup.exe') -Algorithm SHA256).Hash.ToLower()
+            [IO.File]::WriteAllText((Join-Path $pointerDir 'MondChat-win.zip.sha256'), "$zipHash  MondChat-win.zip`n")
+            [IO.File]::WriteAllText((Join-Path $pointerDir 'MondChat-Setup.exe.sha256'), "$exeHash  MondChat-Setup.exe`n")
+
+            $pointerNotes = "Stable download pointer for MondChat $($env:APP_VERSION).`n`nArchive release: https://github.com/$($env:GITHUB_REPOSITORY)/releases/tag/$($env:RELEASE_TAG)"
+            gh release view preview *> $null
+            if ($LASTEXITCODE -ne 0) {
+              gh release create preview --title "MondChat Stable Pointer ($($env:APP_VERSION))" --notes $pointerNotes --latest=false
+            } else {
+              gh release edit preview --title "MondChat $($env:APP_VERSION) (stable pointer)" --notes $pointerNotes --latest=false
+            }
+            gh release upload preview `
+              (Join-Path $pointerDir 'latest.json') `
+              (Join-Path $pointerDir 'MondChat-win.zip') `
+              (Join-Path $pointerDir 'MondChat-win.zip.sha256') `
+              (Join-Path $pointerDir 'MondChat-Setup.exe') `
+              (Join-Path $pointerDir 'MondChat-Setup.exe.sha256') `
+              --clobber
+          } else {
+            $notes = "Automated canary build from main ($($env:DISPLAY_VERSION)).`n`nCommit: $($env:TARGET_REF)`n<!-- commit:$($env:TARGET_REF) -->"
+            gh release view $env:RELEASE_TAG *> $null
+            if ($LASTEXITCODE -ne 0) {
+              gh release create $env:RELEASE_TAG `
+                --title "MondChat Canary" `
+                --notes $notes `
+                --prerelease `
+                --target $env:TARGET_REF
+            } else {
+              gh release edit $env:RELEASE_TAG `
+                --title "MondChat Canary ($($env:DISPLAY_VERSION))" `
+                --notes $notes `
+                --prerelease `
+                --target $env:TARGET_REF
+            }
+            gh release upload $env:RELEASE_TAG $zipFile $zipShaFile $exeFile $exeShaFile $manifestFile --clobber
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mondchat-windows-${{ env.MODE }}
+          path: release-out/
+          retention-days: 3
+          if-no-files-found: error
+
+  promote:
+    needs: detect
+    if: needs.detect.outputs.should_promote == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PROMOTE_TAG: ${{ needs.detect.outputs.promote_tag }}
+    steps:
+      - name: Point preview channel to existing stable release
+        run: |
+          set -eu
+          ver="${PROMOTE_TAG#mondchat-v}"
+          zip_name="MondChat-${ver}-win-x64.zip"
+          exe_name="MondChat-Setup-${ver}.exe"
+          work=$(mktemp -d)
+          gh release download "$PROMOTE_TAG" \
+            -p "latest.json" \
+            -p "$zip_name" \
+            -p "$exe_name" \
+            -D "$work"
+          cp "$work/$zip_name" "$work/MondChat-win.zip"
+          cp "$work/$exe_name" "$work/MondChat-Setup.exe"
+          (cd "$work" && sha256sum MondChat-win.zip > MondChat-win.zip.sha256 && sha256sum MondChat-Setup.exe > MondChat-Setup.exe.sha256)
+          notes="Stable download pointer for MondChat ${ver}.
+
+          Archive release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${PROMOTE_TAG}"
+          gh release edit preview \
+            --title "MondChat ${ver} (stable pointer)" \
+            --notes "$notes" \
+            --latest=false
+          gh release upload preview \
+            "$work/latest.json" \
+            "$work/MondChat-win.zip" \
+            "$work/MondChat-win.zip.sha256" \
+            "$work/MondChat-Setup.exe" \
+            "$work/MondChat-Setup.exe.sha256" \
+            --clobber

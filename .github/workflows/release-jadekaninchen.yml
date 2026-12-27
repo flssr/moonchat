@@ -1,0 +1,370 @@
+name: Release Jadekaninchen
+
+on:
+  push:
+    tags:
+      - "jadekaninchen-v*"
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "canary (prerelease), stable (publish versioned release), or promote (switch jadekaninchen-latest pointer to an existing jadekaninchen-vX.Y.Z release)"
+        type: choice
+        default: canary
+        options:
+          - canary
+          - stable
+          - promote
+      promote_tag:
+        description: "Existing stable release tag for promote/rollback (e.g. jadekaninchen-v0.2.0)"
+        type: string
+        default: ""
+
+concurrency:
+  group: release-jadekaninchen-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    if: >
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      should_build: ${{ steps.plan.outputs.should_build }}
+      should_promote: ${{ steps.plan.outputs.should_promote }}
+      ref: ${{ steps.plan.outputs.ref }}
+      release_tag: ${{ steps.plan.outputs.release_tag }}
+      version: ${{ steps.plan.outputs.version }}
+      display_version: ${{ steps.plan.outputs.display_version }}
+      promote_tag: ${{ steps.plan.outputs.promote_tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: ${{ github.event_name == 'workflow_run' && 0 || 1 }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Determine release plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_PROMOTE_TAG: ${{ inputs.promote_tag }}
+        run: |
+          set -eu
+          ver=$(node -e "import('./apps/jadekaninchen/apps/desktop/scripts/prepare-resources.mjs').then(m => console.log(m.verifyVersionLockstep()))")
+          if ! printf '%s' "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Invalid lockstep version in apps/jadekaninchen: $ver" >&2
+            exit 1
+          fi
+
+          emit() {
+            echo "$1=$2" >> "$GITHUB_OUTPUT"
+          }
+
+          emit ref "$TARGET_REF"
+          emit version "$ver"
+          emit should_build "false"
+          emit should_promote "false"
+          emit promote_tag ""
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_CHANNEL" = "promote" ]; then
+            if ! printf '%s' "$INPUT_PROMOTE_TAG" | grep -Eq '^jadekaninchen-v[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "promote_tag must match jadekaninchen-vX.Y.Z, got: $INPUT_PROMOTE_TAG" >&2
+              exit 1
+            fi
+            gh release view "$INPUT_PROMOTE_TAG" >/dev/null
+            emit mode "promote"
+            emit should_promote "true"
+            emit promote_tag "$INPUT_PROMOTE_TAG"
+            emit release_tag "$INPUT_PROMOTE_TAG"
+            emit display_version "${INPUT_PROMOTE_TAG#jadekaninchen-v}"
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "push" ] || ([ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_CHANNEL" = "stable" ]); then
+            expected_tag="jadekaninchen-v${ver}"
+            if [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" != "$expected_tag" ]; then
+              echo "Tag $REF_NAME does not match apps/jadekaninchen lockstep version $ver (expected $expected_tag)" >&2
+              exit 1
+            fi
+            emit mode "stable"
+            emit should_build "true"
+            emit release_tag "$expected_tag"
+            emit display_version "$ver"
+            exit 0
+          fi
+
+          # Canary path (main workflow_run or manual canary dispatch).
+          emit mode "canary"
+          emit release_tag "jadekaninchen-canary"
+          emit display_version "${ver}-canary.${GITHUB_RUN_NUMBER}"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            emit should_build "true"
+            exit 0
+          fi
+
+          prev_body=$(gh release view jadekaninchen-canary --json body --jq '.body' 2>/dev/null || true)
+          prev_sha=$(printf '%s' "$prev_body" | sed -nE 's/.*<!-- commit:([0-9a-f]{40}) -->.*/\1/p' | head -n1 || true)
+          if [ -z "$prev_sha" ] || ! git cat-file -e "${prev_sha}^{commit}" 2>/dev/null; then
+            echo "No previous jadekaninchen-canary commit marker in history; building canary."
+            emit should_build "true"
+            exit 0
+          fi
+          if [ "$prev_sha" = "$TARGET_REF" ]; then
+            echo "jadekaninchen-canary is already at $TARGET_REF; skipping."
+            exit 0
+          fi
+          if git diff --name-only "$prev_sha" "$TARGET_REF" -- apps/jadekaninchen/ backend/mondchat-common/src/main/proto/ws.proto | grep -q .; then
+            echo "Detected Jadekaninchen or ws.proto changes since $prev_sha; building canary."
+            emit should_build "true"
+          else
+            echo "No Jadekaninchen or ws.proto changes since $prev_sha; skipping canary build."
+          fi
+
+  build-and-release:
+    needs: detect
+    if: needs.detect.outputs.should_build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: apps/jadekaninchen
+    env:
+      MODE: ${{ needs.detect.outputs.mode }}
+      TARGET_REF: ${{ needs.detect.outputs.ref }}
+      RELEASE_TAG: ${{ needs.detect.outputs.release_tag }}
+      APP_VERSION: ${{ needs.detect.outputs.version }}
+      DISPLAY_VERSION: ${{ needs.detect.outputs.display_version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TARGET_REF }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: apps/jadekaninchen/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/jadekaninchen
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run full headless checks on stable release
+        if: env.MODE == 'stable'
+        run: |
+          pnpm typecheck
+          pnpm run test:headless
+          pnpm run selftest
+
+      # Build TS packages/daemon only on canary (CI already verified tests); pack-win.mjs compiles cargo --release once.
+      - name: Build headless packages on canary
+        if: env.MODE != 'stable'
+        run: pnpm run build:headless
+
+      - name: Package Windows portable archive and verify resources
+        run: node apps/desktop/scripts/pack-win.mjs
+
+      - name: Verify repo and packaged third-party notices
+        shell: pwsh
+        run: |
+          $nodeVer = (& 'release/win-unpacked/resources/node/node.exe' --version).Trim()
+          node apps/desktop/scripts/generate-third-party-notices.mjs --check --staged-dir apps/desktop/staged-resources --packaged release/win-unpacked/THIRD-PARTY-NOTICES.txt --node-version $nodeVer
+
+      - name: Smoke test packaged executable and bundled daemon
+        run: node apps/desktop/scripts/smoke-package.mjs
+
+      - name: Build Inno Setup installer and generate update manifest
+        id: pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:MODE -eq 'stable') {
+            $zipName = "Jadekaninchen-$($env:APP_VERSION)-win-x64.zip"
+            $installerBase = "Jadekaninchen-Setup-$($env:APP_VERSION)"
+          } else {
+            $zipName = "Jadekaninchen-canary-win-x64.zip"
+            $installerBase = "Jadekaninchen-Setup-canary"
+          }
+          $installerName = "$installerBase.exe"
+
+          Copy-Item 'release/Jadekaninchen-win.zip' "release/$zipName" -Force
+
+          node apps/desktop/scripts/build-installer.mjs `
+            --payload-dir release/win-unpacked `
+            --output-dir release `
+            --version $env:APP_VERSION `
+            --display-version $env:DISPLAY_VERSION `
+            --output-base $installerBase
+
+          node apps/desktop/scripts/write-update-manifest.mjs `
+            --release-dir release `
+            --asset $zipName `
+            --installer $installerName `
+            --tag $env:RELEASE_TAG `
+            --repo $env:GITHUB_REPOSITORY `
+            --channel $env:MODE `
+            --version $env:DISPLAY_VERSION
+
+          "ZIP_NAME=$zipName" >> $env:GITHUB_OUTPUT
+          "INSTALLER_NAME=$installerName" >> $env:GITHUB_OUTPUT
+
+      - name: Publish release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ZIP_NAME: ${{ steps.pack.outputs.ZIP_NAME }}
+          INSTALLER_NAME: ${{ steps.pack.outputs.INSTALLER_NAME }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zipFile = "release/$($env:ZIP_NAME)"
+          $zipShaFile = "$zipFile.sha256"
+          $exeFile = "release/$($env:INSTALLER_NAME)"
+          $exeShaFile = "$exeFile.sha256"
+          $manifestFile = 'release/latest.json'
+
+          if ($env:MODE -eq 'stable') {
+            # Mark --latest=false so MondChat keeps GitHub's repository-level Latest badge.
+            gh release view $env:RELEASE_TAG *> $null
+            if ($LASTEXITCODE -ne 0) {
+              gh release create $env:RELEASE_TAG `
+                --title "Jadekaninchen $($env:APP_VERSION)" `
+                --generate-notes `
+                --target $env:TARGET_REF `
+                --latest=false
+            }
+            gh release upload $env:RELEASE_TAG $zipFile $zipShaFile $exeFile $exeShaFile $manifestFile --clobber
+
+            # Update stable pointer release (`jadekaninchen-latest`) for existing 0.1.0+ clients and website links.
+            $pointerDir = 'release/pointer'
+            New-Item -ItemType Directory -Force $pointerDir | Out-Null
+            Copy-Item $manifestFile (Join-Path $pointerDir 'latest.json') -Force
+            Copy-Item $zipFile (Join-Path $pointerDir 'Jadekaninchen-win.zip') -Force
+            Copy-Item $exeFile (Join-Path $pointerDir 'Jadekaninchen-Setup.exe') -Force
+            $zipHash = (Get-FileHash (Join-Path $pointerDir 'Jadekaninchen-win.zip') -Algorithm SHA256).Hash.ToLower()
+            $exeHash = (Get-FileHash (Join-Path $pointerDir 'Jadekaninchen-Setup.exe') -Algorithm SHA256).Hash.ToLower()
+            [IO.File]::WriteAllText((Join-Path $pointerDir 'Jadekaninchen-win.zip.sha256'), "$zipHash  Jadekaninchen-win.zip`n")
+            [IO.File]::WriteAllText((Join-Path $pointerDir 'Jadekaninchen-Setup.exe.sha256'), "$exeHash  Jadekaninchen-Setup.exe`n")
+
+            $pointerNotes = "Stable download pointer for Jadekaninchen $($env:APP_VERSION).`n`nArchive release: https://github.com/$($env:GITHUB_REPOSITORY)/releases/tag/$($env:RELEASE_TAG)"
+            gh release view jadekaninchen-latest *> $null
+            if ($LASTEXITCODE -ne 0) {
+              gh release create jadekaninchen-latest `
+                --title "Jadekaninchen $($env:APP_VERSION) (stable pointer)" `
+                --notes $pointerNotes `
+                --prerelease
+            } else {
+              gh release edit jadekaninchen-latest `
+                --title "Jadekaninchen $($env:APP_VERSION) (stable pointer)" `
+                --notes $pointerNotes `
+                --prerelease
+            }
+            gh release upload jadekaninchen-latest `
+              (Join-Path $pointerDir 'latest.json') `
+              (Join-Path $pointerDir 'Jadekaninchen-win.zip') `
+              (Join-Path $pointerDir 'Jadekaninchen-win.zip.sha256') `
+              (Join-Path $pointerDir 'Jadekaninchen-Setup.exe') `
+              (Join-Path $pointerDir 'Jadekaninchen-Setup.exe.sha256') `
+              --clobber
+          } else {
+            $notes = "Automated canary build from main ($($env:DISPLAY_VERSION)).`n`nCommit: $($env:TARGET_REF)`n<!-- commit:$($env:TARGET_REF) -->"
+            gh release view $env:RELEASE_TAG *> $null
+            if ($LASTEXITCODE -ne 0) {
+              gh release create $env:RELEASE_TAG `
+                --title "Jadekaninchen Canary" `
+                --notes $notes `
+                --prerelease `
+                --target $env:TARGET_REF
+            } else {
+              gh release edit $env:RELEASE_TAG `
+                --title "Jadekaninchen Canary ($($env:DISPLAY_VERSION))" `
+                --notes $notes `
+                --prerelease `
+                --target $env:TARGET_REF
+            }
+            gh release upload $env:RELEASE_TAG $zipFile $zipShaFile $exeFile $exeShaFile $manifestFile --clobber
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jadekaninchen-windows-${{ env.MODE }}
+          path: |
+            apps/jadekaninchen/release/Jadekaninchen-*.zip
+            apps/jadekaninchen/release/Jadekaninchen-*.zip.sha256
+            apps/jadekaninchen/release/Jadekaninchen-*.exe
+            apps/jadekaninchen/release/Jadekaninchen-*.exe.sha256
+            apps/jadekaninchen/release/latest.json
+          retention-days: 3
+          if-no-files-found: error
+
+  promote:
+    needs: detect
+    if: needs.detect.outputs.should_promote == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PROMOTE_TAG: ${{ needs.detect.outputs.promote_tag }}
+    steps:
+      - name: Point jadekaninchen-latest channel to existing stable release
+        run: |
+          set -eu
+          ver="${PROMOTE_TAG#jadekaninchen-v}"
+          zip_name="Jadekaninchen-${ver}-win-x64.zip"
+          exe_name="Jadekaninchen-Setup-${ver}.exe"
+          work=$(mktemp -d)
+          gh release download "$PROMOTE_TAG" \
+            -p "latest.json" \
+            -p "$zip_name" \
+            -p "$exe_name" \
+            -D "$work"
+          cp "$work/$zip_name" "$work/Jadekaninchen-win.zip"
+          cp "$work/$exe_name" "$work/Jadekaninchen-Setup.exe"
+          (cd "$work" && sha256sum Jadekaninchen-win.zip > Jadekaninchen-win.zip.sha256 && sha256sum Jadekaninchen-Setup.exe > Jadekaninchen-Setup.exe.sha256)
+          notes="Stable download pointer for Jadekaninchen ${ver}.
+
+          Archive release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${PROMOTE_TAG}"
+          gh release edit jadekaninchen-latest \
+            --title "Jadekaninchen ${ver} (stable pointer)" \
+            --notes "$notes" \
+            --prerelease
+          gh release upload jadekaninchen-latest \
+            "$work/latest.json" \
+            "$work/Jadekaninchen-win.zip" \
+            "$work/Jadekaninchen-win.zip.sha256" \
+            "$work/Jadekaninchen-Setup.exe" \
+            "$work/Jadekaninchen-Setup.exe.sha256" \
+            --clobber
