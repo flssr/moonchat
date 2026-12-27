@@ -1,7 +1,7 @@
 //! Conversation/memory workbench merging, key shortening and relative buckets.
 
 use crate::format::{parse_ts_ms, TsInput};
-use crate::model::ConversationItem;
+use crate::model::{ConversationItem, MemoryFilesResponse};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,6 +180,18 @@ pub fn is_memory_dirty(draft: &MemoryDraft, baseline: &MemoryDraft) -> bool {
     draft.memory_md != baseline.memory_md || draft.summary_md != baseline.summary_md
 }
 
+pub fn memory_files_editor_changed(
+    current: Option<&MemoryFilesResponse>,
+    next: &MemoryFilesResponse,
+) -> bool {
+    match current {
+        Some(current) => {
+            current.memory_md != next.memory_md || current.summary_md != next.summary_md
+        }
+        None => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,5 +347,33 @@ mod tests {
             },
             &baseline
         ));
+    }
+
+    #[test]
+    fn editor_refresh_detects_memory_or_summary_changes_only() {
+        let memory = MemoryFilesResponse {
+            conversation_key: "dm:1".into(),
+            memory_md: "# Memory\n- coffee".into(),
+            summary_md: "summary".into(),
+            raw_count: 3,
+            ..MemoryFilesResponse::default()
+        };
+        assert!(memory_files_editor_changed(None, &memory));
+        assert!(!memory_files_editor_changed(Some(&memory), &memory));
+        let raw_only = MemoryFilesResponse {
+            raw_count: 4,
+            ..memory.clone()
+        };
+        assert!(!memory_files_editor_changed(Some(&memory), &raw_only));
+        let memory_changed = MemoryFilesResponse {
+            memory_md: "# Memory\n- tea".into(),
+            ..memory.clone()
+        };
+        assert!(memory_files_editor_changed(Some(&memory), &memory_changed));
+        let summary_changed = MemoryFilesResponse {
+            summary_md: "new summary".into(),
+            ..memory.clone()
+        };
+        assert!(memory_files_editor_changed(Some(&memory), &summary_changed));
     }
 }
