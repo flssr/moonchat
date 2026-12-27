@@ -5,6 +5,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub fn default_api_base() -> &'static str {
+    option_env!("MONDCHAT_DEFAULT_API_BASE")
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("http://127.0.0.1:8080")
+}
+
 fn default_true() -> bool {
     true
 }
@@ -394,7 +401,7 @@ impl Default for GlobalConfig {
             control_port: 17890,
             timezone: "Asia/Shanghai".into(),
             language: "en".into(),
-            default_api_base: "https://api.mondchat.com".into(),
+            default_api_base: default_api_base().into(),
             default_preset_id: "opencode-acp".into(),
             workspace_root: None,
             backlog_threshold_ms: 30 * 60 * 1000,

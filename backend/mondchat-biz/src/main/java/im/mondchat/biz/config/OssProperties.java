@@ -4,10 +4,11 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * `mondchat.oss.*`：私有 OSS 桶的连接与预签名配置。
+ * `mondchat.oss.*`: private bucket connection and presigning configuration.
  *
- * <p>AK/SK 只从环境变量读，没有默认值；桶名与地域有部署默认值。缺少 AK/SK 时应用照常启动，
- * 只有真正需要对象存储的接口返回 `upstream_unavailable`，本地开发不配 OSS 也能用其它功能。
+ * <p>Credentials, bucket, and endpoint must come from deployment environment variables. When any of
+ * them is missing the application still starts, and object storage endpoints return
+ * `upstream_unavailable`.
  */
 @ConfigurationProperties("mondchat.oss")
 public record OssProperties(
@@ -19,7 +20,7 @@ public record OssProperties(
         Boolean initBuiltinAvatars) {
 
     public OssProperties {
-        bucket = isBlank(bucket) ? "moonchat-flssr" : bucket;
+        bucket = isBlank(bucket) ? "" : bucket;
         endpoint = normalizeEndpoint(endpoint);
         uploadTtl =
                 uploadTtl == null || uploadTtl.isNegative() || uploadTtl.isZero() ? Duration.ofMinutes(10) : uploadTtl;
@@ -31,13 +32,13 @@ public record OssProperties(
     }
 
     public boolean configured() {
-        return !isBlank(accessKeyId) && !isBlank(accessKeySecret);
+        return !isBlank(accessKeyId) && !isBlank(accessKeySecret) && !isBlank(bucket) && !isBlank(endpoint);
     }
 
-    /** 允许只写地域域名：缺 scheme 时补 `https://`，再去掉结尾 `/`，避免预签名 URL 不可用。 */
+    /** Accept region-only endpoints by prefixing `https://` and dropping trailing slashes for presigned URLs. */
     private static String normalizeEndpoint(String value) {
         if (isBlank(value)) {
-            return "https://oss-cn-beijing.aliyuncs.com";
+            return "";
         }
         String endpoint = value.trim();
         if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {

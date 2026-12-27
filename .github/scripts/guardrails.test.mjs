@@ -10,6 +10,10 @@ import {
   runBoundaryCheck,
 } from "./check-boundaries.mjs";
 import {
+  checkNoProdLiterals,
+  runNoProdLiteralsCheck,
+} from "./check-no-prod-literals.mjs";
+import {
   compareDartWithProto,
   compareJadekaninchenWithProto,
   parseDartProto,
@@ -218,6 +222,115 @@ describe("check-boundaries", () => {
     const res = runBoundaryCheck(REPO_ROOT);
     assert.deepEqual(res.violations, []);
     assert.ok(res.checkedFiles > 0 && res.checkedFiles < 130);
+  });
+});
+
+describe("check-no-prod-literals", () => {
+  it("allows generic placeholders and non-scoped paths", () => {
+    assert.deepEqual(
+      checkNoProdLiterals(
+        "MONDCHAT_API_BASE=https://api.example.com\nOSS_BUCKET=your-oss-bucket\n",
+        ".env.example",
+      ),
+      [],
+    );
+    assert.deepEqual(
+      checkNoProdLiterals(
+        "WORKDIR /opt/mondchat\n",
+        "backend/mondchat-biz/Dockerfile",
+      ),
+      [],
+    );
+  });
+
+  it("flags every base forbidden literal in scanned files", () => {
+    const cases = [
+      ["moonchat-flssr", "infra/compose.example.yaml"],
+      ["api.mondchat.com", "desktop/lib/main.dart"],
+      ["@mondchat.com", ".env.example"],
+      ["support@mondchat.com", "desktop/lib/main.dart"],
+      ["oss-cn-beijing.aliyuncs.com", "infra/compose.example.yaml"],
+    ];
+    for (const [literal, rel] of cases) {
+      const violations = checkNoProdLiterals(`value: ${literal}\n`, rel);
+      assert.equal(violations.length, 1, literal);
+      assert.match(
+        violations[0],
+        new RegExp(`^${rel.replaceAll("/", "\\/")}:1:`),
+      );
+      assert.match(violations[0], /forbidden production\/private literal/);
+    }
+  });
+
+  it("flags workflow and infra private paths and vendor names", () => {
+    for (const literal of ["/opt/mondchat", "/opt/1panel", "1Panel"]) {
+      for (const rel of [".github/workflows/deploy.yml", "infra/prod.yaml"]) {
+        const violations = checkNoProdLiterals(`x: ${literal}\n`, rel);
+        assert.equal(violations.length, 1, `${rel} ${literal}`);
+        assert.match(violations[0], /forbidden production\/private literal/);
+      }
+    }
+  });
+
+  it("skips site, installer setup, lockfiles, and build artifacts", () => {
+    for (const rel of [
+      "site/index.html",
+      "desktop/installer/setup.iss",
+      "apps/jadekaninchen/apps/desktop/installer/setup.iss",
+      "desktop/build/generated.txt",
+      "apps/jadekaninchen/node_modules/pkg/index.js",
+      "apps/jadekaninchen/Cargo.lock",
+      "THIRD-PARTY-NOTICES.txt",
+    ]) {
+      assert.deepEqual(
+        checkNoProdLiterals(
+          "moonchat-flssr api.mondchat.com /opt/mondchat 1Panel",
+          rel,
+        ),
+        [],
+        rel,
+      );
+    }
+  });
+
+  it("exempts only BizConfigGuardTest and still scans other backend tests", () => {
+    const content =
+      "api.mondchat.com noreply@mondchat.com moonchat-flssr oss-cn-beijing.aliyuncs.com\n";
+    assert.deepEqual(
+      checkNoProdLiterals(
+        content,
+        "backend/mondchat-biz/src/test/java/im/mondchat/biz/BizConfigGuardTest.java",
+      ),
+      [],
+    );
+    const otherTest =
+      "backend/mondchat-biz/src/test/java/im/mondchat/biz/OtherConfigTest.java";
+    const violations = checkNoProdLiterals(content, otherTest);
+    assert.equal(violations.length, 4);
+    assert.match(
+      violations[0],
+      /^backend\/mondchat-biz\/src\/test\/java\/im\/mondchat\/biz\/OtherConfigTest\.java:1:/,
+    );
+  });
+
+  it("walks the scanned roots in a temp repo", () => {
+    withTempRepo(
+      {
+        "backend/app.java": 'String host = "api.mondchat.com";\n',
+        "infra/compose.yaml": "x: /opt/1panel\n",
+        ".env.example": "MONDCHAT_MAIL_FROM=noreply@mondchat.com\n",
+        "site/index.html": "moonchat-flssr\n",
+        "desktop/build/out.txt": "moonchat-flssr\n",
+        ".github/workflows/ci.yml": "name: CI\n",
+      },
+      (tmp) => {
+        const res = runNoProdLiteralsCheck(tmp);
+        assert.equal(res.violations.length, 3);
+        assert.match(res.violations[0], /^\.env\.example:1:/);
+        assert.match(res.violations[1], /^backend\/app\.java:1:/);
+        assert.match(res.violations[2], /^infra\/compose\.yaml:1:/);
+      },
+    );
   });
 });
 

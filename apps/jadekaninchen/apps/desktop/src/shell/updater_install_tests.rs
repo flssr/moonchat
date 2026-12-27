@@ -8,10 +8,16 @@ fn sample_available_result(sha256: &str, size: u64) -> UpdateCheckResult {
         status: "available".into(),
         current_version: "0.1.0".into(),
         latest_version: "0.2.0".into(),
-        download_url: Some("https://example.test/Jadekaninchen-0.2.0-win-x64.zip".into()),
+        download_url: Some(
+            "https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen-0.2.0-win-x64.zip"
+                .into(),
+        ),
         sha256: Some(sha256.to_string()),
         size: Some(size),
-        installer_url: Some("https://example.test/Jadekaninchen-Setup-0.2.0.exe".into()),
+        installer_url: Some(
+            "https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen-Setup-0.2.0.exe"
+                .into(),
+        ),
         installer_sha256: Some(
             "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
         ),
@@ -61,7 +67,7 @@ fn selects_installer_for_inno_and_zip_for_portable() {
     assert_eq!(installed.kind, UpdateArtifactKind::InstallerExe);
     assert_eq!(
         installed.url,
-        "https://example.test/Jadekaninchen-Setup-0.2.0.exe"
+        "https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen-Setup-0.2.0.exe"
     );
 
     let _ = fs::remove_dir_all(&dir);
@@ -88,6 +94,46 @@ fn rejects_missing_sha256_or_insecure_download_url() {
         select_update_artifact(&http_only, &dir),
         Err(UpdateApplyError::InsecureUrl(_))
     ));
+
+    let mut untrusted = sample_available_result(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        100,
+    );
+    untrusted.download_url = Some("https://evil.example.com/app.zip".into());
+    untrusted.installer_url = None;
+    assert!(matches!(
+        select_update_artifact(&untrusted, &dir),
+        Err(UpdateApplyError::InsecureUrl(_))
+    ));
+
+    let mut untrusted_installer = sample_available_result(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        100,
+    );
+    untrusted_installer.installer_url =
+        Some("https://evil.example.com/Jadekaninchen-Setup.exe".into());
+    fs::write(dir.join("unins000.exe"), b"inno").expect("write unins");
+    assert!(matches!(
+        select_update_artifact(&untrusted_installer, &dir),
+        Err(UpdateApplyError::InsecureUrl(_))
+    ));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rejects_untrusted_https_download_url_before_network() {
+    let dir = unique_temp_dir("jk-update-untrusted");
+    let target = VerifiedUpdateTarget {
+        version: "0.2.0".into(),
+        kind: UpdateArtifactKind::PortableZip,
+        url: "https://evil.example.com/app.zip".into(),
+        sha256: "a".repeat(64),
+        size: None,
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    let err = download_and_verify_artifact(&target, &dir, "Jadekaninchen/0.2.0", &cancel, |_| {})
+        .expect_err("untrusted host must be rejected");
+    assert!(matches!(err, UpdateApplyError::InsecureUrl(_)));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -99,7 +145,9 @@ fn downloads_verifies_sha256_and_reports_progress() {
     let target = VerifiedUpdateTarget {
         version: "0.2.0".into(),
         kind: UpdateArtifactKind::PortableZip,
-        url: "https://example.test/Jadekaninchen-0.2.0-win-x64.zip".into(),
+        url:
+            "https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen-0.2.0-win-x64.zip"
+                .into(),
         sha256: expected_sha,
         size: Some(payload.len() as u64),
     };
@@ -133,7 +181,7 @@ fn rejects_sha256_mismatch_and_deletes_partial_file() {
     let target = VerifiedUpdateTarget {
         version: "0.2.0".into(),
         kind: UpdateArtifactKind::PortableZip,
-        url: "https://example.test/app.zip".into(),
+        url: "https://github.com/flssr/moonchat/releases/download/x/app.zip".into(),
         sha256: wrong_sha,
         size: Some(payload.len() as u64),
     };
@@ -154,7 +202,7 @@ fn rejects_size_mismatch_and_empty_stream_with_cleanup() {
     let target = VerifiedUpdateTarget {
         version: "0.2.0".into(),
         kind: UpdateArtifactKind::PortableZip,
-        url: "https://example.test/app.zip".into(),
+        url: "https://github.com/flssr/moonchat/releases/download/x/app.zip".into(),
         sha256: sha256_hex(&payload),
         size: Some(500),
     };
@@ -190,7 +238,7 @@ fn cancels_mid_stream_and_cleans_part_file() {
     let target = VerifiedUpdateTarget {
         version: "0.2.0".into(),
         kind: UpdateArtifactKind::PortableZip,
-        url: "https://example.test/app.zip".into(),
+        url: "https://github.com/flssr/moonchat/releases/download/x/app.zip".into(),
         sha256: sha256_hex(&vec![1u8; 64 * 1024]),
         size: Some(64 * 1024),
     };

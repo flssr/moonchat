@@ -78,6 +78,25 @@ describe("ConfigStore built-in ACP presets", () => {
   });
 });
 
+describe("ConfigStore default API base", () => {
+  it("persists the same default that getGlobalConfig reports", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "jk-config-api-base-"));
+    try {
+      const expected =
+        process.env.MONDCHAT_DEFAULT_API_BASE?.trim() ||
+        "http://127.0.0.1:8080";
+      const store = new ConfigStore(home);
+      assert.equal(store.getGlobalConfig().defaultApiBase, expected);
+      const written = JSON.parse(
+        fs.readFileSync(path.join(home, "config.json"), "utf8"),
+      ) as { defaultApiBase: string };
+      assert.equal(written.defaultApiBase, expected);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("ConfigStore defaultPresetId fallback", () => {
   it("falls back to opencode-acp when legacy config.json omits defaultPresetId", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "jk-config-legacy-"));
@@ -87,7 +106,7 @@ describe("ConfigStore defaultPresetId fallback", () => {
         JSON.stringify({
           controlHost: "127.0.0.1",
           controlPort: 17890,
-          defaultApiBase: "https://api.mondchat.com",
+          defaultApiBase: "https://api.example.com",
         }),
       );
       const store = new ConfigStore(home);

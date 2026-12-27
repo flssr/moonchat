@@ -192,7 +192,17 @@ impl DaemonLauncher {
             ));
         }
         let ephemeral_token = generate_control_token()?;
-        let base_env: BTreeMap<String, String> = std::env::vars().collect();
+        let mut base_env: BTreeMap<String, String> = std::env::vars().collect();
+        let has_default_api_base = base_env
+            .get("MONDCHAT_DEFAULT_API_BASE")
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false);
+        if !has_default_api_base {
+            base_env.insert(
+                "MONDCHAT_DEFAULT_API_BASE".to_string(),
+                crate::model::default_api_base().to_string(),
+            );
+        }
         let env = build_daemon_spawn_env(
             &base_env,
             &DaemonSpawnEnvExtra {

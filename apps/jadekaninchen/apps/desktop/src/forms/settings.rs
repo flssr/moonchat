@@ -1,6 +1,6 @@
 use super::*;
 use crate::i18n::Locale;
-use crate::model::{GlobalConfig, UpdateCheckResult};
+use crate::model::{default_api_base, GlobalConfig, UpdateCheckResult};
 use rune::TextEdit;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -83,7 +83,7 @@ impl Default for SettingsForm {
             pending_tab: None,
             timezone: edit("Asia/Shanghai"),
             language: "en".into(),
-            default_api_base: edit("https://api.mondchat.com"),
+            default_api_base: edit(default_api_base()),
             default_preset_id: "opencode-acp".into(),
             workspace_root: edit(""),
             debounce_ms: edit("3000"),

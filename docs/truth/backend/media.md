@@ -8,13 +8,13 @@
 | --- | --- | --- | --- |
 | `MONDCHAT_OSS_ACCESS_KEY_ID` | 是 | 无 | 首选 AK；只从环境变量读 |
 | `MONDCHAT_OSS_ACCESS_KEY_SECRET` | 是 | 无 | 首选 SK；不得写进代码、配置模板、测试或日志 |
-| `MONDCHAT_OSS_BUCKET` | 否 | `moonchat-flssr` | 私有桶名 |
-| `MONDCHAT_OSS_ENDPOINT` | 否 | `https://oss-cn-beijing.aliyuncs.com` | 华北2（北京）地域端点 |
+| `MONDCHAT_OSS_BUCKET` | 是 | 无 | 私有桶名，无默认值 |
+| `MONDCHAT_OSS_ENDPOINT` | 是 | 无 | OSS 端点，无默认值；按部署地域显式提供 |
 | `MONDCHAT_OSS_INIT_BUILTIN_AVATARS` | 否 | `true` | 启动时是否幂等同步 9 张平台内置头像到桶 |
 | `MONDCHAT_LIMIT_MEDIA_UPLOAD_PER_MINUTE` | 否 | `60` | 头像/表情上传签发与确认的按账号每分钟限流上限 |
 | `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_BUCKET` / `OSS_ENDPOINT` | 兼容回退 | 同上 | 旧名；`MONDCHAT_OSS_*` 存在时优先 |
 
-`application.yml` 的 `mondchat.oss.*` 先读 `MONDCHAT_OSS_*`，再回退 `OSS_*`。本机可能有用户级 `OSS_*` 环境变量（例如别的项目在用），它会盖过工作区 `.env` 的同名项；所以本地 `.env` 使用 `MONDCHAT_OSS_*`，不要依赖 `OSS_*`。生产 Compose 在注入前先做同样的嵌套回退（`MONDCHAT_OSS_*` 为空时取 `OSS_*`），避免未设置的变量以空串进入进程后遮蔽回退。`MONDCHAT_OSS_ENDPOINT` 可以只写 `oss-cn-beijing.aliyuncs.com`：启动时缺 `http://` / `https://` 会自动补 `https://`，结尾 `/` 会被去掉。缺少 AK/SK 时应用照常启动并跳过内置头像初始化，只有需要对象存储的接口返回 `503 upstream_unavailable`；文字消息等其它功能不受影响。预签名 PUT 默认 10 分钟过期，key 与 `Content-Type` 都参与签名；所有文件上限均在 2MB 以内，不做分片上传。
+`application.yml` 的 `mondchat.oss.*` 先读 `MONDCHAT_OSS_*`，再回退 `OSS_*`。本机可能有用户级 `OSS_*` 环境变量（例如别的项目在用），它会盖过工作区 `.env` 的同名项；所以本地 `.env` 使用 `MONDCHAT_OSS_*`，不要依赖 `OSS_*`。自托管编排在注入前先做同样的嵌套回退（`MONDCHAT_OSS_*` 为空时取 `OSS_*`），避免未设置的变量以空串进入进程后遮蔽回退；凭据、桶名与端点均无默认值。`MONDCHAT_OSS_ENDPOINT` 可以只写主机名：启动时缺 `http://` / `https://` 会自动补 `https://`，结尾 `/` 会被去掉。缺少 OSS 配置（AK/SK、bucket 或 endpoint）时应用照常启动并跳过内置头像初始化，只有需要对象存储的接口返回 `503 upstream_unavailable`；文字消息等其它功能不受影响。预签名 PUT 默认 10 分钟过期，key 与 `Content-Type` 都参与签名；所有文件上限均在 2MB 以内，不做分片上传。
 
 OSS 客户端显式设置连接超时 `2s`、读超时 `5s`、失败重试 `1` 次：跨境链路随机挂死时由 Biz 尽快回 `503 upstream_unavailable`，不让 `upload-ticket` 拖到客户端 20 秒超时后误报「连不上服务器」。对象不存在与超时/不可达分开处理：前者返回 `null`（继续走正常「未上传」分支），后者回 503。
 

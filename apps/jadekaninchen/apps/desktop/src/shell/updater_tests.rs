@@ -74,13 +74,15 @@ fn up_to_date_result_and_cache_buster() {
         200,
         r#"{"version":"0.1.0","url":"https://example.test/dl"}"#,
         "0.1.0",
-        Some("https://example.test/latest.json"),
+        Some(
+            "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json",
+        ),
         None,
     );
     let captured = captured.expect("fetcher called");
-    assert!(captured
-        .url
-        .starts_with("https://example.test/latest.json?t="));
+    assert!(captured.url.starts_with(
+        "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json?t="
+    ));
     assert_eq!(captured.user_agent, "Jadekaninchen/0.1.0");
     assert_eq!(result.status(), "up-to-date");
     match result {
@@ -101,15 +103,17 @@ fn up_to_date_result_and_cache_buster() {
 fn available_result_includes_url_and_release_notes() {
     let (result, captured) = run_check(
         200,
-        r#"{"version":"0.2.0","url":"https://example.test/dl","releaseNotes":"Fixes"}"#,
+        r#"{"version":"0.2.0","url":"https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip","releaseNotes":"Fixes"}"#,
         "0.1.0",
-        Some("https://example.test/latest.json?channel=beta"),
+        Some(
+            "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json?channel=beta",
+        ),
         None,
     );
     let captured = captured.expect("fetcher called");
-    assert!(captured
-        .url
-        .starts_with("https://example.test/latest.json?channel=beta&t="));
+    assert!(captured.url.starts_with(
+        "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json?channel=beta&t="
+    ));
     assert_eq!(captured.user_agent, "Jadekaninchen/0.1.0");
     assert_eq!(result.status(), "available");
     match result {
@@ -123,7 +127,10 @@ fn available_result_includes_url_and_release_notes() {
         } => {
             assert_eq!(current_version, "0.1.0");
             assert_eq!(latest_version, "0.2.0");
-            assert_eq!(download_url, "https://example.test/dl");
+            assert_eq!(
+                download_url,
+                "https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip"
+            );
             assert_eq!(release_notes.as_deref(), Some("Fixes"));
             assert!(!checked_at.is_empty());
         }
@@ -132,22 +139,59 @@ fn available_result_includes_url_and_release_notes() {
 }
 
 #[test]
-fn available_falls_back_to_release_page_without_https_url() {
-    for body in [
-        r#"{"version":"0.2.0"}"#,
-        r#"{"version":"0.2.0","url":"http://insecure.test/dl"}"#,
+fn available_falls_back_to_release_page_only_when_url_is_missing() {
+    let (result, _) = run_check(
+        200,
+        r#"{"version":"0.2.0","sha256":"abc","size":123,"installerSha256":"def","installerSize":456}"#,
+        "0.1.0",
+        None,
+        None,
+    );
+    match result {
+        UpdateCheckResult::Available {
+            download_url,
+            sha256,
+            size,
+            installer_url,
+            installer_sha256,
+            installer_size,
+            release_notes,
+            ..
+        } => {
+            assert_eq!(download_url, "https://github.com/flssr/moonchat/releases");
+            assert_eq!(sha256, None);
+            assert_eq!(size, None);
+            assert_eq!(installer_url, None);
+            assert_eq!(installer_sha256, None);
+            assert_eq!(installer_size, None);
+            assert_eq!(release_notes, None);
+        }
+        other => panic!("expected available, got {other:?}"),
+    }
+}
+
+#[test]
+fn rejects_untrusted_download_and_installer_urls() {
+    for (body, expected) in [
+        (
+            r#"{"version":"0.2.0","url":"http://insecure.test/dl"}"#,
+            "Rejected untrusted update URL",
+        ),
+        (
+            r#"{"version":"0.2.0","url":"https://evil.example.com/dl"}"#,
+            "Rejected untrusted update URL",
+        ),
+        (
+            r#"{"version":"0.2.0","installerUrl":"https://evil.example.com/setup.exe"}"#,
+            "Rejected untrusted installer update URL",
+        ),
     ] {
         let (result, _) = run_check(200, body, "0.1.0", None, None);
         match result {
-            UpdateCheckResult::Available {
-                download_url,
-                release_notes,
-                ..
-            } => {
-                assert_eq!(download_url, "https://github.com/flssr/moonchat/releases");
-                assert_eq!(release_notes, None);
+            UpdateCheckResult::Error { message, .. } => {
+                assert!(message.contains(expected), "{message}");
             }
-            other => panic!("expected available, got {other:?}"),
+            other => panic!("expected error, got {other:?}"),
         }
     }
 }
@@ -222,7 +266,9 @@ fn maps_http_and_manifest_errors() {
 
     let result = check_for_updates_with(
         "0.1.0",
-        Some("https://example.test/latest.json"),
+        Some(
+            "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json",
+        ),
         None,
         |_, _| Err("network down".into()),
     );
@@ -264,16 +310,73 @@ fn rejects_non_https_feed_without_fetching() {
         "https://objects.githubusercontent.com/latest.json"
     );
     assert_eq!(
-        resolve_update_redirect("https://example.com/a/b.json", "/cdn/latest.json").unwrap(),
-        "https://example.com/cdn/latest.json"
+        resolve_update_redirect("https://github.com/a/b.json", "/cdn/latest.json").unwrap(),
+        "https://github.com/cdn/latest.json"
     );
     assert!(
-        resolve_update_redirect("https://example.com/a.json", "http://example.com/a.json").is_err()
+        resolve_update_redirect("https://github.com/a.json", "http://github.com/a.json").is_err()
     );
-    assert!(resolve_update_redirect("https://example.com/a.json", "//evil.test/a.json").is_err());
+    assert!(resolve_update_redirect("https://github.com/a.json", "//evil.test/a.json").is_err());
     assert!(
-        resolve_update_redirect("https://example.com/a.json", "ftp://example.com/a.json").is_err()
+        resolve_update_redirect("https://github.com/a.json", "ftp://github.com/a.json").is_err()
     );
+}
+
+#[test]
+fn allows_trusted_update_hosts_and_rejects_untrusted_https_urls() {
+    for url in [
+        "https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip",
+        "https://objects.githubusercontent.com/file.zip",
+        "https://release-assets.githubusercontent.com/file.zip",
+    ] {
+        assert!(is_allowed_update_url(url), "{url}");
+    }
+    for url in [
+        "https://evil.example.com/Jadekaninchen.zip",
+        "https://github.com.evil.example.com/Jadekaninchen.zip",
+        "https://evil.example.com@github.com/Jadekaninchen.zip",
+        r"https://evil.example.com\@github.com/Jadekaninchen.zip",
+        r"https://github.com\evil.example.com/Jadekaninchen.zip",
+    ] {
+        assert!(!is_allowed_update_url(url), "{url}");
+    }
+
+    assert_eq!(
+        resolve_update_redirect("https://github.com?t=1", "/cdn/latest.json").unwrap(),
+        "https://github.com/cdn/latest.json"
+    );
+    assert_eq!(
+        resolve_update_redirect("https://github.com#frag", "/cdn/latest.json").unwrap(),
+        "https://github.com/cdn/latest.json"
+    );
+
+    assert!(resolve_update_redirect(
+        "https://github.com/flssr/moonchat/releases/latest/latest.json",
+        "https://evil.example.com/Jadekaninchen.zip"
+    )
+    .is_err());
+    assert!(fetch_update_feed("https://evil.example.com/latest.json", "ua").is_err());
+
+    let called = std::cell::Cell::new(false);
+    let result = check_for_updates_with(
+        "0.1.0",
+        Some("https://evil.example.com/latest.json"),
+        None,
+        |_, _| {
+            called.set(true);
+            Ok(FeedResponse {
+                status: 200,
+                body: r#"{"version":"0.2.0"}"#.into(),
+            })
+        },
+    );
+    assert!(!called.get());
+    match result {
+        UpdateCheckResult::Error { message, .. } => {
+            assert!(message.contains("trusted host"), "{message}");
+        }
+        other => panic!("expected error, got {other:?}"),
+    }
 }
 
 #[test]
@@ -283,10 +386,12 @@ fn feed_priority_and_current_version_defaults() {
         r#"{"version":"0.0.0"}"#,
         "",
         None,
-        Some("https://env.test/latest.json"),
+        Some("https://github.com/flssr/env/latest.json"),
     );
     let captured = captured.expect("fetcher called");
-    assert!(captured.url.starts_with("https://env.test/latest.json?t="));
+    assert!(captured
+        .url
+        .starts_with("https://github.com/flssr/env/latest.json?t="));
     assert_eq!(captured.user_agent, "Jadekaninchen/0.0.0");
     match from_env {
         UpdateCheckResult::UpToDate {
@@ -299,13 +404,13 @@ fn feed_priority_and_current_version_defaults() {
         200,
         r#"{"version":"0.0.0"}"#,
         "0.1.0",
-        Some("https://explicit.test/latest.json"),
-        Some("https://env.test/latest.json"),
+        Some("https://github.com/flssr/explicit/latest.json"),
+        Some("https://github.com/flssr/env/latest.json"),
     );
     assert!(explicit
         .expect("fetcher called")
         .url
-        .starts_with("https://explicit.test/latest.json?t="));
+        .starts_with("https://github.com/flssr/explicit/latest.json?t="));
 
     let (_, default_feed) = run_check(200, r#"{"version":"0.0.0"}"#, "0.1.0", None, None);
     assert!(default_feed
@@ -324,7 +429,7 @@ fn converts_result_to_model_dto() {
 
     let (available, _) = run_check(
         200,
-        r#"{"version":"0.2.0","url":"https://example.test/dl"}"#,
+        r#"{"version":"0.2.0","url":"https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip"}"#,
         "0.1.0",
         None,
         None,
@@ -333,7 +438,7 @@ fn converts_result_to_model_dto() {
     assert_eq!(model.status, "available");
     assert_eq!(
         model.download_url.as_deref(),
-        Some("https://example.test/dl")
+        Some("https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip")
     );
 
     let (error, _) = run_check(500, "", "0.1.0", None, None);
@@ -366,8 +471,41 @@ fn parses_schema_v1_manifest_with_installer_and_ignores_unknown_fields() {
 }
 
 #[test]
+fn filters_untrusted_release_notes_url_and_keeps_allowlisted_host() {
+    let untrusted_body = r#"{"version":"0.2.0","url":"https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip","releaseNotesUrl":"https://evil.example.com/fake-setup.exe"}"#;
+    let (untrusted_result, _) = run_check(200, untrusted_body, "0.1.0", None, None);
+    match untrusted_result {
+        UpdateCheckResult::Available {
+            release_notes_url, ..
+        } => assert_eq!(release_notes_url, None),
+        other => panic!("expected available, got {other:?}"),
+    }
+
+    let userinfo_body = r#"{"version":"0.2.0","url":"https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip","releaseNotesUrl":"https://evil.example.com@github.com/flssr/moonchat/releases/tag/v0.2.0"}"#;
+    let (userinfo_result, _) = run_check(200, userinfo_body, "0.1.0", None, None);
+    match userinfo_result {
+        UpdateCheckResult::Available {
+            release_notes_url, ..
+        } => assert_eq!(release_notes_url, None),
+        other => panic!("expected available, got {other:?}"),
+    }
+
+    let trusted_body = r#"{"version":"0.2.0","url":"https://github.com/flssr/moonchat/releases/download/x/Jadekaninchen.zip","releaseNotesUrl":"https://github.com/flssr/moonchat/releases/tag/jadekaninchen-v0.2.0"}"#;
+    let (trusted_result, _) = run_check(200, trusted_body, "0.1.0", None, None);
+    match trusted_result {
+        UpdateCheckResult::Available {
+            release_notes_url, ..
+        } => assert_eq!(
+            release_notes_url.as_deref(),
+            Some("https://github.com/flssr/moonchat/releases/tag/jadekaninchen-v0.2.0")
+        ),
+        other => panic!("expected available, got {other:?}"),
+    }
+}
+
+#[test]
 fn canary_channel_offers_prerelease_for_same_core_semver() {
-    let body = r#"{"schemaVersion":1,"channel":"canary","version":"0.1.0-canary.42","url":"https://example.test/canary.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#;
+    let body = r#"{"schemaVersion":1,"channel":"canary","version":"0.1.0-canary.42","url":"https://github.com/flssr/moonchat/releases/download/canary/Jadekaninchen.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#;
     let result = check_for_updates_with_channel(
         "0.1.0",
         UpdateChannel::Canary,

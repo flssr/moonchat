@@ -64,7 +64,7 @@ void main() {
 
     test('parses legacy minimal manifest without installer fields', () {
       const String raw =
-          '{"version":"1.2.6","build":42,"url":"https://example.test/app.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}';
+          '{"version":"1.2.6","build":42,"url":"https://github.com/flssr/moonchat/releases/download/x/app.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}';
       final UpdateManifest manifest = parseMondchatManifest(raw);
       expect(manifest.version, '1.2.6');
       expect(manifest.build, 42);
@@ -80,11 +80,11 @@ void main() {
       const UpdateManifest manifest = UpdateManifest(
         version: '1.3.0',
         build: 1003000,
-        url: 'https://example.test/MondChat.zip',
+        url: 'https://github.com/flssr/moonchat/releases/download/x/MondChat.zip',
         sha256:
             'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         size: 100,
-        installerUrl: 'https://example.test/MondChat-Setup.exe',
+        installerUrl: 'https://github.com/flssr/moonchat/releases/download/x/MondChat-Setup.exe',
         installerSha256:
             'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
         installerSize: 200,
@@ -103,7 +103,7 @@ void main() {
       const UpdateManifest missingSha = UpdateManifest(
         version: '1.3.0',
         build: 1003000,
-        url: 'https://example.test/MondChat.zip',
+        url: 'https://github.com/flssr/moonchat/releases/download/x/MondChat.zip',
       );
       expect(
         () => selectVerifiedArtifact(missingSha, isInstalled: false),
@@ -119,7 +119,8 @@ void main() {
       const UpdateManifest httpUrl = UpdateManifest(
         version: '1.3.0',
         build: 1003000,
-        url: 'http://example.test/MondChat.zip',
+        url:
+            'http://github.com/flssr/moonchat/releases/download/x/MondChat.zip',
         sha256:
             'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       );
@@ -163,7 +164,7 @@ void main() {
     });
   });
 
-  group('HTTPS and redirect safety', () {
+  group('HTTPS, host allowlist and redirect safety', () {
     test(
       'rejects non-HTTPS redirect downgrades and protocol-relative hosts',
       () {
@@ -203,6 +204,98 @@ void main() {
         );
       },
     );
+
+    test('allows trusted update download hosts', () {
+      for (final String url in <String>[
+        'https://github.com/flssr/moonchat/releases/download/x/MondChat.zip',
+        'https://objects.githubusercontent.com/file.zip',
+        'https://release-assets.githubusercontent.com/file.zip',
+      ]) {
+        expect(validateUpdateUri(Uri.parse(url)).toString(), url);
+      }
+    });
+
+    test('rejects https downloads on untrusted hosts', () {
+      expect(
+        () => validateUpdateUri(
+          Uri.parse('https://evil.example.com/MondChat.zip'),
+        ),
+        throwsA(
+          isA<UpdateFailure>().having(
+            (UpdateFailure e) => e.kind,
+            'kind',
+            UpdateErrorKind.insecureUrl,
+          ),
+        ),
+      );
+      const UpdateManifest manifest = UpdateManifest(
+        version: '1.3.0',
+        build: 1003000,
+        url: 'https://evil.example.com/MondChat.zip',
+        sha256:
+            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      );
+      expect(
+        () => selectVerifiedArtifact(manifest, isInstalled: false),
+        throwsA(
+          isA<UpdateFailure>().having(
+            (UpdateFailure e) => e.kind,
+            'kind',
+            UpdateErrorKind.insecureUrl,
+          ),
+        ),
+      );
+    });
+
+    test('rejects redirects to untrusted hosts', () {
+      final Uri base = Uri.parse(
+        'https://github.com/flssr/moonchat/latest.json',
+      );
+      expect(
+        () => resolveUpdateRedirectUri(
+          base,
+          'https://evil.example.com/MondChat.zip',
+        ),
+        throwsA(
+          isA<UpdateFailure>().having(
+            (UpdateFailure e) => e.kind,
+            'kind',
+            UpdateErrorKind.insecureUrl,
+          ),
+        ),
+      );
+    });
+
+    test('rejects update URLs and redirects containing userinfo', () {
+      final Uri base = Uri.parse(
+        'https://github.com/flssr/moonchat/latest.json',
+      );
+      for (final String url in <String>[
+        'https://evil.example.com@github.com/flssr/moonchat/releases/download/x/MondChat.zip',
+        'https://user:pass@github.com/flssr/moonchat/releases/download/x/MondChat.zip',
+      ]) {
+        expect(
+          () => validateUpdateUri(Uri.parse(url)),
+          throwsA(
+            isA<UpdateFailure>().having(
+              (UpdateFailure e) => e.kind,
+              'kind',
+              UpdateErrorKind.insecureUrl,
+            ),
+          ),
+        );
+        expect(
+          () => resolveUpdateRedirectUri(base, url),
+          throwsA(
+            isA<UpdateFailure>().having(
+              (UpdateFailure e) => e.kind,
+              'kind',
+              UpdateErrorKind.insecureUrl,
+            ),
+          ),
+        );
+      }
+    });
   });
 
   group('in-app download, verification, progress, cancel and cleanup', () {
@@ -235,7 +328,7 @@ void main() {
           transport: transport,
           artifact: UpdateArtifact(
             kind: UpdateArtifactKind.portableZip,
-            url: 'https://example.test/MondChat.zip',
+            url: 'https://github.com/flssr/moonchat/releases/download/x/MondChat.zip',
             sha256: wrongHash,
             size: bytes.length,
           ),
@@ -272,7 +365,7 @@ void main() {
           transport: transport,
           artifact: UpdateArtifact(
             kind: UpdateArtifactKind.portableZip,
-            url: 'https://example.test/MondChat.zip',
+            url: 'https://github.com/flssr/moonchat/releases/download/x/MondChat.zip',
             sha256: _sha256Hex(bytes),
             size: 100,
           ),
@@ -316,7 +409,7 @@ void main() {
           transport: transport,
           artifact: UpdateArtifact(
             kind: UpdateArtifactKind.portableZip,
-            url: 'https://example.test/MondChat.zip',
+            url: 'https://github.com/flssr/moonchat/releases/download/x/MondChat.zip',
             sha256: _sha256Hex(List<int>.filled(100 * 1024, 7)),
             size: 100 * 1024,
           ),

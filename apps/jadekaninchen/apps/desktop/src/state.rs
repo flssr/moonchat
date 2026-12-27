@@ -395,7 +395,7 @@ impl State {
             checklist_dismissed: BTreeSet::new(),
             onboarding: OnboardingForm::new(
                 OnboardingMode::Onboarding,
-                "https://api.mondchat.com",
+                default_api_base(),
                 "",
                 "opencode-acp",
             ),

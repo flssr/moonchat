@@ -129,5 +129,6 @@ jobs:
       - run: node .github/scripts/check-proto-sync.mjs
       - run: node .github/scripts/check-ratchet.mjs
       - run: node .github/scripts/check-rust-layers.mjs
+      - run: node .github/scripts/check-no-prod-literals.mjs
       - run: node apps/jadekaninchen/apps/desktop/scripts/generate-third-party-notices.mjs --check
       - run: node --test .github/scripts/guardrails.test.mjs
