@@ -11,6 +11,7 @@ import '../i18n/context_tr.dart';
 import '../image_processor.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'avatar_cropper.dart';
 import 'constellation.dart';
 import 'widgets.dart';
 
@@ -105,8 +106,8 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     }
   }
 
-  /// 选一张本地图片：先裁切压缩为 512×512 WebP，停在圆形预览等用户确认；
-  /// 确认后才走「凭证 → 直传（去重则跳过）→ 落库」。压缩在独立 isolate 里跑。
+  /// The crop only becomes a local preview here; nothing reaches the server
+  /// until the user applies it.
   Future<void> _pickUpload() async {
     if (_busy) {
       return;
@@ -134,13 +135,18 @@ class _ProfileEditorState extends State<_ProfileEditor> {
         }
         return;
       }
-      if (mounted) {
-        setState(() => _stage = '正在压缩图片');
-      }
       final Uint8List rawBytes = await file.readAsBytes();
+      if (!mounted) {
+        return;
+      }
+      final Uint8List? cropped = await showAvatarCropper(context, rawBytes);
+      if (cropped == null || !mounted) {
+        return;
+      }
+      setState(() => _stage = '正在压缩图片');
       final PreparedImage prepared = await prepareAvatarAsync(
-        rawBytes,
-        contentType: rawType,
+        cropped,
+        contentType: 'image/png',
       );
       if (!mounted) {
         return;
@@ -555,13 +561,6 @@ class _ProfileEditorState extends State<_ProfileEditor> {
             const SizedBox(height: 6),
             Text(
               context.tr(_stage!),
-              style: TextStyle(fontSize: 10.5, color: p.ink3),
-            ),
-          ],
-          if (_pendingBytes != null) ...<Widget>[
-            const SizedBox(height: 6),
-            Text(
-              context.tr('已裁切为方形，应用后生效。'),
               style: TextStyle(fontSize: 10.5, color: p.ink3),
             ),
           ],

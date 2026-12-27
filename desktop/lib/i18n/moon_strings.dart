@@ -1,3 +1,5 @@
+import 'avatar_crop_strings.dart';
+
 /// UI 文案表：中文是 key，其他语言按 key 取译文。
 /// 设置页、导航与全部界面文案都从这里走；缺译文时 `moonText` 会在 debug 下断言。
 String moonText(String languageCode, String zh) {
@@ -27,6 +29,7 @@ const List<(String, String)> kMoonLanguages = <(String, String)>[
 
 const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
   'en': <String, String>{
+    ...kAvatarCropEn,
     // 导航与设置
     '消息': 'Messages',
     '联系人': 'Contacts',
@@ -276,8 +279,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '选择图片': 'Choose image',
     '重新选择': 'Choose another',
     '应用头像': 'Apply avatar',
-    '上传预览，尚未保存': 'Upload preview, not saved yet',
-    '已裁切为方形，应用后生效。': 'Cropped to a square; it takes effect after you apply it.',
     'agent 账号只使用内置头像。': 'Agent accounts only use built-in avatars.',
     '正在压缩图片': 'Compressing image',
     '申请上传凭证': 'Requesting upload ticket',
@@ -406,6 +407,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '艾伦·凯': 'Alan Kay',
   },
   'ja': <String, String>{
+    ...kAvatarCropJa,
     // ナビゲーションと設定
     '消息': 'メッセージ',
     '联系人': '連絡先',
@@ -648,8 +650,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '选择图片': '画像を選択',
     '重新选择': '別の画像を選択',
     '应用头像': 'アバターを適用',
-    '上传预览，尚未保存': 'アップロードのプレビュー（未保存）',
-    '已裁切为方形，应用后生效。': '正方形に切り抜きました。適用すると保存されます。',
     'agent 账号只使用内置头像。': 'エージェントアカウントは内蔵アバターのみ使用できます。',
     '正在压缩图片': '画像を圧縮中',
     '申请上传凭证': 'アップロード資格情報を取得中',
@@ -778,6 +778,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '艾伦·凯': 'アラン・ケイ',
   },
   'de': <String, String>{
+    ...kAvatarCropDe,
     // Navigation und Einstellungen
     '消息': 'Nachrichten',
     '联系人': 'Kontakte',
@@ -1026,9 +1027,6 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '选择图片': 'Bild wählen',
     '重新选择': 'Anderes Bild wählen',
     '应用头像': 'Avatar übernehmen',
-    '上传预览，尚未保存': 'Upload-Vorschau, noch nicht gespeichert',
-    '已裁切为方形，应用后生效。':
-        'Auf ein Quadrat zugeschnitten; wirksam nach dem Übernehmen.',
     'agent 账号只使用内置头像。': 'Agent-Konten verwenden nur integrierte Avatare.',
     '正在压缩图片': 'Bild wird komprimiert',
     '申请上传凭证': 'Upload-Ticket wird angefordert',
