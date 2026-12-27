@@ -2,6 +2,50 @@ use super::*;
 use crate::i18n::Locale;
 use crate::model::{GlobalConfig, UpdateCheckResult};
 use rune::TextEdit;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdateInstallStage {
+    #[default]
+    Idle,
+    Downloading,
+    Verifying,
+    Installing,
+    ReadyToRestart,
+    Failed,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct UpdateProgressState {
+    pub stage: UpdateInstallStage,
+    pub received_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub error_message: Option<String>,
+    pub can_cancel: bool,
+    pub can_retry: bool,
+    pub cancel_flag: Option<Arc<AtomicBool>>,
+}
+
+impl UpdateProgressState {
+    pub fn is_busy(&self) -> bool {
+        matches!(
+            self.stage,
+            UpdateInstallStage::Downloading
+                | UpdateInstallStage::Verifying
+                | UpdateInstallStage::Installing
+                | UpdateInstallStage::ReadyToRestart
+        )
+    }
+
+    pub fn progress_ratio(&self) -> Option<f32> {
+        let total = self.total_bytes?;
+        if total == 0 {
+            return None;
+        }
+        Some((self.received_bytes as f32 / total as f32).clamp(0.0, 1.0))
+    }
+}
 
 pub struct SettingsForm {
     pub tab: SettingsTab,
@@ -26,7 +70,9 @@ pub struct SettingsForm {
     pub auto_launch_notice: String,
     pub desktop_error: String,
     pub checking_update: bool,
+    pub update_channel: String,
     pub update_result: Option<UpdateCheckResult>,
+    pub update_progress: UpdateProgressState,
     pub loaded_signature: String,
 }
 
@@ -55,7 +101,9 @@ impl Default for SettingsForm {
             auto_launch_notice: String::new(),
             desktop_error: String::new(),
             checking_update: false,
+            update_channel: "stable".into(),
             update_result: None,
+            update_progress: UpdateProgressState::default(),
             loaded_signature: String::new(),
         }
     }

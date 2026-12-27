@@ -9,6 +9,8 @@ pub mod diagnostics;
 pub mod launcher;
 pub mod lifecycle;
 pub mod updater;
+pub mod updater_install;
+pub mod updater_sha256;
 
 mod launcher_assets;
 mod launcher_handle;
@@ -40,7 +42,16 @@ pub use lifecycle::{
     background_close_marker_path, has_background_close_marker, is_auto_launch_supported,
 };
 pub use updater::{
-    check_for_updates, check_for_updates_with, compare_semver, evaluate_manifest,
-    fetch_update_feed, parse_update_manifest, FeedResponse, UpdateCheckResult, UpdateFeedManifest,
+    check_for_updates, check_for_updates_on_channel, check_for_updates_with,
+    check_for_updates_with_channel, compare_semver, evaluate_manifest,
+    evaluate_manifest_for_channel, fetch_update_feed, parse_update_manifest, FeedResponse,
+    UpdateChannel, UpdateCheckResult, UpdateFeedManifest, CANARY_UPDATE_FEED_URL,
     DEFAULT_UPDATE_FEED_URL,
 };
+pub use updater_install::{
+    can_apply_in_place, cleanup_stale_update_artifacts, detect_inno_installation,
+    download_and_verify_artifact, download_and_verify_from_reader, select_update_artifact,
+    spawn_apply_helper, stage_apply_script, updater_result_file, updater_staging_dir,
+    DownloadPhase, UpdateApplyError, UpdateArtifactKind, VerifiedUpdateTarget,
+};
+pub use updater_sha256::{is_valid_sha256_hex, sha256_file_hex, sha256_hex, Sha256};

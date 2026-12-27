@@ -85,10 +85,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   late ThemeMode _themeMode = widget.themeMode;
   String? _language;
 
-  bool _checking = false;
-  bool _applying = false;
-  String? _updateText;
-  bool _updateReady = false;
+  StreamSubscription<UpdateState>? _updateSub;
+  UpdateState? _updateState;
   int? _imageCacheBytes;
   bool _cacheSizeError = false;
   String? _cacheError;
@@ -98,9 +96,24 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   @override
   void initState() {
     super.initState();
+    final AppUpdate? update = widget.update;
+    if (update != null) {
+      _updateState = update.state;
+      _updateSub = update.states.listen((UpdateState next) {
+        if (mounted) {
+          setState(() => _updateState = next);
+        }
+      });
+    }
     if (widget.onLoadImageCacheSize != null) {
       unawaited(_refreshImageCacheSize());
     }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_updateSub?.cancel());
+    super.dispose();
   }
 
   Future<void> _refreshImageCacheSize() async {
@@ -189,50 +202,78 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     widget.onNotifyChanged?.call(value);
   }
 
-  /// 检查结果由桌面壳给出，文案在这里拼，保证四种语言都有译文。
   Future<void> _checkUpdate() async {
     final AppUpdate update = widget.update!;
-    setState(() {
-      _checking = true;
-      _updateText = null;
-      _updateReady = false;
-    });
-    final (UpdateKind kind, String? latest) = await update.check();
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _checking = false;
-      _updateReady = kind == UpdateKind.available;
-      _updateText = switch (kind) {
-        UpdateKind.upToDate => _t('已是最新版本'),
-        UpdateKind.available => _t(
-          '发现新版本 {version}',
-        ).replaceAll('{version}', latest ?? ''),
-        UpdateKind.unavailable => _t('暂时无法检查更新'),
-      };
-    });
+    await update.check();
   }
 
-  /// 点「立即更新」后由更新脚本接手：它会等本进程退出再覆盖文件并重启，
-  /// 所以这里只负责拉起脚本，不弹二次确认。
-  Future<void> _applyUpdate() async {
-    setState(() {
-      _applying = true;
-      _updateText = _t('正在更新，客户端会重启');
-    });
-    try {
-      await widget.update!.apply();
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _applying = false;
-        _updateReady = false;
-        _updateText = _t('更新没有启动，请重试');
-      });
+  Future<void> _startUpdate() async {
+    final AppUpdate update = widget.update!;
+    await update.startUpdate();
+  }
+
+  void _cancelUpdate() {
+    widget.update?.cancel();
+  }
+
+  void _setUpdateChannel(UpdateChannel channel) {
+    final AppUpdate? update = widget.update;
+    if (update == null) {
+      return;
     }
+    update.setChannel(channel);
+    setState(() => _updateState = update.state);
+  }
+
+  String? _formatUpdateStatus(UpdateState state) {
+    return switch (state.stage) {
+      UpdateStage.idle => null,
+      UpdateStage.checking => _t('正在检查更新...'),
+      UpdateStage.upToDate => _t('已是最新版本'),
+      UpdateStage.available => _t(
+        '发现新版本 {version}',
+      ).replaceAll('{version}', state.latestVersion ?? ''),
+      UpdateStage.downloading => _formatDownloadProgress(state),
+      UpdateStage.verifying => _t('正在校验安装包完整性...'),
+      UpdateStage.installing => _t('正在安装更新，即将自动重启...'),
+      UpdateStage.readyToRestart => _t('更新已就绪，即将重启...'),
+      UpdateStage.error => _formatUpdateError(state),
+    };
+  }
+
+  String _formatDownloadProgress(UpdateState state) {
+    final String version = state.latestVersion ?? '';
+    final String received = formatByteSize(state.receivedBytes);
+    final int? total = state.totalBytes;
+    if (total != null && total > 0) {
+      final int percent = ((state.receivedBytes * 100) / total)
+          .clamp(0, 100)
+          .round();
+      return _t('正在下载 {version} · {percent}% ({received} / {total})')
+          .replaceAll('{version}', version)
+          .replaceAll('{percent}', '$percent')
+          .replaceAll('{received}', received)
+          .replaceAll('{total}', formatByteSize(total));
+    }
+    return _t('正在下载 {version} · {received}')
+        .replaceAll('{version}', version)
+        .replaceAll('{received}', received);
+  }
+
+  String _formatUpdateError(UpdateState state) {
+    return switch (state.errorKind) {
+      UpdateErrorKind.network => _t('更新失败：网络异常或超时'),
+      UpdateErrorKind.httpStatus => _t('更新失败：服务器返回异常'),
+      UpdateErrorKind.invalidManifest => _t('更新失败：更新清单无效或缺少校验信息'),
+      UpdateErrorKind.insecureUrl => _t('更新失败：仅允许通过 HTTPS 下载更新'),
+      UpdateErrorKind.hashMismatch => _t('校验失败：下载文件 SHA-256 不一致，已拒绝安装并清理临时文件'),
+      UpdateErrorKind.sizeMismatch => _t('校验失败：下载文件大小异常，已取消安装'),
+      UpdateErrorKind.cancelled => _t('已取消更新下载'),
+      UpdateErrorKind.diskError => _t('更新失败：本地目录无法写入'),
+      UpdateErrorKind.applyFailed => _t('安装更新失败，已回退保持当前版本可用'),
+      UpdateErrorKind.unavailable => _t('当前环境不支持自动更新'),
+      null => _t('暂时无法检查更新'),
+    };
   }
 
   @override
@@ -404,48 +445,128 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   trailing: Icon(Icons.chevron_right, size: 16, color: p.ink3),
                 ),
               ],
-              if (widget.update != null) ...<Widget>[
-                const SizedBox(height: 22),
-                Text(_t('版本'), style: _labelStyle(p)),
-                const SizedBox(height: 4),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        '${_t('当前版本')} ${widget.update!.currentVersion ?? _t('未知')}',
-                        style: TextStyle(fontSize: 13, color: p.ink),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _checking || _applying ? null : _checkUpdate,
-                      style: TextButton.styleFrom(
-                        foregroundColor: p.accent,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      child: Text(_t('检查更新')),
-                    ),
-                  ],
-                ),
-                if (_updateText != null)
-                  Text(
-                    _updateText!,
-                    style: TextStyle(fontSize: 12, color: p.ink3),
-                  ),
-                if (_updateReady)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: _applying ? null : _applyUpdate,
-                      style: TextButton.styleFrom(foregroundColor: p.accent),
-                      child: Text(_t('立即更新')),
-                    ),
-                  ),
-              ],
+              if (widget.update != null) ..._buildUpdateSection(p),
             ],
           ),
         ),
       ),
     );
+  }
+
+  List<Widget> _buildUpdateSection(MoonPalette p) {
+    final AppUpdate update = widget.update!;
+    final UpdateState state = _updateState ?? update.state;
+    final String? statusText = _formatUpdateStatus(state);
+    final bool showProgress =
+        state.stage == UpdateStage.downloading ||
+        state.stage == UpdateStage.verifying ||
+        state.stage == UpdateStage.installing;
+    final bool isError = state.stage == UpdateStage.error;
+
+    return <Widget>[
+      const SizedBox(height: 22),
+      Text(_t('版本'), style: _labelStyle(p)),
+      const SizedBox(height: 6),
+      Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              '${_t('当前版本')} ${update.currentVersion ?? _t('未知')}',
+              style: TextStyle(fontSize: 13, color: p.ink),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey<String>('settings-check-update'),
+            onPressed: state.isBusy || state.stage == UpdateStage.readyToRestart
+                ? null
+                : _checkUpdate,
+            style: TextButton.styleFrom(
+              foregroundColor: p.accent,
+              visualDensity: VisualDensity.compact,
+            ),
+            child: Text(_t('检查更新')),
+          ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      Row(
+        children: <Widget>[
+          Text(_t('更新通道'), style: TextStyle(fontSize: 12, color: p.ink3)),
+          const SizedBox(width: 10),
+          MoonChoicePill(
+            label: _t('正式版'),
+            selected: state.channel == UpdateChannel.stable,
+            onTap: () => _setUpdateChannel(UpdateChannel.stable),
+          ),
+          const SizedBox(width: 8),
+          MoonChoicePill(
+            label: _t('测试版'),
+            selected: state.channel == UpdateChannel.canary,
+            onTap: () => _setUpdateChannel(UpdateChannel.canary),
+          ),
+        ],
+      ),
+      if (statusText != null) ...<Widget>[
+        const SizedBox(height: 8),
+        Text(
+          statusText,
+          key: const ValueKey<String>('settings-update-status'),
+          style: TextStyle(fontSize: 12, color: isError ? p.accent : p.ink3),
+        ),
+      ],
+      if (showProgress) ...<Widget>[
+        const SizedBox(height: 6),
+        LinearProgressIndicator(
+          key: const ValueKey<String>('settings-update-progress'),
+          value: state.stage == UpdateStage.downloading ? state.progress : null,
+          color: p.accent,
+          backgroundColor: p.line,
+          minHeight: 4,
+        ),
+      ],
+      if (state.stage == UpdateStage.available ||
+          state.canCancel ||
+          (isError && state.canRetry)) ...<Widget>[
+        const SizedBox(height: 4),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            if (state.canCancel)
+              TextButton(
+                key: const ValueKey<String>('settings-cancel-update'),
+                onPressed: _cancelUpdate,
+                style: TextButton.styleFrom(
+                  foregroundColor: p.ink3,
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(_t('取消')),
+              ),
+            if (state.stage == UpdateStage.available)
+              TextButton(
+                key: const ValueKey<String>('settings-apply-update'),
+                onPressed: _startUpdate,
+                style: TextButton.styleFrom(
+                  foregroundColor: p.accent,
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(_t('立即更新')),
+              ),
+            if (isError && state.canRetry)
+              TextButton(
+                key: const ValueKey<String>('settings-retry-update'),
+                onPressed: state.latestVersion != null
+                    ? _startUpdate
+                    : _checkUpdate,
+                style: TextButton.styleFrom(
+                  foregroundColor: p.accent,
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(_t('重试')),
+              ),
+          ],
+        ),
+      ],
+    ];
   }
 
   TextStyle _labelStyle(MoonPalette p) => TextStyle(

@@ -68,28 +68,115 @@ class _FakeImageCache implements LocalImageCache {
   Future<void> flush() async {}
 }
 
-/// 假更新器：只记录调用，不真的起 PowerShell。
+/// Fake updater driving scripted states without spawning PowerShell.
 class _FakeUpdate implements AppUpdate {
-  _FakeUpdate(this._latest);
+  _FakeUpdate(this._latest, {UpdateState? initialState, this.onStartUpdate})
+    : _state =
+          initialState ??
+          const UpdateState(
+            stage: UpdateStage.idle,
+            channel: UpdateChannel.stable,
+            currentVersion: '1.1.1 (build 3)',
+          );
 
-  /// null 表示已是最新。
+  /// Null means already up to date.
   final String? _latest;
+  final Future<void> Function(_FakeUpdate self)? onStartUpdate;
+  final StreamController<UpdateState> _controller =
+      StreamController<UpdateState>.broadcast();
+
+  UpdateState _state;
   int checks = 0;
-  bool applied = false;
+  int starts = 0;
+  int cancels = 0;
+
+  void emit(UpdateState next) {
+    _state = next;
+    _controller.add(next);
+  }
 
   @override
   String? get currentVersion => '1.1.1 (build 3)';
 
   @override
-  Future<(UpdateKind, String?)> check() async {
-    checks++;
-    return _latest == null
-        ? (UpdateKind.upToDate, null)
-        : (UpdateKind.available, _latest);
+  UpdateChannel get channel => _state.channel;
+
+  @override
+  UpdateState get state => _state;
+
+  @override
+  Stream<UpdateState> get states => _controller.stream;
+
+  @override
+  void setChannel(UpdateChannel channel) {
+    emit(
+      UpdateState(
+        stage: UpdateStage.idle,
+        channel: channel,
+        currentVersion: currentVersion,
+      ),
+    );
   }
 
   @override
-  Future<void> apply() async => applied = true;
+  Future<UpdateState> check() async {
+    checks++;
+    final UpdateState next = _latest == null
+        ? UpdateState(
+            stage: UpdateStage.upToDate,
+            channel: _state.channel,
+            currentVersion: currentVersion,
+            latestVersion: '1.1.1',
+          )
+        : UpdateState(
+            stage: UpdateStage.available,
+            channel: _state.channel,
+            currentVersion: currentVersion,
+            latestVersion: _latest,
+          );
+    emit(next);
+    return next;
+  }
+
+  @override
+  Future<void> startUpdate() async {
+    starts++;
+    if (onStartUpdate != null) {
+      await onStartUpdate!(this);
+      return;
+    }
+    emit(
+      UpdateState(
+        stage: UpdateStage.readyToRestart,
+        channel: _state.channel,
+        currentVersion: currentVersion,
+        latestVersion: _latest,
+      ),
+    );
+  }
+
+  @override
+  void cancel() {
+    cancels++;
+    emit(
+      UpdateState(
+        stage: UpdateStage.error,
+        channel: _state.channel,
+        currentVersion: currentVersion,
+        latestVersion: _latest,
+        errorKind: UpdateErrorKind.cancelled,
+        canRetry: true,
+      ),
+    );
+  }
+
+  @override
+  Future<void> cleanupStaleArtifacts() async {}
+
+  @override
+  void dispose() {
+    unawaited(_controller.close());
+  }
 }
 
 AppState _state() {
@@ -249,8 +336,81 @@ void main() {
     await tester.tap(find.text('立即更新'));
     await tester.pumpAndSettle();
 
-    expect(update.applied, isTrue);
-    expect(find.text('正在更新，客户端会重启'), findsOneWidget);
+    expect(update.starts, 1);
+    expect(find.text('更新已就绪，即将重启...'), findsOneWidget);
+  });
+
+  testWidgets('更新下载展示进度并支持取消与重试', (WidgetTester tester) async {
+    final AppState state = _state();
+    addTearDown(state.dispose);
+    final _FakeUpdate update = _FakeUpdate(
+      '1.3.0',
+      onStartUpdate: (_FakeUpdate self) async {
+        self.emit(
+          const UpdateState(
+            stage: UpdateStage.downloading,
+            channel: UpdateChannel.stable,
+            currentVersion: '1.1.1 (build 3)',
+            latestVersion: '1.3.0',
+            receivedBytes: 512 * 1024,
+            totalBytes: 1024 * 1024,
+            canCancel: true,
+          ),
+        );
+      },
+    );
+    addTearDown(update.dispose);
+
+    await _pumpShell(
+      tester,
+      state,
+      onTextScale: (_) {},
+      onLanguage: (_) {},
+      update: update,
+    );
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('检查更新'));
+    await tester.tap(find.text('检查更新'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('立即更新'));
+    await tester.tap(find.text('立即更新'));
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey<String>('settings-update-progress')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('50%'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+    expect(update.cancels, 1);
+    expect(find.text('已取消更新下载'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+
+    // Retry restarts download; SHA-256 mismatch surfaces explicit verification error.
+    update.emit(
+      const UpdateState(
+        stage: UpdateStage.error,
+        channel: UpdateChannel.stable,
+        currentVersion: '1.1.1 (build 3)',
+        latestVersion: '1.3.0',
+        errorKind: UpdateErrorKind.hashMismatch,
+        canRetry: true,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('校验失败：下载文件 SHA-256 不一致，已拒绝安装并清理临时文件'), findsOneWidget);
+
+    // Channel pill switches between stable and canary.
+    await tester.ensureVisible(find.text('测试版'));
+    await tester.tap(find.text('测试版'));
+    await tester.pump();
+    expect(update.channel, UpdateChannel.canary);
   });
 
   testWidgets('已是最新时只提示，不出现更新按钮', (WidgetTester tester) async {

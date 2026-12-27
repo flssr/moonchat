@@ -70,6 +70,18 @@ Future<void> main() async {
     imageCache: imageCache,
     notifier: DesktopNotifier(),
   );
+  final DesktopUpdate updater = DesktopUpdate(
+    onRequestExit: () async {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      try {
+        await windowManager.destroy();
+      } catch (_) {
+        // Exit immediately even if the window handle is already torn down.
+      }
+      exit(0);
+    },
+  );
+  unawaited(updater.cleanupStaleArtifacts());
   runApp(
     MondChatApp(
       state: state,
@@ -77,7 +89,7 @@ Future<void> main() async {
       chrome: (BuildContext context, Widget child) =>
           DesktopShell(state: state, child: child),
       edgeToEdge: true,
-      update: DesktopUpdate(),
+      update: updater,
     ),
   );
 }

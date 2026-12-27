@@ -15,6 +15,9 @@ mod drawers;
 #[cfg(test)]
 #[path = "v1_onboarding_logs_tests.rs"]
 mod onboarding_logs;
+#[cfg(test)]
+#[path = "v1_update_tests.rs"]
+mod update_tests;
 
 fn press_key<S: 'static>(rt: &mut Runtime<S>, key: Key) {
     rt.key(KeyEvent {

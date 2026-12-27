@@ -119,6 +119,7 @@ fn available_result_includes_url_and_release_notes() {
             download_url,
             release_notes,
             checked_at,
+            ..
         } => {
             assert_eq!(current_version, "0.1.0");
             assert_eq!(latest_version, "0.2.0");
@@ -339,4 +340,44 @@ fn converts_result_to_model_dto() {
     let model = error.to_model();
     assert_eq!(model.status, "error");
     assert_eq!(model.message.as_deref(), Some("HTTP 500"));
+}
+
+#[test]
+fn parses_schema_v1_manifest_with_installer_and_ignores_unknown_fields() {
+    let body = "\u{feff}{\"schemaVersion\":1,\"product\":\"jadekaninchen\",\"channel\":\"stable\",\"version\":\"0.2.0\",\"publishedAt\":\"2026-12-28T00:00:00Z\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":42000,\"url\":\"https://github.com/flssr/moonchat/releases/download/jadekaninchen-v0.2.0/Jadekaninchen-0.2.0-win-x64.zip\",\"installerUrl\":\"https://github.com/flssr/moonchat/releases/download/jadekaninchen-v0.2.0/Jadekaninchen-Setup-0.2.0.exe\",\"installerSha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"installerSize\":45000,\"releaseNotesUrl\":\"https://github.com/flssr/moonchat/releases/tag/jadekaninchen-v0.2.0\",\"futureFlag\":true}";
+    let (result, _) = run_check(200, body, "0.1.0", None, None);
+    let model = result.to_model();
+    assert_eq!(model.status, "available");
+    assert_eq!(model.latest_version, "0.2.0");
+    assert_eq!(
+        model.sha256.as_deref(),
+        Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    );
+    assert_eq!(model.size, Some(42000));
+    assert_eq!(
+        model.installer_url.as_deref(),
+        Some("https://github.com/flssr/moonchat/releases/download/jadekaninchen-v0.2.0/Jadekaninchen-Setup-0.2.0.exe")
+    );
+    assert_eq!(
+        model.installer_sha256.as_deref(),
+        Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    );
+    assert_eq!(model.installer_size, Some(45000));
+}
+
+#[test]
+fn canary_channel_offers_prerelease_for_same_core_semver() {
+    let body = r#"{"schemaVersion":1,"channel":"canary","version":"0.1.0-canary.42","url":"https://example.test/canary.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#;
+    let result = check_for_updates_with_channel(
+        "0.1.0",
+        UpdateChannel::Canary,
+        Some(CANARY_UPDATE_FEED_URL),
+        |_url, _ua| {
+            Ok(FeedResponse {
+                status: 200,
+                body: body.into(),
+            })
+        },
+    );
+    assert_eq!(result.status(), "available");
 }
