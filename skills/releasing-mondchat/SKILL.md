@@ -7,7 +7,7 @@ description: Use when cutting a MondChat or Jadekaninchen desktop release, rolli
 
 ## Overview
 
-MoonChat's public repository runs 4 decoupled GitHub Actions workflows with independent tracks: `ci.yml` is a read-only gate; `publish-images.yml` builds and pushes backend images to GHCR with Artifact Attestations and dispatches to the private Ops repository when needed (including `deploy-site` when `site/` changes); desktop apps publish **canary** builds automatically on relevant `main` changes and **immutable stable** releases only on version tags. Real production orchestration, SSH credentials, backend deployment/rollback, and `mondchat.com` site deployment live in the private Ops repository.
+MondChat's public repository runs 4 decoupled GitHub Actions workflows with independent tracks: `ci.yml` is a read-only gate; `publish-images.yml` builds and pushes backend images to GHCR with Artifact Attestations and dispatches to the private Ops repository when needed (including `deploy-site` when `site/` changes); desktop apps publish **canary** builds automatically on relevant `main` changes and **immutable stable** releases only on version tags. Real production orchestration, SSH credentials, backend deployment/rollback, and `mondchat.com` site deployment live in the private Ops repository.
 
 Full architecture details live in [deployment.md](../../docs/truth/deployment.md) and [site.md](../../docs/truth/frontend/site.md).
 
@@ -59,15 +59,34 @@ gh workflow run release-jadekaninchen.yml -f channel=promote -f promote_tag=jade
 ```
 
 **Critical rollback boundaries:**
-1. **GitHub `Latest` badge (MondChat only)**: `promote` updates `preview`, not the broken archive's `Latest` badge (which `site/index.html` no-JS fallback links to). Immediately demote the bad tag or restore the badge:
+1. **GitHub `Latest` badge (MondChat only)**: `promote` updates `preview`, not the broken archive's `Latest` badge (which `site/index.html` no-JS fallback links to). Mark the **known-good** archive as `Latest` so GitHub demotes the broken tag; never pass the broken tag to `--latest`:
    ```powershell
-   gh release edit mondchat-v1.2.6 --latest
+   # <good-tag> is the known-good archive you promoted to, e.g. mondchat-v1.2.6
+   gh release edit <good-tag> --latest
    ```
 2. **Already-upgraded clients do not auto-downgrade**: MondChat compares `latest.build > current.build` and Jadekaninchen compares `latest > current` semver. `promote` immediately stops new downloads and un-upgraded users; to automatically fix already-upgraded users, cut a forward hotfix patch tag (e.g. `mondchat-v1.3.1`), or tell affected users to reinstall from `mondchat.com` / run `updater\update-mondchat.ps1 -Force`.
 
 ### 3. Emergency Backend Rollback (private Ops repository)
 
-Production compose, SSH credentials, and deployment/rollback automation live in the private Ops repository; the public repo never deploys to production. `publish-images.yml` publishes `:latest` and commit SHA tags to GHCR (retaining `latest` plus the last 10 SHAs) with Artifact Attestations. To roll back, verify the target 40-char SHA tag exists in GHCR, then trigger the rollback workflow in the private Ops repository with that SHA.
+Production compose, SSH credentials, and deployment/rollback automation live in the private Ops repository; the public repo never deploys to production. `publish-images.yml` publishes `:latest` and commit SHA tags to GHCR (retaining `latest` plus the last 10 SHAs) with Artifact Attestations.
+
+To roll back, verify the target 40-char SHA tag exists in GHCR, then run the private Ops repository's **`Deploy Backend`** workflow (`.github/workflows/deploy-backend.yml`) with that 40-char lowercase SHA in its `target_sha` input:
+
+```powershell
+gh workflow run deploy-backend.yml --repo <owner>/<private-ops-repo> --ref main -f target_sha=<40-char-lowercase-sha>
+```
+
+A green public `Publish Images` run only means the GHCR build/push and the `repository_dispatch` event succeeded; it does not wait for production rollout. Confirm the live deployment in the private repository's Actions run for `Deploy Backend` (health checks and `.deployed-sha` persistence).
+
+### 3.1 Emergency Site Rollback (private Ops repository)
+
+`site/` changes merged to `main` and passing CI are deployed automatically by the private Ops repository's **`Deploy Site`** workflow (`.github/workflows/deploy-site.yml`), triggered by `publish-images.yml`'s `deploy-site` dispatch. To roll back the live site, run `Deploy Site` in the private Ops repository with the known-good 40-char public commit SHA in its `target_sha` input:
+
+```powershell
+gh workflow run deploy-site.yml --repo <owner>/<private-ops-repo> --ref main -f target_sha=<40-char-lowercase-sha>
+```
+
+Again, a green public `Publish Images` run only confirms the dispatch event was sent; confirm the actual sync and SHA-256 smoke checks in the private repository's Actions run for `Deploy Site`.
 
 ### 4. Manual Canary / Verification
 
@@ -86,5 +105,5 @@ node --test .github/scripts/guardrails.test.mjs
 | "Add `build` to Jadekaninchen `latest.json` so both look identical." | Violates Jadekaninchen's semver-only contract and fails `guardrails.test.mjs`. Keep `build` absent from Jadekaninchen manifests. |
 | "Let Jadekaninchen mark `--latest` on GitHub Releases." | Steals the repository `Latest` badge from MondChat. Jadekaninchen stable tags must use `--latest=false` and pointers stay `--prerelease`. |
 | "Just `promote` back to `1.2.6`; everyone is fixed." | Stops new installs only; update GitHub `Latest` badge and cut `1.3.1` to move already-upgraded clients forward. |
-| "A `desktop/` PR merged to `main` didn't update `mondchat.com` or my installed app—is CI broken?" | Expected behavior. `main` only updates `*-canary` on path changes; `publish-images.yml` only dispatches `deploy-site` to the private Ops repo when `site/` changes; stable users and `mondchat.com` only update on version tags. |
+| "A `desktop/` PR merged to `main` didn't update `mondchat.com` or my installed app—is CI broken?" | Expected behavior. `main` only updates `*-canary` on `desktop/`/`apps/jadekaninchen/` path changes. `site/` changes merged to `main` and passing CI are automatically dispatched by `publish-images.yml` to the private Ops repo and deployed to `mondchat.com`; desktop stable builds and the fixed download pointers (`preview` / `jadekaninchen-latest`, which `mondchat.com` links to) update only on version tags or `promote`. |
 | "Add desktop publishing back into `ci.yml` to save a workflow file." | Never couple publishing to `ci.yml`—Windows runner flakes would block backend CD and site deploys, and unverified commits could publish. |
