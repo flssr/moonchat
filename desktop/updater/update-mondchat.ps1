@@ -24,8 +24,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSVersion.Major -le 5) {
+    # Isolate Windows PowerShell 5.1 from inherited PowerShell 7 PSModulePath entries
+    # that shadow built-in Utility/Management/Archive modules with Core-only manifests.
+    $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+}
 $here = $PSScriptRoot
-$app = if (-not [string]::IsNullOrWhiteSpace($AppDir)) { $AppDir } else { Split-Path -Parent $here }
+$appRaw = if (-not [string]::IsNullOrWhiteSpace($AppDir)) { $AppDir } else { Split-Path -Parent $here }
+$app = [IO.Path]::GetFullPath($appRaw)
 $updaterDir = Join-Path $app 'updater'
 $exe = Join-Path $app 'MondChat.exe'
 $versionFile = Join-Path $updaterDir 'version.txt'
@@ -56,6 +62,18 @@ function Write-ApplyResult([string]$status, [string]$code, [string]$message) {
 
 function Test-Sha256Hex([string]$value) {
     return (-not [string]::IsNullOrWhiteSpace($value)) -and ($value.Trim() -match '^[0-9a-fA-F]{64}$')
+}
+
+function Get-FileSha256Hex([string]$path) {
+    # Use .NET SHA256 directly so hashing never depends on Get-FileHash module auto-loading.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($path)
+    try {
+        return ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
 }
 
 function Get-AllowedUpdateHostList {
@@ -177,7 +195,7 @@ function Invoke-PortableApplyWithRollback([string]$zipPath, [string]$expectedHas
         Write-ApplyResult 'error' 'hash_mismatch' 'Expected SHA-256 digest is missing or malformed'
         throw 'Expected SHA-256 digest is missing or malformed'
     }
-    $actualHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+    $actualHash = Get-FileSha256Hex $zipPath
     if ($actualHash -ne $expectedHash.Trim().ToLower()) {
         Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
         Write-UpdateLog "校验失败：$actualHash != $expectedHash"
@@ -252,7 +270,7 @@ if (-not [string]::IsNullOrWhiteSpace($StagedInstaller)) {
         Write-ApplyResult 'error' 'hash_mismatch' 'Expected SHA-256 digest is missing or malformed'
         exit 1
     }
-    $actualHash = (Get-FileHash $StagedInstaller -Algorithm SHA256).Hash.ToLower()
+    $actualHash = Get-FileSha256Hex $StagedInstaller
     if ($actualHash -ne $ExpectedSha256.Trim().ToLower()) {
         Remove-Item $StagedInstaller -Force -ErrorAction SilentlyContinue
         Write-UpdateLog "安装器校验失败：$actualHash != $ExpectedSha256"

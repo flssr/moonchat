@@ -591,8 +591,40 @@ void main() {
       expect(updater.state.canRetry, isTrue);
     });
 
-    test('PowerShell update-mondchat.ps1 applies portable zip, preserves user data, and rolls back invalid payloads', () async {
-      final Directory appDir = Directory('${tempDir.path}/ps-app')
+    String formatPsFailure(ProcessResult res, Directory appDir) {
+      final File logFile = File('${appDir.path}/updater/update.log');
+      final String logText = logFile.existsSync()
+          ? logFile.readAsStringSync().trim()
+          : '<missing>';
+      return 'exit=${res.exitCode}\nstdout=${res.stdout}\nstderr=${res.stderr}\nupdate.log=$logText';
+    }
+
+    void createTestZip(Directory sourceDir, File destinationZip) {
+      if (destinationZip.existsSync()) {
+        destinationZip.deleteSync();
+      }
+      final String psCommand =
+          r"if ($PSVersionTable.PSVersion.Major -le 5) { $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules') }; "
+          'Add-Type -AssemblyName System.IO.Compression.FileSystem; '
+          "[IO.Compression.ZipFile]::CreateFromDirectory('${sourceDir.path}', '${destinationZip.path}')";
+      final ProcessResult zipRes = Process.runSync('powershell.exe', <String>[
+        '-NoProfile',
+        '-Command',
+        psCommand,
+      ]);
+      expect(
+        zipRes.exitCode,
+        0,
+        reason: 'zip failed: stdout=${zipRes.stdout}\nstderr=${zipRes.stderr}',
+      );
+    }
+
+    Future<void> runPortableApplyScenario({
+      required String subDirName,
+      Map<String, String>? environment,
+      bool includeParentEnvironment = true,
+    }) async {
+      final Directory appDir = Directory('${tempDir.path}/$subDirName')
         ..createSync(recursive: true);
       final Directory userDataDir = Directory('${appDir.path}/MondChat')
         ..createSync(recursive: true);
@@ -610,60 +642,60 @@ void main() {
       expect(script.existsSync(), isTrue);
 
       // 1) Invalid archive missing MondChat.exe must fail cleanly without touching v1 or user data.
-      final Directory badPayload = Directory('${tempDir.path}/bad-payload')
-        ..createSync();
+      final Directory badPayload = Directory(
+        '${tempDir.path}/$subDirName-bad-payload',
+      )..createSync();
       File('${badPayload.path}/README.txt').writeAsStringSync('missing exe');
       final File badZip = File('${staging.path}/bad.zip');
-      final ProcessResult
-      badZipRes = Process.runSync('powershell.exe', <String>[
-        '-NoProfile',
-        '-Command',
-        "Compress-Archive -Path '${badPayload.path}\\*' -DestinationPath '${badZip.path}' -Force",
-      ]);
-      expect(badZipRes.exitCode, 0);
+      createTestZip(badPayload, badZip);
       final String badHash = await computeFileSha256(badZip);
       final File resultFile = File('${staging.path}/last-result.json');
 
-      final ProcessResult badApply = Process.runSync('powershell.exe', <String>[
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-File',
-        script.absolute.path,
-        '-AppDir',
-        appDir.path,
-        '-StagedZip',
-        badZip.path,
-        '-ExpectedSha256',
-        badHash,
-        '-TargetVersion',
-        '1.3.0',
-        '-TargetBuild',
-        '1003000',
-        '-TargetChannel',
-        'stable',
-        '-ResultFile',
-        resultFile.path,
-        '-NoLaunch',
-      ]);
-      expect(badApply.exitCode, isNot(0));
-      expect(exeFile.readAsStringSync(), 'v1-binary');
-      expect(settingsFile.readAsStringSync(), '{"theme":"dark"}');
-      expect(resultFile.existsSync(), isTrue);
-      expect(badZip.existsSync(), isFalse);
+      final ProcessResult badApply = Process.runSync(
+        'powershell.exe',
+        <String>[
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          script.absolute.path,
+          '-AppDir',
+          appDir.path,
+          '-StagedZip',
+          badZip.path,
+          '-ExpectedSha256',
+          badHash,
+          '-TargetVersion',
+          '1.3.0',
+          '-TargetBuild',
+          '1003000',
+          '-TargetChannel',
+          'stable',
+          '-ResultFile',
+          resultFile.path,
+          '-NoLaunch',
+        ],
+        environment: environment,
+        includeParentEnvironment: includeParentEnvironment,
+      );
+      final String badDiag = formatPsFailure(badApply, appDir);
+      expect(badApply.exitCode, isNot(0), reason: badDiag);
+      expect(exeFile.readAsStringSync(), 'v1-binary', reason: badDiag);
+      expect(
+        settingsFile.readAsStringSync(),
+        '{"theme":"dark"}',
+        reason: badDiag,
+      );
+      expect(resultFile.existsSync(), isTrue, reason: badDiag);
+      expect(badZip.existsSync(), isFalse, reason: badDiag);
 
       // 2) Valid archive replaces app binary, updates metadata, preserves user data, cleans staging.
-      final Directory goodPayload = Directory('${tempDir.path}/good-payload')
-        ..createSync();
+      final Directory goodPayload = Directory(
+        '${tempDir.path}/$subDirName-good-payload',
+      )..createSync();
       File('${goodPayload.path}/MondChat.exe').writeAsStringSync('v2-binary');
       final File goodZip = File('${staging.path}/good.zip');
-      final ProcessResult
-      goodZipRes = Process.runSync('powershell.exe', <String>[
-        '-NoProfile',
-        '-Command',
-        "Compress-Archive -Path '${goodPayload.path}\\*' -DestinationPath '${goodZip.path}' -Force",
-      ]);
-      expect(goodZipRes.exitCode, 0);
+      createTestZip(goodPayload, goodZip);
       final String goodHash = await computeFileSha256(goodZip);
 
       final ProcessResult goodApply = Process.runSync(
@@ -690,28 +722,113 @@ void main() {
           resultFile.path,
           '-NoLaunch',
         ],
+        environment: environment,
+        includeParentEnvironment: includeParentEnvironment,
       );
+      final String goodDiag = formatPsFailure(goodApply, appDir);
+      expect(goodApply.exitCode, 0, reason: goodDiag);
+      expect(exeFile.readAsStringSync(), 'v2-binary', reason: goodDiag);
       expect(
-        goodApply.exitCode,
-        0,
-        reason: 'stdout=${goodApply.stdout}\nstderr=${goodApply.stderr}',
+        settingsFile.readAsStringSync(),
+        '{"theme":"dark"}',
+        reason: goodDiag,
       );
-      expect(exeFile.readAsStringSync(), 'v2-binary');
-      expect(settingsFile.readAsStringSync(), '{"theme":"dark"}');
       expect(
         File('${appDir.path}/updater/version.txt').readAsStringSync().trim(),
         '1.3.0',
+        reason: goodDiag,
       );
       expect(
         File('${appDir.path}/updater/build.txt').readAsStringSync().trim(),
         '1003000',
+        reason: goodDiag,
       );
       expect(
         File('${appDir.path}/updater/channel.txt').readAsStringSync().trim(),
         'canary',
+        reason: goodDiag,
       );
-      expect(goodZip.existsSync(), isFalse);
-      expect(resultFile.existsSync(), isFalse);
+      expect(goodZip.existsSync(), isFalse, reason: goodDiag);
+      expect(resultFile.existsSync(), isFalse, reason: goodDiag);
+    }
+
+    test('PowerShell update-mondchat.ps1 applies portable zip, preserves user data, and rolls back invalid payloads', () async {
+      await runPortableApplyScenario(subDirName: 'ps-app');
+    }, skip: !Platform.isWindows);
+
+    test('PowerShell update-mondchat.ps1 survives PowerShell 7 PSModulePath pollution', () async {
+      // Mimic GitHub Actions `shell: pwsh` prepending Core-only PS 7 module manifests
+      // ahead of Windows PowerShell 5.1 system modules in PSModulePath.
+      final Directory fakePs7Modules = Directory(
+        '${tempDir.path}/fake-ps7-modules',
+      )..createSync(recursive: true);
+      final Map<String, ({String guid, String dll, List<String> cmdlets})>
+      shadowedModules =
+          <String, ({String guid, String dll, List<String> cmdlets})>{
+            'Microsoft.PowerShell.Utility': (
+              guid: '1da87e53-152b-403e-98dc-74d7b4d63d59',
+              dll: 'Microsoft.PowerShell.Commands.Utility.dll',
+              cmdlets: <String>[
+                'Get-FileHash',
+                'ConvertTo-Json',
+                'Invoke-WebRequest',
+                'Get-Date',
+              ],
+            ),
+            'Microsoft.PowerShell.Management': (
+              guid: 'eefcb906-b326-4e99-9f54-8b4bb6ef3c6d',
+              dll: 'Microsoft.PowerShell.Commands.Management.dll',
+              cmdlets: <String>[
+                'Join-Path',
+                'Split-Path',
+                'Test-Path',
+                'Get-Process',
+              ],
+            ),
+            'Microsoft.PowerShell.Archive': (
+              guid: 'eb74e8da-9ae2-482a-a648-e96550fb8733',
+              dll: 'NonExistentCoreOnly.dll',
+              cmdlets: <String>['Compress-Archive', 'Expand-Archive'],
+            ),
+          };
+      for (final MapEntry<
+            String,
+            ({String guid, String dll, List<String> cmdlets})
+          >
+          entry
+          in shadowedModules.entries) {
+        final Directory modDir = Directory(
+          '${fakePs7Modules.path}/${entry.key}',
+        )..createSync(recursive: true);
+        final String exported = entry.value.cmdlets
+            .map((String c) => "'$c'")
+            .join(', ');
+        File('${modDir.path}/${entry.key}.psd1').writeAsStringSync('''
+@{
+  GUID = '${entry.value.guid}'
+  ModuleVersion = '7.0.0.0'
+  CompatiblePSEditions = @('Core')
+  PowerShellVersion = '7.0'
+  CmdletsToExport = @($exported)
+  RootModule = '${entry.value.dll}'
+}
+''');
+      }
+
+      final String existingModulePath =
+          Platform.environment['PSModulePath'] ?? '';
+      final Map<String, String> pollutedEnv = <String, String>{
+        for (final MapEntry<String, String> entry
+            in Platform.environment.entries)
+          if (entry.key.toLowerCase() != 'psmodulepath') entry.key: entry.value,
+        'PSModulePath': '${fakePs7Modules.path};$existingModulePath',
+      };
+
+      await runPortableApplyScenario(
+        subDirName: 'ps-app-ps7-env',
+        environment: pollutedEnv,
+        includeParentEnvironment: false,
+      );
     }, skip: !Platform.isWindows);
   });
 }
