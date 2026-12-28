@@ -45,7 +45,7 @@ V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。�
 - **本仓是公开代码仓**：不得在代码、脚本、文档或 workflow 中写入生产服务器 IP、SSH 凭据、生产 `.env`、生产 `compose.yaml`、生产域名/路径或任何真实密钥；自托管示例只保留无默认值的占位变量。
 - **CI/CD 分工**：`ci.yml` 全程只读（`contents: read`）；合入 `main` 且 CI 绿灯后，`publish-images.yml` 只负责构建并推送 GHCR 镜像，以及向独立私有运维仓发送 `repository_dispatch`（`deploy-backend` / `deploy-site`）；公仓不直接执行生产部署，也不保存部署凭据。
 - **桌面发版与回滚指针留在公仓**：桌面发版、canary/stable 与指针回滚流程见 [releasing-mondchat](skills/releasing-mondchat/SKILL.md) 与 [部署与运行](docs/truth/deployment.md)。涉及生产机、生产配置、线上后端或官网部署、以及后端回滚时，必须在私有运维仓处理，不得在公仓添加 SSH 或生产部署逻辑。
-- **本地门禁**：改动后前台运行 `node .github/scripts/check-docs.mjs`、`node .github/scripts/check-no-prod-literals.mjs` 及 `.github/workflows/ci.yml` 中 `guardrails` 其余脚本（含 `node --test .github/scripts/guardrails.test.mjs`）。
+- **本地门禁**：改动后前台跑完下方「机器门禁」中对应命令；文档与防泄漏检查已纳入其中（`check-docs.mjs`、`check-no-prod-literals.mjs` 与 `guardrails.test.mjs`）。
 
 ## 代码形状
 
@@ -77,7 +77,7 @@ V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。�
 - Rust / Rune（工作目录 `apps/jadekaninchen`）：`cargo fmt --all --check`、`cargo clippy --all-targets -- -D warnings`（或仓库根 `cargo clippy --manifest-path apps/jadekaninchen/Cargo.toml --all-targets -- -D warnings`）、`cargo test --manifest-path apps/jadekaninchen/Cargo.toml`
 - TS / 脚本 / 官网：`pnpm --dir apps/jadekaninchen run format:check`、`pnpm --dir apps/jadekaninchen run lint`（Biome lint + JS/TS 边界检查）
 - Flutter / Dart：`node .github/scripts/check-dart-format.mjs`、`flutter analyze`（工作目录 `desktop/`，启用 `strict-casts`/`strict-inference`/`strict-raw-types`）
-- 跨端护栏：`node .github/scripts/check-boundaries.mjs`、`node .github/scripts/check-proto-sync.mjs`、`node .github/scripts/check-ratchet.mjs`（含 `apps/jadekaninchen/apps/desktop/src/**` 的 `.rs` 指标 `cjkCommentLines.rs`、`todosAndWorkarounds` 与 800 行神文件上限）、`node .github/scripts/check-rust-layers.mjs`（Rust 分层边界与 `lib.rs`/`main.rs` 的 `hot` 模块镜像一致性，按 Cargo 工作区发现源码根）、`node apps/jadekaninchen/apps/desktop/scripts/generate-third-party-notices.mjs --check`（改动 Cargo/npm 依赖或 `Cargo.lock` 后须先 `cargo fetch --manifest-path apps/jadekaninchen/Cargo.toml --locked` 并 `--write` 重生成）、`node --test .github/scripts/guardrails.test.mjs`、`node .github/scripts/check-docs.mjs`、`node .github/scripts/check-site.mjs`
+- 跨端护栏：`node .github/scripts/check-boundaries.mjs`、`node .github/scripts/check-proto-sync.mjs`、`node .github/scripts/check-ratchet.mjs`（含 `apps/jadekaninchen/apps/desktop/src/**` 的 `.rs` 指标 `cjkCommentLines.rs`、`todosAndWorkarounds` 与 800 行神文件上限）、`node .github/scripts/check-rust-layers.mjs`（Rust 分层边界与 `lib.rs`/`main.rs` 的 `hot` 模块镜像一致性，按 Cargo 工作区发现源码根）、`node apps/jadekaninchen/apps/desktop/scripts/generate-third-party-notices.mjs --check`（改动 Cargo/npm 依赖或 `Cargo.lock` 后须先 `cargo fetch --manifest-path apps/jadekaninchen/Cargo.toml --locked` 并 `--write` 重生成）、`node .github/scripts/check-no-prod-literals.mjs`、`node --test .github/scripts/guardrails.test.mjs`、`node .github/scripts/check-docs.mjs`、`node .github/scripts/check-site.mjs`
 
 ## 提交与自检
 

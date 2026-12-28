@@ -8,6 +8,7 @@
 - 提交信息用中文陈述句说明做了什么，不使用 Conventional Commits 前缀、emoji 或工具署名。
 - 一次提交只做一件事；行为或边界变化时同步更新 `docs/truth/` 对应文档，并只在 `docs/history/` 追加决策原因。
 - 不要在仓库留下临时草稿或 `docs/reports/` 文件；`docs/openapi.json` 只由测试生成，不要手改。
+- 发版、canary/stable 与客户端回滚指针见 [releasing-mondchat 技能](skills/releasing-mondchat/SKILL.md)；公仓不执行生产部署，线上后端与官网部署/回滚在私有运维仓处理。
 
 ## 本地自检
 

@@ -46,7 +46,7 @@ $env:SPRING_DATA_REDIS_HOST = 'localhost'
 $env:SPRING_DATA_REDIS_PORT = '16379'
 $env:MONDCHAT_AUTH_JWT_SECRET = '<32 字节以上的任意字符串>'
 $env:MONDCHAT_AGENT_KEY_PEPPER = '<任意字符串>'
-$env:MONDCHAT_DISPATCH_TARGETS = 'localhost:10511'
+$env:MONDCHAT_DISPATCH_GRPC_TARGET = 'localhost:10511'
 $env:SPRING_PROFILES_ACTIVE = 'dev'
 .\backend\mvnw.cmd -f backend\pom.xml -pl mondchat-dispatch spring-boot:run
 ```
@@ -85,4 +85,5 @@ flutter run -d windows
 - 分支：功能用 `feat/<短名>`，缺陷用 `fix/<短名>`，纯文档用 `docs/<短名>`。
 - 提交信息用中文陈述句，不加 Conventional Commits 前缀、emoji 或工具署名。
 - 行为或边界变化时同步更新 `docs/truth`，并只向 `docs/history` 追加决策原因。
+- 发版、canary/stable 与客户端回滚指针流程见 [releasing-mondchat 技能](skills/releasing-mondchat/SKILL.md)，技能索引见 [skills/README.md](skills/README.md)；线上后端与官网部署/回滚在私有运维仓处理，公仓不执行生产部署。
 - 旧的根目录 spec、模块 `SPEC.md` 与四份施工文档（PRD / DDD / data-model / api-contracts）已退出仓库，不再恢复，也不再作为依据。
