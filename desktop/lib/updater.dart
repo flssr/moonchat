@@ -595,10 +595,18 @@ Future<void> _defaultLaunchApplyHelper({
     '-ResultFile',
     resultFile.path,
   ];
+  // Strip inherited PSModulePath so Windows PowerShell 5.1 initializes its own module paths
+  // even when MondChat was launched from PowerShell 7 (pwsh).
+  final Map<String, String> env = <String, String>{
+    for (final MapEntry<String, String> entry in Platform.environment.entries)
+      if (entry.key.toLowerCase() != 'psmodulepath') entry.key: entry.value,
+  };
   await Process.start(
     'powershell.exe',
     args,
     workingDirectory: stagedArtifact.parent.path,
+    environment: env,
+    includeParentEnvironment: false,
     mode: ProcessStartMode.detached,
   );
 }
@@ -624,9 +632,25 @@ param(
     [switch]$NoLaunch
 )
 $ErrorActionPreference = 'Stop'
-$app = if (-not [string]::IsNullOrWhiteSpace($AppDir)) { $AppDir } else { Split-Path -Parent $PSScriptRoot }
+if ($PSVersionTable.PSVersion.Major -le 5) {
+    # Isolate Windows PowerShell 5.1 from inherited PowerShell 7 PSModulePath entries.
+    $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+}
+$appRaw = if (-not [string]::IsNullOrWhiteSpace($AppDir)) { $AppDir } else { Split-Path -Parent $PSScriptRoot }
+$app = [IO.Path]::GetFullPath($appRaw)
 $exe = Join-Path $app 'MondChat.exe'
 $updaterDir = Join-Path $app 'updater'
+
+function Get-FileSha256Hex([string]$path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($path)
+    try {
+        return ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
 
 function Write-Result([string]$status, [string]$code, [string]$message) {
     if ([string]::IsNullOrWhiteSpace($ResultFile)) { return }
@@ -658,7 +682,7 @@ if ([string]::IsNullOrWhiteSpace($artifact) -or -not (Test-Path $artifact)) {
     Write-Result 'error' 'missing_artifact' 'Staged update file not found'
     exit 1
 }
-$actual = (Get-FileHash $artifact -Algorithm SHA256).Hash.ToLower()
+$actual = Get-FileSha256Hex $artifact
 if ([string]::IsNullOrWhiteSpace($ExpectedSha256) -or $actual -ne $ExpectedSha256.ToLower()) {
     Remove-Item $artifact -Force -ErrorAction SilentlyContinue
     Write-Result 'error' 'hash_mismatch' "SHA-256 verification failed: $actual"
