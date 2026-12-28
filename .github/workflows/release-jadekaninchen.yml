@@ -24,7 +24,7 @@ on:
         default: ""
 
 concurrency:
-  group: release-jadekaninchen-${{ github.ref }}
+  group: release-jadekaninchen-pointer
   cancel-in-progress: false
 
 permissions:
@@ -51,12 +51,12 @@ jobs:
       display_version: ${{ steps.plan.outputs.display_version }}
       promote_tag: ${{ steps.plan.outputs.promote_tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: ${{ github.event_name == 'workflow_run' && 0 || 1 }}
+          fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
 
@@ -103,9 +103,26 @@ jobs:
 
           if [ "$EVENT_NAME" = "push" ] || ([ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_CHANNEL" = "stable" ]); then
             expected_tag="jadekaninchen-v${ver}"
-            if [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" != "$expected_tag" ]; then
-              echo "Tag $REF_NAME does not match apps/jadekaninchen lockstep version $ver (expected $expected_tag)" >&2
-              exit 1
+            if [ "$EVENT_NAME" = "push" ]; then
+              if [ "$REF_NAME" != "$expected_tag" ]; then
+                echo "Tag $REF_NAME does not match apps/jadekaninchen lockstep version $ver (expected $expected_tag)" >&2
+                exit 1
+              fi
+              git fetch origin main
+              git update-ref refs/remotes/origin/main "$(git rev-parse FETCH_HEAD^{commit})"
+              if ! git cat-file -e "${TARGET_REF}^{commit}" 2>/dev/null; then
+                echo "Release target $TARGET_REF is not a commit; refusing to publish stable." >&2
+                exit 1
+              fi
+              if ! git merge-base --is-ancestor "${TARGET_REF}^{commit}" origin/main; then
+                echo "Release tag $REF_NAME points to $TARGET_REF, which is not an ancestor of origin/main; refusing to publish stable." >&2
+                exit 1
+              fi
+            else
+              if gh release view "$expected_tag" >/dev/null 2>&1; then
+                echo "Stable release $expected_tag already exists; refusing to overwrite an immutable release. Bump the version or use channel=promote to roll back." >&2
+                exit 1
+              fi
             fi
             emit mode "stable"
             emit should_build "true"
@@ -162,7 +179,7 @@ jobs:
       APP_VERSION: ${{ needs.detect.outputs.version }}
       DISPLAY_VERSION: ${{ needs.detect.outputs.display_version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ env.TARGET_REF }}
 
@@ -183,19 +200,19 @@ jobs:
           }
           "VALIDATED_OFFICIAL_API_BASE=$apiBase" >> $env:GITHUB_ENV
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.9
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: pnpm
           cache-dependency-path: apps/jadekaninchen/pnpm-lock.yaml
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: apps/jadekaninchen
 
@@ -273,7 +290,7 @@ jobs:
           "INSTALLER_NAME=$installerName" >> $env:GITHUB_OUTPUT
 
       - name: Attest build provenance for release artifacts
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: |
             apps/jadekaninchen/release/Jadekaninchen-*.zip
@@ -356,7 +373,7 @@ jobs:
             gh release upload $env:RELEASE_TAG $zipFile $zipShaFile $exeFile $exeShaFile $manifestFile --clobber
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: jadekaninchen-windows-${{ env.MODE }}
           path: |

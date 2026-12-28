@@ -45,6 +45,7 @@ import { extractNumericVersion } from "../../apps/jadekaninchen/apps/desktop/scr
 import {
   bumpJadekaninchenVersion,
   bumpMondchatVersion,
+  prepareRelease,
   validateReleaseArgs,
 } from "./release.mjs";
 import {
@@ -226,7 +227,7 @@ describe("check-boundaries", () => {
 });
 
 describe("check-no-prod-literals", () => {
-  it("allows generic placeholders and non-scoped paths", () => {
+  it("allows generic placeholders, public brand domains in docs/site, and container workdirs", () => {
     assert.deepEqual(
       checkNoProdLiterals(
         "MONDCHAT_API_BASE=https://api.example.com\nOSS_BUCKET=your-oss-bucket\n",
@@ -241,9 +242,24 @@ describe("check-no-prod-literals", () => {
       ),
       [],
     );
+    for (const rel of [
+      "docs/truth/deployment.md",
+      "site/index.html",
+      "README.md",
+      "skills/releasing-mondchat/SKILL.md",
+    ]) {
+      assert.deepEqual(
+        checkNoProdLiterals(
+          "https://mondchat.com https://api.mondchat.com noreply@mondchat.com\n",
+          rel,
+        ),
+        [],
+        rel,
+      );
+    }
   });
 
-  it("flags every base forbidden literal in scanned files", () => {
+  it("flags every base forbidden literal outside public brand docs", () => {
     const cases = [
       ["moonchat-flssr", "infra/compose.example.yaml"],
       ["api.mondchat.com", "desktop/lib/main.dart"],
@@ -260,11 +276,24 @@ describe("check-no-prod-literals", () => {
       );
       assert.match(violations[0], /forbidden production\/private literal/);
     }
+    for (const literal of ["moonchat-flssr", "oss-cn-beijing.aliyuncs.com"]) {
+      assert.equal(
+        checkNoProdLiterals(`value: ${literal}\n`, "docs/truth/deployment.md")
+          .length,
+        1,
+        literal,
+      );
+    }
   });
 
-  it("flags workflow and infra private paths and vendor names", () => {
+  it("flags private paths and vendor names in workflows, infra, docs, and site", () => {
     for (const literal of ["/opt/mondchat", "/opt/1panel", "1Panel"]) {
-      for (const rel of [".github/workflows/deploy.yml", "infra/prod.yaml"]) {
+      for (const rel of [
+        ".github/workflows/deploy.yml",
+        "infra/prod.yaml",
+        "docs/history/example.md",
+        "site/index.html",
+      ]) {
         const violations = checkNoProdLiterals(`x: ${literal}\n`, rel);
         assert.equal(violations.length, 1, `${rel} ${literal}`);
         assert.match(violations[0], /forbidden production\/private literal/);
@@ -272,19 +301,63 @@ describe("check-no-prod-literals", () => {
     }
   });
 
-  it("skips site, installer setup, lockfiles, and build artifacts", () => {
+  it("flags high-confidence secrets and public IPs in docs and site without false positives", () => {
+    const cases = [
+      ["-----BEGIN RSA PRIVATE KEY-----", /PEM PRIVATE KEY/],
+      [`ghp_${"A".repeat(36)}`, /GitHub personal access token/],
+      [`github_pat_${"B".repeat(36)}`, /GitHub personal access token/],
+      [`LTAI${"AbCdEf1234567890"}`, /Aliyun AccessKey ID/],
+      ["host: 47.95.1.2", /public IPv4 address/],
+    ];
+    for (const rel of ["docs/history/example.md", "site/index.html"]) {
+      for (const [line, pattern] of cases) {
+        const violations = checkNoProdLiterals(`${line}\n`, rel);
+        assert.ok(
+          violations.some((v) => pattern.test(v)),
+          `${rel}: ${line} -> ${violations.join("; ")}`,
+        );
+      }
+    }
+    for (const rel of ["docs/truth/deployment.md", "site/index.html"]) {
+      assert.deepEqual(
+        checkNoProdLiterals(
+          [
+            "http://127.0.0.1:8080",
+            "http://192.168.1.50:17890",
+            "198.51.100.10 203.0.113.20 0.0.0.0",
+            "ModuleVersion = '7.0.0.0'",
+            "const ak = `LTAI5tSecret`;",
+          ].join("\n"),
+          rel,
+        ),
+        [],
+        rel,
+      );
+    }
+  });
+
+  it("scans site and installer setup while skipping binaries, lockfiles, and build artifacts", () => {
     for (const rel of [
       "site/index.html",
       "desktop/installer/setup.iss",
       "apps/jadekaninchen/apps/desktop/installer/setup.iss",
+    ]) {
+      const violations = checkNoProdLiterals("moonchat-flssr\n", rel);
+      assert.equal(violations.length, 1, rel);
+      assert.match(violations[0], /forbidden production\/private literal/);
+    }
+    for (const rel of [
+      "site/assets/chat.webp",
+      "desktop/installer/redist/msvcp140.dll",
       "desktop/build/generated.txt",
       "apps/jadekaninchen/node_modules/pkg/index.js",
       "apps/jadekaninchen/Cargo.lock",
       "THIRD-PARTY-NOTICES.txt",
+      ".github/scripts/guardrails.test.mjs",
     ]) {
       assert.deepEqual(
         checkNoProdLiterals(
-          "moonchat-flssr api.mondchat.com /opt/mondchat 1Panel",
+          "moonchat-flssr oss-cn-beijing.aliyuncs.com /opt/mondchat 1Panel -----BEGIN RSA PRIVATE KEY----- ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA LTAIAbCdEf1234567890 47.95.1.2",
           rel,
         ),
         [],
@@ -313,22 +386,25 @@ describe("check-no-prod-literals", () => {
     );
   });
 
-  it("walks the scanned roots in a temp repo", () => {
+  it("walks every tracked text root in a temp repo", () => {
     withTempRepo(
       {
         "backend/app.java": 'String host = "api.mondchat.com";\n',
         "infra/compose.yaml": "x: /opt/1panel\n",
         ".env.example": "MONDCHAT_MAIL_FROM=noreply@mondchat.com\n",
         "site/index.html": "moonchat-flssr\n",
+        "docs/history/example.md": "deploy: /opt/mondchat\n",
         "desktop/build/out.txt": "moonchat-flssr\n",
         ".github/workflows/ci.yml": "name: CI\n",
       },
       (tmp) => {
         const res = runNoProdLiteralsCheck(tmp);
-        assert.equal(res.violations.length, 3);
+        assert.equal(res.violations.length, 5);
         assert.match(res.violations[0], /^\.env\.example:1:/);
         assert.match(res.violations[1], /^backend\/app\.java:1:/);
-        assert.match(res.violations[2], /^infra\/compose\.yaml:1:/);
+        assert.match(res.violations[2], /^docs\/history\/example\.md:1:/);
+        assert.match(res.violations[3], /^infra\/compose\.yaml:1:/);
+        assert.match(res.violations[4], /^site\/index\.html:1:/);
       },
     );
   });
@@ -1511,5 +1587,71 @@ describe("release pipeline scripts", () => {
         );
       },
     );
+  });
+
+  it("decouples --allow-dirty from branch checks and rejects remote tag conflicts", () => {
+    const git = (cwd, args) =>
+      execFileSync("git", args, {
+        cwd,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+    const remote = fs.mkdtempSync(path.join(os.tmpdir(), "guardrails-remote-"));
+    try {
+      withTempRepo(
+        {
+          "desktop/pubspec.yaml": "name: mondchat\nversion: 1.2.5+13\n",
+        },
+        (tmp) => {
+          git(tmp, ["init", "-b", "main"]);
+          git(tmp, ["config", "user.email", "test@example.com"]);
+          git(tmp, ["config", "user.name", "Test"]);
+          git(tmp, ["add", "."]);
+          git(tmp, ["commit", "-m", "initial"]);
+          git(remote, ["init", "--bare"]);
+          git(tmp, ["remote", "add", "origin", remote]);
+          git(tmp, ["push", "-u", "origin", "main"]);
+
+          git(tmp, ["checkout", "-b", "feature"]);
+          assert.throws(
+            () =>
+              prepareRelease({
+                repoRoot: tmp,
+                product: "mondchat",
+                version: "1.3.0",
+                allowDirty: true,
+                dryRun: true,
+              }),
+            /Pass --allow-branch/,
+          );
+          const allowed = prepareRelease({
+            repoRoot: tmp,
+            product: "mondchat",
+            version: "1.3.0",
+            allowDirty: true,
+            allowBranch: true,
+            dryRun: true,
+          });
+          assert.equal(allowed.tag, "mondchat-v1.3.0");
+
+          git(tmp, ["checkout", "main"]);
+          git(tmp, ["tag", "-a", "mondchat-v1.3.0", "-m", "test"]);
+          git(tmp, ["push", "origin", "refs/tags/mondchat-v1.3.0"]);
+          git(tmp, ["tag", "-d", "mondchat-v1.3.0"]);
+          assert.throws(
+            () =>
+              prepareRelease({
+                repoRoot: tmp,
+                product: "mondchat",
+                version: "1.3.0",
+                dryRun: true,
+              }),
+            /already exists on origin/,
+          );
+        },
+      );
+    } finally {
+      fs.rmSync(remote, { recursive: true, force: true });
+    }
   });
 });

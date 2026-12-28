@@ -36,7 +36,7 @@ jobs:
       target_sha: ${{ steps.changes.outputs.target_sha }}
       is_main: ${{ steps.changes.outputs.is_main }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
@@ -51,6 +51,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Publish Images workflow_dispatch is only allowed on refs/heads/main; refusing to run publishing jobs with write permissions or secrets on $REF." >&2
+            exit 1
+          fi
           backend=false
           site=false
           is_main=false
@@ -95,7 +99,8 @@ jobs:
 
   publish-backend-images:
     needs: detect
-    if: needs.detect.outputs.backend_changed == 'true'
+    if: needs.detect.outputs.backend_changed == 'true' && needs.detect.outputs.is_main == 'true'
+    environment: production-dispatch
     permissions:
       contents: read
       packages: write
@@ -107,7 +112,7 @@ jobs:
       TARGET_SHA: ${{ needs.detect.outputs.target_sha }}
       REPO_OWNER: ${{ github.repository_owner }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ needs.detect.outputs.target_sha }}
 
@@ -131,9 +136,9 @@ jobs:
           echo "BIZ_TAGS=${biz_tags}" >> "$GITHUB_ENV"
           echo "DISPATCH_TAGS=${dispatch_tags}" >> "$GITHUB_ENV"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -141,7 +146,7 @@ jobs:
 
       - name: Build and push mondchat-biz
         id: biz
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: backend/mondchat-biz/Dockerfile
@@ -152,7 +157,7 @@ jobs:
 
       - name: Build and push mondchat-dispatch
         id: dispatch
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: backend/mondchat-dispatch/Dockerfile
@@ -162,7 +167,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=mondchat-dispatch
 
       - name: Attest mondchat-biz provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-name: ${{ env.BIZ_IMAGE }}
           subject-digest: ${{ steps.biz.outputs.digest }}
@@ -171,7 +176,7 @@ jobs:
           registry-password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Attest mondchat-dispatch provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-name: ${{ env.DISPATCH_IMAGE }}
           subject-digest: ${{ steps.dispatch.outputs.digest }}
@@ -199,8 +204,11 @@ jobs:
               base="/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/$pkg"
             fi
             echo "using $base"
-            ids=$(gh api "$base/versions?per_page=100" --paginate \
-              --jq "[.[] | select(.metadata.container.tags | any(test(\"^[0-9a-f]{40}$\")))]
+            # Flatten every page before slicing and never prune a version tagged latest.
+            ids=$(gh api "$base/versions?per_page=100" --paginate --slurp \
+              --jq "[.[][]
+                     | select(((.metadata.container.tags // []) | index(\"latest\")) == null)
+                     | select(((.metadata.container.tags // []) | any(test(\"^[0-9a-f]{40}$\"))))]
                     | sort_by(.created_at) | reverse | .[$keep:] | .[].id")
             for id in $ids; do
               gh api -X DELETE "$base/versions/$id" >/dev/null
@@ -214,13 +222,19 @@ jobs:
           OPS_REPO: ${{ vars.OPS_REPO }}
           OPS_DISPATCH_TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
           TARGET_SHA: ${{ needs.detect.outputs.target_sha }}
+          BIZ_DIGEST: ${{ steps.biz.outputs.digest }}
+          DISPATCH_DIGEST: ${{ steps.dispatch.outputs.digest }}
         run: |
           set -eu
           if [ -z "${OPS_REPO:-}" ] || [ -z "${OPS_DISPATCH_TOKEN:-}" ]; then
             echo "OPS_REPO or OPS_DISPATCH_TOKEN is not configured; skipping private ops notification (expected for forks)."
             exit 0
           fi
-          payload=$(printf '{"event_type":"deploy-backend","client_payload":{"sha":"%s"}}' "$TARGET_SHA")
+          if [ -z "${BIZ_DIGEST:-}" ] || [ -z "${DISPATCH_DIGEST:-}" ]; then
+            echo "Missing image digest outputs; refusing to dispatch backend deploy without digests." >&2
+            exit 1
+          fi
+          payload=$(printf '{"event_type":"deploy-backend","client_payload":{"sha":"%s","biz_digest":"%s","dispatch_digest":"%s"}}' "$TARGET_SHA" "$BIZ_DIGEST" "$DISPATCH_DIGEST")
           curl -fsS -X POST \
             -H "Authorization: Bearer $OPS_DISPATCH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
@@ -232,6 +246,7 @@ jobs:
   notify-ops-site:
     needs: detect
     if: needs.detect.outputs.site_changed == 'true' && needs.detect.outputs.is_main == 'true'
+    environment: production-dispatch
     permissions:
       contents: read
     runs-on: ubuntu-latest

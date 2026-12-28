@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 公仓发布与防泄漏门禁加固：环境守卫、digest 下发、稳定版不可变与全仓脱敏扫描
+
+2026-12-29 01:03 CST   [2026-12-28 17:03 UTC]
+
+决策：(1) `publish-images.yml` 的 `publish-backend-images` 与 `notify-ops-site` 绑定受保护的 `environment: production-dispatch`，非 `refs/heads/main` 的 `workflow_dispatch` 在 `detect` 直接失败；`deploy-backend` payload 增加 `biz_digest` 与 `dispatch_digest`；GHCR 清理改用 `--paginate --slurp` 合并全部分页并全局保留最近 10 个 SHA 版本，同时过滤带 `latest` tag 的版本。(2) 两条 Release Workflow 统一产品级 concurrency group 串行化固定指针写入；`workflow_dispatch channel=stable` 拒绝覆盖已存在 Release，`push` Tag 的稳定版要求目标提交在 `origin/main` 历史上。(3) `release.mjs` 拆分 `--allow-branch` 与 `--allow-dirty`，并在创建 Tag 前检查 `origin` 同名 Tag。(4) `check-no-prod-literals.mjs` 扩面扫描全仓文本文件（含 `docs/`、`site/`、根文档、`skills/` 与脚本/护栏目录），公开文档与 `site/` 放行公开品牌域名但禁止私有 OSS 桶名/endpoint、服务器路径、PEM 私钥头、GitHub PAT、阿里云 AK 与公网 IPv4，并清理 `docs/history/` 中残留的私有字面量；所有 GitHub Actions 固定到完整 40 位 commit SHA。
+
+原因：复核发现公仓分支手动触发仍可进入带写权限与 secrets 的发布 job，私仓拿不到镜像 digest，GHCR 多页清理可能误删带 `latest` 的版本或切片不均匀；桌面稳定版可被手动覆盖且 tag 提交不校验 `main` 祖先，固定指针与 promote 并发存在竞态；防泄漏门禁跳过 `site/` 与多数文档且不检测常见凭据模式，历史文档仍残留可被侦察的生产字面量，第三方 Actions 使用可变 tag 也放大了高权限 job 的供应链风险。
+
 ## 修复 Windows PowerShell 5.1 更新脚本在 pwsh 环境下因 PSModulePath 污染失败的问题
 
 2026-12-28 23:05 CST   [2026-12-28 15:05 UTC]
@@ -30,7 +38,7 @@
 
 2026-12-28 04:20 CST   [2026-12-27 20:20 UTC]
 
-决策：(1) `release-mondchat.yml` 与 `release-jadekaninchen.yml` 在 `build-and-release` 构建前强制校验 `vars.OFFICIAL_API_BASE` 非空且为非本地回环的 `https://` 地址，缺失或非法直接失败中断，不再静默回退到 `http://127.0.0.1:8080`（源码本地构建默认值不变），并在 Windows PowerShell 构建步骤显式启用 `$PSNativeCommandUseErrorActionPreference = $true`；(2) 两条桌面发布流水线的 `build-and-release` 按 `mode` 动态分流至 `environment: release`（`stable`）与 `environment: canary`（`canary`），`promote` 保持 `environment: release`；(3) `publish-images.yml` 顶层声明携带真实目标提交 SHA 的 `run-name`，`detect` 改为从最近成功运行的 `display_title` 正则提取 40 位目标 SHA（排除当前 run），并在 GHCR 清理步骤限定 `is_main == 'true'` 与修正组织包回退端点 `/orgs/<owner>/packages/container/<pkg>`；(4) 三端更新器白名单补齐：Jadekaninchen `release_notes_url` 改为走 `is_allowed_update_url`、authority 拒绝反斜杠且重定向边界识别 `['/', '?', '#']`，Flutter `validateUpdateUri` 拒绝 `uri.userInfo.isNotEmpty`，MondChat PowerShell 更新器丢弃 `-OutFile` 返回对象并按 `$Feed` 是否含 `?` 拼接缓存破坏参数；(5) `check-no-prod-literals.mjs` 同步对齐后端守卫，补充拦截 `@mondchat.com` 与 `oss-cn-beijing.aliyuncs.com`。
+决策：(1) `release-mondchat.yml` 与 `release-jadekaninchen.yml` 在 `build-and-release` 构建前强制校验 `vars.OFFICIAL_API_BASE` 非空且为非本地回环的 `https://` 地址，缺失或非法直接失败中断，不再静默回退到 `http://127.0.0.1:8080`（源码本地构建默认值不变），并在 Windows PowerShell 构建步骤显式启用 `$PSNativeCommandUseErrorActionPreference = $true`；(2) 两条桌面发布流水线的 `build-and-release` 按 `mode` 动态分流至 `environment: release`（`stable`）与 `environment: canary`（`canary`），`promote` 保持 `environment: release`；(3) `publish-images.yml` 顶层声明携带真实目标提交 SHA 的 `run-name`，`detect` 改为从最近成功运行的 `display_title` 正则提取 40 位目标 SHA（排除当前 run），并在 GHCR 清理步骤限定 `is_main == 'true'` 与修正组织包回退端点 `/orgs/<owner>/packages/container/<pkg>`；(4) 三端更新器白名单补齐：Jadekaninchen `release_notes_url` 改为走 `is_allowed_update_url`、authority 拒绝反斜杠且重定向边界识别 `['/', '?', '#']`，Flutter `validateUpdateUri` 拒绝 `uri.userInfo.isNotEmpty`，MondChat PowerShell 更新器丢弃 `-OutFile` 返回对象并按 `$Feed` 是否含 `?` 拼接缓存破坏参数；(5) `check-no-prod-literals.mjs` 同步对齐后端守卫，补充拦截 `@mondchat.com` 与私有 OSS endpoint 字面量。
 
 原因：独立深度复审指出 `OFFICIAL_API_BASE` 缺失会打出指向回环地址的坏官方包、`canary` 与 `stable` 共用 `release` 环境在启用审批后会卡死自动 canary、`publish-images.yml` 取 `head_sha` 在连续合入时会误判已发布而漏发 `backend/` 或 `site/`，以及 Jadekaninchen `releaseNotesUrl` 与 Flutter `userinfo` 存在白名单缺口；一次性闭环上述 4 项公仓阻断项与对应加固项，确保合入发版切换安全可靠。
 
@@ -86,7 +94,7 @@
 
 2026-12-28 00:50 CST   [2026-12-27 16:50 UTC]
 
-决策：(1) 从 `.github/workflows/ci.yml` 移除 `desktop` 与 `jadekaninchen-release`，使 CI 回归只读门禁；新建 `.github/workflows/release-mondchat.yml` 与 `.github/workflows/release-jadekaninchen.yml` 独立承载两端 Windows 发布；(2) 建立双轨通道：`main` 上 CI 绿灯且通过 `detect` job 确认改动对应客户端目录或 `ws.proto` 后自动发布至独立预发布测试通道（`mondchat-canary` / `jadekaninchen-canary`），推送独立语义化 Tag（`mondchat-v<X.Y.Z>` / `jadekaninchen-v<X.Y.Z>`）时才创建不可变正式 Release，并自动同步固定指针 Release（`preview` / `jadekaninchen-latest`）以保持与老客户端和官网的 100% 兼容，且支持 `channel: promote` 秒级无编译回滚；(3) 两端每个版本均在 CI 自动构建绿色压缩包与 Inno Setup 6 安装器（复用了 `desktop/installer/build.ps1`，并为 Jadekaninchen 新增 `apps/desktop/installer/setup.iss` 与 `scripts/build-installer.mjs`）；(4) 统一两端 `latest.json` 至 Schema v1（纯 GitHub Releases，不引入外部镜像），MondChat 正式版采用确定性单调编码 `major * 1_000_000 + minor * 1_000 + patch` 作为 `build` 以兼容按整型 `build` 比较的老客户端，同时新增 `.github/scripts/release.mjs` 一键同步版本号与创建 Tag；(5) `cd.yml` 增加基于服务器 `/opt/mondchat/.deployed-sha` 的 `backend/` + `infra/prod/` 改动检测、`target_sha` 一键回滚输入并将 GHCR 保留数增至 10；(6) 官网 `site/app.js` 与 `site/index.html` 移除过时的 `1.1.2` 硬编码，直接指向两端正式版固定指针资产。
+决策：(1) 从 `.github/workflows/ci.yml` 移除 `desktop` 与 `jadekaninchen-release`，使 CI 回归只读门禁；新建 `.github/workflows/release-mondchat.yml` 与 `.github/workflows/release-jadekaninchen.yml` 独立承载两端 Windows 发布；(2) 建立双轨通道：`main` 上 CI 绿灯且通过 `detect` job 确认改动对应客户端目录或 `ws.proto` 后自动发布至独立预发布测试通道（`mondchat-canary` / `jadekaninchen-canary`），推送独立语义化 Tag（`mondchat-v<X.Y.Z>` / `jadekaninchen-v<X.Y.Z>`）时才创建不可变正式 Release，并自动同步固定指针 Release（`preview` / `jadekaninchen-latest`）以保持与老客户端和官网的 100% 兼容，且支持 `channel: promote` 秒级无编译回滚；(3) 两端每个版本均在 CI 自动构建绿色压缩包与 Inno Setup 6 安装器（复用了 `desktop/installer/build.ps1`，并为 Jadekaninchen 新增 `apps/desktop/installer/setup.iss` 与 `scripts/build-installer.mjs`）；(4) 统一两端 `latest.json` 至 Schema v1（纯 GitHub Releases，不引入外部镜像），MondChat 正式版采用确定性单调编码 `major * 1_000_000 + minor * 1_000 + patch` 作为 `build` 以兼容按整型 `build` 比较的老客户端，同时新增 `.github/scripts/release.mjs` 一键同步版本号与创建 Tag；(5) `cd.yml` 增加基于服务器 `<deploy-dir>/.deployed-sha` 的 `backend/` + `infra/prod/` 改动检测、`target_sha` 一键回滚输入并将 GHCR 保留数增至 10；(6) 官网 `site/app.js` 与 `site/index.html` 移除过时的 `1.1.2` 硬编码，直接指向两端正式版固定指针资产。
 
 原因：此前桌面发包与 CI 校验并行运行且无 `needs` 依赖，既可能把未过门禁的包推上线，又会因 Windows runner 偶发失败卡住后端与官网部署；任意 `main` 提交（含纯文档改动）都会触发两端 Windows 全量构建、后端重启并递增 `GITHUB_RUN_NUMBER` 逼迫线上 Flutter 客户端无效更新；滚动覆盖 tag 缺乏不可变版本归档与回滚手段，而 Jadekaninchen 版本长期停在 `0.1.0` 且安装器与官网链接手工维护导致严重脱节。
 
@@ -350,15 +358,15 @@
 
 2026-12-11 02:50 CST   [2026-12-10 18:50 UTC]
 
-决策：在 `.github/workflows/cd.yml` 中新增「补齐服务器 CAPTCHA 配置」步骤，照 `MONDCHAT_MAIL_*` 同一模式将仓库 secrets `MONDCHAT_CAPTCHA_PREFIX`、`MONDCHAT_CAPTCHA_EKEY`、`MONDCHAT_CAPTCHA_SCENE_ID`、`MONDCHAT_CAPTCHA_AK_ID`、`MONDCHAT_CAPTCHA_AK_SECRET` 幂等追加进服务器 `/opt/mondchat/.env`（只追加缺失键、不覆盖已有值、改前备份、补齐尾换行、`chmod 600`、`trap` 清理临时文件、单个或全部缺失跳过不失败）。`MONDCHAT_CAPTCHA_REGION` 与 `MONDCHAT_CAPTCHA_ENDPOINT` 由 `infra/prod/compose.yaml` 默认值（`cn` / `captcha.cn-shanghai.aliyuncs.com`）兜底，仅当设置了同名 secret 时才写入 `.env`；`MONDCHAT_LIMIT_EMAIL_CODE_*` 与 `MONDCHAT_MAIL_CODE_*` 均有安全默认值，不经 CD 写入。
+决策：在 `.github/workflows/cd.yml` 中新增「补齐服务器 CAPTCHA 配置」步骤，照 `MONDCHAT_MAIL_*` 同一模式将仓库 secrets `MONDCHAT_CAPTCHA_PREFIX`、`MONDCHAT_CAPTCHA_EKEY`、`MONDCHAT_CAPTCHA_SCENE_ID`、`MONDCHAT_CAPTCHA_AK_ID`、`MONDCHAT_CAPTCHA_AK_SECRET` 幂等追加进服务器 `<deploy-dir>/.env`（只追加缺失键、不覆盖已有值、改前备份、补齐尾换行、`chmod 600`、`trap` 清理临时文件、单个或全部缺失跳过不失败）。`MONDCHAT_CAPTCHA_REGION` 与 `MONDCHAT_CAPTCHA_ENDPOINT` 由 `infra/prod/compose.yaml` 默认值（`cn` / `captcha.cn-shanghai.aliyuncs.com`）兜底，仅当设置了同名 secret 时才写入 `.env`；`MONDCHAT_LIMIT_EMAIL_CODE_*` 与 `MONDCHAT_MAIL_CODE_*` 均有安全默认值，不经 CD 写入。
 
-原因：PR #136 合并并部署后，`GET /api/auth/captcha-config` 返回 `503 captcha_unavailable`。`compose.yaml` 已声明传递 `MONDCHAT_CAPTCHA_*`，但此前 CD 只补齐了 OSS 与 MAIL，服务器 `/opt/mondchat/.env` 缺少这组键导致容器内全空。补上 CAPTCHA 的 CD 写入步骤即可让下次部署自动生效，同时保持 `.env` 不覆盖已有人工值。
+原因：PR #136 合并并部署后，`GET /api/auth/captcha-config` 返回 `503 captcha_unavailable`。`compose.yaml` 已声明传递 `MONDCHAT_CAPTCHA_*`，但此前 CD 只补齐了 OSS 与 MAIL，服务器 `<deploy-dir>/.env` 缺少这组键导致容器内全空。补上 CAPTCHA 的 CD 写入步骤即可让下次部署自动生效，同时保持 `.env` 不覆盖已有人工值。
 
 ## 补上生产 DirectMail 发信配置管道
 
 2026-12-11 02:30 CST   [2026-12-10 18:30 UTC]
 
-决策：照 PR #133 的 OSS 管道，为注册邮箱验证码补生产发信配置。`infra/prod/compose.yaml` 把六个 `MONDCHAT_MAIL_*` 传给 Biz，并做与 OSS 相同的嵌套回退（`${MONDCHAT_MAIL_X:-${MAIL_X:-default}}`），`mode` 默认 `log`，`host` / `port` 默认 `smtpdm.aliyun.com` / `465`；`cd.yml` 在 `docker compose pull/up` 前通过 SSH 把 GitHub secrets `MONDCHAT_MAIL_MODE`、`MONDCHAT_MAIL_HOST`、`MONDCHAT_MAIL_PORT`、`MONDCHAT_MAIL_USERNAME`、`MONDCHAT_MAIL_PASSWORD`、`MONDCHAT_MAIL_FROM` 中已设置的键补进服务器 `/opt/mondchat/.env`：只追加缺失键，不覆盖已有值与其它行，改前备份、改后 `chmod 600`；某个 secret 缺失时跳过该键并打印提示，六个都缺失时整步跳过，都不让部署失败。`.env.example` 与部署文档写清默认 `log`、生产必须 `directmail`、SMTP 固定 `smtpdm.aliyun.com:465(SSL)`，以及 `From` 必须是登录的发信地址本身。
+决策：照 PR #133 的 OSS 管道，为注册邮箱验证码补生产发信配置。`infra/prod/compose.yaml` 把六个 `MONDCHAT_MAIL_*` 传给 Biz，并做与 OSS 相同的嵌套回退（`${MONDCHAT_MAIL_X:-${MAIL_X:-default}}`），`mode` 默认 `log`，`host` / `port` 默认 `smtpdm.aliyun.com` / `465`；`cd.yml` 在 `docker compose pull/up` 前通过 SSH 把 GitHub secrets `MONDCHAT_MAIL_MODE`、`MONDCHAT_MAIL_HOST`、`MONDCHAT_MAIL_PORT`、`MONDCHAT_MAIL_USERNAME`、`MONDCHAT_MAIL_PASSWORD`、`MONDCHAT_MAIL_FROM` 中已设置的键补进服务器 `<deploy-dir>/.env`：只追加缺失键，不覆盖已有值与其它行，改前备份、改后 `chmod 600`；某个 secret 缺失时跳过该键并打印提示，六个都缺失时整步跳过，都不让部署失败。`.env.example` 与部署文档写清默认 `log`、生产必须 `directmail`、SMTP 固定 `smtpdm.aliyun.com:465(SSL)`，以及 `From` 必须是登录的发信地址本身。
 
 原因：注册验证码业务代码（PR #136）只读 `MONDCHAT_MAIL_*`，而生产此前没有把任何 MAIL 变量送进容器，也没有 CD 补齐步骤；直接合入会让 `mode` 停在 `log`，用户注册收不到验证码。嵌套回退沿用 #133 的结论：`${VAR:-}` 会把空串注入，Spring 认为「存在但为空」，服务器 `.env` 里的旧名 `MAIL_*` 不会生效。阿里云侧发信域名与发信地址已就绪，实测带显示名的 `MoonChat <noreply@mondchat.com>` 会被 535 拒绝，因此 `From` 只能是裸地址。该 PR 必须与 #136 同批或更早上线；#136 的 `compose.yaml` / `.env.example` 里已有同名变量，合并时以本 PR 的嵌套回退版本为准，避免 YAML 重复键。
 
@@ -366,7 +374,7 @@
 
 2026-12-10 02:15 CST   [2026-12-09 18:15 UTC]
 
-决策：`infra/prod/compose.yaml` 的四个 `MONDCHAT_OSS_*` 改为嵌套回退（`${MONDCHAT_OSS_X:-${OSS_X:-}}`，含 bucket/endpoint）；`cd.yml` 在 `docker compose pull/up` 前通过 SSH 把 GitHub secrets `MONDCHAT_OSS_ACCESS_KEY_ID`、`MONDCHAT_OSS_ACCESS_KEY_SECRET` 补进服务器 `/opt/mondchat/.env`，可选 `MONDCHAT_OSS_BUCKET`、`MONDCHAT_OSS_ENDPOINT` 缺失时分别写默认 `moonchat-flssr` 与 `https://oss-cn-beijing.aliyuncs.com`。只追加缺失的 `MONDCHAT_OSS_*`，不覆盖已有值与其它行；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不写日志。AK/SK secret 缺失时跳过补齐并继续部署。`.env.example` 同步写清两种前缀与回退关系。
+决策：`infra/prod/compose.yaml` 的四个 `MONDCHAT_OSS_*` 改为嵌套回退（`${MONDCHAT_OSS_X:-${OSS_X:-}}`，含 bucket/endpoint）；`cd.yml` 在 `docker compose pull/up` 前通过 SSH 把 GitHub secrets `MONDCHAT_OSS_ACCESS_KEY_ID`、`MONDCHAT_OSS_ACCESS_KEY_SECRET` 补进服务器 `<deploy-dir>/.env`，可选 `MONDCHAT_OSS_BUCKET`、`MONDCHAT_OSS_ENDPOINT` 缺失时分别写默认 `<private-oss-bucket>` 与 `<oss-endpoint>`。只追加缺失的 `MONDCHAT_OSS_*`，不覆盖已有值与其它行；改前备份 `.env.bak.<时间戳>`，改后 `chmod 600`；密钥只经 step env 与 stdin 传输，不写日志。AK/SK secret 缺失时跳过补齐并继续部署。`.env.example` 同步写清两种前缀与回退关系。
 
 原因：线上上传头像/表情一直回 `503 upstream_unavailable`，而 CD 与健康检查都成功。主因假设是 Compose 把未设置的 `MONDCHAT_OSS_*` 以空串注入容器，Spring 认为「存在但为空」成立，`application.yml` 不会回退到服务器 `.env` 里已经配好的 `OSS_*`，Biz 因此拿到空 AK/SK；同时 CD 从未把 OSS 密钥写进服务器 `.env`，线上实际变量名也无法确认，所以两层都要铺：compose 嵌套回退让旧名生效，CD 幂等补齐新名避免换机遗漏。只追加不覆盖，保留服务器上人工调整过的值。
 
@@ -478,7 +486,7 @@
 
 2026-12-04 21:20 CST   [2026-12-04 13:20 UTC]
 
-决策：从仓库删除 Turms 子模块、Turms 限流插件、Admin 客户端、投影 outbox、legacy 凭据/已读分支、`infra/turms` 编排与 smoke，以及对应测试；新增 V10 迁移删除 `domain_event`、`account.turms_sync_state`、`room_info.turms_group_id/turms_sync_state`，保留账号、群、成员与消息等业务行。CD 在部署前幂等清理服务器 `/opt/mondchat/.env` 中的 Turms 变量、Turms JWT 密钥、旧 Turms/Mongo 容器、镜像与 Mongo 卷，并删除旧 GHCR Turms 包；PG/Redis 数据卷不动。
+决策：从仓库删除 Turms 子模块、Turms 限流插件、Admin 客户端、投影 outbox、legacy 凭据/已读分支、`infra/turms` 编排与 smoke，以及对应测试；新增 V10 迁移删除 `domain_event`、`account.turms_sync_state`、`room_info.turms_group_id/turms_sync_state`，保留账号、群、成员与消息等业务行。CD 在部署前幂等清理服务器 `<deploy-dir>/.env` 中的 Turms 变量、Turms JWT 密钥、旧 Turms/Mongo 容器、镜像与 Mongo 卷，并删除旧 GHCR Turms 包；PG/Redis 数据卷不动。
 
 原因：`8f6153da` 已定稿自有 Dispatch，Turms 不再在运行链路；保留 legacy 双轨会让配置、测试与部署继续为不存在的能力付费，也会让服务器残留卷和镜像继续占用空间。V10 只删除 Turms 专用结构，不触碰业务数据；PG 仍是消息与业务真相。
 
@@ -618,7 +626,7 @@
 
 决策：今天生产环境的实际改动如下（UTC），供汇报：
 
-- 20:20–21:20 切客户端直写（P3）：`/opt/mondchat/.env` 置 `MONDCHAT_TURMS_WRITE_CREDENTIAL_ENABLED=true`（正常账号签 `QUERY *` + `MESSAGE.CREATE/UPDATE` + `CONVERSATION.UPDATE`，冻结账号只读 + 清角标）；Turms 全局属性 `allowSendMessagesToStranger=false` 走 Admin API `PUT /cluster/settings` 写 shared config；客户端与 agent 改各自的 Turms `/im` 直写，Biz REST 写路径保留给旧客户端。
+- 20:20–21:20 切客户端直写（P3）：`<deploy-dir>/.env` 置 `MONDCHAT_TURMS_WRITE_CREDENTIAL_ENABLED=true`（正常账号签 `QUERY *` + `MESSAGE.CREATE/UPDATE` + `CONVERSATION.UPDATE`，冻结账号只读 + 清角标）；Turms 全局属性 `allowSendMessagesToStranger=false` 走 Admin API `PUT /cluster/settings` 写 shared config；客户端与 agent 改各自的 Turms `/im` 直写，Biz REST 写路径保留给旧客户端。
 - 20:20–21:20 限流插件上线：`.env` 设 `MONDCHAT_TURMS_SERVICE_IMAGE=ghcr.io/flssr/mondchat-turms-service:latest`（镜像 2026-11-23 16:23 UTC 构建成功），`docker compose pull/up turms-service` 后日志有 `registered` / `extension ... has been started`，`127.0.0.1:8510/health` 200。Turms 自带防刷在约 8 请求/秒先于插件触发（`701` 关会话、IP 封 10 分钟）。
 - Biz 部署（CD，健康检查均通过）：13:39 UTC `e7ceace`、21:16 UTC `7cd3dbf`、22:17 UTC `8a2cf89`、22:46 UTC `ab4666f`。今天没改后端代码、没有新 Flyway 迁移（仍 V7），这几次部署不改接口与数据，只是容器随镜像更新重启；`ab4666f` 是业务代码的最新镜像，本次发布只改站点与文档，push 后 CD 仍会按惯例重建一次、无后端变化。
 - 验收：好友私聊/群聊正常；非好友 `5001`；被拉黑 `5001` 且未送达；解除拉黑恢复；连发触发 `1101`。
@@ -799,7 +807,7 @@
 
 2026-11-17 18:47 CET   [2026-11-17 17:47 UTC]
 
-决策：新增 `.github/workflows/site.yml` 单独发官网静态页：`site/**` 推到 `main` 触发，也可 `workflow_dispatch` 手发；站点根目录不写死，用 `styles.css` 里的固定标语在 `/site`、`/opt/1panel/www`、`/www`、`/var/www` 里探测（可用仓库变量 `SITE_ROOT` 覆盖），`tar` 经 SSH 解包到根目录，只覆盖同名文件；最后逐文件比线上与仓库的 SHA256，不一致就失败。复用 CD 的四个 SSH secret。
+决策：新增 `.github/workflows/site.yml` 单独发官网静态页：`site/**` 推到 `main` 触发，也可 `workflow_dispatch` 手发；站点根目录不写死，用 `styles.css` 里的固定标语在 `/site`、`<site-root-candidate>/www`、`/www`、`/var/www` 里探测（可用仓库变量 `SITE_ROOT` 覆盖），`tar` 经 SSH 解包到根目录，只覆盖同名文件；最后逐文件比线上与仓库的 SHA256，不一致就失败。复用 CD 的四个 SSH secret。
 
 原因：官网一直靠手工铺，`site/` 改完没人保证线上真的换了——#39 的 CSS 修复合进 main 后线上仍是旧文件（线上 `29CFD1B6…` vs 仓库 `831139c4…`），等到用户反馈才被发现。把发布收进流水线并加哈希冒烟，这类「代码合了但没生效」就变成一条红叉。目录探测是为了不在仓库里写死服务器路径；真写错也只会失败在探测那一步，不会覆盖别的目录。
 
@@ -815,9 +823,9 @@
 
 2026-11-17 01:20 CST   [2026-11-16 17:20 UTC]
 
-决策：`backend/mondchat-biz/Dockerfile` 在 `useradd` 之后加一步 `mkdir -p /opt/mondchat/logs && chown -R 10001:10001 /opt/mondchat`，`COPY app.jar` 与 `USER mondchat` 位置不动。用数字 uid:gid 而不是 `mondchat:mondchat`，因为 `useradd --system` 不保证建同名的组，写组名有构建期失败的风险。
+决策：`backend/mondchat-biz/Dockerfile` 在 `useradd` 之后加一步 `mkdir -p <container-workdir>/logs && chown -R 10001:10001 <container-workdir>`，`COPY app.jar` 与 `USER mondchat` 位置不动。用数字 uid:gid 而不是 `mondchat:mondchat`，因为 `useradd --system` 不保证建同名的组，写组名有构建期失败的风险。
 
-原因：分片与内存两个问题修完后，`mondchat-biz` 起来就退出，日志是 `Logback configuration error: Failed to create parent directories for [/opt/mondchat/logs/...]`。`logback-spring.xml` 的滚动文件用相对路径 `logs/`，基准是 `WORKDIR /opt/mondchat`，而镜像里这个目录是 root 所有且根本不存在，`USER mondchat` 之后 uid 10001 建不出来，Spring Boot 判定日志初始化失败直接退出。容器内 `logs/` 不挂宿主卷，容器重建即丢，排障走 `docker logs`，这一点也写进了 `docs/truth/deployment.md` 的运维边界。
+原因：分片与内存两个问题修完后，`mondchat-biz` 起来就退出，日志是 `Logback configuration error: Failed to create parent directories for [<container-workdir>/logs/...]`。`logback-spring.xml` 的滚动文件用相对路径 `logs/`，基准是 `WORKDIR <container-workdir>`，而镜像里这个目录是 root 所有且根本不存在，`USER mondchat` 之后 uid 10001 建不出来，Spring Boot 判定日志初始化失败直接退出。容器内 `logs/` 不挂宿主卷，容器重建即丢，排障走 `docker logs`，这一点也写进了 `docs/truth/deployment.md` 的运维边界。
 
 ### Turms 容器限额提到 1280m
 
@@ -847,9 +855,9 @@
 
 2026-11-16 22:35 CST   [2026-11-16 14:35 UTC]
 
-决策：生产是 2 核 4G 单机 docker compose（`infra/prod/compose.yaml`）：PostgreSQL、Redis、单节点副本集 MongoDB（`rs0`，一次性 `mongodb-init` 发起）、turms-service、turms-gateway、mondchat-biz 六个常驻容器，常驻 `mem_limit` 合计 2.94G，宿主另配 2G swap；不开 turms-admin，内部端口不出宿主，只有 biz 8080 与 gateway 10510 绑 `127.0.0.1`，交给宿主机上 1Panel 的 OpenResty 反代 `/api` 与 `/im`。CD 只做后端：push 到 `main` 构建 `mondchat-biz` 镜像推 GHCR，SSH 上机 `pull` 与 `up -d --wait`，宿主上 `curl /actuator/health`。Flutter Web 产物不在这台机器部署，仓库也不再自带 nginx/Caddy 容器。
+决策：生产是 2 核 4G 单机 docker compose（`infra/prod/compose.yaml`）：PostgreSQL、Redis、单节点副本集 MongoDB（`rs0`，一次性 `mongodb-init` 发起）、turms-service、turms-gateway、mondchat-biz 六个常驻容器，常驻 `mem_limit` 合计 2.94G，宿主另配 2G swap；不开 turms-admin，内部端口不出宿主，只有 biz 8080 与 gateway 10510 绑 `127.0.0.1`，交给宿主机上面板的 OpenResty 反代 `/api` 与 `/im`。CD 只做后端：push 到 `main` 构建 `mondchat-biz` 镜像推 GHCR，SSH 上机 `pull` 与 `up -d --wait`，宿主上 `curl /actuator/health`。Flutter Web 产物不在这台机器部署，仓库也不再自带 nginx/Caddy 容器。
 
-原因：PoC 个位数用户，4G 内存要同时放 PG、Redis、Turms 两个 JVM 与 Biz，只有单节点副本集这条路撑得住预算——`vendor/turms` 那套 config + shard + router 光内存上限就 6G。反代本来就由 1Panel 的 OpenResty 在宿主机上管，`deployment.md` 原先写的 nginx 反代与实际不符，这次一并改掉。CD 只发后端，是因为前端和它的站点都在别处，把 Web 产物塞进这条流水线只会多一处没人用的部署面。
+原因：PoC 个位数用户，4G 内存要同时放 PG、Redis、Turms 两个 JVM 与 Biz，只有单节点副本集这条路撑得住预算——`vendor/turms` 那套 config + shard + router 光内存上限就 6G。反代本来就由宿主机上的 OpenResty 管理，`deployment.md` 原先写的 nginx 反代与实际不符，这次一并改掉。CD 只发后端，是因为前端和它的站点都在别处，把 Web 产物塞进这条流水线只会多一处没人用的部署面。
 
 ### 后端改名
 
