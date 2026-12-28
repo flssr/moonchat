@@ -67,10 +67,10 @@
 公仓包含 4 条职责分离的 GitHub Actions 流水线：
 
 - [`ci.yml`](../../.github/workflows/ci.yml)（只读权限 `contents: read`）在 `pull_request`、`push` 到 `main` 与手动触发上运行 `test`、`frontend`、`jadekaninchen`、`site`、`docs` 与 `guardrails` 校验，不负责部署、桌面打包或写 Release。
-- [`publish-images.yml`](../../.github/workflows/publish-images.yml) 负责构建并推送 Biz、Dispatch 两个镜像到 GHCR 的提交 sha tag（`main` 自动触发与 `main` 手动触发同时更新 `latest`，其它分支手动触发只推 sha tag；保留 `latest` 与最近 10 个 sha，且仅在 `main` 触发时执行 GHCR 清理并兼容用户与组织包端点），并为镜像生成 GitHub Artifact Attestations 构建溯源证明。`detect` 通过 workflow `run-name` 中的真实目标提交 SHA 查找上次成功基线（而非误用 `workflow_run` 触发时刻的 `head_sha`），避免连续合入 `main` 时漏发 `backend/` 或 `site/`；基线缺失或不在历史中时安全回退全量发布。只有 `workflow_run`（`main` 自动触发）或 `main` 分支手动触发才通过 `repository_dispatch` 通知私有 Ops 仓；检测到 `site/` 改动时同样发 `deploy-site` 通知，非 `main` 手动触发仅构建推送 sha tag 用于排查，绝不触发生产部署通知。
+- [`publish-images.yml`](../../.github/workflows/publish-images.yml) 负责构建并推送 Biz、Dispatch 两个镜像到 GHCR 的提交 sha tag（`main` 自动触发与 `main` 手动触发同时更新 `latest`），并为镜像生成 GitHub Artifact Attestations 构建溯源证明。`workflow_dispatch` 仅允许在 `refs/heads/main` 上触发；非 `main` 分支手动触发会在 `detect` 直接失败并打印清晰提示，不运行带写权限或 secrets 的发布 job。`publish-backend-images` 与 `notify-ops-site` 均运行在受保护的 `environment: production-dispatch`（分支策略仅允许 `main`，部署凭据可逐步迁入该 environment secrets，未迁移时仍兼容继承仓库 secrets）。`detect` 通过 workflow `run-name` 中的真实目标提交 SHA 查找上次成功基线（而非误用 `workflow_run` 触发时刻的 `head_sha`），避免连续合入 `main` 时漏发 `backend/` 或 `site/`；基线缺失或不在历史中时安全回退全量发布。只有 `workflow_run`（`main` 自动触发）或 `main` 分支手动触发才通过 `repository_dispatch` 通知私有 Ops 仓；检测到 `site/` 改动时同样发 `deploy-site` 通知。`deploy-backend` payload 同时携带 `sha`、`biz_digest`、`dispatch_digest`，供私仓部署端按镜像 digest 校验来源。GHCR 清理仅在 `main` 触发时执行并兼容用户与组织包端点：用 `--paginate --slurp` 合并全部分页后全局按 `created_at` 倒序保留最近 10 个 SHA 版本，且过滤任何带 `latest` tag 的版本，绝不误删 `latest`。
 - [`release-mondchat.yml`](../../.github/workflows/release-mondchat.yml) 与 [`release-jadekaninchen.yml`](../../.github/workflows/release-jadekaninchen.yml) 各自独立负责对应 Windows 客户端的测试版（canary）与正式版（stable）发布。
 
-真实生产编排、服务器 `.env`、SSH 凭据、后端部署与回滚、`mondchat.com` 站点上传都由私有 Ops 仓执行；公仓不保存生产 Compose、服务器路径、真实发信账号、私有 OSS 桶名或部署密钥。Ops 仓消费 GHCR 镜像与 `repository_dispatch` 事件完成生产部署与回滚。
+真实生产编排、服务器 `.env`、SSH 凭据、后端部署与回滚、`mondchat.com` 站点上传都由私有 Ops 仓执行；公仓不保存生产 Compose、服务器路径、真实发信账号、私有 OSS 桶名或部署密钥。Ops 仓消费 GHCR 镜像与 `repository_dispatch` 事件完成生产部署与回滚。公仓发布流水线绿灯只表示 `repository_dispatch` 事件已发出，不代表生产已完成部署或健康；最终部署状态必须在私有 Ops 仓 Actions 运行记录、服务器 `.deployed-sha` 与健康检查中核对。
 
 ## 客户端发布与更新通道
 
@@ -82,13 +82,16 @@
 - 官方发行包在构建前强制校验 `vars.OFFICIAL_API_BASE`（可配在 Repository Variables 或对应 Environment Variables）：必须为非空、非 `http://`、非 `127.0.0.1` / `localhost` 的合法 `https://` 地址，缺失或非法时立即失败中断，绝不静默回退到本地地址；源码本地构建仍默认 `http://127.0.0.1:8080`，不硬编码官方生产地址。
 - 发布产物附带 GitHub Artifact Attestations 构建溯源证明，可独立验证构建来源与完整性。
 - 三端更新器对下载与外链主机实施统一白名单约束：`latest.json`、安装包、压缩包、重定向目标以及 Jadekaninchen 清单 `releaseNotesUrl` 均须为白名单内的 HTTPS 地址，拒绝 `userinfo` 与含反斜杠的 authority，防止清单或重定向被劫持。
+- 两条 Release Workflow 各自按产品统一 concurrency group（`release-mondchat-pointer` / `release-jadekaninchen-pointer`，`cancel-in-progress: false`），串行化 tag push、`stable` 与 `promote` 对固定指针资产的写入，避免并发覆盖竞态。
+- 正式版不可变：`workflow_dispatch channel=stable` 会先检查目标 Release 是否已存在，已存在则直接报错退出，禁止用 `--clobber` 覆盖已有正式版（提示改发新版本号或用 `channel=promote` 回滚）；`push` Tag 触发 `stable` 时要求 Tag 提交在 `origin/main` 历史上，否则在 `detect` 直接失败。
 
 ### 发版与回滚流程
 
 - 本地准备正式版使用 [`.github/scripts/release.mjs`](../../.github/scripts/release.mjs)：
   - `node .github/scripts/release.mjs mondchat <X.Y.Z>`：校验工作区干净且位于 `main`，更新 `desktop/pubspec.yaml`（`version: <X.Y.Z>+<buildCode>`），创建提交与注释 Tag `mondchat-v<X.Y.Z>`（不自动推送）。
+  - `--allow-dirty` 只跳过工作树干净校验；要在非 `main` 分支发版必须显式传 `--allow-branch`，错误提示不会再引导用 `--allow-dirty` 绕过分支检查。创建 Tag 前还会用 `git ls-remote --tags origin` 检查远端同名 Tag，已存在则提前失败。
   - `node .github/scripts/release.mjs jadekaninchen <X.Y.Z>`：同步更新 6 个 `package.json`、`apps/desktop/Cargo.toml` 与 `Cargo.lock` 的本地包版本，创建提交与注释 Tag `jadekaninchen-v<X.Y.Z>`。
-- 推送 `git push origin main --follow-tags` 后，对应 Release Workflow 在 `detect` job（Ubuntu）先校验 Tag 与源码版本号严格一致，再启动 `windows-latest` 构建、打包与发布。
+- 推送 `git push origin main --follow-tags` 后，对应 Release Workflow 在 `detect` job（Ubuntu）先校验 Tag 与源码版本号严格一致，并确认 Tag 提交是 `origin/main` 的祖先，再启动 `windows-latest` 构建、打包与发布。
 - 紧急回滚正式版指针无需重编译：在对应 Release Workflow 手动触发 `workflow_dispatch`，选择 `channel: promote` 并填写历史不可变 Tag（如 `mondchat-v1.3.0` / `jadekaninchen-v0.2.0`），即可把固定指针通道的 `latest.json` 与固定名安装包切回目标版本。
 
 ### MondChat Windows 客户端（Flutter）

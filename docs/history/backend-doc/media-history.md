@@ -39,9 +39,9 @@
 
 2026-12-10 02:15 CST   [2026-12-09 18:15 UTC]
 
-**决策**：`OssProperties` 对 `MONDCHAT_OSS_ENDPOINT` 做归一化：空白用默认 `https://oss-cn-beijing.aliyuncs.com`，缺 `http://` / `https://` 时补 `https://`，去掉结尾 `/`。`OssObjectStorage` 启动时记录 OSS 已启用/未启用（含 bucket 与归一化后的 endpoint），操作失败时记录异常类型与 message，均不记录 AK/SK、预签名 URL 或图片内容。新增 `OssPropertiesTest` 覆盖 endpoint 输入。
+**决策**：`OssProperties` 对 `MONDCHAT_OSS_ENDPOINT` 做归一化：空白用默认的私有 OSS endpoint（`<oss-endpoint>`），缺 `http://` / `https://` 时补 `https://`，去掉结尾 `/`。`OssObjectStorage` 启动时记录 OSS 已启用/未启用（含 bucket 与归一化后的 endpoint），操作失败时记录异常类型与 message，均不记录 AK/SK、预签名 URL 或图片内容。新增 `OssPropertiesTest` 覆盖 endpoint 输入。
 
-**原因**：部署记录里出现过 `oss-cn-beijing.aliyuncs.com` 这种不带 scheme 的写法；阿里云 OSS SDK 会把它原样拼进预签名 URL，客户端拿到不可用的地址。上传票据会先 `HEAD`，OSS 报错原先被 `unavailable` 吞掉，线上只剩 503 没有线索；启动日志能直接区分「没配 AK/SK」与「OSS 侧报错」。
+**原因**：部署记录里出现过 `<oss-endpoint>` 这种不带 scheme 的写法；阿里云 OSS SDK 会把它原样拼进预签名 URL，客户端拿到不可用的地址。上传票据会先 `HEAD`，OSS 报错原先被 `unavailable` 吞掉，线上只剩 503 没有线索；启动日志能直接区分「没配 AK/SK」与「OSS 侧报错」。
 
 ## 图片体系第二批次优化：SHA-256 去重、限流、内置头像入桶与 ETag 懒拉取
 
@@ -71,7 +71,7 @@
 
 2026-12-09 23:40 CST   [2026-12-09 15:40 UTC]
 
-**决策**：头像与表情统一存阿里云 OSS 私有桶 `moonchat-flssr`（华北2）。上传由 Biz 签发一次性预签名 PUT，客户端直传；读取由 Biz 代理 `GET /api/accounts/{accountId}/avatar` 与 `GET /api/stickers/{stickerId}`，按登录态鉴权后返回字节。AK/SK 只从 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` 读，没有默认值。
+**决策**：头像与表情统一存阿里云 OSS 私有桶 `<private-oss-bucket>`（华北2）。上传由 Biz 签发一次性预签名 PUT，客户端直传；读取由 Biz 代理 `GET /api/accounts/{accountId}/avatar` 与 `GET /api/stickers/{stickerId}`，按登录态鉴权后返回字节。AK/SK 只从 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` 读，没有默认值。
 
 **原因**：桶必须私有，不能生成永久公开 URL；预签名 PUT 让 1–2MB 的图片不经过 Biz 请求体，避免占用业务线程与内存。读取走代理而不是预签名 GET，是因为列表里会同时出现很多头像，短期 URL 会频繁过期并让客户端图片缓存按 URL 反复失效；代理只要求登录，客户端可以用稳定 URL + 对象 key 做缓存失效。缺少 AK/SK 时应用仍启动，只有图片接口返回 `upstream_unavailable`，本地开发不被 OSS 卡住。
 

@@ -185,15 +185,16 @@ export function prepareRelease({
   version,
   dryRun = false,
   allowDirty = false,
+  allowBranch = false,
   noGit = false,
 }) {
   const validated = validateReleaseArgs(product, version);
 
   if (!noGit) {
     const branch = runGit(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"]);
-    if (!allowDirty && branch !== "main") {
+    if (!allowBranch && branch !== "main") {
       throw new Error(
-        `Releases must be cut from "main" (currently on "${branch}"). Pass --allow-dirty to override.`,
+        `Releases must be cut from "main" (currently on "${branch}"). Pass --allow-branch to override or switch to main.`,
       );
     }
     const status = runGit(repoRoot, ["status", "--porcelain"]);
@@ -205,6 +206,17 @@ export function prepareRelease({
     const existingTag = runGit(repoRoot, ["tag", "-l", validated.tag]);
     if (existingTag === validated.tag) {
       throw new Error(`Tag "${validated.tag}" already exists locally.`);
+    }
+    const remoteTag = runGit(repoRoot, [
+      "ls-remote",
+      "--tags",
+      "origin",
+      `refs/tags/${validated.tag}`,
+    ]);
+    if (remoteTag.length > 0) {
+      throw new Error(
+        `Tag "${validated.tag}" already exists on origin. Use a new version; existing release tags are immutable.`,
+      );
     }
   }
 
@@ -243,7 +255,7 @@ function main() {
 
   if (positional.length < 2 || flags.has("--help")) {
     console.log(
-      "Usage: node .github/scripts/release.mjs <mondchat|jadekaninchen> <X.Y.Z> [--dry-run] [--allow-dirty] [--no-git]",
+      "Usage: node .github/scripts/release.mjs <mondchat|jadekaninchen> <X.Y.Z> [--dry-run] [--allow-dirty] [--allow-branch] [--no-git]",
     );
     process.exit(flags.has("--help") ? 0 : 1);
   }
@@ -254,6 +266,7 @@ function main() {
     version,
     dryRun: flags.has("--dry-run"),
     allowDirty: flags.has("--allow-dirty"),
+    allowBranch: flags.has("--allow-branch"),
     noGit: flags.has("--no-git"),
   });
 
