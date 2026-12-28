@@ -61,6 +61,11 @@ public class ApiException extends RuntimeException {
         return new ApiException("blocklist_full", HttpStatus.CONFLICT, "黑名单最多 100 人", null);
     }
 
+    /** Per-human agent cap; the client disables creation and maps this code to the same hint. */
+    public static ApiException agentLimitReached() {
+        return new ApiException("agent_limit_reached", HttpStatus.CONFLICT, "每个真人账号最多创建 4 个 agent 账号", null);
+    }
+
     /** 调用者不是该群的有效成员：授权事实现查 `room_member`，不看投影。 */
     public static ApiException notRoomMember() {
         return new ApiException("not_room_member", HttpStatus.FORBIDDEN, "你不是这个群的成员", null);
