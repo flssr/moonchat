@@ -105,7 +105,7 @@
   - 安装器由 [`desktop/installer/build.ps1`](../../desktop/installer/build.ps1) + [`desktop/installer/setup.iss`](../../desktop/installer/setup.iss) 在 CI 自动构建（Inno Setup 6 + 自绘 `uninstall.exe`；若 payload 混入本机 `MondChat\` 数据目录直接报错）。
   - 客户端应用内更新入口位于「设置 → 版本」（`desktop/lib/update_channel.dart` 定义显式状态流契约，`desktop/lib/updater_io.dart` 与 `desktop/lib/updater.dart` 实现，支持正式版 `preview/latest.json` 与测试版 `mondchat-canary/latest.json` 通道切换）：强制全链路 HTTPS（重定向最多 10 跳）、按 `build`（跨通道切换按版本号）判定更新、在应用内流式下载至 `.part` 临时文件并实时汇报字节/百分比进度且支持取消与重试、校验声明大小与 SHA-256（不一致或缺失绝不安装并立即清理半成品）。
   - 校验通过后按安装形态自动选择原地更新策略：检测到 `unins000.exe` / `uninstall.exe` 且清单含 `installerUrl` + `installerSha256` 时走静默 Inno Setup 安装器（`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /DIR="{app}"`），绿色便携包或旧清单走绿色包替换；两类均由复制到 staging 的 detached PowerShell 5.1 helper（源脚本 [`desktop/updater/update-mondchat.ps1`](../../desktop/updater/update-mondchat.ps1)，同时保留「更新 MondChat」快捷方式独立运行兼容）等待进程退出后执行。绿色包覆盖前先备份 `{app}`（严格排除 `{app}\MondChat\` 用户数据与 `updater\staging`），失败自动从备份回滚并记录 `last-result.json`、拉起 intact 原版，下次启动自动清理残留并向用户提示可重试。
-  - PowerShell 5.1 约束：`.ps1` 须带 UTF-8 BOM；`Invoke-WebRequest` 读取 `octet-stream` 资产得到 `byte[]`，须先 UTF-8 解码再 `ConvertFrom-Json`。
+  - PowerShell 5.1 约束：`.ps1` 须带 UTF-8 BOM；`Invoke-WebRequest` 读取 `octet-stream` 资产得到 `byte[]`，须先 UTF-8 解码再 `ConvertFrom-Json`；脚本入口在 PS <= 5 时必须先以纯 .NET 路径重置 `$env:PSModulePath` 为 `$PSHOME\Modules` 并用 .NET `SHA256` 校验，客户端拉起 `powershell.exe` 时剔除父进程 `PSModulePath`，避免从 PowerShell 7（`pwsh`）启动时继承的 Core 模块清单污染导致 `Get-FileHash` / `Expand-Archive` 自动加载失败。
 
 ### Jadekaninchen Windows 桌面端（Rust/Rune + Node Daemon）
 

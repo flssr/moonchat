@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 修复 Windows PowerShell 5.1 更新脚本在 pwsh 环境下因 PSModulePath 污染失败的问题
+
+2026-12-28 23:05 CST   [2026-12-28 15:05 UTC]
+
+决策：MondChat Windows 更新脚本 `desktop/updater/update-mondchat.ps1` 与内嵌兜底脚本在 `$PSVersionTable.PSVersion.Major -le 5` 时于任意 cmdlet 调用前先通过 `[IO.Path]::Combine($PSHOME, 'Modules')` 重置 `$env:PSModulePath`，改用 .NET `[Security.Cryptography.SHA256]` 计算文件摘要并以 `[IO.Path]::GetFullPath` 规范化安装目录；`desktop/lib/updater.dart` 拉起 `powershell.exe` 时剔除继承的 `PSModulePath`；`desktop/test/updater_test.dart` 为脚本断言补齐 stdout/stderr/日志诊断信息并新增模拟 PowerShell 7 Core 模块清单污染 `PSModulePath` 的回归用例。
+
+原因：`release-mondchat.yml` 在 `windows-latest` 上使用 `shell: pwsh` 运行 `flutter test` 时，子进程 `powershell.exe` 继承了 PowerShell 7 前置的 `PSModulePath`，导致 Windows PowerShell 5.1 自动加载 `Get-FileHash` 时命中 Core 专属的 `Microsoft.PowerShell.Utility` 清单并抛 `CouldNotAutoloadMatchingModule` 提前退出（未进入回滚分支也未写 `last-result.json`）。该故障自 PR #213 起一直存在但因此前缺少 `$PSNativeCommandUseErrorActionPreference = $true` 被静默吞掉，在 PR #215 收紧后暴露，同时也会影响从 PowerShell 7 终端启动客户端的真实用户。
+
 ## v1.0 独立深度复审阻断项收口：发布防呆、环境分流、基线精准提取与更新器白名单闭环
 
 2026-12-28 04:20 CST   [2026-12-27 20:20 UTC]
