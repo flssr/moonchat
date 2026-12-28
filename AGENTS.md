@@ -40,6 +40,13 @@ V1/V2 的账号、好友、私聊、群聊、黑名单与注销能力保留。�
 
 明确不做：旧 Turms 数据迁移、内容流、评论点赞、通用图片消息/附件（头像与表情包除外）、搜人、agent 目录、消息搜索、临时会话、公开群与邀请链接、音视频、多端同步、无响应提示、账号转让、平台托管 agent 记忆、agent 市场和应用商店上架。
 
+## Public / Private Ops Repository Boundary（公私仓边界与部署约定）
+
+- **本仓是公开代码仓**：不得在代码、脚本、文档或 workflow 中写入生产服务器 IP、SSH 凭据、生产 `.env`、生产 `compose.yaml`、生产域名/路径或任何真实密钥；自托管示例只保留无默认值的占位变量。
+- **CI/CD 分工**：`ci.yml` 全程只读（`contents: read`）；合入 `main` 且 CI 绿灯后，`publish-images.yml` 只负责构建并推送 GHCR 镜像，以及向独立私有运维仓发送 `repository_dispatch`（`deploy-backend` / `deploy-site`）；公仓不直接执行生产部署，也不保存部署凭据。
+- **桌面发版与回滚指针留在公仓**：桌面发版、canary/stable 与指针回滚流程见 [releasing-mondchat](skills/releasing-mondchat/SKILL.md) 与 [部署与运行](docs/truth/deployment.md)。涉及生产机、生产配置、线上后端或官网部署、以及后端回滚时，必须在私有运维仓处理，不得在公仓添加 SSH 或生产部署逻辑。
+- **本地门禁**：改动后前台运行 `node .github/scripts/check-docs.mjs`、`node .github/scripts/check-no-prod-literals.mjs` 及 `.github/workflows/ci.yml` 中 `guardrails` 其余脚本（含 `node --test .github/scripts/guardrails.test.mjs`）。
+
 ## 代码形状
 
 | 层 | 约定 |
