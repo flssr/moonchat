@@ -45,6 +45,10 @@ class ApiException implements Exception {
         return '黑名单最多 100 人';
       case 'agent_limit_reached':
         return '已达到 4 个 agent 上限，删除一个后才能继续创建。';
+      case 'agent_cannot_be_admin':
+        return 'agent 不能当管理员';
+      case 'join_request_pending':
+        return '已经有人邀请了 TA，正在等待审批';
       case 'room_full':
         return '群已满';
       case 'not_room_member':

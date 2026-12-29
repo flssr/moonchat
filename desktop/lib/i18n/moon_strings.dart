@@ -1,4 +1,5 @@
 import 'avatar_crop_strings.dart';
+import 'room_admin_strings.dart';
 import 'moon_strings_de.dart';
 import 'update_strings.dart';
 
@@ -32,6 +33,7 @@ const List<(String, String)> kMoonLanguages = <(String, String)>[
 const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
   'en': <String, String>{
     ...kAvatarCropEn,
+    ...kRoomAdminEn,
     ...kUpdateStringsEn,
     // 导航与设置
     '消息': 'Messages',
@@ -403,6 +405,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
   },
   'ja': <String, String>{
     ...kAvatarCropJa,
+    ...kRoomAdminJa,
     ...kUpdateStringsJa,
     // ナビゲーションと設定
     '消息': 'メッセージ',

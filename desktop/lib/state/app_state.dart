@@ -252,6 +252,7 @@ class AppState extends ChangeNotifier {
   set friends(List<Friendship> value) => _contacts.replaceFriends(value);
   List<Friendship> get pending => _contacts.state.pending;
   set pending(List<Friendship> value) => _contacts.replacePending(value);
+  RoomsCubit get roomsCubit => _rooms;
   List<Room> get rooms => _rooms.state.rooms;
   set rooms(List<Room> value) => _rooms.replaceRooms(value);
 
@@ -1037,9 +1038,8 @@ class AppState extends ChangeNotifier {
     return room;
   }
 
-  Future<void> addMember(int roomId, int accountId) async {
-    await _rooms.addMember(roomId, accountId);
-  }
+  Future<bool> addMember(int roomId, int accountId) =>
+      _rooms.addMember(roomId, accountId);
 
   Future<void> leaveRoom(int roomId) async {
     if (!await _rooms.leaveRoom(roomId)) {
