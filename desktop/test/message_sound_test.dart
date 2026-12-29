@@ -12,7 +12,11 @@ import 'package:mondchat/notify.dart';
 import 'package:mondchat/settings/settings.dart';
 import 'package:mondchat/state/app_state.dart';
 
-final String _bundled = '${Directory.current.path}\\assets\\sounds';
+final String _bundled = <String>[
+  Directory.current.path,
+  'assets',
+  'sounds',
+].join(Platform.pathSeparator);
 
 class _Heard implements MessageNotifier {
   final List<String> calls = <String>[];
@@ -38,7 +42,7 @@ void main() {
     quiet = false;
     sound = MessageSound(
       play: (String file) {
-        played.add(file.split('\\').last);
+        played.add(file.split(Platform.pathSeparator).last);
         return true;
       },
       quiet: () => quiet,
@@ -58,7 +62,7 @@ void main() {
       'bubble-message.wav',
       'pixel-message.wav',
     ]);
-    sound.style = '..\\bounce';
+    sound.style = '../bounce';
     expect(sound.forMessage(), isFalse);
   });
 
@@ -88,7 +92,7 @@ void main() {
     );
     expect(gone.forMessage(), isFalse);
     expect(
-      MessageSound(quiet: () => false, folder: 'X:\\gone').forMessage(),
+      MessageSound(quiet: () => false, folder: 'gone').forMessage(),
       isFalse,
     );
   });
@@ -120,7 +124,7 @@ void main() {
     await localNotifier.setup(appName: 'test');
     await DesktopNotifier(sound: sound).show(title: 'a', body: 'b');
     await DesktopNotifier(
-      sound: MessageSound(quiet: () => false, folder: 'X:\\gone'),
+      sound: MessageSound(quiet: () => false, folder: 'gone'),
     ).show(title: 'a', body: 'b');
     expect(silent, <Object?>[true, false]);
   });

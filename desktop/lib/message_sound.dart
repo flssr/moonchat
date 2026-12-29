@@ -5,11 +5,19 @@ import 'package:ffi/ffi.dart';
 
 import 'settings/settings.dart';
 
-final String _bundled =
-    '${File(Platform.resolvedExecutable).parent.path}\\data\\flutter_assets\\assets\\sounds';
+final String _bundled = <String>[
+  File(Platform.resolvedExecutable).parent.path,
+  'data',
+  'flutter_assets',
+  'assets',
+  'sounds',
+].join(Platform.pathSeparator);
 
 /// The bundled file of one of [kMessageSounds].
-String messageSoundFile(String style) => '$_bundled\\$style-message.wav';
+String messageSoundFile(String style) => _fileIn(_bundled, style);
+
+String _fileIn(String folder, String style) =>
+    '$folder${Platform.pathSeparator}$style-message.wav';
 
 /// Plays a sound file; false when it can't be played.
 typedef SoundPlayer = bool Function(String file);
@@ -51,7 +59,7 @@ class MessageSound {
         return true;
       }
       _last = now;
-      final String file = '$_folder\\$style-message.wav';
+      final String file = _fileIn(_folder, style);
       return kMessageSounds.contains(style) &&
           File(file).existsSync() &&
           _play(file);

@@ -25,11 +25,11 @@ void main() {
   late CallSoundsFile file;
   late List<Uint8List?> played;
 
-  File json() => File('${folder.path}\\sounds.json');
+  File json() => File('${folder.path}${Platform.pathSeparator}sounds.json');
 
   setUp(() {
     folder = Directory.systemTemp.createTempSync('call-sounds');
-    Directory('${folder.path}\\sounds').createSync();
+    Directory('${folder.path}${Platform.pathSeparator}sounds').createSync();
     file = CallSoundsFile(folder.path);
     for (final String style in <String>['bounce', 'bubble', 'pixel']) {
       for (final String kind in <String>['ring', 'wait']) {
@@ -74,7 +74,8 @@ void main() {
     });
     expect(folder.listSync().whereType<File>(), hasLength(1));
     expect(
-      CallSoundsFile('${folder.path}\\gone').save(const CallSounds()),
+      CallSoundsFile('${folder.path}${Platform.pathSeparator}gone')
+          .save(const CallSounds()),
       isFalse,
     );
   });
@@ -209,7 +210,7 @@ void main() {
     await open(
       tester,
       seen: <Object>[],
-      calls: CallSoundsFile('${folder.path}\\gone'),
+      calls: CallSoundsFile('${folder.path}${Platform.pathSeparator}gone'),
     );
     await tester.tap(choice('ring-sound', '像素'));
     await tester.pump();

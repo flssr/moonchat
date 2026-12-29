@@ -61,10 +61,11 @@ class CallSoundsFile {
 
   final String folder;
 
-  File get _file => File('$folder\\sounds.json');
+  File get _file => File('$folder${Platform.pathSeparator}sounds.json');
 
   /// The sound files in that folder.
-  String wav(String name) => '$folder\\sounds\\$name.wav';
+  String wav(String name) =>
+      '$folder${Platform.pathSeparator}sounds${Platform.pathSeparator}$name.wav';
 
   CallSounds load() {
     try {
@@ -76,7 +77,7 @@ class CallSoundsFile {
 
   /// False when it couldn't be saved. Readers never see half a file.
   bool save(CallSounds sounds) {
-    final File fresh = File('$folder\\sounds.json.new');
+    final File fresh = File('$folder${Platform.pathSeparator}sounds.json.new');
     try {
       fresh.writeAsStringSync(jsonEncode(sounds.toJson()), flush: true);
       for (int left = 5; ; left--) {
