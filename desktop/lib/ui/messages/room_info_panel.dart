@@ -84,7 +84,9 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
       await widget.state.addMember(widget.roomId, picked.first);
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() => _memberError = e.displayText);
+        setState(() {
+          _memberError = e.code == 'not_friend' ? '只能邀请好友入群' : e.displayText;
+        });
       }
     } finally {
       if (mounted) {

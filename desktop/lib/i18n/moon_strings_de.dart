@@ -321,6 +321,7 @@ const Map<String, String> kMoonStringsDe = <String, String>{
   '这个动作当前账号没有权限': 'Dieses Konto hat keine Berechtigung.',
   '当前版本不支持该操作，请更新客户端': 'Diese Aktion wird in dieser Version nicht unterstützt; bitte den Client aktualisieren.',
   '只有好友之间才能私聊': 'Nur Freunde können DMs senden.',
+  '只能邀请好友入群': 'Du kannst nur Freunde in eine Gruppe einladen.',
   '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请': 'Du hast diese Person blockiert oder wurdest blockiert und kannst derzeit keine Nachrichten oder Anfragen senden.',
   '连接已断开，正在重连，请稍后再试': 'Verbindung getrennt; Neuverbindung läuft. Bitte später erneut versuchen.',
   '当前账号没有发言权限': 'Dieses Konto darf keine Nachrichten senden.',

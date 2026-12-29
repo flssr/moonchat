@@ -123,8 +123,8 @@ class ConnectionTest {
         Fixture fixture = new Fixture();
         fixture.finishReady();
 
-        assertTrue(fixture.connection.allowTyping());
-        assertFalse(fixture.connection.allowTyping());
+        assertTrue(fixture.connection.allowTyping("43"));
+        assertFalse(fixture.connection.allowTyping("43"));
     }
 
     @Test

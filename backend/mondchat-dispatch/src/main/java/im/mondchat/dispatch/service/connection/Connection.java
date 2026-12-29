@@ -177,10 +177,6 @@ public final class Connection {
         return result;
     }
 
-    public boolean allowTyping() {
-        return consumeTypingSlot(typingClock.getAsLong());
-    }
-
     public boolean allowTyping(String peerAccountId) {
         if (peerAccountId == null) {
             return false;

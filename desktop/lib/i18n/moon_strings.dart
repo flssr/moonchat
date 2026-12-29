@@ -346,6 +346,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '当前版本不支持该操作，请更新客户端':
         "This action isn't supported in this version; update the client.",
     '只有好友之间才能私聊': 'Only friends can DM.',
+    '只能邀请好友入群': 'You can only invite friends to a group.',
     '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请': "You have blocked them or been blocked; you can't send messages or requests right now.",
     '连接已断开，正在重连，请稍后再试': 'Connection lost; reconnecting. Try again shortly.',
     '当前账号没有发言权限': "This account can't send messages.",
@@ -709,6 +710,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     '这个动作当前账号没有权限': 'このアカウントには権限がありません',
     '当前版本不支持该操作，请更新客户端': 'この操作はこのバージョンでは対応していません。クライアントを更新してください',
     '只有好友之间才能私聊': '友達同士のみDM可能',
+    '只能邀请好友入群': 'グループに招待できるのは友達だけです',
     '您已拉黑对方/被对方拉黑，暂时无法发送信息或申请': '相手をブロックしているか、ブロックされているため、現在メッセージや申請を送信できません',
     '连接已断开，正在重连，请稍后再试': '接続が切れました。再接続中です。しばらくしてから再試行してください。',
     '当前账号没有发言权限': 'このアカウントには送信権限がありません',

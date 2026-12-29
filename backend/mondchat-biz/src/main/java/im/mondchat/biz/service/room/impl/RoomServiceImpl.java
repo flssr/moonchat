@@ -20,6 +20,7 @@ import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.blocklist.BlocklistService;
 import im.mondchat.biz.service.friendship.FriendshipService;
+import im.mondchat.biz.service.limiter.AccountRateLimiter;
 import im.mondchat.biz.service.room.RoomService;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -55,6 +56,7 @@ public class RoomServiceImpl implements RoomService {
     private final BlocklistService blocklistService;
     private final ConversationMapper conversationMapper;
     private final AuthzCache authzCache;
+    private final AccountRateLimiter accountRateLimiter;
 
     /** 「群主一定是成员」是事务产物：群、群主的成员行、镜像行一次写完。 */
     @Override
@@ -178,18 +180,25 @@ public class RoomServiceImpl implements RoomService {
         if (!isMember(roomId, operator.getId())) {
             throw ApiException.forbidden("你不是这个群的成员");
         }
-        if (accountInfoMapper.selectById(accountId) == null) {
+        // Share the account bucket so probing arbitrary ids through invites is rate-limited before any lookup.
+        accountRateLimiter.check(operator.getId());
+        AccountInfo target = accountInfoMapper.selectById(accountId);
+        if (target == null) {
             throw ApiException.notFound("账号不存在");
         }
         RoomMember existing = findMember(roomId, accountId);
         if (accountId == operator.getId() || (existing != null && existing.getDeletedAt() == null)) {
             throw ApiException.conflict("这个账号已经在群里");
         }
+        // Reject non-friends before block or frozen checks so strangers never learn either state.
+        if (!friendshipService.areFriends(operator.getId(), accountId)) {
+            throw ApiException.notFriend();
+        }
         if (blocklistService.hasBlockedEither(operator.getId(), accountId)) {
             throw ApiException.blocked();
         }
-        if (!friendshipService.areFriends(operator.getId(), accountId)) {
-            throw ApiException.notFriend();
+        if (FROZEN.equals(target.getStatus())) {
+            throw ApiException.accountFrozen();
         }
         if (memberCount(roomId) >= MAX_ROOM_MEMBERS) {
             throw ApiException.roomFull();

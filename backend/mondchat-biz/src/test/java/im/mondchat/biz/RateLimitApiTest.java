@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -116,6 +118,45 @@ class RateLimitApiTest extends ApiTestSupport {
         mockMvc.perform(get("/api/accounts/" + missing).header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("rate_limited"));
+    }
+
+    @Test
+    void 拉人探测不存在账号也受限流() throws Exception {
+        Caller owner = newCaller();
+        long roomId = createRoom(owner);
+
+        for (int i = 0; i < LIMIT; i++) {
+            addMember(owner.token(), roomId, 99999900L + i)
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("not_found"));
+        }
+
+        addMember(owner.token(), roomId, 99999999L)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("rate_limited"));
+    }
+
+    private long createRoom(Caller owner) throws Exception {
+        String body = mockMvc.perform(post("/api/rooms")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"限流群"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        return ((Number) JsonPath.read(body, "$.room_id")).longValue();
+    }
+
+    private ResultActions addMember(String credential, long roomId, long accountId) throws Exception {
+        return mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                .header(HttpHeaders.AUTHORIZATION, bearer(credential))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"account_id":%d}
+                        """.formatted(accountId)));
     }
 
     private ResultActions requestFriend(String credential, long peerAccountId) throws Exception {

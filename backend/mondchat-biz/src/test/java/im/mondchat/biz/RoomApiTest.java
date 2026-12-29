@@ -170,6 +170,74 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 非好友即使存在拉黑关系也只返回not_friend() throws Exception {
+        Caller owner = newCaller();
+        Caller blockedByOwner = newCaller();
+        Caller blockingOwner = newCaller();
+        long roomId = createRoom(owner, "读书会");
+
+        mockMvc.perform(post("/api/blocklist")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(blockedByOwner.accountId())))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/blocklist")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(blockingOwner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(owner.accountId())))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(blockedByOwner.accountId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("not_friend"));
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(blockingOwner.accountId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("not_friend"));
+    }
+
+    @Test
+    void 拉冻结好友返回account_frozen而冻结陌生人仍是not_friend() throws Exception {
+        Caller owner = newCaller();
+        Caller friend = newCaller();
+        Caller stranger = newCaller();
+        long roomId = createRoom(owner, "读书会");
+        makeFriends(owner, friend);
+        freezeAccount(friend.accountId());
+        freezeAccount(stranger.accountId());
+
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(friend.accountId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("account_frozen"));
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(stranger.accountId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("not_friend"));
+    }
+
+    @Test
     void 好友与群主自己的agent都能被拉进群() throws Exception {
         Caller owner = newCaller();
         Caller friend = newCaller();

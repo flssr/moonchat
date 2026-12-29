@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 账号与会话限流改为 Lua 原子计数并移除无参 Typing 放行
+
+2026-12-30 01:20 CST   [2026-12-29 17:20 UTC]
+
+决策：`AccountRateLimiter` 与 `ConversationRateLimiter` 改用与 `AccountProfileRateLimiter` 相同的 Redis Lua 原子 `INCR + EXPIRE`；移除 Dispatch `Connection` 无参 `allowTyping()`，仅保留接收对端 id 的 `allowTyping(peerAccountId)`。
+
+原因：分两步执行时进程崩溃或超时可能留下无 TTL 的限流键永久封锁账号；无参 `allowTyping()` 已无调用方但可绕过单连接不同对端扇出上限，删除以免后续误用。
+
 ### 真人来源纳入限流、资料页防遍历限流与 TypingSignal 防扇出
 
 2026-12-29 21:50 CST   [2026-12-29 13:50 UTC]
