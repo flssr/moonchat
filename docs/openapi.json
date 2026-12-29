@@ -382,26 +382,6 @@
         }
       }
     },
-    "/api/rooms/{roomId}/members/me" : {
-      "delete" : {
-        "tags" : [ "room-controller" ],
-        "operationId" : "leave",
-        "parameters" : [ {
-          "name" : "roomId",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "204" : {
-            "description" : "No Content"
-          }
-        }
-      }
-    },
     "/api/friendships" : {
       "get" : {
         "tags" : [ "friendship-controller" ],
@@ -1155,6 +1135,26 @@
           }
         }, {
           "name" : "accountId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        }
+      }
+    },
+    "/api/rooms/{roomId}/members/me" : {
+      "delete" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "leave",
+        "parameters" : [ {
+          "name" : "roomId",
           "in" : "path",
           "required" : true,
           "schema" : {
