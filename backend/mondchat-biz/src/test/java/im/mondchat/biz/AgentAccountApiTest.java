@@ -271,6 +271,9 @@ class AgentAccountApiTest extends ApiTestSupport {
 
         sendDm(me.token(), agent.accountId(), "你好").andExpect(status().isCreated());
         sendDm(agent.accountKey(), me.accountId(), "在").andExpect(status().isCreated());
+
+        long roomId = createRoom(me);
+        addMember(me, roomId, agent.accountId());
         mockMvc.perform(post("/api/blocklist")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -278,9 +281,6 @@ class AgentAccountApiTest extends ApiTestSupport {
                                 {"account_id":%d}
                                 """.formatted(agent.accountId())))
                 .andExpect(status().isCreated());
-
-        long roomId = createRoom(me);
-        addMember(me, roomId, agent.accountId());
 
         deleteAgent(me.token(), agent.accountId()).andExpect(status().isNoContent());
 
