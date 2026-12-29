@@ -67,6 +67,8 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 
 提示词要求 Agent 每轮以 `<silence/>` 收尾，发完回复或决定不回复都一样；该标记不会进入聊天，也不算未发出的正文。每回合最多 3 次 `mondchat_send`、20 次工具调用（`packages/runtime-acp/src/turn-end.ts`，由窄 MCP 桥接层计数），被动回复与主动消息共用；超出的调用被拒绝，回合经 `session/cancel` 正常结束，账号保持在线。细则见 [安全说明](../../../apps/jadekaninchen/docs/security.md)。
 
+`AGENTS.md` 与每条提示词都写明账号自己的聊天显示名，并说明来信者是另一个人；人格内容不因此改动。
+
 ## 会话记忆工作台自动刷新
 
 `sync_workbench`（`actions/api_core.rs`）在已加载会话且没有未保存编辑时，会经 `refresh_memory_files_if_clean`（`actions/api_memory.rs`）随账户轮询拉取最新记忆文件：`memoryMd` / `summaryMd` 变化时更新对应编辑器、基线与文件快照，不重置当前页签、话题展开状态或召回内容，仅 `rawCount`、`topics`、`archiveMd` 等非编辑器字段变化时只更新快照；用户正在编辑（dirty）、加载或保存时跳过，后台刷新失败静默等待下一轮。手动加载与保存会递增 `load_seq` 使在途刷新失效，慢响应不会覆盖刚保存或刚加载的内容。

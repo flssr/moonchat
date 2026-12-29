@@ -1,12 +1,19 @@
 import { BUILTIN_STICKERS, type TurnContext } from "@jadekaninchen/core";
 import { MAX_SENDS_PER_TURN, SILENCE_MARKER } from "./turn-end.js";
 
+/** Personas often carry another name, so a message that only says the chat name gets misread. */
+function buildNameNote(context: TurnContext): string {
+  const name = context.selfDisplayName || context.accountId;
+  return `In MondChat you are "${name}". Everyone who writes to you is someone else: "${name}" in their message means you, so never address them by it.`;
+}
+
 export function buildConversationAgentsMd(context: TurnContext): string {
   const lines: string[] = [
     "# Jadekaninchen Conversation Sandbox",
     "",
     `- Conversation: \`${context.conversationKey}\` (${context.conversationType})`,
     `- Account Display Name: ${context.selfDisplayName || context.accountId}`,
+    `- ${buildNameNote(context)} If the persona below has another name, it is also yours.`,
     "",
     "## Rules",
     "1. You are replying inside a single MondChat conversation. Use the injected MCP tools:",
@@ -124,6 +131,7 @@ export function buildTurnPromptText(
     );
   }
   lines.push(
+    buildNameNote(context),
     `New incoming MondChat message(s) in ${context.conversationKey}:`,
     formatted,
     "",
