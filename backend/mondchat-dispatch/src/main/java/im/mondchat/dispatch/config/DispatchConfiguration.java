@@ -44,6 +44,8 @@ public class DispatchConfiguration {
                 properties.registrationTimeout(),
                 properties.cleanupTimeout(),
                 properties.unwritableTimeout(),
+                properties.typingFanoutWindow(),
+                properties.typingMaxDistinctPeers(),
                 properties.maxPendingBytes());
     }
 

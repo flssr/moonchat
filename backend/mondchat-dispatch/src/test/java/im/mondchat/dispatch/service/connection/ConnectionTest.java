@@ -30,6 +30,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import org.junit.jupiter.api.Test;
 
 class ConnectionTest {
@@ -124,6 +125,66 @@ class ConnectionTest {
 
         assertTrue(fixture.connection.allowTyping());
         assertFalse(fixture.connection.allowTyping());
+    }
+
+    @Test
+    void typingToSamePeerContinuesBeyondDistinctPeerCap() {
+        MutableClock clock = new MutableClock();
+        Fixture fixture = typingFixture(clock, Duration.ofSeconds(60), 2);
+        fixture.finishReady();
+
+        assertTrue(fixture.connection.allowTyping("43"));
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(fixture.connection.allowTyping("43"));
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(fixture.connection.allowTyping("43"));
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(fixture.connection.allowTyping("44"));
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(fixture.connection.allowTyping("43"));
+        assertEquals(Connection.Lifecycle.READY, fixture.connection.lifecycle());
+    }
+
+    @Test
+    void typingDropsNewPeerBeyondDistinctPeerCapWithoutClosingConnection() {
+        MutableClock clock = new MutableClock();
+        Fixture fixture = typingFixture(clock, Duration.ofSeconds(60), 2);
+        fixture.finishReady();
+
+        assertTrue(fixture.connection.allowTyping("43"));
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(fixture.connection.allowTyping("44"));
+        clock.advance(Duration.ofSeconds(1));
+        assertFalse(fixture.connection.allowTyping("45"));
+        assertEquals(Connection.Lifecycle.READY, fixture.connection.lifecycle());
+        assertFalse(fixture.transport.closed);
+
+        clock.advance(Duration.ofSeconds(1));
+        assertFalse(fixture.connection.allowTyping("45"));
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(fixture.connection.allowTyping("43"));
+    }
+
+    @Test
+    void typingFanoutWindowExpiryAllowsNewDistinctPeers() {
+        MutableClock clock = new MutableClock();
+        Fixture fixture = typingFixture(clock, Duration.ofSeconds(10), 2);
+        fixture.finishReady();
+
+        assertTrue(fixture.connection.allowTyping("43"));
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(fixture.connection.allowTyping("44"));
+        clock.advance(Duration.ofSeconds(1));
+        assertFalse(fixture.connection.allowTyping("45"));
+        clock.advance(Duration.ofSeconds(7));
+        assertFalse(fixture.connection.allowTyping("45"));
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(fixture.connection.allowTyping("46"));
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(fixture.connection.allowTyping("47"));
+        clock.advance(Duration.ofSeconds(1));
+        assertFalse(fixture.connection.allowTyping("43"));
+        assertEquals(Connection.Lifecycle.READY, fixture.connection.lifecycle());
     }
 
     @Test
@@ -307,10 +368,14 @@ class ConnectionTest {
         final Connection connection;
 
         Fixture() {
-            this(DispatchTestSupport.validToken(), DispatchTestSupport.connectionPolicy());
+            this(DispatchTestSupport.validToken(), DispatchTestSupport.connectionPolicy(), System::nanoTime);
         }
 
         Fixture(String token, ConnectionPolicy policy) {
+            this(token, policy, System::nanoTime);
+        }
+
+        Fixture(String token, ConnectionPolicy policy, LongSupplier typingClock) {
             this.token = token;
             when(routes.register(any(), anyInt(), any())).thenReturn(registration);
             when(routes.renew(any(), any(), anyInt(), any())).thenReturn(CompletableFuture.completedFuture(true));
@@ -327,7 +392,8 @@ class ConnectionTest {
                     connection -> {
                         removed.set(connection);
                         removedCount.incrementAndGet();
-                    });
+                    },
+                    typingClock);
         }
 
         void authenticate() {
@@ -340,6 +406,27 @@ class ConnectionTest {
             registration.complete(true);
             executor.runAll();
             assertEquals(Connection.Lifecycle.READY, connection.lifecycle());
+        }
+    }
+
+    private static Fixture typingFixture(MutableClock clock, Duration fanoutWindow, int maxDistinctPeers) {
+        return new Fixture(
+                DispatchTestSupport.validToken(),
+                DispatchTestSupport.connectionPolicy(
+                        Duration.ofSeconds(1), Duration.ofSeconds(10), 1024, fanoutWindow, maxDistinctPeers),
+                clock);
+    }
+
+    private static final class MutableClock implements LongSupplier {
+        private long nanos;
+
+        @Override
+        public long getAsLong() {
+            return nanos;
+        }
+
+        void advance(Duration duration) {
+            nanos += duration.toNanos();
         }
     }
 

@@ -6,6 +6,8 @@ import im.mondchat.dispatch.repository.route.ConnectionRouteRepository;
 import im.mondchat.dispatch.service.NodeState;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
@@ -13,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +39,9 @@ public final class Connection {
     private final ConnectionTransport transport;
     private final ConnectionExecutor executor;
     private final Consumer<Connection> removed;
+    private final LongSupplier typingClock;
+    private final long typingFanoutWindowNanos;
+    private final int typingMaxDistinctPeers;
 
     private final AtomicReference<Lifecycle> lifecycle = new AtomicReference<>(Lifecycle.AUTHENTICATING);
     private final CompletableFuture<Void> registrationSettled = new CompletableFuture<>();
@@ -51,7 +57,9 @@ public final class Connection {
     private volatile ConnectionExecutor.ScheduledTask leaseDeadlineTask;
     private volatile ConnectionExecutor.ScheduledTask unwritableTask;
     private volatile ConnectionExecutor.ScheduledTask idleTask;
-    private volatile long lastTypingNanos = System.nanoTime() - TYPING_INTERVAL_NANOS;
+    private volatile long lastTypingNanos;
+    private long typingWindowStartNanos = Long.MIN_VALUE;
+    private final Set<String> typingPeers = new HashSet<>();
 
     Connection(
             UUID connectionId,
@@ -62,6 +70,19 @@ public final class Connection {
             ConnectionTransport transport,
             ConnectionExecutor executor,
             Consumer<Connection> removed) {
+        this(connectionId, policy, jwt, routes, nodeState, transport, executor, removed, System::nanoTime);
+    }
+
+    Connection(
+            UUID connectionId,
+            ConnectionPolicy policy,
+            JwtAuthenticator jwt,
+            ConnectionRouteRepository routes,
+            NodeState nodeState,
+            ConnectionTransport transport,
+            ConnectionExecutor executor,
+            Consumer<Connection> removed,
+            LongSupplier typingClock) {
         this.connectionId = connectionId;
         this.policy = policy;
         this.jwt = jwt;
@@ -70,6 +91,10 @@ public final class Connection {
         this.transport = transport;
         this.executor = executor;
         this.removed = removed;
+        this.typingClock = typingClock;
+        this.typingFanoutWindowNanos = policy.typingFanoutWindow().toNanos();
+        this.typingMaxDistinctPeers = policy.typingMaxDistinctPeers();
+        this.lastTypingNanos = typingClock.getAsLong() - TYPING_INTERVAL_NANOS;
         transport.onWritabilityChanged(this::writabilityChanged);
         if (!transport.isWritable()) {
             startUnwritableTimer();
@@ -153,10 +178,35 @@ public final class Connection {
     }
 
     public boolean allowTyping() {
+        return consumeTypingSlot(typingClock.getAsLong());
+    }
+
+    public boolean allowTyping(String peerAccountId) {
+        if (peerAccountId == null) {
+            return false;
+        }
+        long now = typingClock.getAsLong();
+        if (!consumeTypingSlot(now)) {
+            return false;
+        }
+        if (typingWindowStartNanos == Long.MIN_VALUE || now - typingWindowStartNanos >= typingFanoutWindowNanos) {
+            typingPeers.clear();
+            typingWindowStartNanos = now;
+        }
+        if (typingPeers.contains(peerAccountId)) {
+            return true;
+        }
+        if (typingPeers.size() >= typingMaxDistinctPeers) {
+            return false;
+        }
+        typingPeers.add(peerAccountId);
+        return true;
+    }
+
+    private boolean consumeTypingSlot(long now) {
         if (lifecycle.get() != Lifecycle.READY) {
             return false;
         }
-        long now = System.nanoTime();
         if (now - lastTypingNanos < TYPING_INTERVAL_NANOS) {
             return false;
         }

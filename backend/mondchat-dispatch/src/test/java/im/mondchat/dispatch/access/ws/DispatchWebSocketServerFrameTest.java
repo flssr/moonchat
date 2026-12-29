@@ -2,8 +2,12 @@ package im.mondchat.dispatch.access.ws;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -82,7 +86,7 @@ class DispatchWebSocketServerFrameTest {
         Connection connection = mock(Connection.class);
         when(connection.lifecycle()).thenReturn(Connection.Lifecycle.READY);
         when(connection.accountId()).thenReturn("42");
-        when(connection.allowTyping()).thenReturn(true);
+        when(connection.allowTyping("43")).thenReturn(true);
         BinaryWebSocketFrame frame = frame(DispatchTestSupport.frame(ClientFrame.newBuilder()
                 .setTyping(TypingSignal.newBuilder().setPeerAccountId("43"))
                 .build()));
@@ -107,7 +111,7 @@ class DispatchWebSocketServerFrameTest {
         Connection connection = mock(Connection.class);
         when(connection.lifecycle()).thenReturn(Connection.Lifecycle.READY);
         when(connection.accountId()).thenReturn("42");
-        when(connection.allowTyping()).thenReturn(false);
+        when(connection.allowTyping("43")).thenReturn(false);
         BinaryWebSocketFrame self = frame(DispatchTestSupport.frame(ClientFrame.newBuilder()
                 .setTyping(TypingSignal.newBuilder().setPeerAccountId("42"))
                 .build()));
@@ -127,6 +131,33 @@ class DispatchWebSocketServerFrameTest {
         }
 
         verifyNoInteractions(typingRelay);
+        verify(connection, never()).close();
+    }
+
+    @Test
+    void typingBeyondFanoutCapIsSilentlyDroppedWhileConnectionStaysOpen() {
+        Connection connection = mock(Connection.class);
+        when(connection.lifecycle()).thenReturn(Connection.Lifecycle.READY);
+        when(connection.accountId()).thenReturn("42");
+        when(connection.allowTyping("43")).thenReturn(true);
+        when(connection.allowTyping("44")).thenReturn(true);
+        when(connection.allowTyping("45")).thenReturn(false);
+
+        for (String peer : new String[] {"43", "44", "45"}) {
+            BinaryWebSocketFrame frame = frame(DispatchTestSupport.frame(ClientFrame.newBuilder()
+                    .setTyping(TypingSignal.newBuilder().setPeerAccountId(peer))
+                    .build()));
+            try {
+                server.onFrame(connection, frame);
+            } finally {
+                ReferenceCountUtil.release(frame);
+            }
+        }
+
+        verify(typingRelay, times(2)).relay(anyString(), any());
+        verify(typingRelay, never()).relay(eq("45"), any());
+        verify(connection, never()).close();
+        assertEquals(Connection.Lifecycle.READY, connection.lifecycle());
     }
 
     @Test
