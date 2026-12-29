@@ -12,6 +12,10 @@ const List<(double, String)> kTextScaleOptions = <(double, String)>[
   (1.12, '大'),
 ];
 
+/// The sounds for new messages; the files are `assets/sounds/<name>-message.wav`.
+const List<String> kMessageSounds = <String>['bounce', 'bubble', 'pixel'];
+const String kMessageSoundOff = 'off';
+
 double? canonicalTextScale(double value) {
   for (final (double option, String _) in kTextScaleOptions) {
     if ((option - value).abs() < kTextScaleEpsilon) {
@@ -28,6 +32,7 @@ class MoonSettings {
     this.languageCode = 'zh',
     this.themeMode = ThemeMode.system,
     this.notifyOnMessage = true,
+    this.messageSound = 'bounce',
   });
 
   static const MoonSettings defaults = MoonSettings();
@@ -38,6 +43,9 @@ class MoonSettings {
 
   /// 收到消息时是否弹桌面通知；列表里的未读/预览不受这个开关影响。
   final bool notifyOnMessage;
+
+  /// One of [kMessageSounds], or [kMessageSoundOff].
+  final String messageSound;
 
   /// 本地偏好是信任边界：只接受三档字号、四门语言和三种主题，其他值回默认。
   factory MoonSettings.fromJson(JsonMap json) {
@@ -62,11 +70,16 @@ class MoonSettings {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+    final Object? rawSound = json['message_sound'];
     return MoonSettings(
       textScale: scale,
       languageCode: language,
       themeMode: theme,
       notifyOnMessage: json['notify'] != false,
+      messageSound:
+          rawSound == kMessageSoundOff || kMessageSounds.contains(rawSound)
+          ? rawSound! as String
+          : kMessageSounds.first,
     );
   }
 
@@ -79,6 +92,7 @@ class MoonSettings {
       ThemeMode.system => 'system',
     },
     'notify': notifyOnMessage,
+    'message_sound': messageSound,
   };
 }
 

@@ -47,7 +47,7 @@ class AppState extends ChangeNotifier {
     DispatchChannel? dispatch,
     SettingsStore? store,
     SessionStore? session,
-    MessageNotifier? notifier,
+    this.notifier = const NoopNotifier(),
     MessageCacheStore? cache,
     StickerCacheStore? stickerCache,
     LocalImageCache? imageCache,
@@ -93,7 +93,7 @@ class AppState extends ChangeNotifier {
     );
     _conversations = ConversationsCubit(
       api: this.api,
-      notifier: notifier ?? const NoopNotifier(),
+      notifier: notifier,
       currentToken: () => loginToken,
       currentAccountId: () => account?.accountId,
       currentDisplayName: () => account?.displayName ?? '',
@@ -343,6 +343,7 @@ class AppState extends ChangeNotifier {
 
   bool isBlocked(int accountId) => _contacts.isBlocked(accountId);
 
+  final MessageNotifier notifier;
   void setNotifyOnMessage(bool value) => notifyOnMessage = value;
 
   /// 界面语言变了：通知正文等非 widget 文案跟着换。
