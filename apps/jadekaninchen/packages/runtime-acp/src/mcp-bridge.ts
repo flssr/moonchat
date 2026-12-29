@@ -2,9 +2,11 @@ import { randomBytes } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { ConversationKey, RuntimeToolHandlers } from "@jadekaninchen/core";
+import { SILENCE_MARKER, stripSilenceMarker, TurnLimits } from "./turn-end.js";
 
 export interface ActiveTurnTools {
   handlers: RuntimeToolHandlers;
+  limits: TurnLimits;
   /** Also true when a send failed, because part of it may already be delivered. */
   sendAttempted: boolean;
   sentViaTool: boolean;
@@ -32,7 +34,10 @@ export class McpTurnBridge {
     return this.baseUrl;
   }
 
-  setActiveTurn(handlers: RuntimeToolHandlers | null): ActiveTurnTools | null {
+  setActiveTurn(
+    handlers: RuntimeToolHandlers | null,
+    limits = new TurnLimits(),
+  ): ActiveTurnTools | null {
     if (!handlers) {
       const prev = this.activeTurn;
       this.activeTurn = null;
@@ -40,6 +45,7 @@ export class McpTurnBridge {
     }
     this.activeTurn = {
       handlers,
+      limits,
       sendAttempted: false,
       sentViaTool: false,
       sentCount: 0,
@@ -47,7 +53,7 @@ export class McpTurnBridge {
     return this.activeTurn;
   }
 
-  getActiveTurnStats(): Omit<ActiveTurnTools, "handlers"> {
+  getActiveTurnStats(): Omit<ActiveTurnTools, "handlers" | "limits"> {
     return {
       sendAttempted: this.activeTurn?.sendAttempted ?? false,
       sentViaTool: this.activeTurn?.sentViaTool ?? false,
@@ -156,6 +162,12 @@ export class McpTurnBridge {
     const tool = typeof payload.tool === "string" ? payload.tool : "";
     const args = (payload.args ?? {}) as Record<string, unknown>;
 
+    const refusal = this.activeTurn.limits.refuse(tool);
+    if (refusal) {
+      sendJson(429, { ok: false, error: refusal });
+      return;
+    }
+
     try {
       if (tool === "mondchat_unread") {
         const result = await this.activeTurn.handlers.getUnread();
@@ -164,7 +176,14 @@ export class McpTurnBridge {
       }
 
       if (tool === "mondchat_send") {
-        const text = typeof args.text === "string" ? args.text : "";
+        const raw = typeof args.text === "string" ? args.text : "";
+        const text = raw.includes(SILENCE_MARKER)
+          ? stripSilenceMarker(raw)
+          : raw;
+        if (!text && raw) {
+          sendJson(200, { ok: true, result: { sentCount: 0, messageIds: [] } });
+          return;
+        }
         if (!text.trim()) {
           sendJson(400, {
             ok: false,

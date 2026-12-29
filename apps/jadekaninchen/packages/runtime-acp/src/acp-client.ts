@@ -25,6 +25,7 @@ import {
   withNodeRuntimeOnPath,
 } from "./process-tree.js";
 import { resolveSpawnSpec } from "./spawn-command.js";
+import { endsWithin, stripSilenceMarker, TurnLimits } from "./turn-end.js";
 
 export const DEFAULT_ACP_HANDSHAKE_TIMEOUT_MS = 30_000;
 export const DEFAULT_ACP_IDLE_TIMEOUT_MS = 45_000;
@@ -454,6 +455,7 @@ export class AcpSessionClient {
    * - `session/cancel` -> process tree kill on timeout
    * - STRICTLY NO automatic retry of a failed or timed-out prompt
    * - at most one reminder when a finished turn left its reply text unsent
+   * - a normal end once the bridge refused a call over the turn limits
    */
   async runPrompt(
     context: TurnContext,
@@ -475,7 +477,8 @@ export class AcpSessionClient {
 
     const sessionId = this.sessionId;
     const bridge = this.bridge;
-    bridge.setActiveTurn(tools);
+    const limits = new TurnLimits();
+    bridge.setActiveTurn(tools, limits);
     const allowInBand = Boolean(
       this.preset.allowInBandFallback && context.conversationType === "dm",
     );
@@ -511,7 +514,7 @@ export class AcpSessionClient {
       }) as Promise<{ stopReason?: string } | undefined>;
     const hasUnsentReply = () =>
       !bridge.getActiveTurnStats().sendAttempted &&
-      !isSilentText(streamedTextChunks.join(""));
+      Boolean(stripSilenceMarker(streamedTextChunks.join("")));
     const promptWithReminder = async () => {
       const response = await prompt(
         buildTurnPromptText(context, { includeRecentHistory: isNewSession }),
@@ -575,13 +578,18 @@ export class AcpSessionClient {
         totalTimer.unref?.();
       });
 
-      await Promise.race([promptPromise, timeoutPromise]);
+      const limit = await Promise.race([
+        promptPromise.then(() => null),
+        limits.reached,
+        timeoutPromise,
+      ]);
       settled = true;
       clearTimers();
+      if (limit) await this.endAtLimit(limit, sessionId, promptPromise);
 
       const stats = bridge.getActiveTurnStats();
-      const combinedText = streamedTextChunks.join("").trim();
-      const isSilenceSentinel = isSilentText(combinedText);
+      const combinedText = stripSilenceMarker(streamedTextChunks.join(""));
+      const isSilenceSentinel = !combinedText;
 
       return {
         sentViaTool: stats.sentViaTool,
@@ -608,6 +616,21 @@ export class AcpSessionClient {
     } finally {
       this.bridge?.setActiveTurn(null);
     }
+  }
+
+  /** Keeps the session unless the agent ignores the cancel; the next turn then starts a new one. */
+  private async endAtLimit(
+    limit: string,
+    sessionId: string,
+    prompt: Promise<void>,
+  ): Promise<void> {
+    this.onLog?.({
+      level: "warn",
+      scope: "acp",
+      message: `Turn ended at the limit of ${limit} (${this.conversationKey})`,
+    });
+    this.sendNotification("session/cancel", { sessionId });
+    if (!(await endsWithin(prompt, CANCEL_GRACE_MS))) await this.terminate();
   }
 
   private logUnsentReply(outcome: string): void {
@@ -849,11 +872,6 @@ export class AcpSessionClient {
       },
     });
   }
-}
-
-function isSilentText(text: string): boolean {
-  const trimmed = text.trim();
-  return !trimmed || trimmed === "<silence/>";
 }
 
 function extractUpdateText(params: Record<string, unknown>): string {
