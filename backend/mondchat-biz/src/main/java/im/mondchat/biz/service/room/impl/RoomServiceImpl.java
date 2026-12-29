@@ -172,6 +172,15 @@ public class RoomServiceImpl implements RoomService {
     public RoomResponses.MemberResponse addMember(
             CurrentAccount me, long roomId, RoomRequests.AddMemberRequest request) {
         long accountId = request.accountId();
+        if (me.source() == CurrentAccount.Source.AGENT) {
+            throw ApiException.forbidden("群与成员的操作只有真人能做");
+        }
+        requireRoom(roomId);
+        if (!isMember(roomId, me.accountId())) {
+            throw ApiException.forbidden("你不是这个群的成员");
+        }
+        // Count before target locks or lookups so missing-id probes consume the bucket and cannot leak existence.
+        accountRateLimiter.check(me.accountId());
         Map<Long, Account> locked = accountLocks.lockAll(List.of(me.accountId(), accountId));
         Account operator = locked.get(me.accountId());
         ensureHuman(me, operator);
@@ -180,8 +189,6 @@ public class RoomServiceImpl implements RoomService {
         if (!isMember(roomId, operator.getId())) {
             throw ApiException.forbidden("你不是这个群的成员");
         }
-        // Share the account bucket so probing arbitrary ids through invites is rate-limited before any lookup.
-        accountRateLimiter.check(operator.getId());
         AccountInfo target = accountInfoMapper.selectById(accountId);
         if (target == null) {
             throw ApiException.notFound("账号不存在");

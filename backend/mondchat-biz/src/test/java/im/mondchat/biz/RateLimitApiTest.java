@@ -136,6 +136,31 @@ class RateLimitApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("rate_limited"));
     }
 
+    @Test
+    void 拉黑探测不存在账号也受限流() throws Exception {
+        Caller me = newCaller();
+
+        for (int i = 0; i < LIMIT; i++) {
+            mockMvc.perform(post("/api/blocklist")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"account_id":%d}
+                                    """.formatted(99999900L + i)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("not_found"));
+        }
+
+        mockMvc.perform(post("/api/blocklist")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":99999999}
+                                """))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("rate_limited"));
+    }
+
     private long createRoom(Caller owner) throws Exception {
         String body = mockMvc.perform(post("/api/rooms")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))

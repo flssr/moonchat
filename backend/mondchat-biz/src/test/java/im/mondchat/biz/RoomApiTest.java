@@ -210,6 +210,22 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 非成员拉不存在账号回forbidden而不是not_found() throws Exception {
+        Caller owner = newCaller();
+        Caller outsider = newCaller();
+        long roomId = createRoom(owner, "读书会");
+
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":99999999}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+    }
+
+    @Test
     void 拉冻结好友返回account_frozen而冻结陌生人仍是not_friend() throws Exception {
         Caller owner = newCaller();
         Caller friend = newCaller();
