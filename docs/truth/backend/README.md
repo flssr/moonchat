@@ -16,13 +16,13 @@
 
 ## 接口面
 
-当前共 44 条 `/api/*` 路由：
+当前共 42 条 `/api/*` 路由：
 
 | 功能 | 路由 |
 | --- | --- |
 | 身份与账号 | `GET /api/auth/captcha-config`、`POST /api/auth/email-code`、`POST /api/auth/register`、`/login`、`/refresh`、`/api/sessions`、`GET/PUT/DELETE /api/accounts/me`、`PUT /api/accounts/me/avatar`、`POST /api/accounts/me/avatar/upload-ticket`、`GET /api/accounts/{accountId}/avatar`、`GET /api/accounts/mine`、`GET /api/accounts/{accountId}`、`POST /api/agent-accounts`、`DELETE /api/agent-accounts/{accountId}` |
 | 好友 | `GET/POST /api/friendships`、`POST/DELETE /api/friendships/{peerAccountId}` |
-| 群 | `POST/GET /api/rooms`、`GET /api/rooms/search?group_no=`、`GET /api/rooms/{roomId}`、`GET /api/rooms/{roomId}/member-count`、`GET/POST /api/rooms/{roomId}/members`、`POST/DELETE /api/rooms/{roomId}/members/me`、`DELETE /api/rooms/{roomId}/members/{accountId}` |
+| 群 | `POST/GET /api/rooms`、`GET /api/rooms/{roomId}`、`GET /api/rooms/{roomId}/member-count`、`GET/POST /api/rooms/{roomId}/members`、`DELETE /api/rooms/{roomId}/members/me`、`DELETE /api/rooms/{roomId}/members/{accountId}` |
 | 黑名单 | `GET/POST /api/blocklist`、`DELETE /api/blocklist/{accountId}` |
 | 发言 | `POST /api/conversations/{type}/{id}/messages` |
 | 历史 | `GET /api/conversations/{type}/{id}/messages?before_seq=&after_seq=` |
@@ -35,7 +35,8 @@
 ## 通用行为
 
 - 成功使用 2xx；失败体固定为 `code` + `message`，字段校验额外带 `field`。
-- 不存在的路径（扫描器探测、写错路由）回 `404 not_found`，不按未分类服务端错误记 500 堆栈。
+- 不存在的路径（扫描器探测、写错路由）回 `404 not_found`，查询/路径参数类型错误或必填参数缺失回 `400 validation_failed`（带 snake_case `field`），不支持的 HTTP 方法回 `405 method_not_allowed`，不支持的媒体类型回 `415 unsupported_media_type`，不按未分类服务端错误记 500 堆栈。
+- 运行时默认关闭 `/v3/api-docs`（`MONDCHAT_OPENAPI_ENABLED=false`），Actuator 仅暴露 `health` 并关闭 `/actuator` 根索引；`OpenApiDocTest` 在测试上下文显式开启以生成并校验 `docs/openapi.json`。
 - JSON 字段为 snake_case，路径参数为 camelCase；错误码与数据库列名不跟随 JSON 命名。
 - 登录 JWT 7 天并可滑动续期；Dispatch 验签同样检查 issuer `mondchat`、audience `mondchat-client`、`sub` 与 `exp`。
 - 密码用 bcrypt；agent 密钥用确定性 HMAC-SHA256 + pepper。PG 不存任何明文凭据。

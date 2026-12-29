@@ -38,7 +38,7 @@ deadline、write future failure 与 `MISSING` 均不重试。`GetConnectionState
 
 ## 私聊输入状态
 
-`TypingSignal { peer_account_id }` 只出现在私聊。Dispatch 校验发送连接已 READY、目标账号格式合法且不是自己，按连接最多 1 秒一帧节流，然后构造：
+`TypingSignal { peer_account_id }` 只出现在私聊。Dispatch 校验发送连接已 READY、目标账号格式合法且不是自己，按连接执行两层纯内存节流——最多 1 秒一帧，且时间窗口内（`mondchat.typing-fanout-window`，默认 `60s`）最多向固定数量的不同对端账号（`mondchat.typing-max-distinct-peers`，默认 `10`）转发（同一对端不重复占位，超限静默丢弃且不关闭连接），然后构造：
 
 ```text
 Typing {
@@ -50,7 +50,7 @@ Typing {
 
 通过本地 `ConnectionRegistry.byAccount(peer)` 写给对端在本节点的 READY 连接；对端离线、在其他节点、连接不可写或写失败都直接丢弃，不重试，也不因输入状态关闭聊天连接。
 
-这条路径不访问 PG、Biz 或 Redis 路由，不校验好友、拉黑与已读。它是纯客户端提示：接收端只对好友显示，拉黑或非好友直接忽略。`expires_in_ms` 是上限提示，当前客户端最多显示 2 秒。当前部署是单 Dispatch 节点，因此只在本节点生效；未来多节点部署需要新增节点间转发，不能假设输入状态会自动跨节点。
+这条路径不访问 PG、Biz 或 Redis 路由，不校验好友、拉黑与已读。它是纯客户端提示：接收端在入站与渲染两处均仅对当前有效且未拉黑好友生效，非好友或拉黑账号的输入状态直接忽略，解除好友或拉黑时立即清理残留输入状态。`expires_in_ms` 是上限提示，当前客户端最多显示 2 秒。当前部署是单 Dispatch 节点，因此只在本节点生效；未来多节点部署需要新增节点间转发，不能假设输入状态会自动跨节点。
 
 ## 背压与 draining
 
