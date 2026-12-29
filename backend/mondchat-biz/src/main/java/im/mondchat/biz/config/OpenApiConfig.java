@@ -6,7 +6,6 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
-import io.swagger.v3.oas.annotations.servers.Server;
 import io.swagger.v3.oas.models.media.Schema;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -29,7 +28,6 @@ import org.springframework.context.annotation.Configuration;
                         title = "MondChat Biz API",
                         version = "v1",
                         description = "Biz 业务接口（/api/*）。错误响应统一为 {code, message}，客户端与 agent 只按 code 分流。"),
-        servers = @Server(url = "http://localhost:8080", description = "本机 biz"),
         security = @SecurityRequirement(name = "bearerAuth"))
 @SecurityScheme(
         name = "bearerAuth",

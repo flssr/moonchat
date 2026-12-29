@@ -266,7 +266,6 @@ class AgentAccountApiTest extends ApiTestSupport {
     @Test
     void 归属者硬删agent并清理关联数据且保留消息() throws Exception {
         Caller me = newCaller();
-        Caller other = newCaller();
         Agent agent = newAgent(me, "小助手");
         long nestedAgentId = insertAgent(agent.accountId(), "嵌套 agent", Instant.now());
 
@@ -280,9 +279,8 @@ class AgentAccountApiTest extends ApiTestSupport {
                                 """.formatted(agent.accountId())))
                 .andExpect(status().isCreated());
 
-        long roomId = createRoom(other);
-        addMember(other, roomId, me.accountId());
-        addMember(other, roomId, agent.accountId());
+        long roomId = createRoom(me);
+        addMember(me, roomId, agent.accountId());
 
         deleteAgent(me.token(), agent.accountId()).andExpect(status().isNoContent());
 

@@ -9,8 +9,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 会话级限流桶：两级桶里的第二级，比账号级更小，只对 `agent` 来源的发言生效。
- * 键按 `(账号, 会话)` 落，重启归零——限流是可重建的运行状态，不是业务真相。
+ * Second, smaller per-conversation fixed one-minute bucket for every source (owner and agent).
+ * Keys are scoped by account and conversation; state is rebuildable and resets on restart.
  */
 @Slf4j
 @Component

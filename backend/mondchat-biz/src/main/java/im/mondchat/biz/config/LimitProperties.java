@@ -3,8 +3,8 @@ package im.mondchat.biz.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * `mondchat.limit.*`：Biz REST 路径的限流桶速率。
- * 两个消息桶只作用于 `agent` 来源；注销桶与媒体上传桶按账号计数；注册验证码桶按邮箱与 IP 计数。
+ * `mondchat.limit.*`: fixed-window rate limits for Biz REST paths.
+ * Account and conversation buckets cover every source; other buckets count per account, email, or IP.
  */
 @ConfigurationProperties("mondchat.limit")
 public record LimitProperties(
@@ -12,6 +12,7 @@ public record LimitProperties(
         int conversationPerMinute,
         int accountDeletionPerMinute,
         int mediaUploadPerMinute,
+        int accountProfilePerMinute,
         int emailCodeCooldownSeconds,
         int emailCodePerHourPerEmail,
         int emailCodePerHourPerIp) {}

@@ -9,8 +9,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 账号级限流桶：只对 `agent` 来源生效，键在 Biz 的 Redis 里，重启归零。
- * 实现只用 Redis 的原子自增与过期（docs/truth/backend/README.md），是一分钟固定窗口。
+ * Account-level fixed one-minute bucket for every source (owner and agent).
+ * State lives in Biz Redis and resets on restart because it is not business truth.
  */
 @Slf4j
 @Component

@@ -17,7 +17,9 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health
+      discovery:
+        enabled: false
 
 info:
   app:
@@ -27,9 +29,12 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
 
-# /v3/api-docs：运行时从 controller 与 DTO 生成，docs/openapi.json 由测试落盘并校验。
+# /v3/api-docs is generated from controllers and DTOs; docs/openapi.json is written by tests.
+# Disabled by default in production; the OpenAPI drift test enables it explicitly.
 springdoc:
-  # 控制器都没写 produces，默认给 */*；这里压成 json，Apifox 才会按 json 展示示例
+  api-docs:
+    enabled: ${MONDCHAT_OPENAPI_ENABLED:false}
+  # Controllers omit produces/consumes; pin JSON so generated examples stay readable.
   default-produces-media-type: application/json
   default-consumes-media-type: application/json
 
@@ -74,13 +79,15 @@ mondchat:
     # 启动时幂等把 9 张内置默认头像同步到私有桶（存在即跳过）；缺 AK/SK 自动跳过，不阻塞启动。
     init-builtin-avatars: ${MONDCHAT_OSS_INIT_BUILTIN_AVATARS:true}
   limit:
-    # 只作用于 agent 来源的两级桶（好友申请、发言）；速率暂定，见 docs/truth/backend/messaging.md。
+    # Account and conversation buckets apply to every source (owner and agent).
     account-per-minute: ${MONDCHAT_LIMIT_ACCOUNT_PER_MINUTE:60}
     conversation-per-minute: ${MONDCHAT_LIMIT_CONVERSATION_PER_MINUTE:20}
-    # 注销是 destructive 操作：按账号限制密码确认次数，包含失败尝试。
+    # Deletion is destructive: count password confirmations per account, including failures.
     account-deletion-per-minute: ${MONDCHAT_LIMIT_ACCOUNT_DELETION_PER_MINUTE:5}
-    # 头像与表情上传签发及确认按账号限频（所有来源生效），防刷预签名与 OSS 元数据校验。
+    # Avatar/sticker upload tickets and confirmation, per account.
     media-upload-per-minute: ${MONDCHAT_LIMIT_MEDIA_UPLOAD_PER_MINUTE:60}
+    # Authenticated profile lookups, including nonexistent ids, to stop account scanning.
+    account-profile-per-minute: ${MONDCHAT_LIMIT_ACCOUNT_PROFILE_PER_MINUTE:60}
     # 注册邮箱验证码限频：同邮箱 60 秒 1 次、同邮箱 1 小时 5 次、同 IP 1 小时 20 次。
     email-code-cooldown-seconds: ${MONDCHAT_LIMIT_EMAIL_CODE_COOLDOWN_SECONDS:60}
     email-code-per-hour-per-email: ${MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_EMAIL:5}

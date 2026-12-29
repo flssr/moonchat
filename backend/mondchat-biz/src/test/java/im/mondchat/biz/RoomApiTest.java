@@ -105,6 +105,7 @@ class RoomApiTest extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.member_count").value(1));
 
+        makeFriends(owner, member);
         addMember(owner, roomId, member.accountId());
         mockMvc.perform(get("/api/rooms/" + roomId + "/member-count")
                         .header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
@@ -118,75 +119,71 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 按群号搜索不需要是成员且搜不到是未找到() throws Exception {
+    void 移除的搜索与自助加群入口不再可用() throws Exception {
         Caller owner = newCaller();
-        Caller outsider = newCaller();
         long roomId = createRoom(owner, "读书会");
 
-        // 群号就是 room_id；非成员也能拿到加入前的预览
-        mockMvc.perform(get("/api/rooms/search")
-                        .param("group_no", String.valueOf(roomId))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.room_id").value(roomId))
-                .andExpect(jsonPath("$.name").value("读书会"))
-                .andExpect(jsonPath("$.owner_account_id").value(owner.accountId()))
-                .andExpect(jsonPath("$.member_count").value(1))
-                .andExpect(jsonPath("$.is_member").value(false));
+        mockMvc.perform(get("/api/rooms/search?group_no=1").header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("validation_failed"))
+                .andExpect(jsonPath("$.field").value("room_id"));
 
-        mockMvc.perform(get("/api/rooms/search")
-                        .param("group_no", String.valueOf(roomId))
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.is_member").value(true));
-
-        mockMvc.perform(get("/api/rooms/search?group_no=99999999")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(outsider.token())))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("not_found"));
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("method_not_allowed"));
     }
 
     @Test
-    void 按群号加群后成为成员() throws Exception {
+    void 拉人只允许已接受且未拉黑的好友() throws Exception {
         Caller owner = newCaller();
-        Caller joiner = newCaller();
+        Caller stranger = newCaller();
+        Caller friend = newCaller();
         long roomId = createRoom(owner, "读书会");
+        makeFriends(owner, friend);
 
-        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.room_id").value(roomId))
-                .andExpect(jsonPath("$.account_id").value(joiner.accountId()));
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(stranger.accountId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("not_friend"));
 
-        mockMvc.perform(get("/api/rooms/" + roomId).header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
-                .andExpect(status().isOk());
-        mockMvc.perform(get("/api/rooms/search?group_no=" + roomId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
-                .andExpect(jsonPath("$.is_member").value(true));
+        mockMvc.perform(post("/api/blocklist")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(friend.accountId())))
+                .andExpect(status().isCreated());
 
-        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("conflict"));
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(friend.accountId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("blocked"));
     }
 
     @Test
-    void agent与冻结账号不能按群号加群() throws Exception {
+    void 好友与群主自己的agent都能被拉进群() throws Exception {
         Caller owner = newCaller();
-        Caller frozen = newCaller();
+        Caller friend = newCaller();
         Agent agent = newAgent(owner, "小助手");
         long roomId = createRoom(owner, "读书会");
+        makeFriends(owner, friend);
 
-        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("forbidden"));
+        addMember(owner, roomId, friend.accountId());
+        addMember(owner, roomId, agent.accountId());
 
-        freezeAccount(frozen.accountId());
-        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(frozen.token())))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("account_frozen"));
+        mockMvc.perform(get("/api/rooms/" + roomId + "/member-count")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.member_count").value(3));
     }
 
     @Test
@@ -257,6 +254,7 @@ class RoomApiTest extends ApiTestSupport {
         Caller owner = newCaller();
         Caller member = newCaller();
         long roomId = createRoom(owner, "读书会");
+        makeFriends(owner, member);
 
         addMember(owner, roomId, member.accountId());
 
@@ -281,6 +279,7 @@ class RoomApiTest extends ApiTestSupport {
         Caller member = newCaller();
         Caller outsider = newCaller();
         long roomId = createRoom(owner, "读书会");
+        makeFriends(owner, member);
         addMember(owner, roomId, member.accountId());
 
         mockMvc.perform(post("/api/rooms/" + roomId + "/members")
@@ -289,6 +288,15 @@ class RoomApiTest extends ApiTestSupport {
                         .content("""
                                 {"account_id":%d}
                                 """.formatted(member.accountId())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("conflict"));
+
+        mockMvc.perform(post("/api/rooms/" + roomId + "/members")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"account_id":%d}
+                                """.formatted(owner.accountId())))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("conflict"));
 
@@ -316,6 +324,7 @@ class RoomApiTest extends ApiTestSupport {
         Caller owner = newCaller();
         Caller member = newCaller();
         long roomId = createRoom(owner, "读书会");
+        makeFriends(owner, member);
         addMember(owner, roomId, member.accountId());
 
         mockMvc.perform(delete("/api/rooms/" + roomId + "/members/me")
@@ -366,6 +375,8 @@ class RoomApiTest extends ApiTestSupport {
         Caller member = newCaller();
         Caller other = newCaller();
         long roomId = createRoom(owner, "读书会");
+        makeFriends(owner, member);
+        makeFriends(owner, other);
         addMember(owner, roomId, member.accountId());
         addMember(owner, roomId, other.accountId());
 
@@ -388,6 +399,7 @@ class RoomApiTest extends ApiTestSupport {
         Caller owner = newCaller();
         Caller member = newCaller();
         long roomId = createRoom(owner, "读书会");
+        makeFriends(owner, member);
         addMember(owner, roomId, member.accountId());
         Timestamp firstJoin = jdbc.queryForObject(
                 "select joined_at from room_member where room_id = ? and account_id = ?",
@@ -446,10 +458,13 @@ class RoomApiTest extends ApiTestSupport {
         Caller friend = newCaller();
         Caller stranger = newCaller();
         long roomId = createRoom(owner, "读书会");
-        requestFriend(owner, friend.accountId());
-        acceptFriend(friend, owner.accountId());
+        makeFriends(owner, friend);
         addMember(owner, roomId, friend.accountId());
-        addMember(owner, roomId, stranger.accountId());
+        // Non-friend members are no longer addable via API; seed the row to check is_friend=false.
+        jdbc.update(
+                "insert into room_member (room_id, account_id, joined_at) values (?, ?, now())",
+                roomId,
+                stranger.accountId());
 
         mockMvc.perform(get("/api/rooms/" + roomId + "/members?page=1&size=10")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
@@ -534,6 +549,7 @@ class RoomApiTest extends ApiTestSupport {
         Caller owner = newCaller();
         Caller target = newCaller();
         long roomId = createRoom(owner, "并发群");
+        makeFriends(owner, target);
 
         List<Integer> codes =
                 racePost("/api/rooms/" + roomId + "/members", owner.token(), """
@@ -565,13 +581,14 @@ class RoomApiTest extends ApiTestSupport {
     }
 
     @Test
-    void 群满200人后加群和拉人都返回room_full() throws Exception {
+    void 群满200人后拉人返回room_full() throws Exception {
         Caller owner = newCaller();
         Caller lastAllowed = newCaller();
         Caller extra = newCaller();
-        Caller joiner = newCaller();
         long roomId = createRoom(owner, "满员群");
         fillRoomTo(roomId, 199);
+        makeFriends(owner, lastAllowed);
+        makeFriends(owner, extra);
 
         addMember(owner, roomId, lastAllowed.accountId());
         assertThat(jdbc.queryForObject("""
@@ -587,18 +604,13 @@ class RoomApiTest extends ApiTestSupport {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("room_full"));
 
-        mockMvc.perform(post("/api/rooms/" + roomId + "/members/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(joiner.token())))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("room_full"));
-
         assertThat(jdbc.queryForObject("""
                 select count(*) from room_member where room_id = ? and deleted_at is null
                 """, Long.class, roomId)).isEqualTo(200);
         assertThat(jdbc.queryForObject("""
                 select count(*) from room_member
-                 where room_id = ? and account_id in (?, ?) and deleted_at is null
-                """, Long.class, roomId, extra.accountId(), joiner.accountId()))
+                 where room_id = ? and account_id = ? and deleted_at is null
+                """, Long.class, roomId, extra.accountId()))
                 .isZero();
     }
 
@@ -640,25 +652,5 @@ class RoomApiTest extends ApiTestSupport {
                 insert into room_member (room_id, account_id, joined_at)
                 select ?, 8000000000 + g, now() from generate_series(1, ?) g
                 """, roomId, missing);
-    }
-
-    private void requestFriend(Caller from, long peerAccountId) throws Exception {
-        mockMvc.perform(post("/api/friendships")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(from.token()))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"peer_account_id":%d}
-                                """.formatted(peerAccountId)))
-                .andExpect(status().isCreated());
-    }
-
-    private void acceptFriend(Caller answerer, long requesterAccountId) throws Exception {
-        mockMvc.perform(post("/api/friendships/" + requesterAccountId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(answerer.token()))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action":"accept"}
-                                """))
-                .andExpect(status().isOk());
     }
 }
