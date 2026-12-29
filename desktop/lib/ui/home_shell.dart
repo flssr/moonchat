@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
+import '../call_sounds.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -30,6 +31,8 @@ class HomeShell extends StatefulWidget {
     required this.onTextScaleChanged,
     this.notifyOnMessage = true,
     this.onNotifyChanged,
+    this.messageSound = 'bounce',
+    this.onMessageSoundChanged,
     this.update,
   });
 
@@ -43,6 +46,8 @@ class HomeShell extends StatefulWidget {
   final ValueChanged<double> onTextScaleChanged;
   final bool notifyOnMessage;
   final ValueChanged<bool>? onNotifyChanged;
+  final String messageSound;
+  final ValueChanged<String>? onMessageSoundChanged;
 
   /// 仅桌面壳提供；Web 为 null，设置里不显示版本与更新。
   final AppUpdate? update;
@@ -131,6 +136,9 @@ class _HomeShellState extends State<HomeShell> {
                         onLanguageChanged: widget.onLanguageChanged,
                         notifyOnMessage: widget.notifyOnMessage,
                         onNotifyChanged: widget.onNotifyChanged,
+                        messageSound: widget.messageSound,
+                        onMessageSoundChanged: widget.onMessageSoundChanged,
+                        callSounds: CallSoundsFile.ofBuild(),
                         onOpenBlocklist: () =>
                             showBlocklistDialog(context, state),
                         onLoadImageCacheSize: state.imageCacheBytes,

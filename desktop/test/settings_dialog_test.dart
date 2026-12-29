@@ -12,6 +12,7 @@ import 'package:mondchat/image_cache.dart';
 import 'package:mondchat/state/app_state.dart';
 import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/home_shell.dart';
+import 'package:mondchat/ui/settings_rows.dart';
 import 'package:mondchat/update_channel.dart';
 
 class _FakeImageCache implements LocalImageCache {
@@ -465,7 +466,7 @@ void main() {
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
 
-    expect(find.text('存储'), findsOneWidget);
+    expect(find.text('存储与更新'), findsOneWidget);
     expect(find.text('图片缓存'), findsOneWidget);
     expect(find.text('2.0 MB'), findsOneWidget);
 
@@ -564,7 +565,7 @@ void main() {
 
     expect(find.text('操作失败，请重试'), findsOneWidget);
     expect(fakeCache.clearCalls, 1);
-    final TextButton button = tester.widget<TextButton>(clearBtn);
+    final SettingsAction button = tester.widget<SettingsAction>(clearBtn);
     expect(button.onPressed, isNotNull);
   });
 }
