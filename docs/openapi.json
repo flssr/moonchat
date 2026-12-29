@@ -6,8 +6,8 @@
     "version" : "v1"
   },
   "servers" : [ {
-    "url" : "http://localhost:8080",
-    "description" : "本机 biz"
+    "url" : "http://localhost",
+    "description" : "Generated server url"
   } ],
   "security" : [ {
     "bearerAuth" : [ ]
@@ -383,31 +383,6 @@
       }
     },
     "/api/rooms/{roomId}/members/me" : {
-      "post" : {
-        "tags" : [ "room-controller" ],
-        "operationId" : "join",
-        "parameters" : [ {
-          "name" : "roomId",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "201" : {
-            "description" : "Created",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/MemberResponse"
-                }
-              }
-            }
-          }
-        }
-      },
       "delete" : {
         "tags" : [ "room-controller" ],
         "operationId" : "leave",
@@ -1022,33 +997,6 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/RoomMemberCountResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/rooms/search" : {
-      "get" : {
-        "tags" : [ "room-controller" ],
-        "operationId" : "search",
-        "parameters" : [ {
-          "name" : "group_no",
-          "in" : "query",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/RoomSearchResponse"
                 }
               }
             }
@@ -2138,32 +2086,6 @@
           "member_count" : {
             "type" : "integer",
             "format" : "int64"
-          }
-        }
-      },
-      "RoomSearchResponse" : {
-        "type" : "object",
-        "properties" : {
-          "room_id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "name" : {
-            "type" : "string"
-          },
-          "description" : {
-            "type" : "string"
-          },
-          "owner_account_id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "member_count" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "is_member" : {
-            "type" : "boolean"
           }
         }
       },
