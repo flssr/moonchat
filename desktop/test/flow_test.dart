@@ -144,6 +144,10 @@ class _FakeBiz {
       'joined_at': '2026-11-09T10:00:00Z',
     },
   ];
+  final Set<int> blocked = <int>{};
+  final Map<int, List<Map<String, Object?>>> roomMembers =
+      <int, List<Map<String, Object?>>>{};
+  final List<(int, int)> invited = <(int, int)>[];
   bool unauthorized = false;
   final List<Map<String, Object?>> registered = <Map<String, Object?>>[];
   int _nextRoom = 8;
@@ -500,6 +504,36 @@ class _FakeBiz {
       );
       return http.Response('', 204);
     }
+    if (method == 'GET' && path == '/api/blocklist') {
+      final List<Map<String, Object?>> items = <Map<String, Object?>>[];
+      for (final int id in blocked) {
+        String displayName = '对方';
+        for (final Map<String, Object?> f in friends) {
+          if (f['peer_account_id'] == id) {
+            displayName = f['display_name'] as String;
+            break;
+          }
+        }
+        items.add(<String, Object?>{
+          'account_id': id,
+          'display_name': displayName,
+          'created_at': '2026-11-10T09:00:00Z',
+        });
+      }
+      return _json(<String, Object?>{
+        'items': items,
+        'total': items.length,
+      }, 200);
+    }
+    if (method == 'POST' && path == '/api/blocklist') {
+      final int id = (body['account_id'] as num).toInt();
+      blocked.add(id);
+      return _json(<String, Object?>{'account_id': id}, 201);
+    }
+    if (method == 'DELETE' && path.startsWith('/api/blocklist/')) {
+      blocked.remove(int.parse(path.split('/').last));
+      return http.Response('', 204);
+    }
     if (method == 'GET' && path == '/api/rooms') {
       return _json(<String, Object?>{'items': rooms}, 200);
     }
@@ -529,42 +563,52 @@ class _FakeBiz {
       memberCountCalls.add(roomId);
       return _json(<String, Object?>{'member_count': roomId == 7 ? 5 : 1}, 200);
     }
-    if (method == 'GET' && path == '/api/rooms/search') {
-      final int no = int.parse(req.url.queryParameters['group_no']!);
-      final bool joined = rooms.any(
-        (Map<String, Object?> r) => r['room_id'] == no,
+    if (method == 'POST' &&
+        path.startsWith('/api/rooms/') &&
+        path.endsWith('/members') &&
+        path.split('/').length == 5) {
+      final int roomId = int.parse(path.split('/')[3]);
+      final int accountId = (body['account_id'] as num).toInt();
+      invited.add((roomId, accountId));
+      String displayName = '好友';
+      for (final Map<String, Object?> f in friends) {
+        if (f['peer_account_id'] == accountId) {
+          displayName = f['display_name'] as String;
+          break;
+        }
+      }
+      final List<Map<String, Object?>> members = roomMembers.putIfAbsent(
+        roomId,
+        () => <Map<String, Object?>>[],
       );
-      if (no != 9 && !joined) {
-        return _json(<String, Object?>{
-          'code': 'not_found',
-          'message': '群不存在',
-        }, 404);
+      if (members.every(
+        (Map<String, Object?> m) => m['account_id'] != accountId,
+      )) {
+        members.add(<String, Object?>{
+          'account_id': accountId,
+          'display_name': displayName,
+          'is_friend': true,
+          'joined_at': '2026-11-10T13:00:00Z',
+        });
       }
       return _json(<String, Object?>{
-        'room_id': no,
-        'name': joined
-            ? rooms.firstWhere(
-                (Map<String, Object?> r) => r['room_id'] == no,
-              )['name']
-            : '新群',
-        'description': null,
-        'owner_account_id': 3,
-        'member_count': 1,
-        'is_member': joined,
-      }, 200);
-    }
-    if (method == 'POST' && path == '/api/rooms/9/members/me') {
-      rooms.add(<String, Object?>{
-        'room_id': 9,
-        'name': '新群',
-        'owner_account_id': 3,
-        'joined_at': '2026-11-10T13:00:00Z',
-      });
-      return _json(<String, Object?>{
-        'room_id': 9,
-        'account_id': 1,
+        'room_id': roomId,
+        'account_id': accountId,
         'joined_at': '2026-11-10T13:00:00Z',
       }, 201);
+    }
+    if (method == 'GET' &&
+        path.startsWith('/api/rooms/') &&
+        path.endsWith('/members')) {
+      final int roomId = int.parse(path.split('/')[3]);
+      final List<Map<String, Object?>> members =
+          roomMembers[roomId] ?? const <Map<String, Object?>>[];
+      return _json(<String, Object?>{
+        'items': members,
+        'page': 1,
+        'size': 50,
+        'total': members.length,
+      }, 200);
     }
     if (method == 'POST' && path == '/api/rooms') {
       final int roomId = _nextRoom++;
@@ -1017,6 +1061,23 @@ void main() {
     );
   });
 
+  test('建群后只通过邀请好友入群：成员接口调用并刷新成员列表', () async {
+    final _FakeBiz biz = _FakeBiz();
+    final AppState state = _stateOn(biz);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+
+    final Room room = await state.createRoom('新群');
+    await state.addMember(room.roomId, 2);
+
+    expect(biz.invited, <(int, int)>[(room.roomId, 2)]);
+    expect(
+      state.membersOf(room.roomId)?.items.map((RoomMember m) => m.accountId),
+      contains(2),
+    );
+  });
+
   test('退群：群列表移除，当前群会话也清掉', () async {
     final _FakeBiz biz = _FakeBiz();
     final AppState state = _stateOn(biz);
@@ -1180,6 +1241,35 @@ void main() {
     await tester.tap(find.byTooltip('账号'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    state.dispose();
+  });
+
+  testWidgets('建群时只能从好友里邀请，创建后进入新群会话', (WidgetTester tester) async {
+    final _FakeBiz biz = _FakeBiz();
+    final AppState state = _stateOn(biz);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await tester.pumpWidget(_shell(state));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('联系人'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('创建群聊'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '群名 1–20 字'), '新群');
+    await tester.tap(find.text('邀请'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('邀请 (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('创建'));
+    await _pumpFrames(tester, 20);
+
+    final Room room = state.rooms.firstWhere((Room r) => r.name == '新群');
+    expect(biz.invited, <(int, int)>[(room.roomId, 2)]);
+    expect(state.activeConversationKey, 'room:${room.roomId}');
     state.dispose();
   });
 
@@ -1907,6 +1997,44 @@ void main() {
     expect(state.isTyping('dm:2'), isFalse, reason: '消息之后迟到的旧输入事件');
   });
 
+  test('输入状态只接受当前未拉黑好友，陌生人与被拉黑账号被忽略', () async {
+    final DateTime base = DateTime.utc(2026, 12, 6, 12);
+    DateTime now = base;
+    final _FakeBiz biz = _FakeBiz();
+    final _FakeDispatch dispatch = _FakeDispatch();
+    final AppState state = _stateOn(biz, dispatch: dispatch, now: () => now);
+    addTearDown(state.dispose);
+    await state.login(email: 'a@b.c', password: 'password1');
+    await _settle(state);
+
+    dispatch.emitTyping(
+      TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000),
+    );
+    expect(state.isTyping('dm:2'), isTrue);
+    now = base.add(const Duration(milliseconds: 1500));
+    expect(state.isTyping('dm:2'), isTrue);
+    dispatch.emitTyping(
+      TypingEvent(senderId: 2, sentAt: now, expiresInMs: 5000),
+    );
+    now = base.add(const Duration(milliseconds: 2600));
+    expect(state.isTyping('dm:2'), isTrue, reason: '好友的新帧要延长显示');
+    now = base.add(const Duration(seconds: 4));
+    expect(state.isTyping('dm:2'), isFalse);
+
+    now = base;
+    dispatch.emitTyping(
+      TypingEvent(senderId: 3, sentAt: base, expiresInMs: 5000),
+    );
+    expect(state.isTyping('dm:3'), isFalse, reason: '非好友的输入状态要丢弃');
+
+    await state.toggleBlock(2);
+    expect(state.isBlocked(2), isTrue);
+    dispatch.emitTyping(
+      TypingEvent(senderId: 2, sentAt: base, expiresInMs: 5000),
+    );
+    expect(state.isTyping('dm:2'), isFalse, reason: '拉黑后好友的输入状态也要丢弃');
+  });
+
   test('断线后换凭据重连并重新 SYNC', () async {
     final _FakeDispatch dispatch = _FakeDispatch();
     final AppState state = _stateOn(_FakeBiz(), dispatch: dispatch);
@@ -2168,29 +2296,6 @@ void main() {
     await tester.tap(find.text('查找'));
     await tester.pumpAndSettle();
     expect(find.text('未搜索到此好友'), findsOneWidget);
-    state.dispose();
-  });
-
-  testWidgets('搜索群聊：按群号找到并加入后会话出现', (WidgetTester tester) async {
-    final AppState state = await _loggedIn();
-    await tester.pumpWidget(_shell(state));
-    await tester.pumpAndSettle();
-    state.showView('contacts');
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('添加群'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).last, 'G9');
-    await tester.tap(find.text('搜索').last);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('群号 G9'), findsOneWidget);
-    await tester.tap(find.text('加群'));
-    await tester.pumpAndSettle();
-
-    expect(state.rooms.map((Room r) => r.roomId), contains(9));
-    expect(state.activeConversationKey, 'room:9');
     state.dispose();
   });
 

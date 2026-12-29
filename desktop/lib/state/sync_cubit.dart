@@ -406,10 +406,7 @@ class SyncCubit extends Cubit<SyncState> {
     if (!opened && _conversations.draftFor(key).trim().isEmpty) {
       return;
     }
-    if (_contacts.state.blocked.contains(conv.targetId) ||
-        !_contacts.state.friends.any(
-          (Friendship f) => f.peerAccountId == conv.targetId,
-        )) {
+    if (!_canShowTypingFor(conv.targetId)) {
       return;
     }
     final DateTime now = _now();
@@ -421,23 +418,35 @@ class SyncCubit extends Cubit<SyncState> {
     _dispatch.sendTyping('${conv.targetId}');
   }
 
+  bool _canShowTypingFor(int accountId) =>
+      !_contacts.state.blocked.contains(accountId) &&
+      _contacts.state.friends.any(
+        (Friendship f) => f.peerAccountId == accountId,
+      );
+
   /// DMs only; past the expiry the hint stays hidden even when the cleanup
   /// timer has not run yet.
   bool isTyping(String key) {
     final DateTime? until = _incomingTypingUntil[key];
-    return until != null && _now().isBefore(until);
+    if (until == null || !_now().isBefore(until)) {
+      return false;
+    }
+    if (!key.startsWith('dm:')) {
+      return false;
+    }
+    final int? peerId = int.tryParse(key.substring('dm:'.length));
+    // Re-check at render time so blocking or removing a friend hides a hint
+    // that was already accepted.
+    return peerId != null && _canShowTypingFor(peerId);
   }
 
   void _onTyping(TypingEvent event) {
     if (isClosed || event.senderId == (_currentAccountId() ?? 0)) {
       return;
     }
-    // The server only forwards within this node and never checks relations;
-    // the receiver trusts current friends only, blocking spoofed non-friends.
-    if (_contacts.state.blocked.contains(event.senderId) ||
-        !_contacts.state.friends.any(
-          (Friendship f) => f.peerAccountId == event.senderId,
-        )) {
+    // Dispatch never checks relations; only current unblocked friends may show
+    // a typing hint, so spoofed or stale senders are dropped here.
+    if (!_canShowTypingFor(event.senderId)) {
       return;
     }
     final String key = event.conversationKey;

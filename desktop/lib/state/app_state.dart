@@ -393,11 +393,16 @@ class AppState extends ChangeNotifier {
   void _hideBlockedConversation(int accountId) {
     final String key = 'dm:$accountId';
     _conversations.removeState(key);
-    _sync.removeTypingThrottle(key);
-    _sync.clearIncomingTyping(key);
+    _forgetTyping(accountId);
     if (activeConversationKey == key) {
       activeConversationKey = null;
     }
+  }
+
+  void _forgetTyping(int accountId) {
+    final String key = 'dm:$accountId';
+    _sync.removeTypingThrottle(key);
+    _sync.clearIncomingTyping(key);
   }
 
   Future<List<BlocklistItem>> loadBlocklist() => _contacts.loadBlocklist();
@@ -989,6 +994,7 @@ class AppState extends ChangeNotifier {
     }
     _profile.removeProfile(peerAccountId);
     _conversations.removeDraft('dm:$peerAccountId');
+    _forgetTyping(peerAccountId);
     if (activeConversationKey == 'dm:$peerAccountId') {
       activeConversationKey = null;
     }
@@ -1001,6 +1007,7 @@ class AppState extends ChangeNotifier {
     }
     _profile.removeProfile(peerAccountId);
     _conversations.removeDraft('dm:$peerAccountId');
+    _forgetTyping(peerAccountId);
     hideConversation('dm:$peerAccountId');
     await refreshAll();
   }
@@ -1012,6 +1019,7 @@ class AppState extends ChangeNotifier {
     }
     _conversations.removeDraft('dm:$peerAccountId');
     _profile.removeProfile(peerAccountId);
+    _forgetTyping(peerAccountId);
     if (activeConversationKey == 'dm:$peerAccountId') {
       activeConversationKey = null;
     }
@@ -1027,15 +1035,6 @@ class AppState extends ChangeNotifier {
     }
     await refreshAll();
     return room;
-  }
-
-  Future<RoomSearchResult> searchRoom(int groupNo) =>
-      _rooms.searchRoom(groupNo);
-
-  Future<void> joinRoom(int roomId) async {
-    if (await _rooms.joinRoom(roomId)) {
-      await refreshAll();
-    }
   }
 
   Future<void> addMember(int roomId, int accountId) async {
