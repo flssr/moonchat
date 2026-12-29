@@ -133,10 +133,8 @@ public class FriendshipServiceImpl implements FriendshipService {
             throw ApiException.conflict(ACCEPTED.equals(existing.getStatus()) ? "已经是好友" : "已经有待处理的申请");
         }
 
-        // 校验先于桶：429 只落在真正会被处理的申请上，不会盖住 404 / 409
-        if (me.source() == CurrentAccount.Source.AGENT) {
-            accountRateLimiter.check(meId);
-        }
+        // Validate before consuming bucket so 429 never masks 404/409.
+        accountRateLimiter.check(meId);
 
         OffsetDateTime now = OffsetDateTime.now();
         long friendshipId;

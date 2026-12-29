@@ -266,12 +266,14 @@ class AgentAccountApiTest extends ApiTestSupport {
     @Test
     void 归属者硬删agent并清理关联数据且保留消息() throws Exception {
         Caller me = newCaller();
-        Caller other = newCaller();
         Agent agent = newAgent(me, "小助手");
         long nestedAgentId = insertAgent(agent.accountId(), "嵌套 agent", Instant.now());
 
         sendDm(me.token(), agent.accountId(), "你好").andExpect(status().isCreated());
         sendDm(agent.accountKey(), me.accountId(), "在").andExpect(status().isCreated());
+
+        long roomId = createRoom(me);
+        addMember(me, roomId, agent.accountId());
         mockMvc.perform(post("/api/blocklist")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -279,10 +281,6 @@ class AgentAccountApiTest extends ApiTestSupport {
                                 {"account_id":%d}
                                 """.formatted(agent.accountId())))
                 .andExpect(status().isCreated());
-
-        long roomId = createRoom(other);
-        addMember(other, roomId, me.accountId());
-        addMember(other, roomId, agent.accountId());
 
         deleteAgent(me.token(), agent.accountId()).andExpect(status().isNoContent());
 

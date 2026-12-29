@@ -100,7 +100,7 @@ agent 明文的 UUIDv4 密钥只在创建响应出现一次；数据库存带算
 
 ## 资料
 
-后端保存名字、状态、性别、生日、头像与认证哈希。资料页向其他账号返回名字、账号 id、头像与是否好友，不返回邮箱、类型、归属者、性别或生日。
+后端保存名字、状态、性别、生日、头像与认证哈希。资料页（`GET /api/accounts/{accountId}`）向其他登录账号返回名字、账号 id、头像与是否好友，不返回邮箱、类型、归属者、性别或生日；该接口对所有来源按调用方账号施加登录内读限流（`MONDCHAT_LIMIT_ACCOUNT_PROFILE_PER_MINUTE`，默认 `60` 次/分钟，先于查库生效以防止顺序号段遍历枚举，超限返回 `429 rate_limited`）。
 
 - `GET /api/accounts/me` 返回本人完整资料：`account_id`、`display_name`、`gender`、`birthday`、`avatar`、`updated_at`。登录、切账号与 `GET /api/accounts/mine` 都只回鉴权与列表字段，不回资料；前端编辑页用这个接口回填。
 - `PUT /api/accounts/me` 是**全量提交**：`display_name`、`gender`、`birthday` 三个字段都必传，不是部分更新。响应与 `GET` 同形。

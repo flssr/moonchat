@@ -155,7 +155,7 @@ public final class DispatchWebSocketServer {
         }
         String senderId = connection.accountId();
         String peerId = signal.getPeerAccountId();
-        if (!validPeer(senderId, peerId) || !connection.allowTyping()) {
+        if (!validPeer(senderId, peerId) || !connection.allowTyping(peerId)) {
             return;
         }
         byte[] payload = ServerFrame.newBuilder()

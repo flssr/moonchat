@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.TestPropertySource;
 
 /**
  * `docs/openapi.json` 的生成器与校验器：文件由 `/v3/api-docs` 落盘而来，不是手写的。
@@ -19,7 +20,9 @@ import org.junit.jupiter.api.Test;
  * ./mvnw -pl mondchat-biz -Dtest=OpenApiDocTest -Dmondchat.openapi.write=true test}
  *
  * <p>不带该参数时只校验：文件与代码不一致就让构建失败，等于把「文档过期」变成一条红灯。
+ * OpenAPI is disabled by default, so this test opts in explicitly.
  */
+@TestPropertySource(properties = "springdoc.api-docs.enabled=true")
 class OpenApiDocTest extends ApiTestSupport {
 
     private static final String WRITE = "mondchat.openapi.write";

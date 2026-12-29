@@ -13,6 +13,7 @@ import im.mondchat.biz.mapper.blocklist.BlocklistMapper;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.blocklist.BlocklistService;
+import im.mondchat.biz.service.limiter.AccountRateLimiter;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +45,7 @@ public class BlocklistServiceImpl implements BlocklistService {
     private final AccountInfoMapper accountInfoMapper;
     private final AccountLockService accountLocks;
     private final AuthzCache authzCache;
+    private final AccountRateLimiter accountRateLimiter;
 
     @Override
     public BlocklistResponses.ListResponse list(CurrentAccount me, int page, int size) {
@@ -84,6 +86,11 @@ public class BlocklistServiceImpl implements BlocklistService {
         if (ownerId == targetId) {
             throw ApiException.validationFailed("account_id", "不能拉黑自己");
         }
+        if (me.source() == CurrentAccount.Source.AGENT) {
+            throw ApiException.forbidden("拉黑与取消拉黑只有真人能做");
+        }
+        // Count before target locks so missing-id probes consume the bucket and cannot leak existence.
+        accountRateLimiter.check(ownerId);
         Map<Long, Account> locked = accountLocks.lockAll(List.of(ownerId, targetId));
         ensureHuman(me, locked.get(ownerId));
         ensureNotFrozen(ownerId);

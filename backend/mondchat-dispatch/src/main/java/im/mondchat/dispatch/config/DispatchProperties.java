@@ -17,6 +17,8 @@ public record DispatchProperties(
         Duration cleanupTimeout,
         Duration unwritableTimeout,
         Duration shutdownTimeout,
+        Duration typingFanoutWindow,
+        int typingMaxDistinctPeers,
         int maxFrameBytes,
         int maxPushBytes,
         int maxPendingBytes,
@@ -74,6 +76,12 @@ public record DispatchProperties(
                 || unwritableTimeout.isNegative()
                 || shutdownTimeout.isNegative()) {
             throw new IllegalArgumentException("invalid timeout configuration");
+        }
+        if (typingFanoutWindow == null || !typingFanoutWindow.isPositive()) {
+            throw new IllegalArgumentException("typing-fanout-window must be positive");
+        }
+        if (typingMaxDistinctPeers < 1) {
+            throw new IllegalArgumentException("typing-max-distinct-peers must be positive");
         }
     }
 

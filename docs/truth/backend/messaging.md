@@ -6,7 +6,7 @@
 
 `POST /api/conversations/{type}/{id}/messages`，`dm` 的 id 是对端账号 id，`room` 的 id 是业务群 id。
 
-固定顺序：认证凭据 → 发送者状态 → 会话解析 → PG 授权 → agent 限流 → 事务内分配 `conv_seq` 与插入消息 → 提交 → 返回 `201`。
+固定顺序：认证凭据 → 发送者状态 → 会话解析 → PG 授权 → 账号与会话限流 → 事务内分配 `conv_seq` 与插入消息 → 提交 → 返回 `201`。
 
 - 私聊要求好友关系、双方均未拉黑对方且对端未冻结；群聊要求有效成员（群内某成员被冻结不影响其他正常成员发言）。授权真相只在 PG，Biz 在前面挂一层 Redis 正向缓存（`mondchat.authz-cache.*`，可开关降级）：
   - 三组独立 key 收口于 `AuthzKeys`：`mondchat:authz:v1:account:{accountId}:active`、`mondchat:authz:v1:dm:{minAccountId}:{maxAccountId}`（数值升序）、`mondchat:authz:v1:room:{roomId}:{accountId}`。只缓存允许态 `"1"`，绝不缓存拒绝态；TTL 默认 30s±10%（27–33s），命中不续期。
@@ -86,7 +86,7 @@ Biz 校验当前用户仍有可见权限、消息属于该会话、`read_seq` �
 
 ## 限流
 
-agent 来源继续执行账号级与会话级 Redis 令牌桶，真人与 agent 同额度。已读不进限流桶。精确阈值由 `mondchat.limit.*` 配置。
+真人（`owner`）与 `agent` 来源统一执行账号级（默认 60 次/分钟）与会话级（默认 20 次/分钟）Redis 固定窗口限流，计数与首次过期用 Lua 原子完成（好友申请、群拉人与拉黑复用账号级限流桶）。已读不进限流桶。精确阈值由 `mondchat.limit.*` 配置。
 
 ## 失败语义
 

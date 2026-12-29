@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 线上安全演练漏洞（V-1~V-7）全栈加固闭环
+
+2026-12-29 21:50 CST   [2026-12-29 13:50 UTC]
+
+决策：(1) 群聊切换为微信式纯邀请制（V-2）：下线 `GET /api/rooms/search` 与 `POST /api/rooms/{roomId}/members/me`，收紧 `POST /api/rooms/{roomId}/members` 要求目标必须是操作者的 `accepted` 好友且双方未拉黑（天然兼容归属者拉名下 agent），Flutter 客户端同步移除按群号搜群/自助加群入口；(2) 真人（`owner`）来源接入与 `agent` 同额度的消息与好友申请限流（V-7），并为 `GET /api/accounts/{accountId}` 增加先于查库的登录内账号读限流（V-3，默认 60 次/分钟）；(3) `ApiExceptionHandler` 补齐参数类型错误/缺参（`400 validation_failed`）、方法不允许（`405 method_not_allowed`）与媒体类型不支持（`415 unsupported_media_type`）映射（V-4）；(4) 应用层默认关闭 `/v3/api-docs`（`MONDCHAT_OPENAPI_ENABLED=false`，`OpenApiDocTest` 测试上下文显式开启），移除 `OpenApiConfig` 中的 `localhost:8080` server，Actuator 仅暴露 `health` 并关闭 `/actuator` 根发现索引（V-1）；(5) 守住 Dispatch 不访问 PG/不判业务关系的架构硬边界，为 `TypingSignal` 增加纯内存单连接时间窗口内不同对端上限（默认 60s 内最多 10 个不同 peer，超限静默丢弃不断连），并在 Flutter `SyncCubit` 入站与渲染两处严格过滤非好友/已拉黑来源且在解除好友/拉黑时清理残留态（V-5）。
+
+原因：外部视角线上安全演练暴露了递增群号全站枚举与免审批自助入群/被踢重入、真人来源跳过应用层限流、顺序账号资料遍历、异常返回 500、未认证暴露 OpenAPI/Actuator 根索引与 `TypingSignal` 跨账号扇出骚扰等问题；对照主流私密 IM 实践与公仓既有硬边界，一次性完成应用层、实时接入层与客户端联动加固，同时把生产反代屏蔽与阿里云验证码场景轮换保留在私有运维仓处理。
+
 ## 公仓发布与防泄漏门禁加固：环境守卫、digest 下发、稳定版不可变与全仓脱敏扫描
 
 2026-12-29 01:03 CST   [2026-12-28 17:03 UTC]

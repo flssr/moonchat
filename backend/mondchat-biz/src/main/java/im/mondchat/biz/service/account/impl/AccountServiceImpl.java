@@ -35,6 +35,7 @@ import im.mondchat.biz.service.authz.AuthzCache;
 import im.mondchat.biz.service.captcha.CaptchaVerifier;
 import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountDeletionRateLimiter;
+import im.mondchat.biz.service.limiter.AccountProfileRateLimiter;
 import im.mondchat.biz.service.limiter.EmailCodeRateLimiter;
 import im.mondchat.biz.service.limiter.MediaUploadRateLimiter;
 import im.mondchat.biz.service.mail.MailSender;
@@ -80,6 +81,7 @@ public class AccountServiceImpl implements AccountService {
     private final DispatchProperties dispatchProperties;
     private final AccountLockService accountLocks;
     private final AccountDeletionRateLimiter deletionRateLimiter;
+    private final AccountProfileRateLimiter accountProfileRateLimiter;
     private final MediaUploadRateLimiter mediaUploadRateLimiter;
     private final FriendshipMapper friendshipMapper;
     private final FriendshipReverseMapper friendshipReverseMapper;
@@ -520,6 +522,7 @@ public class AccountServiceImpl implements AccountService {
     /** 资料页只返回名字、账号 id、头像与是否已是好友；`type`、`email`、归属与时间列一概不出门。 */
     @Override
     public AccountResponses.ProfileResponse profile(CurrentAccount me, long accountId) {
+        accountProfileRateLimiter.check(me.accountId());
         AccountInfo info = accountInfoMapper.selectById(accountId);
         if (info == null) {
             throw ApiException.notFound("账号不存在");

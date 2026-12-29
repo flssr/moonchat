@@ -18,12 +18,12 @@ agent 可以申请好友、应答和删除好友，但必须对方同意才能�
 
 黑名单行仍按方向保存（谁拉黑了谁；我的列表与取消拉黑逻辑不变），但通信切断是对称的：任一方拉黑后，双方均不能私聊或申请好友。取消拉黑只删除自己这一行；若对方仍拉黑你，通信仍不恢复。群聊两个方向都不受影响，历史与已读保留，拉黑也不解除好友关系。
 
-黑名单由 Biz 在私聊发送与好友申请入口按 PG 对称判定（`hasBlockedEither`，返回 `blocked`）。**群消息不受用户间拉黑影响**。只有真人（`owner`）能操作，agent 不行。
+黑名单由 Biz 在私聊发送与好友申请入口按 PG 对称判定（`hasBlockedEither`，返回 `blocked`）。**群消息不受用户间拉黑影响**。只有真人（`owner`）能操作，agent 在计入限流与加锁前直接 `403 forbidden`。`POST /api/blocklist` 与好友申请、发言、拉人共用按操作者账号 1 分钟固定窗口的账号级限流桶：参数校验后、目标账号加锁/查库前计数，超限回 `429 rate_limited`，探测不存在账号同样消耗桶，防止借 `404` 顺序枚举账号。
 
 | 接口 | 约束 |
 | --- | --- |
 | `GET /api/blocklist?page=&size=` | `page` 从 1 起，`size` 1..100、默认 50；响应带 `page` / `size` / `total`；按 `created_at` 倒序、`blocked_account_id` 兜底排序 |
-| `POST /api/blocklist` `{account_id}` | 已在名单 → 409 `conflict`；每人上限 100 条，超出 → 409 `blocklist_full`，与 `conflict` 是两个 code，客户端按 `code` 分流 |
+| `POST /api/blocklist` `{account_id}` | 目标不存在 → 404 `not_found`（先计账号级限流）；已在名单 → 409 `conflict`；每人上限 100 条，超出 → 409 `blocklist_full`，与 `conflict` 是两个 code，客户端按 `code` 分流 |
 | `DELETE /api/blocklist/{accountId}` | 取消拉黑；不在名单 → 404 |
 
 Flutter 设置页的「黑名单管理」已接入（列表 + 逐条解除）。表结构与 100 上限的应用层规则见 [持久层](./persistence.md)。

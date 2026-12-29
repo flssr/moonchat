@@ -242,17 +242,6 @@ class RoomsCubit extends Cubit<RoomsState> {
     return _api.createRoom(token: token, name: name, description: description);
   }
 
-  Future<RoomSearchResult> searchRoom(int groupNo) {
-    final (String token, int? _) = _requireSession();
-    return _api.searchRoom(token: token, groupNo: groupNo);
-  }
-
-  Future<bool> joinRoom(int roomId) async {
-    final (String token, int? meId) = _requireSession();
-    await _api.joinRoom(token: token, roomId: roomId);
-    return !_isStale(token, meId);
-  }
-
   Future<bool> addMember(int roomId, int accountId) async {
     final (String token, int? meId) = _requireSession();
     await _api.addMember(token: token, roomId: roomId, accountId: accountId);

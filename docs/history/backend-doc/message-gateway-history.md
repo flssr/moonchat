@@ -16,6 +16,22 @@
 <原因>：...
 ```
 
+### 账号与会话限流改为 Lua 原子计数并移除无参 Typing 放行
+
+2026-12-30 01:20 CST   [2026-12-29 17:20 UTC]
+
+决策：`AccountRateLimiter` 与 `ConversationRateLimiter` 改用与 `AccountProfileRateLimiter` 相同的 Redis Lua 原子 `INCR + EXPIRE`；移除 Dispatch `Connection` 无参 `allowTyping()`，仅保留接收对端 id 的 `allowTyping(peerAccountId)`。
+
+原因：分两步执行时进程崩溃或超时可能留下无 TTL 的限流键永久封锁账号；无参 `allowTyping()` 已无调用方但可绕过单连接不同对端扇出上限，删除以免后续误用。
+
+### 真人来源纳入限流、资料页防遍历限流与 TypingSignal 防扇出
+
+2026-12-29 21:50 CST   [2026-12-29 13:50 UTC]
+
+决策：(1) 移除 `MessageServiceImpl.send` 与 `FriendshipServiceImpl.request` 中仅限 `AGENT` 的判断，真人（`owner`）与 `agent` 来源统一执行账号级（60 次/分钟）与会话级（20 次/分钟）限流；(2) 新增 `AccountProfileRateLimiter`（`MONDCHAT_LIMIT_ACCOUNT_PROFILE_PER_MINUTE`，默认 60 次/分钟），在 `AccountServiceImpl.profile` 查库前按调用方账号限频；(3) 在 Dispatch `Connection` 现有 1 次/秒节流基础上新增纯内存时间窗口内不同对端上限（`mondchat.typing-fanout-window` 默认 60s、`mondchat.typing-max-distinct-peers` 默认 10），不触碰 PG 或业务授权缓存。
+
+原因：演练中真人 JWT 绕过应用层限流在 2 秒内连发 21 条消息全部成功，与文档既有“真人与 agent 同额度”描述不符；顺序账号资料接口与 Dispatch 输入态缺乏遍历/扇出约束。上述补齐在守住 Dispatch 不查业务关系硬边界的前提下封堵滥用与骚扰面。
+
 ### 鉴权与授权接入 Redis 正向缓存（Lease + Lua + 有界抖动自旋）
 
 2026-12-09 00:57 CST   [2026-12-08 16:57 UTC]

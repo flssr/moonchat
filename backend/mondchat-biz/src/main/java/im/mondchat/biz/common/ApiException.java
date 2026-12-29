@@ -150,7 +150,7 @@ public class ApiException extends RuntimeException {
         return new ApiException("conflict", HttpStatus.CONFLICT, message, null);
     }
 
-    /** 只对 `agent` 来源的账号级限流桶（好友申请）；会话级桶随 S4 的写入网关。 */
+    /** Shared 429 across all rate-limit buckets; clients branch on the code. */
     public static ApiException rateLimited() {
         return new ApiException("rate_limited", HttpStatus.TOO_MANY_REQUESTS, "请求太频繁，稍后再试", null);
     }

@@ -175,6 +175,7 @@ class ConversationPgApiTest extends ApiTestSupport {
         Caller member = newCaller();
         Caller outsider = newCaller();
         long roomId = createRoom(owner);
+        befriend(owner, member);
         mockMvc.perform(post("/api/rooms/" + roomId + "/members")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner.token()))
                         .contentType(MediaType.APPLICATION_JSON)

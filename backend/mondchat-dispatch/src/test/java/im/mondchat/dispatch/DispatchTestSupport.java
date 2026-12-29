@@ -36,6 +36,8 @@ public final class DispatchTestSupport {
                 Duration.ofMillis(200),
                 Duration.ofMillis(200),
                 Duration.ofSeconds(1),
+                Duration.ofSeconds(60),
+                10,
                 1024,
                 1024,
                 maxPendingBytes,
@@ -52,6 +54,15 @@ public final class DispatchTestSupport {
     }
 
     public static ConnectionPolicy connectionPolicy(Duration heartbeat, Duration ttl, int maxPendingBytes) {
+        return connectionPolicy(heartbeat, ttl, maxPendingBytes, Duration.ofSeconds(60), 10);
+    }
+
+    public static ConnectionPolicy connectionPolicy(
+            Duration heartbeat,
+            Duration ttl,
+            int maxPendingBytes,
+            Duration typingFanoutWindow,
+            int typingMaxDistinctPeers) {
         return new ConnectionPolicy(
                 "node-a",
                 "node-a:10511",
@@ -60,6 +71,8 @@ public final class DispatchTestSupport {
                 Duration.ofMillis(200),
                 Duration.ofMillis(200),
                 Duration.ofMillis(200),
+                typingFanoutWindow,
+                typingMaxDistinctPeers,
                 maxPendingBytes);
     }
 

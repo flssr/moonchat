@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 拉黑复用账号级限流并前置真人校验
+
+2026-12-30 01:19 CST   [2026-12-29 17:19 UTC]
+
+决策：`BlocklistServiceImpl.block` 注入 `AccountRateLimiter`，在自身校验之后、`accountLocks.lockAll` 之前先拒绝 agent 并执行 `check(ownerId)`；探测不存在账号同样计入与好友申请、发言、拉人共用的 1 分钟账号级桶，超限返回 `429 rate_limited`。
+
+原因：原先 `lockAll(List.of(ownerId, targetId))` 会为不存在目标直接抛 `404 not_found` 且没有限流，形成可无限探测账号存在性的预言机；前置真人拒绝与账号级计数后无法借拉黑接口顺序枚举账号。
+
 ### 好友在线状态直接挂在好友列表返回
 
 2026-12-09 01:30 CST   [2026-12-08 17:30 UTC]

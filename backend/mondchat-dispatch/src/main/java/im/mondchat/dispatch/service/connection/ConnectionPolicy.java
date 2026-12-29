@@ -10,6 +10,8 @@ public record ConnectionPolicy(
         Duration registrationTimeout,
         Duration cleanupTimeout,
         Duration unwritableTimeout,
+        Duration typingFanoutWindow,
+        int typingMaxDistinctPeers,
         int maxPendingBytes) {
 
     public int leaseTtlSeconds() {

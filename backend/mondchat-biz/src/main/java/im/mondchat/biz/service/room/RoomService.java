@@ -16,12 +16,6 @@ public interface RoomService {
     /** #13 我加入的群：读 `account_room`。 */
     RoomResponses.ListResponse mine(CurrentAccount me);
 
-    /** #13.1 按群号搜群：只回预览，不要求是成员；群号即 `room_id`。 */
-    RoomResponses.SearchResponse search(CurrentAccount me, long groupNo);
-
-    /** #13.2 自助加群：真人、未冻结、非成员；与拉人一样立即入群。 */
-    RoomResponses.MemberResponse join(CurrentAccount me, long roomId);
-
     /** #14 群信息：须是有效成员。 */
     RoomResponses.InfoResponse info(CurrentAccount me, long roomId);
 
@@ -31,7 +25,7 @@ public interface RoomService {
     /** #15 群成员列表：唯一分页的接口。 */
     RoomResponses.MembersResponse members(CurrentAccount me, long roomId, int page, int size);
 
-    /** #16 拉人进群：邀请即入群，不设审批，也不要求目标是好友。 */
+    /** #16 Invite an accepted, unblocked friend into the room; invitation joins immediately. */
     RoomResponses.MemberResponse addMember(CurrentAccount me, long roomId, RoomRequests.AddMemberRequest request);
 
     /** #17 退群：群主退不了（V1 没有转让，也没有解散）。 */

@@ -93,10 +93,8 @@ public class MessageServiceImpl implements MessageService {
             CurrentAccount me, String conversationType, long conversationId, MessageRequests.SendRequest request) {
         boolean group = type(conversationType).equals(ROOM);
         authorize(me, group, conversationId);
-        if (me.source() == CurrentAccount.Source.AGENT) {
-            accountRateLimiter.check(me.accountId());
-            conversationRateLimiter.check(me.accountId(), conversationType, conversationId);
-        }
+        accountRateLimiter.check(me.accountId());
+        conversationRateLimiter.check(me.accountId(), conversationType, conversationId);
         String dedupeKey = request.clientMessageId() == null
                 ? null
                 : DEDUPE_PREFIX + me.accountId() + ":" + conversationType + ":" + conversationId + ":"

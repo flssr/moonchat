@@ -18,7 +18,9 @@ import im.mondchat.biz.mapper.room.RoomInfoMapper;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.authz.AuthzCache;
+import im.mondchat.biz.service.blocklist.BlocklistService;
 import im.mondchat.biz.service.friendship.FriendshipService;
+import im.mondchat.biz.service.limiter.AccountRateLimiter;
 import im.mondchat.biz.service.room.RoomService;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -51,8 +53,10 @@ public class RoomServiceImpl implements RoomService {
     private final AccountInfoMapper accountInfoMapper;
     private final AccountLockService accountLocks;
     private final FriendshipService friendshipService;
+    private final BlocklistService blocklistService;
     private final ConversationMapper conversationMapper;
     private final AuthzCache authzCache;
+    private final AccountRateLimiter accountRateLimiter;
 
     /** 「群主一定是成员」是事务产物：群、群主的成员行、镜像行一次写完。 */
     @Override
@@ -105,40 +109,6 @@ public class RoomServiceImpl implements RoomService {
                 })
                 .toList();
         return new RoomResponses.ListResponse(items);
-    }
-
-    /**
-     * 群号就是 `room_id`（identity 从 1 起）。预览只回群名、简介、群主与人数；
-     * 是否已经是成员决定客户端给「加群」还是「进入群聊」。
-     */
-    @Override
-    public RoomResponses.SearchResponse search(CurrentAccount me, long groupNo) {
-        RoomInfo room = requireRoom(groupNo);
-        return new RoomResponses.SearchResponse(
-                room.getId(),
-                room.getName(),
-                room.getDescription(),
-                room.getOwnerAccountId(),
-                memberCount(room.getId()),
-                isMember(room.getId(), me.accountId()));
-    }
-
-    @Override
-    @Transactional
-    public RoomResponses.MemberResponse join(CurrentAccount me, long roomId) {
-        Account account = lockHuman(me);
-        ensureNotFrozen(account.getId());
-        lockRoom(roomId);
-        if (isMember(roomId, account.getId())) {
-            throw ApiException.conflict("这个账号已经在群里");
-        }
-        if (memberCount(roomId) >= MAX_ROOM_MEMBERS) {
-            throw ApiException.roomFull();
-        }
-
-        OffsetDateTime now = OffsetDateTime.now();
-        addMembership(roomId, account.getId(), now);
-        return new RoomResponses.MemberResponse(roomId, account.getId(), now.toInstant());
     }
 
     @Override
@@ -202,6 +172,15 @@ public class RoomServiceImpl implements RoomService {
     public RoomResponses.MemberResponse addMember(
             CurrentAccount me, long roomId, RoomRequests.AddMemberRequest request) {
         long accountId = request.accountId();
+        if (me.source() == CurrentAccount.Source.AGENT) {
+            throw ApiException.forbidden("群与成员的操作只有真人能做");
+        }
+        requireRoom(roomId);
+        if (!isMember(roomId, me.accountId())) {
+            throw ApiException.forbidden("你不是这个群的成员");
+        }
+        // Count before target locks or lookups so missing-id probes consume the bucket and cannot leak existence.
+        accountRateLimiter.check(me.accountId());
         Map<Long, Account> locked = accountLocks.lockAll(List.of(me.accountId(), accountId));
         Account operator = locked.get(me.accountId());
         ensureHuman(me, operator);
@@ -210,12 +189,23 @@ public class RoomServiceImpl implements RoomService {
         if (!isMember(roomId, operator.getId())) {
             throw ApiException.forbidden("你不是这个群的成员");
         }
-        if (accountInfoMapper.selectById(accountId) == null) {
+        AccountInfo target = accountInfoMapper.selectById(accountId);
+        if (target == null) {
             throw ApiException.notFound("账号不存在");
         }
         RoomMember existing = findMember(roomId, accountId);
-        if (existing != null && existing.getDeletedAt() == null) {
+        if (accountId == operator.getId() || (existing != null && existing.getDeletedAt() == null)) {
             throw ApiException.conflict("这个账号已经在群里");
+        }
+        // Reject non-friends before block or frozen checks so strangers never learn either state.
+        if (!friendshipService.areFriends(operator.getId(), accountId)) {
+            throw ApiException.notFriend();
+        }
+        if (blocklistService.hasBlockedEither(operator.getId(), accountId)) {
+            throw ApiException.blocked();
+        }
+        if (FROZEN.equals(target.getStatus())) {
+            throw ApiException.accountFrozen();
         }
         if (memberCount(roomId) >= MAX_ROOM_MEMBERS) {
             throw ApiException.roomFull();

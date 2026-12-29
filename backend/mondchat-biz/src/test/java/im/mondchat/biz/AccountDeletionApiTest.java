@@ -75,9 +75,27 @@ class AccountDeletionApiTest extends ApiTestSupport {
         Caller other = newCaller();
         Agent agent = newAgent(me, "小助手");
         long roomId = createRoom(other);
+        makeFriends(other, me);
+        mockMvc.perform(post("/api/friendships")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"peer_account_id":%d}
+                                """.formatted(other.accountId())))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/friendships/" + agent.accountId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(other.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"action":"accept"}
+                                """))
+                .andExpect(status().isOk());
         addMember(other, roomId, me.accountId());
         addMember(other, roomId, agent.accountId());
 
+        mockMvc.perform(delete("/api/friendships/" + other.accountId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(me.token())))
+                .andExpect(status().isNoContent());
         mockMvc.perform(post("/api/friendships")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me.token()))
                         .contentType(MediaType.APPLICATION_JSON)

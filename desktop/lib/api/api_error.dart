@@ -33,6 +33,8 @@ class ApiException implements Exception {
         return '群主不能注销账号（V1 没有转让或解散）';
       case 'forbidden':
         return '这个动作当前账号没有权限';
+      case 'method_not_allowed':
+        return '当前版本不支持该操作，请更新客户端';
       case 'account_frozen':
         return '当前账号或对方账号已冻结，暂时无法登录或发送消息';
       case 'not_friend':

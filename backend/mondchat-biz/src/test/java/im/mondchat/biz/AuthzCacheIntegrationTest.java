@@ -163,6 +163,8 @@ class AuthzCacheIntegrationTest extends ApiTestSupport {
         Caller leaver = newCaller();
         Caller kicked = newCaller();
         long roomId = createRoom(owner);
+        befriend(owner, leaver);
+        befriend(owner, kicked);
         addMember(owner, roomId, leaver.accountId());
         addMember(owner, roomId, kicked.accountId());
         String leaverKey = AuthzKeys.room(roomId, leaver.accountId());
