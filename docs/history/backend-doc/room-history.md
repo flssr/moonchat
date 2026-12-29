@@ -18,7 +18,7 @@
 
 ### 拉人前置校验移到账号锁之前
 
-2026-12-30 01:19 CST   [2026-12-29 17:19 UTC]
+2026-12-30 01:21 CST   [2026-12-29 17:21 UTC]
 
 决策：`RoomServiceImpl.addMember` 在 `accountLocks.lockAll` 之前先拒绝 agent、校验群存在与调用者成员身份并执行 `AccountRateLimiter.check`；加锁顺序保持先账号后 `room_info` 行，锁内再复核真人、未冻结与成员身份，其余目标校验顺序不变。非成员以不存在账号为目标返回 `403 forbidden` 而不是 `404`。
 
