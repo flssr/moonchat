@@ -27,6 +27,13 @@ dependencies:
   bloc: ^9.0.0
   flutter_bloc: ^9.0.0
   equatable: ^2.0.7
+  ffi: ^2.1.0
+
+dependency_overrides:
+  # 0.1.6 plus one change: the "silent" of a notification reaches Windows, so that the app's
+  # own message sound isn't played together with that of Windows.
+  local_notifier:
+    path: third_party/local_notifier
 
 dev_dependencies:
   flutter_test:
@@ -42,3 +49,4 @@ flutter:
     - assets/rocket-closed.png
     - assets/rocket-launch.png
     - assets/avatars/
+    - assets/sounds/

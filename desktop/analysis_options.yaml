@@ -4,6 +4,7 @@ analyzer:
   exclude:
     - build/**
     - windows/**
+    - third_party/**
     - lib/dispatch/proto/**
     - "**/*.g.dart"
     - "**/*.freezed.dart"

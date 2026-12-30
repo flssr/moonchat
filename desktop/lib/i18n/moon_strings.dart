@@ -1,5 +1,6 @@
 import 'avatar_crop_strings.dart';
 import 'moon_strings_de.dart';
+import 'sound_strings.dart';
 import 'update_strings.dart';
 
 /// UI 文案表：中文是 key，其他语言按 key 取译文。
@@ -33,6 +34,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
   'en': <String, String>{
     ...kAvatarCropEn,
     ...kUpdateStringsEn,
+    ...kSoundStringsEn,
     // 导航与设置
     '消息': 'Messages',
     '联系人': 'Contacts',
@@ -404,6 +406,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
   'ja': <String, String>{
     ...kAvatarCropJa,
     ...kUpdateStringsJa,
+    ...kSoundStringsJa,
     // ナビゲーションと設定
     '消息': 'メッセージ',
     '联系人': '連絡先',

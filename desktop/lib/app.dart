@@ -57,6 +57,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   late double _textScale;
   late Locale _locale;
   late bool _notify;
+  late String _messageSound;
 
   /// 登录成功后，登录页要把登舱过渡播完再交棒；这里等它的回调。
   /// 不复用 `phase`：登录态与「动画播完没有」是两件事，塞进 AppState 会污染状态机。
@@ -76,6 +77,8 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
     _locale = _localeFor(_initial.languageCode);
     _notify = _initial.notifyOnMessage;
     _state.setNotifyOnMessage(_notify);
+    _messageSound = _initial.messageSound;
+    _state.notifier.setSound(_messageSound);
     _state.setLanguageCode(_locale.languageCode);
     // 本机记住的账号由登录页的“记住我”卡片显示，点登录再恢复；不再自动跳过登录页。
   }
@@ -102,8 +105,15 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
         languageCode: _locale.languageCode,
         themeMode: _mode,
         notifyOnMessage: _notify,
+        messageSound: _messageSound,
       ),
     );
+  }
+
+  void _setMessageSound(String style) {
+    setState(() => _messageSound = style);
+    _state.notifier.setSound(style);
+    _persist();
   }
 
   void _setNotify(bool value) {
@@ -154,6 +164,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   double? _gateTextScale;
   Locale? _gateLocale;
   bool? _gateNotify;
+  String? _gateMessageSound;
 
   @override
   Widget build(BuildContext context) {
@@ -209,12 +220,14 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
               brightness != _gateBrightness ||
               _textScale != _gateTextScale ||
               _locale != _gateLocale ||
-              _notify != _gateNotify) {
+              _notify != _gateNotify ||
+              _messageSound != _gateMessageSound) {
             _gateHome = showHome;
             _gateBrightness = brightness;
             _gateTextScale = _textScale;
             _gateLocale = _locale;
             _gateNotify = _notify;
+            _gateMessageSound = _messageSound;
             _gate = showHome
                 ? HomeShell(
                     state: _state,
@@ -227,6 +240,8 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
                     onTextScaleChanged: _setTextScale,
                     notifyOnMessage: _notify,
                     onNotifyChanged: _setNotify,
+                    messageSound: _messageSound,
+                    onMessageSoundChanged: _setMessageSound,
                     update: widget.update,
                   )
                 : LoginScreen(
