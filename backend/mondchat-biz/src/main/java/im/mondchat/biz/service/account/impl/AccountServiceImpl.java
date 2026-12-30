@@ -15,6 +15,7 @@ import im.mondchat.biz.entity.Blocklist;
 import im.mondchat.biz.entity.Friendship;
 import im.mondchat.biz.entity.FriendshipReverse;
 import im.mondchat.biz.entity.RoomInfo;
+import im.mondchat.biz.entity.RoomJoinRequest;
 import im.mondchat.biz.entity.RoomMember;
 import im.mondchat.biz.mapper.account.AccountInfoMapper;
 import im.mondchat.biz.mapper.account.AccountMapper;
@@ -24,6 +25,7 @@ import im.mondchat.biz.mapper.friendship.FriendshipReverseMapper;
 import im.mondchat.biz.mapper.message.AccountConversationStateMapper;
 import im.mondchat.biz.mapper.room.AccountRoomMapper;
 import im.mondchat.biz.mapper.room.RoomInfoMapper;
+import im.mondchat.biz.mapper.room.RoomJoinRequestMapper;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
 import im.mondchat.biz.service.account.AccountKeyService;
 import im.mondchat.biz.service.account.AccountLockService;
@@ -88,6 +90,7 @@ public class AccountServiceImpl implements AccountService {
     private final BlocklistMapper blocklistMapper;
     private final RoomInfoMapper roomInfoMapper;
     private final RoomMemberMapper roomMemberMapper;
+    private final RoomJoinRequestMapper roomJoinRequestMapper;
     private final AccountRoomMapper accountRoomMapper;
     private final AccountConversationStateMapper conversationStateMapper;
     private final AuthzCache authzCache;
@@ -632,6 +635,15 @@ public class AccountServiceImpl implements AccountService {
                 .in(Blocklist::getBlockedAccountId, accountIds));
         roomMemberMapper.delete(new LambdaQueryWrapper<RoomMember>().in(RoomMember::getAccountId, accountIds));
         accountRoomMapper.delete(new LambdaQueryWrapper<AccountRoom>().in(AccountRoom::getAccountId, accountIds));
+        roomJoinRequestMapper.update(
+                null,
+                new LambdaUpdateWrapper<RoomJoinRequest>()
+                        .eq(RoomJoinRequest::getStatus, "pending")
+                        .and(w -> w.in(RoomJoinRequest::getAccountId, accountIds)
+                                .or()
+                                .in(RoomJoinRequest::getInviterAccountId, accountIds))
+                        .set(RoomJoinRequest::getStatus, "rejected")
+                        .set(RoomJoinRequest::getReviewedAt, OffsetDateTime.now()));
         conversationStateMapper.delete(new LambdaQueryWrapper<AccountConversationState>()
                 .in(AccountConversationState::getAccountId, accountIds));
         List<String> uploadedAvatars = accountInfoMapper

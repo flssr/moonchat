@@ -5,8 +5,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * #12–#18 的响应体。对外的群标识只有 `room_id`。成员列表也没有 `role`——群主就是
- * `owner_account_id`，是不是群主由客户端比较这两个 id 得出。
+ * #12–#18 的响应体。对外的群标识只有 `room_id`。
  * `Item` / `ListResponse` 与好友那边同名，文档里靠 `@Schema(name)` 区分。
  */
 public final class RoomResponses {
@@ -30,16 +29,41 @@ public final class RoomResponses {
             long ownerAccountId,
             long memberCount,
             long memberLimit,
+            String myRole,
+            long pendingJoinRequestCount,
             Instant createdAt) {}
 
     /** 轻量人数：聊天页只需要当前有效成员数，不拉群详情或成员列表。 */
     @Schema(name = "RoomMemberCountResponse")
     public record MemberCountResponse(long memberCount) {}
 
-    public record MemberItem(long accountId, String displayName, String avatar, boolean isFriend, Instant joinedAt) {}
+    public record MemberItem(
+            long accountId,
+            String displayName,
+            String avatar,
+            boolean isFriend,
+            Instant joinedAt,
+            String role,
+            String type) {}
 
     /** 唯一分页的接口：群规模上限 200，其余列表 V1 一次返回全量。 */
     public record MembersResponse(List<MemberItem> items, int page, int size, long total) {}
 
     public record MemberResponse(long roomId, long accountId, Instant joinedAt) {}
+
+    public record PendingJoinRequestResponse(long requestId, String status) {}
+
+    public record JoinRequestItem(
+            long requestId,
+            long accountId,
+            String displayName,
+            String avatar,
+            String type,
+            long inviterAccountId,
+            String inviterDisplayName,
+            String inviterRole,
+            Instant createdAt) {}
+
+    @Schema(name = "RoomJoinRequestsResponse")
+    public record JoinRequestsResponse(List<JoinRequestItem> items) {}
 }
