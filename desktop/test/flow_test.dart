@@ -2141,6 +2141,39 @@ void main() {
     expect(state.activeConversationKey, isNull);
   });
 
+  for (final bool tick in <bool>[false, true]) {
+    testWidgets('记住我默认不勾选；${tick ? '勾选后重启仍记得' : '不勾选重启后要重新输密码'}', (
+      WidgetTester tester,
+    ) async {
+      final _MemorySessionStore session = _MemorySessionStore();
+      final AppState state = _stateOn(_FakeBiz(), session: session);
+      await tester.pumpWidget(MondChatApp(state: state));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+
+      if (tick) {
+        await tester.tap(find.byType(Checkbox));
+        await tester.pump();
+        expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      }
+      await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
+      await tester.enterText(find.byType(TextField).at(1), 'password1');
+      await tester.tap(find.text('登录'));
+      await tester.pumpAndSettle();
+      expect(state.isReady, isTrue);
+      expect(session.session != null, tick);
+      await tester.pumpWidget(const SizedBox());
+      state.dispose();
+
+      final AppState restarted = _stateOn(_FakeBiz(), session: session);
+      await tester.pumpWidget(MondChatApp(state: restarted));
+      await tester.pumpAndSettle();
+      expect(find.byType(Checkbox), tick ? findsNothing : findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      restarted.dispose();
+    });
+  }
+
   testWidgets('刷新后登录页显示记住的账号，点登录恢复会话', (WidgetTester tester) async {
     final _MemorySessionStore session = _MemorySessionStore()
       ..session = const StoredSession(
@@ -2166,6 +2199,7 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(find.byType(HomeShell), findsOneWidget);
+    expect(session.session?.token, isNotNull, reason: '以前记住的登录要继续保留');
     state.dispose();
   });
 
