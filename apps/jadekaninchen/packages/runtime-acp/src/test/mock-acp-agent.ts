@@ -7,6 +7,9 @@
  *   - `silent`: completes session/prompt WITHOUT calling mondchat_send
  *   - `unsent`: answers the first prompt in plain text only and sends from the second prompt on
  *   - `thought`: like `silent`, but streams only private reasoning
+ *   - `nudged`: keeps sending until session/cancel, like an agent that prompts itself again
+ *   - `nudged-tools`: the same with mondchat_unread
+ *   - `nudged-stubborn`: like `nudged`, but never answers session/cancel
  *   - `hang`: ignores session/cancel and spawns a stubborn child process to verify process-tree kill
  */
 import { spawn } from "node:child_process";
@@ -42,6 +45,7 @@ function buildModelConfigOption(): Record<string, unknown> | null {
   };
 }
 
+let cancelled = false;
 let nextClientReqId = 1000;
 const pendingClientReqs = new Map<
   number,
@@ -175,6 +179,21 @@ async function runNarrowMcp(replyText: string): Promise<void> {
       messages?: Array<{ text: string; messageId: string }>;
     };
     auditLog.mcpUnreadResult = unreadParsed;
+
+    if (MODE.startsWith("nudged")) {
+      const results: unknown[] = [];
+      auditLog.nudgedResults = results;
+      for (let n = 1; !cancelled && n <= 60; n += 1) {
+        const res = await callMcp("tools/call", {
+          name: MODE === "nudged-tools" ? "mondchat_unread" : "mondchat_send",
+          arguments:
+            MODE === "nudged-tools" ? {} : { text: `${replyText}${n}` },
+        });
+        results.push(res.result);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return;
+    }
 
     const promptCount = (auditLog.promptTexts as string[]).length;
     if (
@@ -335,6 +354,7 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
     const sessionId = String(params.sessionId ?? "mock-session-1");
     const promptParts = params.prompt as Array<{ text: string }>;
     (auditLog.promptTexts as string[]).push(promptParts[0].text);
+    cancelled = false;
 
     if (MODE === "hang") {
       // Spawn a stubborn grandchild process and ignore session/cancel to verify process tree kill!
@@ -360,7 +380,10 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
         update: {
           sessionUpdate:
             MODE === "thought" ? "agent_thought_chunk" : "agent_message_chunk",
-          content: { type: "text", text: "thinking..." },
+          content: {
+            type: "text",
+            text: process.env.MOCK_ACP_ANSWER_TEXT ?? "thinking...",
+          },
         },
       },
     });
@@ -417,17 +440,19 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
     // Invoke real narrow MCP server
     await runNarrowMcp(process.env.MOCK_ACP_REPLY_TEXT ?? "");
     flushAudit();
+    if (cancelled && MODE === "nudged-stubborn") return;
 
     send({
       jsonrpc: "2.0",
       id,
-      result: { stopReason: "end_turn" },
+      result: { stopReason: cancelled ? "cancelled" : "end_turn" },
     });
     return;
   }
 
   if (method === "session/cancel") {
     // In hang mode deliberately ignore cancel so client must kill the process tree.
+    cancelled = true;
     return;
   }
 }

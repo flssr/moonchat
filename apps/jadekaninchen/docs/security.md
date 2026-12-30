@@ -27,7 +27,8 @@ Jadekaninchen 遵循**最小授权原则**：不向外部 Agent 注入宿主机�
   - `mondchat_unread`：仅读取当前会话本轮待处理的入站消息。
   - `mondchat_send`：仅向当前会话发文本消息，正文里的 `[表情:名字]` 会换成自带表情单独发出（经 L2 500 UTF-16 切分 + 令牌桶限流）。
   - 开启陪伴模式（Phase 1）时额外挂载单会话作用域的 `mondchat_recall` 与 `mondchat_remember`。
-- **沉默语义**：若 Agent 结束 `session/prompt` 时未调用 `mondchat_send`，Jadekaninchen 不会代发它写的正文（可能是内心独白或小结）。回合以 `end_turn` 正常结束、从未尝试发送、又留有非空且不是 `<silence/>` 的正文时，在同一 ACP 会话里提醒**一次**：要回复就调用 `mondchat_send`，不回复就直接结束；提醒后仍未发送则保持静默。提醒与首个提示共用 180s 总时限，思考内容不算正文；尝试过发送（含失败）就不提醒，避免重复发言。守护进程日志记 `warn`，不含正文。开启 `allowInBandFallback` 的私聊会直接发送正文，不走提醒。
+- **沉默语义**：若 Agent 结束 `session/prompt` 时未调用 `mondchat_send`，Jadekaninchen 不会代发它写的正文（可能是内心独白或小结）。回合以 `end_turn` 正常结束、从未尝试发送、又留有非空且不是 `<silence/>` 的正文时，在同一 ACP 会话里提醒**一次**：要回复就调用 `mondchat_send`，不回复就直接结束；提醒后仍未发送则保持静默。提醒与首个提示共用 180s 总时限，思考内容不算正文；尝试过发送（含失败）就不提醒，避免重复发言。守护进程日志记 `warn`，不含正文。开启 `allowInBandFallback` 的私聊会直接发送正文，不走提醒。提示词要求 Agent 每轮以 `<silence/>` 收尾：有的 Agent（如 OpenCode）会催促没有可见输出的模型继续，导致重复发言；该标记不会发到聊天里，混在正文里时先去掉再判断。
+- **单回合上限**：每回合最多 3 次 `mondchat_send`、20 次工具调用，由桥接层计数，与模型无关，主动消息同样适用；一次发送切成几段只算一次。超出的调用被拒绝，随后 `session/cancel` 正常结束本回合（2s 内不结束则重启该会话的 Agent 进程），账号保持在线，日志记 `warn`。
 - **凭据零暴露**：窄 MCP 子进程通过本机临时回环端口（`127.0.0.1:0`）+ 单会话随机 256-bit `X-JK-Bridge-Token` 回调守护进程，完全不持有 `account_key` 或 JWT，且无法越权访问其他 `convKey`。
 
 ## 3. 密钥与控制面鉴权

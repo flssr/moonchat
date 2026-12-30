@@ -5,7 +5,11 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { TurnContext } from "@jadekaninchen/core";
-import { AcpAgentAdapter, buildTurnPromptText } from "../index.js";
+import {
+  AcpAgentAdapter,
+  buildConversationAgentsMd,
+  buildTurnPromptText,
+} from "../index.js";
 
 const MOCK_AGENT_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -351,5 +355,19 @@ describe("ACP conversation context", () => {
       bounded.includes("…"),
       "Overlong single history lines must be clamped",
     );
+  });
+});
+
+describe("The account's own name", () => {
+  it("is stated in AGENTS.md and in every prompt, next to a persona with another name", () => {
+    const note = /you are "Bunny"\. Everyone who writes to you is someone else/;
+    const persona = { id: "p", name: "小月", content: "你是小月" };
+    const context = {
+      ...makeContext("Bunny", []),
+      persona: persona as unknown as TurnContext["persona"],
+    };
+    assert.match(buildConversationAgentsMd(context), note);
+    assert.match(buildConversationAgentsMd(context), /你是小月/);
+    assert.match(buildTurnPromptText(context), note);
   });
 });
