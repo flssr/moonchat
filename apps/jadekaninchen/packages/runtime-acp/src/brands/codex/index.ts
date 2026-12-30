@@ -50,6 +50,13 @@ function checkCodexStaticAuth(
       detail: `Detected credentials in ${authPath}`,
     };
   }
+  const hints = readCodexConfigTomlHints(codexHome);
+  if (hints.provider && hints.provider.toLowerCase() !== "openai") {
+    return {
+      status: "authenticated",
+      detail: `Custom provider "${hints.provider}" configured in config.toml`,
+    };
+  }
   return {
     status: "unauthenticated",
     detail: "No ~/.codex/auth.json or OPENAI_API_KEY found; run `codex login`.",
@@ -145,9 +152,12 @@ export class CodexHarnessAdapter implements HarnessBrandAdapter {
         probe.configuredModel ??
         probe.models.find((m) => m.isDefault)?.id ??
         hints.model;
-      const models = probe.models.map((m) =>
-        defaultModel && m.id === defaultModel ? { ...m, isDefault: true } : m,
-      );
+      const defaultListed =
+        Boolean(defaultModel) &&
+        probe.models.some((m) => m.id === defaultModel);
+      const models = defaultListed
+        ? probe.models.map((m) => ({ ...m, isDefault: m.id === defaultModel }))
+        : probe.models;
       return {
         models,
         source: "session",

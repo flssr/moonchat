@@ -373,7 +373,7 @@ export class DshHarnessAdapter implements HarnessBrandAdapter {
     if (
       lower.includes("does not offer model") ||
       lower.includes("rejected model") ||
-      lower.includes("model is not offered") ||
+      lower.includes("is not offered") ||
       lower.includes("deepseek-v4-flash")
     ) {
       return buildBrandHumanError({

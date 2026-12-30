@@ -71,11 +71,12 @@ export function resolveCodexHomeDir(
 }
 
 /**
- * Reads top-level `model` and `model_reasoning_effort` hints from `config.toml`
- * without pulling in a third-party TOML parser.
+ * Reads top-level `model`, `model_provider`, and `model_reasoning_effort` hints
+ * from `config.toml` without pulling in a third-party TOML parser.
  */
 export function readCodexConfigTomlHints(codexHome: string): {
   model?: string;
+  provider?: string;
   effort?: string;
 } {
   const configPath = path.join(codexHome, "config.toml");
@@ -90,20 +91,22 @@ export function readCodexConfigTomlHints(codexHome: string): {
   }
 
   let model: string | undefined;
+  let provider: string | undefined;
   let effort: string | undefined;
   for (const rawLine of content.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    // Stop at the first TOML section header; model/effort are top-level keys.
+    // Stop at the first TOML section header; model/provider/effort are top-level keys.
     if (trimmed.startsWith("[")) break;
     const match = /^([A-Za-z0-9_]+)\s*=\s*"([^"]+)"/.exec(trimmed);
     if (!match) continue;
     if (match[1] === "model") model = match[2].trim() || undefined;
+    if (match[1] === "model_provider") provider = match[2].trim() || undefined;
     if (match[1] === "model_reasoning_effort") {
       effort = match[2].trim() || undefined;
     }
   }
-  return { model, effort };
+  return { model, provider, effort };
 }
 
 export function classifyCodexAccountRead(response: unknown): {

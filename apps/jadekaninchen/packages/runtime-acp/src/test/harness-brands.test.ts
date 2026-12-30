@@ -78,10 +78,88 @@ describe("OpenCode brand dialect, model listing, probe, and error classification
           name: "OpenCode",
           commandOverride: process.execPath,
         },
-        { env: { HOME: tmpDir, USERPROFILE: tmpDir, XDG_DATA_HOME: tmpDir } },
+        {
+          env: {
+            HOME: tmpDir,
+            USERPROFILE: tmpDir,
+            XDG_DATA_HOME: tmpDir,
+            XDG_CONFIG_HOME: tmpDir,
+          },
+        },
       );
       assert.equal(needsAuth.availability, "needs_auth");
       assert.equal(needsAuth.authStatus, "unauthenticated");
+
+      const opencodeKeyReady = await adapter.probe(
+        {
+          id: "opencode",
+          brand: "opencode",
+          builtin: true,
+          name: "OpenCode",
+          commandOverride: process.execPath,
+        },
+        {
+          env: {
+            HOME: tmpDir,
+            USERPROFILE: tmpDir,
+            XDG_DATA_HOME: tmpDir,
+            XDG_CONFIG_HOME: tmpDir,
+            OPENCODE_API_KEY: "oc-test",
+          },
+        },
+      );
+      assert.equal(opencodeKeyReady.availability, "ready");
+      assert.equal(opencodeKeyReady.authStatus, "authenticated");
+      assert.match(opencodeKeyReady.authDetail ?? "", /OPENCODE_API_KEY/);
+
+      const configDir = path.join(tmpDir, "opencode");
+      fs.mkdirSync(configDir, { recursive: true });
+      const configPath = path.join(configDir, "opencode.jsonc");
+      fs.writeFileSync(configPath, "{}\n", "utf8");
+      const emptyConfigNeedsAuth = await adapter.probe(
+        {
+          id: "opencode",
+          brand: "opencode",
+          builtin: true,
+          name: "OpenCode",
+          commandOverride: process.execPath,
+        },
+        {
+          env: {
+            HOME: tmpDir,
+            USERPROFILE: tmpDir,
+            XDG_DATA_HOME: tmpDir,
+            XDG_CONFIG_HOME: tmpDir,
+          },
+        },
+      );
+      assert.equal(emptyConfigNeedsAuth.availability, "needs_auth");
+
+      fs.writeFileSync(
+        configPath,
+        '{\n  "providers": {\n    "magpie": { "name": "Magpie" }\n  }\n}\n',
+        "utf8",
+      );
+      const configReady = await adapter.probe(
+        {
+          id: "opencode",
+          brand: "opencode",
+          builtin: true,
+          name: "OpenCode",
+          commandOverride: process.execPath,
+        },
+        {
+          env: {
+            HOME: tmpDir,
+            USERPROFILE: tmpDir,
+            XDG_DATA_HOME: tmpDir,
+            XDG_CONFIG_HOME: tmpDir,
+          },
+        },
+      );
+      assert.equal(configReady.availability, "ready");
+      assert.equal(configReady.authStatus, "authenticated");
+      assert.match(configReady.authDetail ?? "", /opencode\.jsonc/);
 
       const ready = await adapter.probe(
         {
@@ -114,6 +192,52 @@ describe("OpenCode brand dialect, model listing, probe, and error classification
       assert.equal(
         adapter.classifyError("ACP agent does not offer model foo")?.code,
         "harness_model_unavailable",
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("surfaces session effort options on OpenCode 2.x ACP fallback", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-opencode-acp-"));
+    try {
+      const mockAcp = path.join(tmpDir, "mock-opencode-acp.mjs");
+      fs.writeFileSync(
+        mockAcp,
+        [
+          'import readline from "node:readline";',
+          'if (process.argv.includes("models")) process.exit(1);',
+          "const rl = readline.createInterface({ input: process.stdin });",
+          'rl.on("line", (line) => {',
+          "  const msg = JSON.parse(line);",
+          '  if (msg.method === "initialize") {',
+          '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "OpenCode", version: "2.4.1" } } }) + "\\n");',
+          '  } else if (msg.method === "session/new") {',
+          '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "s1", configOptions: [',
+          '      { id: "model", category: "model", currentValue: "magpie/deepseek", options: [{ value: "magpie/deepseek", name: "DeepSeek" }] },',
+          '      { id: "effort", category: "thought_level", currentValue: "default", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }, { value: "default", name: "Default" }] }',
+          '    ] } }) + "\\n");',
+          "  }",
+          "});",
+        ].join("\n"),
+        "utf8",
+      );
+
+      const adapter = new OpenCodeHarnessAdapter();
+      const discovered = await adapter.discoverModels({
+        id: "opencode",
+        brand: "opencode",
+        builtin: true,
+        name: "OpenCode",
+        commandOverride: process.execPath,
+        argsOverride: [mockAcp],
+      });
+      assert.equal(discovered.source, "session");
+      assert.equal(discovered.models.length, 1);
+      assert.equal(discovered.models[0].defaultEffort, "default");
+      assert.deepEqual(
+        discovered.models[0].efforts?.map((e) => e.value),
+        ["low", "high", "default"],
       );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -295,10 +419,129 @@ describe("Antigravity brand family folding, placeholder filtering, and error cla
       adapter.classifyError("empty model catalog")?.code,
       "harness_model_unavailable",
     );
+    assert.equal(
+      adapter.classifyError(
+        'Model "nonexistent-model" is not offered by this harness',
+      )?.code,
+      "harness_model_unavailable",
+    );
+  });
+
+  it("omits --app-data-dir and attaches session thought_level efforts for bare Antigravity models", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-agy-acp-"));
+    try {
+      const mockAgy = path.join(tmpDir, "mock-agy-acp.mjs");
+      fs.writeFileSync(
+        mockAgy,
+        [
+          'import readline from "node:readline";',
+          'if (process.argv.includes("--version")) { console.log("1.6.4"); process.exit(0); }',
+          'if (process.argv.includes("--app-data-dir")) {',
+          '  console.error("must not pass --app-data-dir");',
+          "  process.exit(2);",
+          "}",
+          "const rl = readline.createInterface({ input: process.stdin });",
+          'rl.on("line", (line) => {',
+          "  const msg = JSON.parse(line);",
+          '  if (msg.method === "initialize") {',
+          '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "Antigravity ACP Server", version: "1.6.4" } } }) + "\\n");',
+          '  } else if (msg.method === "session/new") {',
+          '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "agy-1", configOptions: [',
+          '      { id: "model", category: "model", currentValue: "gemini-4-neon", options: [{ value: "gemini-4-neon", name: "Gemini Neon" }, { value: "claude-opus-5-5", name: "Claude Opus 5.5" }] },',
+          '      { id: "thought_level", category: "thought_level", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }, { value: "xhigh", name: "Extra" }] }',
+          '    ] } }) + "\\n");',
+          "  }",
+          "});",
+        ].join("\n"),
+        "utf8",
+      );
+
+      const adapter = new AntigravityHarnessAdapter();
+      const profile = {
+        id: "antigravity",
+        brand: "antigravity" as const,
+        builtin: true,
+        name: "Antigravity",
+        commandOverride: process.execPath,
+        argsOverride: [mockAgy],
+      };
+
+      const discovered = await adapter.discoverModels(profile);
+      assert.equal(discovered.source, "session");
+      assert.equal(discovered.warning, undefined);
+      assert.equal(discovered.defaultModel, "gemini-4-neon");
+      assert.deepEqual(
+        discovered.models.map((m) => m.id),
+        ["gemini-4-neon", "claude-opus-5-5"],
+      );
+      assert.deepEqual(
+        discovered.models[0].efforts?.map((e) => e.value),
+        ["low", "high", "xhigh"],
+      );
+      assert.equal(discovered.models[0].defaultEffort, "high");
+
+      const tested = await adapter.testConnection(profile);
+      assert.equal(tested.ok, true);
+      assert.equal(tested.resolvedModel, "gemini-4-neon");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
 
 describe("Codex brand error classification & static probe", () => {
+  it("detects custom model_provider in config.toml statically while requiring auth for openai", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-codex-static-"));
+    try {
+      const adapter = new CodexHarnessAdapter();
+      const customHome = path.join(tmpDir, "custom");
+      fs.mkdirSync(customHome, { recursive: true });
+      fs.writeFileSync(
+        path.join(customHome, "config.toml"),
+        'model = "opencode-go/deepseek"\nmodel_provider = "magpie"\n[model_providers.magpie]\nbase_url = "http://127.0.0.1:3425/v1"\n',
+        "utf8",
+      );
+
+      const customProbe = await adapter.probe(
+        {
+          id: "codex",
+          brand: "codex",
+          builtin: true,
+          name: "Codex",
+          commandOverride: process.execPath,
+          brandOptions: { codexHome: customHome },
+        },
+        { env: { HOME: tmpDir, USERPROFILE: tmpDir } },
+      );
+      assert.equal(customProbe.availability, "ready");
+      assert.equal(customProbe.authStatus, "authenticated");
+      assert.match(customProbe.authDetail ?? "", /magpie/);
+
+      const openaiHome = path.join(tmpDir, "openai");
+      fs.mkdirSync(openaiHome, { recursive: true });
+      fs.writeFileSync(
+        path.join(openaiHome, "config.toml"),
+        'model = "gpt-5.3-codex"\nmodel_provider = "openai"\n',
+        "utf8",
+      );
+      const openaiProbe = await adapter.probe(
+        {
+          id: "codex",
+          brand: "codex",
+          builtin: true,
+          name: "Codex",
+          commandOverride: process.execPath,
+          brandOptions: { codexHome: openaiHome },
+        },
+        { env: { HOME: tmpDir, USERPROFILE: tmpDir } },
+      );
+      assert.equal(openaiProbe.availability, "needs_auth");
+      assert.equal(openaiProbe.authStatus, "unauthenticated");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("classifies missing CLI, auth required, quota, and unsupported model cleanly", () => {
     const adapter = new CodexHarnessAdapter();
     assert.equal(

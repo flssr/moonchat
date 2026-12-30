@@ -24,7 +24,7 @@ import {
 
 export interface DisposableAcpProbeOptions {
   profile: HarnessProfileConfig;
-  /** Extra CLI args appended after profile args (e.g. DSH `--patch` or Antigravity `--app-data-dir`). */
+  /** Extra CLI args appended after profile args (e.g. DSH `--patch`). */
   extraArgs?: string[];
   /** Optional hook receiving the disposable probe tempDir so brand patches share one cleaned-up folder. */
   prepareTempDir?: (tempDir: string) => { extraArgs?: string[] } | undefined;

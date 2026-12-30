@@ -1,9 +1,9 @@
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
   getHarnessBrandMeta,
   type HarnessAuthStatus,
+  type HarnessEffortOption,
   type HarnessHumanError,
   type HarnessModelDiscoveryResult,
   type HarnessProbeReport,
@@ -142,12 +142,11 @@ export class AntigravityHarnessAdapter implements HarnessBrandAdapter {
       };
     }
 
-    // Use a disposable `--app-data-dir` so probing never collides with a running session lock.
-    const appDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-agy-probe-"));
     try {
+      // `agy acp --app-data-dir` expects a relative subfolder under ~/.gemini (rejects absolute paths);
+      // rely on the disposable probe cwd + AGY_CLI_DISABLE_AUTO_UPDATE instead.
       const probe = await runDisposableAcpSessionProbe({
         profile,
-        extraArgs: ["--app-data-dir", appDataDir],
         extraEnv: ANTIGRAVITY_EXTRA_ENV,
         signal: options.signal,
       });
@@ -165,8 +164,32 @@ export class AntigravityHarnessAdapter implements HarnessBrandAdapter {
           cachedAt,
         };
       }
+
+      const sessionEfforts: HarnessEffortOption[] = (
+        probe.effortOption?.entries ?? []
+      ).map((entry) => ({
+        value: entry.value,
+        label: entry.name || entry.value,
+        ...(entry.description ? { description: entry.description } : {}),
+      }));
+      const sessionDefaultEffort = probe.effortOption?.currentValue;
+      const models =
+        sessionEfforts.length > 0
+          ? collapsed.models.map((model) =>
+              model.efforts && model.efforts.length > 0
+                ? model
+                : {
+                    ...model,
+                    efforts: sessionEfforts,
+                    ...(sessionDefaultEffort
+                      ? { defaultEffort: sessionDefaultEffort }
+                      : {}),
+                  },
+            )
+          : collapsed.models;
+
       return {
-        models: collapsed.models,
+        models,
         source: "session",
         defaultModel: collapsed.defaultFamily,
         cachedAt,
@@ -178,17 +201,6 @@ export class AntigravityHarnessAdapter implements HarnessBrandAdapter {
         warning: err instanceof Error ? err.message : String(err),
         cachedAt,
       };
-    } finally {
-      try {
-        fs.rmSync(appDataDir, {
-          recursive: true,
-          force: true,
-          maxRetries: 3,
-          retryDelay: 50,
-        });
-      } catch {
-        // Ignore Windows temp directory cleanup lag.
-      }
     }
   }
 
@@ -212,11 +224,9 @@ export class AntigravityHarnessAdapter implements HarnessBrandAdapter {
     const version = await probeCliVersion(resolved.resolvedCommand, {
       env: { ...env, ...ANTIGRAVITY_EXTRA_ENV },
     });
-    const appDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-agy-test-"));
     try {
       const probe = await runDisposableAcpSessionProbe({
         profile,
-        extraArgs: ["--app-data-dir", appDataDir],
         extraEnv: ANTIGRAVITY_EXTRA_ENV,
         signal: options.signal,
       });
@@ -245,7 +255,6 @@ export class AntigravityHarnessAdapter implements HarnessBrandAdapter {
         );
         const validated = await runDisposableAcpSessionProbe({
           profile,
-          extraArgs: ["--app-data-dir", appDataDir],
           extraEnv: ANTIGRAVITY_EXTRA_ENV,
           validateWireModel: wireModel,
           signal: options.signal,
@@ -279,17 +288,6 @@ export class AntigravityHarnessAdapter implements HarnessBrandAdapter {
             summaryKey: "harness.antigravity.failed",
           }),
       };
-    } finally {
-      try {
-        fs.rmSync(appDataDir, {
-          recursive: true,
-          force: true,
-          maxRetries: 3,
-          retryDelay: 50,
-        });
-      } catch {
-        // Ignore Windows temp directory cleanup lag.
-      }
     }
   }
 
@@ -388,7 +386,7 @@ export class AntigravityHarnessAdapter implements HarnessBrandAdapter {
       lower.includes("model_placeholder_") ||
       lower.includes("does not offer model") ||
       lower.includes("rejected model") ||
-      lower.includes("model is not offered")
+      lower.includes("is not offered")
     ) {
       return buildBrandHumanError({
         brand: this.brand,

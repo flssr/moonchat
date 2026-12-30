@@ -1,8 +1,10 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
   getHarnessBrandMeta,
   type HarnessAuthStatus,
+  type HarnessEffortOption,
   type HarnessHumanError,
   type HarnessModelDiscoveryResult,
   type HarnessModelOption,
@@ -32,6 +34,7 @@ import { runDisposableAcpSessionProbe } from "../../transport/acp/acp-session-pr
 import { parseOpenCodeModelListing } from "./model-listing.js";
 
 const OPENCODE_PROVIDER_ENV_KEYS = [
+  "OPENCODE_API_KEY",
   "OPENAI_API_KEY",
   "ANTHROPIC_API_KEY",
   "DEEPSEEK_API_KEY",
@@ -53,6 +56,32 @@ function resolveOpenCodeAuthFile(
   return pathApi.join(home, ".local", "share", "opencode", "auth.json");
 }
 
+function findOpenCodeConfiguredProviderFile(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): string | null {
+  const pathApi = platform === "win32" ? path.win32 : path.posix;
+  const xdgConfig = readEnvValue(env, "XDG_CONFIG_HOME")?.trim();
+  const home = resolveUserHomeDir(env, platform) ?? os.homedir();
+  const configDir = xdgConfig
+    ? pathApi.join(xdgConfig, "opencode")
+    : pathApi.join(home, ".config", "opencode");
+  for (const filename of ["opencode.jsonc", "opencode.json"]) {
+    const candidate = pathApi.join(configDir, filename);
+    try {
+      const st = fs.statSync(candidate);
+      if (!st.isFile() || st.size === 0 || st.size > 256 * 1024) continue;
+      const content = fs.readFileSync(candidate, "utf8");
+      if (/"providers?"\s*:\s*\{/.test(content)) {
+        return candidate;
+      }
+    } catch {
+      // Missing or unreadable config file is non-fatal.
+    }
+  }
+  return null;
+}
+
 function checkOpenCodeAuth(
   profile: HarnessProfileConfig,
   env: NodeJS.ProcessEnv,
@@ -68,6 +97,13 @@ function checkOpenCodeAuth(
     return {
       status: "authenticated",
       detail: `Detected credentials in ${authPath}`,
+    };
+  }
+  const configPath = findOpenCodeConfiguredProviderFile(env, platform);
+  if (configPath) {
+    return {
+      status: "authenticated",
+      detail: `Detected OpenCode provider config in ${configPath}`,
     };
   }
   return {
@@ -175,6 +211,14 @@ export class OpenCodeHarnessAdapter implements HarnessBrandAdapter {
         extraEnv: OPENCODE_EXTRA_ENV,
         signal: options.signal,
       });
+      const efforts: HarnessEffortOption[] = (
+        probe.effortOption?.entries ?? []
+      ).map((entry) => ({
+        value: entry.value,
+        label: entry.name || entry.value,
+        ...(entry.description ? { description: entry.description } : {}),
+      }));
+      const defaultEffort = probe.effortOption?.currentValue;
       const models: HarnessModelOption[] = (
         probe.modelOption?.entries ?? []
       ).map((entry) => {
@@ -187,6 +231,8 @@ export class OpenCodeHarnessAdapter implements HarnessBrandAdapter {
           ...(probe.modelOption?.currentValue === entry.value
             ? { isDefault: true }
             : {}),
+          ...(efforts.length > 0 ? { efforts } : {}),
+          ...(defaultEffort ? { defaultEffort } : {}),
         };
       });
       return {
@@ -331,7 +377,7 @@ export class OpenCodeHarnessAdapter implements HarnessBrandAdapter {
       lower.includes("does not offer model") ||
       lower.includes("rejected model") ||
       lower.includes("model not found") ||
-      lower.includes("model is not offered")
+      lower.includes("is not offered")
     ) {
       return buildBrandHumanError({
         brand: this.brand,

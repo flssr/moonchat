@@ -49,6 +49,7 @@ export const HARNESS_BRAND_META: Readonly<
     defaultCommand: "opencode",
     defaultArgs: ["acp"],
     defaultPassEnv: [
+      "OPENCODE_API_KEY",
       "OPENAI_API_KEY",
       "ANTHROPIC_API_KEY",
       "GEMINI_API_KEY",

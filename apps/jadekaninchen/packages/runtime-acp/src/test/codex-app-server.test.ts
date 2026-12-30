@@ -257,6 +257,7 @@ describe("Native Codex App-Server transport & guardrails", () => {
       const discovered = await brand.discoverModels(profile);
       assert.equal(discovered.source, "session");
       assert.equal(discovered.defaultModel, "gpt-5.2-codex-mini");
+      assert.equal(discovered.models[0].isDefault, false);
       assert.equal(discovered.models[1].isDefault, true);
 
       const okTest = await brand.testConnection({
