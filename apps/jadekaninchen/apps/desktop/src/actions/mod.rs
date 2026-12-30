@@ -7,6 +7,7 @@ use rune::Tx;
 
 mod api_account;
 mod api_core;
+mod api_harness;
 mod api_memory;
 mod api_persona;
 mod api_persona_gallery;
@@ -18,6 +19,7 @@ mod updater;
 
 pub use api_account::*;
 pub use api_core::*;
+pub use api_harness::*;
 pub use api_memory::*;
 pub use api_persona::*;
 pub use api_persona_gallery::*;
@@ -45,8 +47,10 @@ pub fn human_error(raw: &str) -> HumanError {
     HumanError {
         category: "unknown".into(),
         code: None,
+        brand: None,
         title: raw.lines().next().unwrap_or(raw).to_string(),
         suggestion: String::new(),
+        remediation: None,
         raw: raw.to_string(),
     }
 }

@@ -477,3 +477,94 @@ fn mutation_methods_and_bodies_match_daemon_contract() {
         "{request}"
     );
 }
+
+#[test]
+fn harness_endpoints_and_account_hotswap_response_match_contract() {
+    let server = MockServer::start(
+        200,
+        r#"{"brands":[{"brand":"codex","displayName":"Codex","transport":"codex-app-server"}],"profiles":[{"id":"codex","brand":"codex","builtin":true,"name":"Codex","command":"codex","args":["app-server"]}],"probes":{"codex":{"brand":"codex","profileId":"codex","availability":"ready","version":"0.167.0"}}}"#,
+    );
+    let client = client_for(&server, "tok");
+    let snap = client.list_harnesses(true).expect("list harnesses");
+    let request = server.finish();
+    assert!(
+        request.starts_with("GET /api/harnesses?refresh=1 HTTP/1.1\r\n"),
+        "{request}"
+    );
+    assert_eq!(snap.brands.len(), 1);
+    assert_eq!(snap.profiles[0].brand, "codex");
+    assert_eq!(snap.probes["codex"].availability, "ready");
+
+    let server = MockServer::start(
+        200,
+        r#"{"probes":{"dsh":{"brand":"dsh","profileId":"dsh","availability":"needs_auth"}}}"#,
+    );
+    let client = client_for(&server, "tok");
+    let probed = client
+        .probe_harnesses(Some(&["dsh".into()]), None, true)
+        .expect("probe harnesses");
+    let request = server.finish();
+    assert!(
+        request.starts_with("POST /api/harnesses/probe HTTP/1.1\r\n"),
+        "{request}"
+    );
+    assert!(request.contains("\"liveAuthCheck\":true"), "{request}");
+    assert_eq!(probed.probes["dsh"].availability, "needs_auth");
+
+    let server = MockServer::start(
+        200,
+        r#"{"models":[{"id":"gpt-5.3-codex","displayName":"GPT-5.3 Codex","isDefault":true,"efforts":[{"value":"high","label":"High"}]}],"source":"session"}"#,
+    );
+    let client = client_for(&server, "tok");
+    let discovered = client
+        .discover_harness_models("codex", true, Some(&json!({"model":"gpt-5.3-codex"})))
+        .expect("discover models");
+    let request = server.finish();
+    assert!(
+        request.starts_with("POST /api/harnesses/codex/models HTTP/1.1\r\n"),
+        "{request}"
+    );
+    assert_eq!(discovered.models[0].id, "gpt-5.3-codex");
+    assert_eq!(discovered.models[0].efforts[0].value, "high");
+
+    let server = MockServer::start(
+        200,
+        r#"{"ok":true,"latencyMs":412,"resolvedCommand":"codex","version":"0.167.0","resolvedModel":"gpt-5.3-codex"}"#,
+    );
+    let client = client_for(&server, "tok");
+    let tested = client
+        .test_harness("codex", Some(&json!({"effort":"high"})))
+        .expect("test harness");
+    let request = server.finish();
+    assert!(
+        request.starts_with("POST /api/harnesses/codex/test HTTP/1.1\r\n"),
+        "{request}"
+    );
+    assert!(tested.ok);
+    assert_eq!(tested.latency_ms, 412);
+
+    let server = MockServer::start(
+        200,
+        r#"{"profile":{"id":"codex","brand":"codex","builtin":true,"name":"Codex"},"reloadedAccounts":["acc-1"]}"#,
+    );
+    let client = client_for(&server, "tok");
+    let reset = client.reset_harness("codex").expect("reset harness");
+    let request = server.finish();
+    assert!(
+        request.starts_with("POST /api/harnesses/codex/reset HTTP/1.1\r\n"),
+        "{request}"
+    );
+    assert_eq!(reset.reloaded_accounts, vec!["acc-1".to_string()]);
+
+    let server = MockServer::start(
+        200,
+        r#"{"account":{"id":"acc","presetId":"dsh","harnessBrand":"dsh"},"runtimeReloaded":true,"resetSessions":2}"#,
+    );
+    let client = client_for(&server, "tok");
+    let updated = client
+        .update_account("acc", &json!({"presetId":"dsh"}))
+        .expect("update account hotswap");
+    let _ = server.finish();
+    assert!(updated.runtime_reloaded);
+    assert_eq!(updated.reset_sessions, 2);
+}

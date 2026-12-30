@@ -13,6 +13,9 @@ mod account_nav;
 #[path = "v1_drawers_tests.rs"]
 mod drawers;
 #[cfg(test)]
+#[path = "v1_harness_tests.rs"]
+mod harness_tests;
+#[cfg(test)]
 #[path = "v1_onboarding_logs_tests.rs"]
 mod onboarding_logs;
 #[cfg(test)]
@@ -63,10 +66,14 @@ fn assert_a11y(rt: &Runtime<State>) {
     assert!(issues.is_empty(), "a11y issues: {issues:#?}");
 }
 
-fn overview_state() -> State {
+fn scene_state(scene: &str) -> State {
     let mut state = State::new();
-    crate::demo::apply_scene(&mut state, "overview");
+    crate::demo::apply_scene(&mut state, scene);
     state
+}
+
+fn overview_state() -> State {
+    scene_state("overview")
 }
 
 fn without_accounts(mut state: State) -> State {
@@ -162,8 +169,7 @@ fn overview_scene_and_controls() {
             "main",
             "overview",
             "overview-title",
-            "overview-chip-preset",
-            "overview-chip-mode",
+            "overview-chip-harness",
             "overview-chip-persona",
             "mood-chip",
             "overview-manage",

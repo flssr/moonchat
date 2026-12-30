@@ -301,6 +301,12 @@ fn every_icon_path_parses_and_renders() {
         "wifi",
         "database",
         "server",
+        "zap",
+        "brand-opencode",
+        "brand-dsh",
+        "brand-codex",
+        "brand-antigravity",
+        "brand-custom",
         "dot",
         "unknown-icon-name",
     ];

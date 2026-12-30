@@ -2,6 +2,7 @@
 
 pub mod account_detail;
 pub mod batch;
+pub mod harness;
 pub mod log_filter;
 mod log_redaction;
 pub mod memory;

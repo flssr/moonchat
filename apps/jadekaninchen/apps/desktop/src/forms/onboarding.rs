@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::HarnessTestResult;
 
 pub struct OnboardingForm {
     pub mode: OnboardingMode,
@@ -8,6 +9,11 @@ pub struct OnboardingForm {
     pub api_base: TextEdit,
     pub workspace_root: TextEdit,
     pub preset_id: String,
+    pub user_selected_preset: bool,
+    pub selected_model: String,
+    pub model_select_open: bool,
+    pub testing: bool,
+    pub test_result: Option<HarnessTestResult>,
     pub touched: bool,
     pub edited_label: bool,
     pub edited_key: bool,
@@ -36,6 +42,11 @@ impl OnboardingForm {
             api_base: edit(default_api_base),
             workspace_root: edit(workspace_root),
             preset_id: preset_id.to_string(),
+            user_selected_preset: false,
+            selected_model: String::new(),
+            model_select_open: false,
+            testing: false,
+            test_result: None,
             touched: false,
             edited_label: false,
             edited_key: false,
