@@ -73,7 +73,7 @@ class _LoginScreenState extends State<LoginScreen>
   int _resendCooldown = 0;
   static const String _cooldownTimerKey = 'resend_cooldown';
   final TimerRegistry _timers = TimerRegistry();
-  bool _remember = true;
+  bool _remember = false;
   bool _showForm = false;
   bool _leftDark = false;
   bool _leftDarkReady = false;
@@ -759,7 +759,7 @@ class _LoginScreenState extends State<LoginScreen>
                 Checkbox(
                   value: _remember,
                   onChanged: (bool? value) =>
-                      setState(() => _remember = value ?? true),
+                      setState(() => _remember = value ?? false),
                   visualDensity: VisualDensity.compact,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
