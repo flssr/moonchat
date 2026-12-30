@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { BUILTIN_STICKERS } from "@jadekaninchen/core";
 import {
   DEFAULT_PRESETS,
-  type AcpPresetConfig,
+  type HarnessProfileConfig,
   type TurnContext,
 } from "@jadekaninchen/core";
 import {
@@ -95,7 +95,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp",
         name: "Mock ACP",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         env: { MOCK_ACP_MODE: "normal", MOCK_ACP_AUDIT_FILE: auditFile },
@@ -204,7 +205,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp-silent",
         name: "Mock ACP Silent",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         env: { MOCK_ACP_MODE: "silent" },
@@ -256,7 +258,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp-hang",
         name: "Mock ACP Hang",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         env: { MOCK_ACP_MODE: "hang", MOCK_ACP_AUDIT_FILE: auditFile },
@@ -428,8 +431,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
     };
 
     const antigravityPreset = DEFAULT_PRESETS.find(
-      (p) => p.id === "antigravity-acp",
-    ) as AcpPresetConfig;
+      (p) => p.id === "antigravity",
+    ) as HarnessProfileConfig;
     const antigravityEnv = sanitizeChildEnv(
       hostEnv,
       antigravityPreset.env,
@@ -440,8 +443,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
     assert.equal(antigravityEnv.MONDCHAT_ACCOUNT_KEY, undefined);
 
     const codexPreset = DEFAULT_PRESETS.find(
-      (p) => p.id === "codex-acp",
-    ) as AcpPresetConfig;
+      (p) => p.id === "codex",
+    ) as HarnessProfileConfig;
     const codexEnv = sanitizeChildEnv(
       hostEnv,
       codexPreset.env,
@@ -452,16 +455,16 @@ describe("L4 ACP Runtime Security Guardrails", () => {
     assert.equal(codexEnv.MONDCHAT_ACCOUNT_KEY, undefined);
 
     const dshPreset = DEFAULT_PRESETS.find(
-      (p) => p.id === "dsh-acp",
-    ) as AcpPresetConfig;
+      (p) => p.id === "dsh",
+    ) as HarnessProfileConfig;
     const dshEnv = sanitizeChildEnv(hostEnv, dshPreset.env, dshPreset.passEnv);
     assert.equal(dshEnv.DEEPSEEK_API_KEY, "ds-host-key");
     assert.equal(dshEnv.OPENAI_API_KEY, undefined);
     assert.equal(dshEnv.MONDCHAT_ACCOUNT_KEY, undefined);
 
     const opencodePreset = DEFAULT_PRESETS.find(
-      (p) => p.id === "opencode-acp",
-    ) as AcpPresetConfig;
+      (p) => p.id === "opencode",
+    ) as HarnessProfileConfig;
     const opencodeEnv = sanitizeChildEnv(
       hostEnv,
       opencodePreset.env,
@@ -486,7 +489,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp-model",
         name: "Mock ACP Model",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         model: "  mock/allowed  ",
@@ -539,7 +543,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp-model-missing",
         name: "Mock ACP Missing Model",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         model: "mock/forbidden",
@@ -583,7 +588,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp-model-reject",
         name: "Mock ACP Reject Model",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         model: "mock/unknown",
@@ -637,7 +643,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp-model-unsupported",
         name: "Mock ACP Unsupported Model",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         model: "mock/allowed",
@@ -687,7 +694,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp-model-empty",
         name: "Mock ACP Empty Model Options",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         model: "mock/allowed",
@@ -705,7 +713,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp-model-blank",
         name: "Mock ACP Blank Model",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         model: "   ",
@@ -787,7 +796,8 @@ describe("L4 ACP Runtime Security Guardrails", () => {
       preset: {
         id: "mock-acp-hs-hang",
         name: "Handshake Hang",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: process.execPath,
         args: [MOCK_AGENT_PATH],
         env: { MOCK_ACP_MODE: "handshake-hang" },

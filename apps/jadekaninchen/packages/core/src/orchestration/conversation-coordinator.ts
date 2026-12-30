@@ -53,6 +53,7 @@ export interface ConversationRuntimeInfo {
   pendingCount: number;
   lastActivityAt: string | null;
   hasBacklog: boolean;
+  runtimeSessionId: string | null;
   acpSessionId: string | null;
 }
 
@@ -70,7 +71,7 @@ export class ConversationCoordinator {
   private readonly homeDir: string;
   private readonly workspaceRoot?: string;
   private readonly transport: TransportPort;
-  private readonly runtime: ConversationRuntime;
+  private runtime: ConversationRuntime;
   private readonly companion: CompanionPort;
   private readonly rateLimiter: OutboundRateLimiter;
   private readonly ownAccountIds: Set<string>;
@@ -145,18 +146,32 @@ export class ConversationCoordinator {
     return { ...this.stats };
   }
 
+  swapRuntime(nextRuntime: ConversationRuntime): number {
+    this.runtime = nextRuntime;
+    let cleared = 0;
+    for (const q of this.queues.values()) {
+      if (q.lastSessionId !== null) {
+        q.lastSessionId = null;
+        cleared += 1;
+      }
+    }
+    return cleared;
+  }
+
   getConversationStates(): ConversationRuntimeInfo[] {
     const out: ConversationRuntimeInfo[] = [];
     for (const [convKey, q] of this.queues.entries()) {
       const liveSid =
         this.runtime.getSessionId?.(this.accountId, convKey) ?? null;
+      const sessionId = liveSid ?? q.lastSessionId;
       out.push({
         conversationKey: convKey,
         inFlight: q.inFlight,
         pendingCount: q.pending.length,
         lastActivityAt: q.lastActivityAt,
         hasBacklog: q.hasBacklog,
-        acpSessionId: liveSid ?? q.lastSessionId,
+        runtimeSessionId: sessionId,
+        acpSessionId: sessionId,
       });
     }
     return out;

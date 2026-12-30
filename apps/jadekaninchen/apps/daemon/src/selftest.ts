@@ -218,7 +218,8 @@ async function main(): Promise<void> {
           preset: {
             id: "st-acp",
             name: "Selftest ACP",
-            type: "acp",
+            brand: "custom",
+            builtin: false,
             command: process.execPath,
             args: [MOCK_ACP_AGENT],
             env: { MOCK_ACP_MODE: "normal", MOCK_ACP_AUDIT_FILE: auditFile },
@@ -327,7 +328,8 @@ async function main(): Promise<void> {
           daemon.store.upsertPreset({
             id: "st-e2e-acp",
             name: "Selftest E2E ACP",
-            type: "acp",
+            brand: "custom",
+            builtin: false,
             command: process.execPath,
             args: [MOCK_ACP_AGENT],
             idleTimeoutMs: 10_000,
@@ -358,7 +360,7 @@ async function main(): Promise<void> {
           );
           assert.equal(
             humanizeError("ACP process spawn failed ENOENT")?.category,
-            "acp",
+            "harness",
           );
           assert.equal(humanizeError("HTTP 401 unauthenticated")?.code, "auth");
 

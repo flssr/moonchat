@@ -99,7 +99,8 @@ describe("Windows .cmd ACP preset shims", {
           preset: {
             id: `mock-acp-shim-${index}`,
             name: "Mock ACP Shim",
-            type: "acp",
+            brand: "custom",
+            builtin: false,
             command,
             args: ["--acp"],
             env: { MOCK_ACP_MODE: "normal", MOCK_ACP_AUDIT_FILE: auditFile },
@@ -216,7 +217,8 @@ describe("Windows .cmd ACP preset shims", {
       preset: {
         id: "mock-acp-shim-hang",
         name: "Mock ACP Shim Hang",
-        type: "acp",
+        brand: "custom",
+        builtin: false,
         command: "jk-mock-acp-hang",
         args: ["--acp"],
         env: { MOCK_ACP_MODE: "hang", MOCK_ACP_AUDIT_FILE: auditFile },

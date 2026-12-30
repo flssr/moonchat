@@ -43,7 +43,8 @@ async function runTurns(
     preset: {
       id: "mock-acp",
       name: "Mock ACP",
-      type: "acp",
+      brand: "custom",
+      builtin: false,
       command: process.execPath,
       args: [MOCK_AGENT_PATH],
       env: {

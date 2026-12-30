@@ -11,6 +11,8 @@ import type {
   ConversationKey,
   ConversationRuntime,
   ConversationType,
+  HarnessBrand,
+  HarnessProfileConfig,
   LogEntry,
   SyncCursorMap,
   SyncState,
@@ -43,6 +45,7 @@ export interface AccountConversationSummary {
   lastActivityAt: string | null;
   isBacklog: boolean;
   inFlight: boolean;
+  runtimeSessionId: string | null;
   acpSessionId: string | null;
 }
 
@@ -89,6 +92,9 @@ export interface AccountRuntimeStatus {
   id: string;
   label: string;
   presetId: string;
+  harnessBrand: HarnessBrand | null;
+  activeModel: string | null;
+  activeEffort: string | null;
   running: boolean;
   syncState: SyncState;
   platformAccountId: string | null;
@@ -99,8 +105,14 @@ export interface AccountRuntimeStatus {
   stats: ReturnType<ConversationCoordinator["getStats"]> | null;
 }
 
+export interface RuntimeReloadResult {
+  runtimeReloaded: boolean;
+  resetSessions: number;
+}
+
 interface ManagedAccount {
   account: AccountConfig;
+  preset: HarnessProfileConfig;
   transport: TransportPort;
   runtime: ConversationRuntime;
   coordinator: ConversationCoordinator;
@@ -242,6 +254,7 @@ export class AccountManager {
 
     const record: ManagedAccount = {
       account,
+      preset,
       transport,
       runtime,
       coordinator,
@@ -345,6 +358,82 @@ export class AccountManager {
 
   isAccountLive(accountId: string): boolean {
     return this.managed.get(accountId)?.syncState === "LIVE";
+  }
+
+  /**
+   * Hot-swaps a running account's ConversationRuntime without dropping its MondChat
+   * transport connection. Builds the new runtime first so failures leave the active
+   * runtime intact (atomic rollback), then shuts down the old runtime and resets sessions.
+   */
+  async reloadAccountRuntime(
+    accountId: string,
+    nextProfile?: HarnessProfileConfig,
+  ): Promise<RuntimeReloadResult> {
+    const entry = this.managed.get(accountId);
+    if (!entry) {
+      return { runtimeReloaded: false, resetSessions: 0 };
+    }
+
+    const account = this.store.getAccount(accountId);
+    if (!account) {
+      throw new Error(`Account not found: ${accountId}`);
+    }
+    const profile = nextProfile ?? this.store.getPreset(account.presetId);
+    if (!profile) {
+      throw new Error(`Harness profile not found: ${account.presetId}`);
+    }
+
+    const previousRuntime = entry.runtime;
+    const previousPreset = entry.preset;
+    const activeConvKeys = new Set<ConversationKey>();
+    for (const conv of this.getConversations(accountId)) {
+      if (conv.runtimeSessionId || conv.inFlight) {
+        activeConvKeys.add(conv.conversationKey);
+      }
+    }
+
+    let nextRuntime: ConversationRuntime;
+    try {
+      nextRuntime = this.runtimeFactory({
+        account,
+        preset: profile,
+        onLog: (logEntry) => this.log({ ...logEntry, accountId }),
+      });
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.log({
+        level: "error",
+        accountId,
+        scope: "account-manager",
+        message: `Hot runtime swap failed for ${account.label} (${previousPreset.id} -> ${profile.id}); rolled back to ${previousPreset.id}: ${error.message}`,
+      });
+      throw error;
+    }
+
+    const clearedInCoordinator = entry.coordinator.swapRuntime(nextRuntime);
+    entry.runtime = nextRuntime;
+    entry.preset = profile;
+    entry.account = account;
+    entry.lastError = null;
+    entry.lastErrorAt = null;
+
+    await previousRuntime.shutdown().catch((err) => {
+      this.log({
+        level: "warn",
+        accountId,
+        scope: "account-manager",
+        message: `Previous runtime shutdown failed after hot swap (${previousPreset.id}): ${err instanceof Error ? err.message : String(err)}`,
+      });
+    });
+
+    const resetSessions = Math.max(activeConvKeys.size, clearedInCoordinator);
+    this.log({
+      level: "info",
+      accountId,
+      scope: "account-manager",
+      message: `Hot-reloaded runtime for ${account.label} (${previousPreset.id} [${previousPreset.brand}] -> ${profile.id} [${profile.brand}], resetSessions=${resetSessions})`,
+    });
+    return { runtimeReloaded: true, resetSessions };
   }
 
   async triggerProactiveTurn(
@@ -484,10 +573,14 @@ export class AccountManager {
     const acc = this.store.getAccount(accountId);
     if (!acc) return null;
     const running = this.managed.get(accountId);
+    const activePreset = running?.preset ?? this.store.getPreset(acc.presetId);
     return {
       id: acc.id,
       label: acc.label,
       presetId: acc.presetId,
+      harnessBrand: activePreset?.brand ?? null,
+      activeModel: activePreset?.model ?? null,
+      activeEffort: activePreset?.effort ?? null,
       running: Boolean(running),
       syncState: running ? running.syncState : "DISCONNECTED",
       platformAccountId: running?.transport.accountId ?? null,
@@ -512,6 +605,8 @@ export class AccountManager {
 
     for (const [key, cursor] of Object.entries(cursors)) {
       const convKey = key as ConversationKey;
+      const liveSid =
+        running?.runtime.getSessionId?.(accountId, convKey) ?? null;
       byKey.set(convKey, {
         conversationKey: convKey,
         conversationType: cursor.conversationType,
@@ -523,8 +618,8 @@ export class AccountManager {
         lastActivityAt: cursor.lastSnapshotAt ?? null,
         isBacklog: Boolean(cursor.historyExhaustedTargetSeq),
         inFlight: false,
-        acpSessionId:
-          running?.runtime.getSessionId?.(accountId, convKey) ?? null,
+        runtimeSessionId: liveSid,
+        acpSessionId: liveSid,
       });
     }
 
@@ -534,6 +629,8 @@ export class AccountManager {
         const [type, ...rest] = info.conversationKey.split(":");
         const convType: ConversationType = type === "room" ? "room" : "dm";
         const convRef = rest.join(":");
+        const sessionId =
+          info.runtimeSessionId ?? existing?.runtimeSessionId ?? null;
         byKey.set(info.conversationKey, {
           conversationKey: info.conversationKey,
           conversationType: existing?.conversationType ?? convType,
@@ -546,7 +643,8 @@ export class AccountManager {
             info.lastActivityAt ?? existing?.lastActivityAt ?? null,
           isBacklog: info.hasBacklog || Boolean(existing?.isBacklog),
           inFlight: info.inFlight,
-          acpSessionId: info.acpSessionId ?? existing?.acpSessionId ?? null,
+          runtimeSessionId: sessionId,
+          acpSessionId: sessionId,
         });
       }
     }

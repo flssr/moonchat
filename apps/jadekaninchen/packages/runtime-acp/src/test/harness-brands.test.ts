@@ -1,0 +1,299 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import {
+  AntigravityHarnessAdapter,
+  CodexHarnessAdapter,
+  collapseAntigravityModelFamilies,
+  createDshIsolatedPatchArgs,
+  DshHarnessAdapter,
+  formatDshModelFriendlyId,
+  isAntigravityPlaceholderModel,
+  mapDshEffortFromWire,
+  mapDshEffortToWire,
+  OpenCodeHarnessAdapter,
+  parseDshModelTuple,
+  parseOpenCodeModelListing,
+  readDshConfiguredModelHint,
+  resolveAntigravityWireModel,
+  resolveDshWireModel,
+} from "../index.js";
+
+describe("OpenCode brand dialect, model listing, probe, and error classification", () => {
+  it("parses 1.x `opencode models --verbose` with variants into structured options", () => {
+    const sample = [
+      "openai/gpt-5",
+      "{",
+      '  "name": "GPT-5",',
+      '  "variants": {',
+      '    "low": {},',
+      '    "high": {}',
+      "  }",
+      "}",
+      "deepseek/deepseek-chat — window 128K",
+      "{}",
+      "not-a-model-line",
+    ].join("\n");
+
+    const parsed = parseOpenCodeModelListing(sample);
+    assert.equal(parsed.length, 2);
+    assert.equal(parsed[0].id, "openai/gpt-5");
+    assert.equal(parsed[0].provider, "openai");
+    assert.equal(parsed[0].displayName, "GPT-5");
+    assert.deepEqual(
+      parsed[0].efforts?.map((e) => e.value),
+      ["default", "low", "high"],
+    );
+    assert.equal(parsed[1].id, "deepseek/deepseek-chat");
+    assert.equal(parsed[1].provider, "deepseek");
+  });
+
+  it("probes missing / auth-needed / ready states and classifies OpenCode errors", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-opencode-probe-"));
+    try {
+      const adapter = new OpenCodeHarnessAdapter();
+      const missing = await adapter.probe(
+        {
+          id: "opencode",
+          brand: "opencode",
+          builtin: true,
+          name: "OpenCode",
+          commandOverride: path.join(tmpDir, "missing-opencode"),
+        },
+        { env: { PATH: "" } },
+      );
+      assert.equal(missing.availability, "not_installed");
+      assert.equal(missing.remediation?.loginCommand, "opencode auth login");
+
+      const fakeCli = path.join(tmpDir, "fake-opencode.js");
+      fs.writeFileSync(fakeCli, 'console.log("opencode 2.0.21");\n', "utf8");
+
+      const needsAuth = await adapter.probe(
+        {
+          id: "opencode",
+          brand: "opencode",
+          builtin: true,
+          name: "OpenCode",
+          commandOverride: process.execPath,
+        },
+        { env: { HOME: tmpDir, USERPROFILE: tmpDir, XDG_DATA_HOME: tmpDir } },
+      );
+      assert.equal(needsAuth.availability, "needs_auth");
+      assert.equal(needsAuth.authStatus, "unauthenticated");
+
+      const ready = await adapter.probe(
+        {
+          id: "opencode",
+          brand: "opencode",
+          builtin: true,
+          name: "OpenCode",
+          commandOverride: process.execPath,
+        },
+        {
+          env: {
+            HOME: tmpDir,
+            USERPROFILE: tmpDir,
+            DEEPSEEK_API_KEY: "sk-test",
+          },
+        },
+      );
+      assert.equal(ready.availability, "ready");
+      assert.equal(ready.authStatus, "authenticated");
+      assert.match(ready.authDetail ?? "", /DEEPSEEK_API_KEY/);
+
+      assert.equal(
+        adapter.classifyError("provider.quota exceeded")?.code,
+        "harness_quota_or_rate_limit",
+      );
+      assert.equal(
+        adapter.classifyError("API key missing")?.code,
+        "harness_auth_required",
+      );
+      assert.equal(
+        adapter.classifyError("ACP agent does not offer model foo")?.code,
+        "harness_model_unavailable",
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("DSH brand JSON tuple mapping, effort translation, isolated patch, and errors", () => {
+  it("converts JSON tuple wire IDs to friendly provider/model and resolves back bidirectionally", () => {
+    const wireChat = '["deepseek-official","deepseek-chat"]';
+    const wireFlash = '["deepseek-official","deepseek-flash"]';
+
+    assert.deepEqual(parseDshModelTuple(wireChat), [
+      "deepseek-official",
+      "deepseek-chat",
+    ]);
+    assert.deepEqual(formatDshModelFriendlyId(wireChat), {
+      id: "deepseek-official/deepseek-chat",
+      provider: "deepseek-official",
+      displayName: "deepseek-chat",
+    });
+
+    const entries = [{ value: wireChat }, { value: wireFlash }];
+    assert.equal(
+      resolveDshWireModel("deepseek-official/deepseek-chat", entries),
+      wireChat,
+    );
+    assert.equal(resolveDshWireModel("deepseek-chat", entries), wireChat);
+    // Retired model automatically resolves to its listed successor tuple.
+    assert.equal(
+      resolveDshWireModel("deepseek-official/deepseek-v4-flash", entries),
+      wireFlash,
+    );
+
+    assert.equal(mapDshEffortToWire("default"), "");
+    assert.equal(mapDshEffortToWire("high"), "high");
+    assert.deepEqual(mapDshEffortFromWire(""), {
+      value: "default",
+      label: "Default",
+    });
+  });
+
+  it("writes isolated temp --patch and reads cordis.patch.yml default model hint", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-dsh-dialect-"));
+    try {
+      const patchArgs = createDshIsolatedPatchArgs(tmpDir);
+      assert.equal(patchArgs[0], "--patch");
+      const patchJson = JSON.parse(
+        fs.readFileSync(patchArgs[1], "utf8"),
+      ) as Array<{
+        id: string;
+        config?: { root?: string };
+        disabled?: boolean;
+      }>;
+      assert.equal(patchJson[0].id, "session-persistence-jsonl");
+      assert.ok(patchJson[0].config?.root?.startsWith(tmpDir));
+      assert.equal(patchJson[1].id, "session-query-sqlite");
+      assert.equal(patchJson[1].disabled, true);
+
+      fs.writeFileSync(
+        path.join(tmpDir, "cordis.patch.yml"),
+        [
+          "- id: agent-default-model",
+          "  config:",
+          "    provider: deepseek-official",
+          "    model: deepseek-reasoner",
+        ].join("\n"),
+        "utf8",
+      );
+      assert.equal(
+        readDshConfiguredModelHint(tmpDir),
+        "deepseek-official/deepseek-reasoner",
+      );
+
+      const adapter = new DshHarnessAdapter();
+      assert.equal(
+        adapter.classifyError("no api key for provider route")?.remediation
+          ?.loginCommand,
+        "dsh web",
+      );
+      assert.equal(
+        adapter.classifyError(
+          "mcp-client(mondchat): initial connection or tool synchronization failed",
+        )?.code,
+        "harness_failed",
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Antigravity brand family folding, placeholder filtering, and error classification", () => {
+  it("folds leveled colon/hyphen/paren variants into model families + efforts and reconstructs wire IDs", () => {
+    const rawEntries = [
+      { value: "MODEL_PLACEHOLDER_M1", name: "Placeholder" },
+      { value: "gemini-2.5-pro:low", name: "Gemini 2.5 Pro (Low)" },
+      { value: "gemini-2.5-pro:high", name: "Gemini 2.5 Pro (High)" },
+      { value: "Gemini Neon (Medium)", name: "Gemini Neon (Medium)" },
+      { value: "Gemini Neon (High)", name: "Gemini Neon (High)" },
+      { value: "gemini-flash", name: "Gemini Flash" },
+    ];
+
+    assert.equal(isAntigravityPlaceholderModel("MODEL_PLACEHOLDER_M1"), true);
+    assert.equal(isAntigravityPlaceholderModel("gemini-2.5-pro"), false);
+
+    const collapsed = collapseAntigravityModelFamilies(
+      rawEntries,
+      "gemini-2.5-pro:high",
+    );
+    assert.deepEqual(
+      collapsed.models.map((m) => m.id),
+      ["gemini-2.5-pro", "Gemini Neon", "gemini-flash"],
+    );
+    assert.equal(collapsed.defaultFamily, "gemini-2.5-pro");
+    assert.equal(collapsed.defaultEffort, "high");
+    assert.deepEqual(
+      collapsed.models[0].efforts?.map((e) => e.value),
+      ["low", "high"],
+    );
+    assert.deepEqual(
+      collapsed.models[1].efforts?.map((e) => e.value),
+      ["medium", "high"],
+    );
+
+    assert.equal(
+      resolveAntigravityWireModel("gemini-2.5-pro", "low", rawEntries),
+      "gemini-2.5-pro:low",
+    );
+    assert.equal(
+      resolveAntigravityWireModel("Gemini Neon", "medium", rawEntries),
+      "Gemini Neon (Medium)",
+    );
+
+    const adapter = new AntigravityHarnessAdapter();
+    const authErr = adapter.classifyError(
+      "ACP JSON-RPC error (-32000): Authentication required",
+    );
+    assert.equal(authErr?.code, "harness_auth_required");
+    assert.equal(authErr?.remediation?.loginCommand, "agy login");
+
+    const verifyErr = adapter.classifyError(
+      "Google account verification required before using this model",
+    );
+    assert.equal(verifyErr?.code, "harness_auth_required");
+    assert.equal(
+      verifyErr?.remediation?.summaryKey,
+      "harness.antigravity.verification_required",
+    );
+
+    assert.equal(
+      adapter.classifyError("RESOURCE_EXHAUSTED quota exceeded")?.code,
+      "harness_quota_or_rate_limit",
+    );
+    assert.equal(
+      adapter.classifyError("empty model catalog")?.code,
+      "harness_model_unavailable",
+    );
+  });
+});
+
+describe("Codex brand error classification & static probe", () => {
+  it("classifies missing CLI, auth required, quota, and unsupported model cleanly", () => {
+    const adapter = new CodexHarnessAdapter();
+    assert.equal(
+      adapter.classifyError("spawn codex ENOENT")?.code,
+      "harness_not_installed",
+    );
+    assert.equal(
+      adapter.classifyError("Not signed in; run codex login")?.remediation
+        ?.loginCommand,
+      "codex login",
+    );
+    assert.equal(
+      adapter.classifyError("usage limit reached (429)")?.code,
+      "harness_quota_or_rate_limit",
+    );
+    assert.equal(
+      adapter.classifyError("Codex does not offer model foo")?.code,
+      "harness_model_unavailable",
+    );
+  });
+});
