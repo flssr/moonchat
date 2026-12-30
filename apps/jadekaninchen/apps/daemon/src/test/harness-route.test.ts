@@ -313,15 +313,116 @@ describe("Daemon Harness Control API routes, hot reload, and security", () => {
       );
       assert.equal(statusData.accounts[0].runtime.activeEffort, "high");
 
-      // Failed hot-reload rolls back persisted presetId cleanly!
+      // Failed hot-reload atomically rolls back ALL modified fields (label, persona, groupPolicy, presetId).
+      const beforeFail = daemon.store.getAccount("acc-hot");
+      assert.ok(beforeFail);
       failBrand = "codex";
       const failPut = await fetch(`${addr.url}/api/accounts/acc-hot`, {
         method: "PUT",
         headers,
-        body: JSON.stringify({ presetId: "codex" }),
+        body: JSON.stringify({
+          label: "Should Rollback",
+          persona: "rollback-persona",
+          groupPolicy: { maxConsecutiveAutoReplies: 9 },
+          presetId: "codex",
+        }),
       });
       assert.equal(failPut.status, 400);
-      assert.equal(daemon.store.getAccount("acc-hot")?.presetId, "dsh");
+      const afterFail = daemon.store.getAccount("acc-hot");
+      assert.equal(afterFail?.presetId, "dsh");
+      assert.equal(afterFail?.label, beforeFail.label);
+      assert.equal(afterFail?.persona, beforeFail.persona);
+      assert.equal(
+        afterFail?.groupPolicy.maxConsecutiveAutoReplies,
+        beforeFail.groupPolicy.maxConsecutiveAutoReplies,
+      );
+
+      // Concurrent PUT preset switches serialize cleanly so the final active runtime is never killed.
+      failBrand = null;
+      const runtimeStates = new Map<
+        string,
+        { brand: string; shutDown: boolean }
+      >();
+      let seq = 0;
+      const daemon2 = new JadekaninchenDaemon({
+        homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "jk-harness-conc-")),
+        host: "127.0.0.1",
+        port: 0,
+        autoStartAccounts: false,
+        writePidFile: false,
+        proactiveTickMs: 0,
+        runtimeFactory: ({ preset }) => {
+          const instanceId = `${preset.brand}-${++seq}`;
+          runtimeStates.set(instanceId, {
+            brand: preset.brand,
+            shutDown: false,
+          });
+          return {
+            type: preset.brand === "codex" ? "codex-app-server" : "acp",
+            brand: preset.brand,
+            runTurn: async () => ({
+              sentViaTool: false,
+              sentCount: 0,
+              silent: true,
+              durationMs: 1,
+            }),
+            resetConversation: async () => {},
+            shutdown: async () => {
+              await new Promise((r) => setImmediate(r));
+              const rec = runtimeStates.get(instanceId);
+              if (rec) rec.shutDown = true;
+            },
+          };
+        },
+      });
+      const concHome = daemon2.store.homeDir;
+      const addr2 = await daemon2.start();
+      const headers2 = {
+        "content-type": "application/json",
+        "x-jk-token": addr2.token,
+      };
+      try {
+        daemon2.store.addAccount({
+          id: "acc-conc",
+          label: "Concurrent Bunny",
+          apiBase,
+          presetId: "opencode",
+          accountKey: mockServer.validAccountKey,
+        });
+        await daemon2.accountManager.startAccount("acc-conc");
+
+        const [r1, r2] = await Promise.all([
+          fetch(`${addr2.url}/api/accounts/acc-conc`, {
+            method: "PUT",
+            headers: headers2,
+            body: JSON.stringify({ presetId: "dsh" }),
+          }),
+          fetch(`${addr2.url}/api/accounts/acc-conc`, {
+            method: "PUT",
+            headers: headers2,
+            body: JSON.stringify({ presetId: "codex" }),
+          }),
+        ]);
+        assert.equal(r1.status, 200);
+        assert.equal(r2.status, 200);
+
+        const activeBrand =
+          daemon2.accountManager.getAccountStatus("acc-conc")?.harnessBrand;
+        assert.ok(activeBrand === "dsh" || activeBrand === "codex");
+        const aliveRuntimes = [...runtimeStates.values()].filter(
+          (s) => !s.shutDown,
+        );
+        assert.equal(aliveRuntimes.length, 1);
+        assert.equal(aliveRuntimes[0].brand, activeBrand);
+      } finally {
+        await daemon2.stop();
+        fs.rmSync(concHome, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 80,
+        });
+      }
     } finally {
       await daemon.stop();
       await mockServer.stop();

@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {
   getHarnessBrandMeta,
@@ -163,12 +161,12 @@ export class DshHarnessAdapter implements HarnessBrandAdapter {
       };
     }
 
-    const patchDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-dsh-patch-"));
     try {
-      const extraArgs = createDshIsolatedPatchArgs(patchDir);
       const probe = await runDisposableAcpSessionProbe({
         profile,
-        extraArgs,
+        prepareTempDir: (tempDir) => ({
+          extraArgs: createDshIsolatedPatchArgs(tempDir),
+        }),
         extraEnv: buildDshExtraEnv(profile, env),
         scrubEnvKeys: DSH_SCRUB_ENV_KEYS,
         signal: options.signal,
@@ -215,17 +213,6 @@ export class DshHarnessAdapter implements HarnessBrandAdapter {
         warning: err instanceof Error ? err.message : String(err),
         cachedAt,
       };
-    } finally {
-      try {
-        fs.rmSync(patchDir, {
-          recursive: true,
-          force: true,
-          maxRetries: 3,
-          retryDelay: 50,
-        });
-      } catch {
-        // Ignore Windows temp directory cleanup lag.
-      }
     }
   }
 
@@ -247,14 +234,14 @@ export class DshHarnessAdapter implements HarnessBrandAdapter {
     }
 
     const version = await probeCliVersion(resolved.resolvedCommand, { env });
-    const patchDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-dsh-test-"));
     try {
-      const extraArgs = createDshIsolatedPatchArgs(patchDir);
       // First open session to obtain offered JSON tuples if we need to map a friendly model id.
       const requestedModel = profile.model?.trim();
       const probe = await runDisposableAcpSessionProbe({
         profile,
-        extraArgs,
+        prepareTempDir: (tempDir) => ({
+          extraArgs: createDshIsolatedPatchArgs(tempDir),
+        }),
         extraEnv: buildDshExtraEnv(profile, env),
         scrubEnvKeys: DSH_SCRUB_ENV_KEYS,
         signal: options.signal,
@@ -271,7 +258,9 @@ export class DshHarnessAdapter implements HarnessBrandAdapter {
         );
         const validated = await runDisposableAcpSessionProbe({
           profile,
-          extraArgs,
+          prepareTempDir: (tempDir) => ({
+            extraArgs: createDshIsolatedPatchArgs(tempDir),
+          }),
           extraEnv: buildDshExtraEnv(profile, env),
           scrubEnvKeys: DSH_SCRUB_ENV_KEYS,
           validateWireModel: wireModel,
@@ -308,17 +297,6 @@ export class DshHarnessAdapter implements HarnessBrandAdapter {
             summaryKey: "harness.dsh.failed",
           }),
       };
-    } finally {
-      try {
-        fs.rmSync(patchDir, {
-          recursive: true,
-          force: true,
-          maxRetries: 3,
-          retryDelay: 50,
-        });
-      } catch {
-        // Ignore Windows temp directory cleanup lag.
-      }
     }
   }
 

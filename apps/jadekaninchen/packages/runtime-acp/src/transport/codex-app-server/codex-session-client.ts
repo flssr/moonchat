@@ -71,8 +71,11 @@ export function isAllowedCodexMcpApproval(
       : {};
   if (isElicitation) {
     const kind = readString(meta.codex_approval_kind);
-    if (kind && kind !== "mcp_tool_call") {
-      return { allowed: false, toolLabel: `${method}:${kind}` };
+    if (kind !== "mcp_tool_call") {
+      return {
+        allowed: false,
+        toolLabel: kind ? `${method}:${kind}` : `${method}:missing-kind`,
+      };
     }
   }
 
@@ -96,26 +99,27 @@ export function isAllowedCodexMcpApproval(
     return { allowed: false, toolLabel: `${rawServer}:${rawTool || method}` };
   }
 
-  if (toolLower) {
-    for (const allowed of ALLOWED_MCP_TOOL_NAMES) {
-      if (
-        toolLower === allowed ||
-        toolLower === `${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
-        toolLower === `mcp__${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
-        toolLower === `${ALLOWED_MCP_SERVER_NAME}/${allowed}` ||
-        toolLower === `${ALLOWED_MCP_SERVER_NAME}:${allowed}`
-      ) {
-        return { allowed: true, toolLabel: rawTool };
-      }
-    }
-    return { allowed: false, toolLabel: rawTool };
+  if (!toolLower) {
+    return {
+      allowed: false,
+      toolLabel: rawServer
+        ? `${rawServer}:missing-tool`
+        : `${method}:missing-tool`,
+    };
   }
 
-  // Require at least the explicit mondchat server identity when tool name is omitted.
-  if (serverLower === ALLOWED_MCP_SERVER_NAME) {
-    return { allowed: true, toolLabel: ALLOWED_MCP_SERVER_NAME };
+  for (const allowed of ALLOWED_MCP_TOOL_NAMES) {
+    if (
+      toolLower === allowed ||
+      toolLower === `${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
+      toolLower === `mcp__${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
+      toolLower === `${ALLOWED_MCP_SERVER_NAME}/${allowed}` ||
+      toolLower === `${ALLOWED_MCP_SERVER_NAME}:${allowed}`
+    ) {
+      return { allowed: true, toolLabel: rawTool };
+    }
   }
-  return { allowed: false, toolLabel: method };
+  return { allowed: false, toolLabel: rawTool };
 }
 
 /**

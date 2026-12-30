@@ -55,17 +55,19 @@ export function parseAntigravityLevelModelId(modelId: string): {
   separator: ":" | "-" | "paren";
   level: AntigravityEffortLevel;
 } | null {
-  const suffix = LEVEL_SUFFIX_RE.exec(modelId);
+  const trimmed = modelId.trim();
+  const suffix = LEVEL_SUFFIX_RE.exec(trimmed);
   if (suffix) {
-    const family = suffix[1];
-    const separator = modelId[family.length] === ":" ? ":" : "-";
+    const rawFamily = suffix[1];
+    const separator = trimmed[rawFamily.length] === ":" ? ":" : "-";
+    const family = rawFamily.trim();
     const level = normalizeEffortToken(suffix[2]);
-    if (level) return { family, separator, level };
+    if (family && level) return { family, separator, level };
   }
-  const paren = PAREN_LEVEL_RE.exec(modelId);
+  const paren = PAREN_LEVEL_RE.exec(trimmed);
   if (paren) {
     const level = normalizeEffortToken(paren[1]);
-    const family = modelId.slice(0, paren.index).trim();
+    const family = trimmed.slice(0, paren.index).trim();
     if (family && level) return { family, separator: "paren", level };
   }
   return null;
@@ -227,23 +229,29 @@ export function resolveAntigravityWireModel(
   rawEntries: readonly Pick<AcpSelectOptionEntry, "value">[],
 ): string {
   const trimmedModel = requestedModel.trim();
-  const trimmedEffort = requestedEffort?.trim().toLowerCase();
+  const rawEffort = requestedEffort?.trim();
+  const normalizedEffort = rawEffort ? normalizeEffortToken(rawEffort) : null;
+  const effectiveEffort = normalizedEffort ?? rawEffort?.toLowerCase();
   const rawValues = rawEntries.map((e) => e.value);
 
   // If caller passed a family + effort, match `<family>:<effort>`, `<family>-<effort>`, or `<family> (<Effort>)`.
-  if (trimmedEffort) {
-    for (const candidate of [
-      `${trimmedModel}:${trimmedEffort}`,
-      `${trimmedModel}-${trimmedEffort}`,
-    ]) {
+  if (effectiveEffort) {
+    const candidates = [
+      `${trimmedModel}:${effectiveEffort}`,
+      `${trimmedModel}-${effectiveEffort}`,
+    ];
+    if (normalizedEffort) {
+      candidates.push(`${trimmedModel} (${EFFORT_LABELS[normalizedEffort]})`);
+    }
+    for (const candidate of candidates) {
       if (rawValues.includes(candidate)) return candidate;
     }
     const matchedByParse = rawValues.find((value) => {
       const parsed = parseAntigravityLevelModelId(value);
       return (
         parsed !== null &&
-        parsed.family === trimmedModel &&
-        parsed.level === trimmedEffort
+        parsed.family.trim() === trimmedModel &&
+        parsed.level === effectiveEffort
       );
     });
     if (matchedByParse) return matchedByParse;
@@ -254,11 +262,11 @@ export function resolveAntigravityWireModel(
   // Fallback to any variant of the same family when the base ID is not directly listed.
   const firstVariant = rawValues.find((value) => {
     const parsed = parseAntigravityLevelModelId(value);
-    return parsed !== null && parsed.family === trimmedModel;
+    return parsed !== null && parsed.family.trim() === trimmedModel;
   });
   if (firstVariant) return firstVariant;
 
-  return trimmedEffort && rawValues.length === 0
-    ? `${trimmedModel}:${trimmedEffort}`
+  return effectiveEffort && rawValues.length === 0
+    ? `${trimmedModel}:${effectiveEffort}`
     : trimmedModel;
 }

@@ -171,14 +171,7 @@ fn brand_card(
                 .gap(8.0)
                 .center_y()
                 .child(indicator)
-                .child(
-                    ui::icon_colored(
-                        icon_name,
-                        18.0,
-                        if selected { p.accent } else { p.text_secondary },
-                    )
-                    .key("brand-icon"),
-                )
+                .child(ui::brand_icon(p, icon_name, 18.0).key("brand-icon"))
                 .child(
                     text(&profile.name)
                         .key("title")

@@ -169,7 +169,8 @@ describe("DSH brand JSON tuple mapping, effort translation, isolated patch, and 
         disabled?: boolean;
       }>;
       assert.equal(patchJson[0].id, "session-persistence-jsonl");
-      assert.ok(patchJson[0].config?.root?.startsWith(tmpDir));
+      assert.ok(path.isAbsolute(patchJson[0].config?.root ?? ""));
+      assert.ok(patchJson[0].config?.root?.startsWith(path.resolve(tmpDir)));
       assert.equal(patchJson[1].id, "session-query-sqlite");
       assert.equal(patchJson[1].disabled, true);
 
@@ -246,6 +247,28 @@ describe("Antigravity brand family folding, placeholder filtering, and error cla
     assert.equal(
       resolveAntigravityWireModel("Gemini Neon", "medium", rawEntries),
       "Gemini Neon (Medium)",
+    );
+    // Explicitly verify non-first paren variant resolves to (High) rather than falling back to firstVariant.
+    assert.equal(
+      resolveAntigravityWireModel("Gemini Neon", "high", rawEntries),
+      "Gemini Neon (High)",
+    );
+    assert.equal(
+      resolveAntigravityWireModel("Gemini Neon ", "High", rawEntries),
+      "Gemini Neon (High)",
+    );
+    // Verify Extra high / xhigh paren variant round-trips cleanly.
+    const xhighEntries = [
+      { value: "Gemini Neon (Medium)", name: "Gemini Neon (Medium)" },
+      { value: "Gemini Neon (Extra high)", name: "Gemini Neon (Extra high)" },
+    ];
+    assert.equal(
+      resolveAntigravityWireModel("Gemini Neon", "xhigh", xhighEntries),
+      "Gemini Neon (Extra high)",
+    );
+    assert.equal(
+      resolveAntigravityWireModel("Gemini Neon", "Extra high", xhighEntries),
+      "Gemini Neon (Extra high)",
     );
 
     const adapter = new AntigravityHarnessAdapter();

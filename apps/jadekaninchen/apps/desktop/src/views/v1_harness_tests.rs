@@ -189,3 +189,59 @@ fn onboarding_probe_skeleton_renders_while_scanning() {
     );
     assert_a11y(&rt);
 }
+
+#[test]
+fn onboarding_manual_brand_click_is_not_overwritten_by_late_probe_snapshot() {
+    use crate::model::{HarnessProbeReport, HarnessesSnapshot};
+    use std::collections::BTreeMap;
+
+    let mut state = without_accounts(overview_state());
+    state.locale = crate::i18n::Locale::En;
+    state.onboarding.step = 2;
+    state.onboarding.preset_id = "opencode".into();
+    state.onboarding.user_selected_preset = false;
+    let profiles = state.presets.clone();
+    let brands = state.harness_brands.clone();
+
+    let mut rt = runtime(state);
+    rt.click("onboarding-preset-option-codex");
+    rt.frame(0.0);
+    assert_eq!(rt.state.onboarding.preset_id, "codex");
+    assert!(rt.state.onboarding.user_selected_preset);
+
+    // Simulate an async probe snapshot arriving after the user clicked Codex, where DSH is ready.
+    let mut probes = BTreeMap::new();
+    probes.insert(
+        "dsh".into(),
+        HarnessProbeReport {
+            brand: "dsh".into(),
+            profile_id: "dsh".into(),
+            availability: "ready".into(),
+            ..HarnessProbeReport::default()
+        },
+    );
+    probes.insert(
+        "codex".into(),
+        HarnessProbeReport {
+            brand: "codex".into(),
+            profile_id: "codex".into(),
+            availability: "needs_auth".into(),
+            ..HarnessProbeReport::default()
+        },
+    );
+    let snapshot = HarnessesSnapshot {
+        brands,
+        profiles,
+        probes,
+    };
+    rt.update(move |s, _| {
+        crate::actions::apply_harnesses_snapshot(s, snapshot.clone());
+    });
+    rt.frame(0.0);
+
+    assert_eq!(
+        rt.state.onboarding.preset_id, "codex",
+        "late probe snapshot must not override user's manual brand selection"
+    );
+    assert_a11y(&rt);
+}

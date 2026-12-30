@@ -11,6 +11,10 @@ import {
   defaultHarnessRegistry,
   type HarnessRegistry,
 } from "@jadekaninchen/runtime-acp";
+import {
+  AccountUpdateController,
+  effectivePersonaId,
+} from "./account-update-controller.js";
 import { humanizeError } from "./error-humanizer.js";
 import { HarnessRouteController } from "./harness-route.js";
 import { handlePersonaCoverRoute } from "./persona-cover-route.js";
@@ -70,12 +74,6 @@ function safeTokenEquals(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
-function effectivePersonaId(raw: unknown): string {
-  if (typeof raw !== "string") return "default";
-  const trimmed = raw.trim();
-  return trimmed || "default";
-}
-
 export class ControlHttpServer {
   readonly controlToken: string;
   readonly version: string;
@@ -85,6 +83,7 @@ export class ControlHttpServer {
   private readonly accountManager: AccountManager;
   private readonly harnessRegistry: HarnessRegistry;
   private readonly harnessRoutes: HarnessRouteController;
+  private readonly accountUpdates: AccountUpdateController;
   private readonly companion: CompanionService | null;
   private readonly startedAtMs: number;
   private readonly onShutdownRequested?: () => Promise<void>;
@@ -110,6 +109,12 @@ export class ControlHttpServer {
       store: this.store,
       accountManager: this.accountManager,
       registry: this.harnessRegistry,
+    });
+    this.accountUpdates = new AccountUpdateController({
+      store: this.store,
+      accountManager: this.accountManager,
+      resetSessionsAfterPersonaChange: (accountId) =>
+        this.resetSessionsAfterPersonaChange(accountId),
     });
     this.companion = options.companion ?? null;
     this.startedAtMs = options.startedAtMs ?? Date.now();
@@ -439,50 +444,19 @@ export class ControlHttpServer {
         const id = decodeURIComponent(accMatch[1]);
         if (method === "PUT") {
           const body = await readJsonBody(req);
-          const previousAccount = this.store.getAccount(id);
-          const previousActiveId = effectivePersonaId(previousAccount?.persona);
-          const previousPresetId = previousAccount?.presetId;
-          const updated = this.store.updateAccount(id, body);
-          const nextActiveId = effectivePersonaId(updated.persona);
-          const personaSwitched = nextActiveId !== previousActiveId;
-          const presetChanged =
-            previousPresetId !== undefined &&
-            updated.presetId !== previousPresetId;
-
-          let runtimeReloaded = false;
-          let resetSessions = 0;
-
-          if (
-            presetChanged &&
-            this.accountManager.getAccountStatus(id)?.running
-          ) {
-            try {
-              const reloadRes =
-                await this.accountManager.reloadAccountRuntime(id);
-              runtimeReloaded = reloadRes.runtimeReloaded;
-              resetSessions = reloadRes.resetSessions;
-            } catch (err) {
-              // Roll back persisted presetId so config and running runtime never diverge.
-              this.store.updateAccount(id, { presetId: previousPresetId });
-              throw err;
-            }
-          }
-
-          if (personaSwitched && !runtimeReloaded) {
-            await this.resetSessionsAfterPersonaChange(id);
-          }
+          const result = await this.accountUpdates.updateAccount(id, body);
           json(200, {
-            account: updated,
-            runtimeReloaded,
-            resetSessions,
+            account: result.account,
+            runtimeReloaded: result.runtimeReloaded,
+            resetSessions: result.resetSessions,
           });
-          if (personaSwitched) {
+          if (result.personaSwitched) {
             this.schedulePersonaSwitchAnnouncement(
               id,
-              previousActiveId,
-              this.resolvePersonaDisplayName(id, previousActiveId),
-              nextActiveId,
-              this.resolvePersonaDisplayName(id, nextActiveId),
+              result.previousActiveId,
+              this.resolvePersonaDisplayName(id, result.previousActiveId),
+              result.nextActiveId,
+              this.resolvePersonaDisplayName(id, result.nextActiveId),
             );
           }
           return;

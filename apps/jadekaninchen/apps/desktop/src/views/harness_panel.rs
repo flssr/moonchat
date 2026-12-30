@@ -264,7 +264,7 @@ pub(super) fn harness_detail_pane(s: &State, p: &Palette, overlays: &mut Vec<El>
         .gap(SPACE_2)
         .center_y()
         .flex_wrap()
-        .child(ui::icon_colored(harness_logic::brand_icon_name(&brand), 22.0, p.accent).key("icon"))
+        .child(ui::brand_icon(p, &brand, 22.0).key("icon"))
         .child(
             text(title)
                 .key("harness-detail-title")

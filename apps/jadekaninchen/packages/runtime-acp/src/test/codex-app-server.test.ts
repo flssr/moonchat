@@ -316,5 +316,44 @@ describe("Native Codex App-Server transport & guardrails", () => {
       }).allowed,
       true,
     );
+    // Missing toolName MUST be rejected even when serverName is mondchat.
+    assert.equal(
+      isAllowedCodexMcpApproval("item/mcpToolCall/requestApproval", {
+        serverName: "mondchat",
+      }).allowed,
+      false,
+    );
+    assert.equal(
+      isAllowedCodexMcpApproval("mcpServer/elicitation/request", {
+        serverName: "mondchat",
+        _meta: { codex_approval_kind: "mcp_tool_call" },
+      }).allowed,
+      false,
+    );
+    // Unknown or missing codex_approval_kind MUST be explicitly rejected on elicitation.
+    assert.equal(
+      isAllowedCodexMcpApproval("mcpServer/elicitation/request", {
+        serverName: "mondchat",
+        toolName: "mondchat_send",
+        _meta: { codex_approval_kind: "other" },
+      }).allowed,
+      false,
+    );
+    assert.equal(
+      isAllowedCodexMcpApproval("mcpServer/elicitation/request", {
+        serverName: "mondchat",
+        toolName: "mondchat_send",
+      }).allowed,
+      false,
+    );
+    // Valid elicitation with explicit mcp_tool_call kind and whitelisted tool is accepted.
+    assert.equal(
+      isAllowedCodexMcpApproval("mcpServer/elicitation/request", {
+        serverName: "mondchat",
+        toolName: "mondchat_send",
+        _meta: { codex_approval_kind: "mcp_tool_call" },
+      }).allowed,
+      true,
+    );
   });
 });

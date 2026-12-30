@@ -252,9 +252,10 @@ export function readDshConfiguredModelHint(
  * an isolated folder so read-only model/connection probes never pollute user history.
  */
 export function createDshIsolatedPatchArgs(tempDir: string): string[] {
-  const sessionsRoot = path.join(tempDir, "sessions");
+  const absTempDir = path.resolve(tempDir);
+  const sessionsRoot = path.join(absTempDir, "sessions");
   fs.mkdirSync(sessionsRoot, { recursive: true });
-  const patchPath = path.join(tempDir, "session-persistence.patch.json");
+  const patchPath = path.join(absTempDir, "session-persistence.patch.json");
   const patch = JSON.stringify([
     { id: "session-persistence-jsonl", config: { root: sessionsRoot } },
     { id: "session-query-sqlite", disabled: true },

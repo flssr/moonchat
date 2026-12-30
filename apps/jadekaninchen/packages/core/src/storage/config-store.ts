@@ -466,6 +466,27 @@ export class ConfigStore {
     return this.toPublicView(next);
   }
 
+  /**
+   * Restores a complete prior AccountConfig snapshot (and optional secrets) so a
+   * failed multi-field update rolls back atomically including cleared optional fields.
+   */
+  restoreAccount(
+    snapshot: AccountConfig,
+    secrets?: AccountSecrets | null,
+  ): void {
+    const accounts = this.listAccounts();
+    const idx = accounts.findIndex((a) => a.id === snapshot.id);
+    if (idx < 0) return;
+    accounts[idx] = {
+      ...snapshot,
+      groupPolicy: { ...snapshot.groupPolicy },
+    };
+    writeJsonAtomic(this.paths.accountsFile, accounts);
+    if (secrets) {
+      this.writeSecrets(snapshot.id, secrets);
+    }
+  }
+
   deleteAccount(id: string): boolean {
     const accounts = this.listAccounts();
     const next = accounts.filter((a) => a.id !== id);

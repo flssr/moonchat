@@ -26,6 +26,8 @@ export interface DisposableAcpProbeOptions {
   profile: HarnessProfileConfig;
   /** Extra CLI args appended after profile args (e.g. DSH `--patch` or Antigravity `--app-data-dir`). */
   extraArgs?: string[];
+  /** Optional hook receiving the disposable probe tempDir so brand patches share one cleaned-up folder. */
+  prepareTempDir?: (tempDir: string) => { extraArgs?: string[] } | undefined;
   extraEnv?: Record<string, string>;
   scrubEnvKeys?: readonly string[];
   /** Optional model value to validate via `session/set_config_option`. */
@@ -56,10 +58,12 @@ export async function runDisposableAcpSessionProbe(
 ): Promise<DisposableAcpProbeResult> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-acp-probe-"));
+  const prepared = options.prepareTempDir?.(tempDir);
   const command = resolveEffectiveCommand(options.profile);
   const args = [
     ...resolveEffectiveArgs(options.profile),
     ...(options.extraArgs ?? []),
+    ...(prepared?.extraArgs ?? []),
   ];
 
   const extraEnv: Record<string, string> = {

@@ -97,14 +97,7 @@ pub(super) fn harness_health_chip(s: &State, p: &Palette, account: &AccountItem)
         .on_press(move |s: &mut State, _tx: &mut Tx| {
             actions::open_harness_workbench(s, &harness_target_id);
         })
-        .child(
-            ui::icon_colored(
-                harness_logic::brand_icon_name(&harness_brand),
-                14.0,
-                p.accent,
-            )
-            .key("icon"),
-        )
+        .child(ui::brand_icon(p, &harness_brand, 14.0).key("icon"))
         .child(
             text(&harness_label)
                 .key("label")

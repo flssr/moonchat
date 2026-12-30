@@ -129,6 +129,7 @@ export class AccountManager {
   private readonly companion: CompanionPort;
   private readonly rateLimiter: OutboundRateLimiter;
   private readonly managed = new Map<string, ManagedAccount>();
+  private readonly reloadChains = new Map<string, Promise<void>>();
   private readonly ownPlatformAccountIds = new Set<string>();
   private readonly logs: LogEntry[] = [];
   private readonly maxLogEntries: number;
@@ -346,6 +347,7 @@ export class AccountManager {
     if (!entry) return;
     this.managed.delete(accountId);
     entry.coordinator.stop();
+    await entry.coordinator.shutdownRetiredRuntimes().catch(() => {});
     await entry.runtime.shutdown().catch(() => {});
     await entry.transport.stop().catch(() => {});
     this.log({
@@ -362,10 +364,33 @@ export class AccountManager {
 
   /**
    * Hot-swaps a running account's ConversationRuntime without dropping its MondChat
-   * transport connection. Builds the new runtime first so failures leave the active
-   * runtime intact (atomic rollback), then shuts down the old runtime and resets sessions.
+   * transport connection. Serialized per account so concurrent reloads never interleave
+   * and kill an active runtime; defers old runtime shutdown while turns are in-flight.
    */
   async reloadAccountRuntime(
+    accountId: string,
+    nextProfile?: HarnessProfileConfig,
+  ): Promise<RuntimeReloadResult> {
+    const prev = this.reloadChains.get(accountId) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.catch(() => {}).then(() => gate);
+    this.reloadChains.set(accountId, tail);
+
+    await prev.catch(() => {});
+    try {
+      return await this.performReloadAccountRuntime(accountId, nextProfile);
+    } finally {
+      release();
+      if (this.reloadChains.get(accountId) === tail) {
+        this.reloadChains.delete(accountId);
+      }
+    }
+  }
+
+  private async performReloadAccountRuntime(
     accountId: string,
     nextProfile?: HarnessProfileConfig,
   ): Promise<RuntimeReloadResult> {
@@ -410,23 +435,34 @@ export class AccountManager {
       throw error;
     }
 
-    const clearedInCoordinator = entry.coordinator.swapRuntime(nextRuntime);
-    entry.runtime = nextRuntime;
-    entry.preset = profile;
-    entry.account = account;
-    entry.lastError = null;
-    entry.lastErrorAt = null;
-
-    await previousRuntime.shutdown().catch((err) => {
+    const logShutdownErr = (err: unknown) => {
       this.log({
         level: "warn",
         accountId,
         scope: "account-manager",
         message: `Previous runtime shutdown failed after hot swap (${previousPreset.id}): ${err instanceof Error ? err.message : String(err)}`,
       });
-    });
+    };
 
-    const resetSessions = Math.max(activeConvKeys.size, clearedInCoordinator);
+    const swap = entry.coordinator.swapRuntime(nextRuntime, logShutdownErr);
+    entry.runtime = nextRuntime;
+    entry.preset = profile;
+    entry.account = account;
+    entry.lastError = null;
+    entry.lastErrorAt = null;
+
+    if (swap.deferredShutdown) {
+      this.log({
+        level: "info",
+        accountId,
+        scope: "account-manager",
+        message: `Deferred shutdown of previous runtime (${previousPreset.id}) until ${swap.inFlightOnPrevious} in-flight turn(s) finish`,
+      });
+    } else {
+      await previousRuntime.shutdown().catch(logShutdownErr);
+    }
+
+    const resetSessions = Math.max(activeConvKeys.size, swap.clearedSessions);
     this.log({
       level: "info",
       accountId,

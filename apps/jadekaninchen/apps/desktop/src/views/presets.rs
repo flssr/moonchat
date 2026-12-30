@@ -148,14 +148,7 @@ fn sidebar_item(
         .press_fill(p.active)
         .focus_ring(2.0, -1.0, p.focus)
         .on_press(move |s: &mut State, _: &mut Tx| actions::select_harness_profile(s, &id))
-        .child(
-            ui::icon_colored(
-                harness_logic::brand_icon_name(&brand),
-                18.0,
-                if selected { p.accent } else { p.text_secondary },
-            )
-            .key("brand-icon"),
-        )
+        .child(ui::brand_icon(p, &brand, 18.0).key("brand-icon"))
         .child(
             col()
                 .key("info")
