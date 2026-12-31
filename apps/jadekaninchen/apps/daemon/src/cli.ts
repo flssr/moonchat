@@ -174,6 +174,11 @@ async function main(): Promise<void> {
         } catch {
           // process exited between verify and kill
         }
+      } else if (check.reason.startsWith("inspect_failed")) {
+        console.warn(
+          `Could not verify PID ${info.pid} identity (${check.reason}); leaving daemon.pid untouched.`,
+        );
+        return;
       } else {
         console.warn(
           `Skipped SIGTERM: PID ${info.pid} identity check failed (${check.reason}); removing stale daemon.pid.`,

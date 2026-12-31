@@ -26,36 +26,47 @@ export function inspectOsProcess(pid: number): ProcessSnapshot | null {
   if (!Number.isInteger(pid) || pid <= 0) return null;
 
   if (process.platform === "win32") {
+    // Cold CIM queries on hosted Windows runners can take several seconds.
+    const psScript =
+      `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue; ` +
+      `if ($p) { [PSCustomObject]@{ CommandLine = $p.CommandLine; CreationDate = $p.CreationDate.ToUniversalTime().ToString('o') } | ConvertTo-Json -Compress }`;
+    let out: string;
     try {
-      const psScript =
-        `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue; ` +
-        `if ($p) { [PSCustomObject]@{ CommandLine = $p.CommandLine; CreationDate = $p.CreationDate.ToUniversalTime().ToString('o') } | ConvertTo-Json -Compress }`;
-      const out = execFileSync(
+      out = execFileSync(
         "powershell.exe",
         ["-NoProfile", "-NonInteractive", "-Command", psScript],
         {
           encoding: "utf8",
-          timeout: 5_000,
+          timeout: 15_000,
           windowsHide: true,
           stdio: ["ignore", "pipe", "ignore"],
         },
       ).trim();
-      if (!out) return null;
-      const parsed = JSON.parse(out) as {
+    } catch (err) {
+      throw new Error(
+        `powershell process inspection failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    if (!out) return null;
+    let parsed: { CommandLine?: string; CreationDate?: string };
+    try {
+      parsed = JSON.parse(out) as {
         CommandLine?: string;
         CreationDate?: string;
       };
-      const createdAtMs = parsed.CreationDate
-        ? Date.parse(parsed.CreationDate)
-        : NaN;
-      return {
-        pid,
-        commandLine: String(parsed.CommandLine ?? ""),
-        createdAtMs: Number.isFinite(createdAtMs) ? createdAtMs : null,
-      };
     } catch {
-      return null;
+      throw new Error(
+        `powershell process inspection returned invalid output: ${out.slice(0, 120)}`,
+      );
     }
+    const createdAtMs = parsed.CreationDate
+      ? Date.parse(parsed.CreationDate)
+      : NaN;
+    return {
+      pid,
+      commandLine: String(parsed.CommandLine ?? ""),
+      createdAtMs: Number.isFinite(createdAtMs) ? createdAtMs : null,
+    };
   }
 
   // POSIX (Linux / macOS)
@@ -112,7 +123,15 @@ export function verifyDaemonPid(
     return { match: false, reason: "self_pid" };
   }
 
-  const snap = inspector(info.pid);
+  let snap: ProcessSnapshot | null;
+  try {
+    snap = inspector(info.pid);
+  } catch (err) {
+    return {
+      match: false,
+      reason: `inspect_failed:${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
   if (!snap) {
     return { match: false, reason: "process_not_found" };
   }
@@ -190,7 +209,19 @@ export async function claimHomeDir(options: {
   const info = readPidFile(options.pidFile);
   if (!info || !Number.isInteger(info.pid) || info.pid <= 0) return null;
   if (info.pid === process.pid || !isProcessAlive(info.pid)) return null;
-  if (!verifyDaemonPid(info, options.inspector).match) return null;
+  let check = verifyDaemonPid(info, options.inspector);
+  if (!check.match && check.reason.startsWith("inspect_failed")) {
+    await sleep(200, true);
+    check = verifyDaemonPid(info, options.inspector);
+  }
+  if (!check.match) {
+    if (check.reason.startsWith("inspect_failed")) {
+      throw new Error(
+        `Could not verify the process (PID ${info.pid}) that owns this data directory (${check.reason}). Refusing to start a second daemon.`,
+      );
+    }
+    return null;
+  }
 
   if (!options.managedByDesktop || info.token !== undefined) {
     throw new Error(

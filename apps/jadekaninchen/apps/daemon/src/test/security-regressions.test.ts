@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { installProcessErrorGuards, JadekaninchenDaemon } from "../daemon.js";
-import { verifyDaemonPid } from "../pid-guard.js";
+import { claimHomeDir, verifyDaemonPid } from "../pid-guard.js";
 
 function rawHttpRequest(options: {
   port: number;
@@ -279,6 +279,39 @@ describe("OCR Security Regressions: Control API Auth and PID Guard", () => {
       }),
     );
     assert.equal(exactMatch.match, true);
+
+    // Inspector failure is not the same as a missing process.
+    const inspectFailed = verifyDaemonPid(
+      { pid: 4242, startedAt, scriptMarker: "jadekaninchen" },
+      () => {
+        throw new Error("powershell timed out");
+      },
+    );
+    assert.equal(inspectFailed.match, false);
+    assert.ok(inspectFailed.reason.startsWith("inspect_failed"));
+  });
+
+  it("refuses to start a second daemon when process inspection errors", async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "jk-inspect-fail-"));
+    try {
+      const pidFile = path.join(tmpHome, "daemon.pid");
+      fs.writeFileSync(
+        pidFile,
+        JSON.stringify({ pid: process.ppid, scriptMarker: "jadekaninchen" }),
+      );
+      await assert.rejects(
+        claimHomeDir({
+          pidFile,
+          managedByDesktop: true,
+          inspector: () => {
+            throw new Error("powershell timed out");
+          },
+        }),
+        /Could not verify the process/,
+      );
+    } finally {
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
   });
 
   it("(b) installs process-level unhandledRejection & uncaughtException logging guards and detaches cleanly", () => {
