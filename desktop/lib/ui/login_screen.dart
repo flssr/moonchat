@@ -20,6 +20,7 @@ class LoginScreen extends StatefulWidget {
     super.key,
     required this.state,
     this.onArrived,
+    this.onRegistered,
     this.edgeToEdge = false,
     this.languageCode = 'zh',
     this.onLanguageChanged,
@@ -31,6 +32,9 @@ class LoginScreen extends StatefulWidget {
 
   /// 登舱过渡播完（或减少动态时直接跳过）后回调；外壳据此切到主界面。
   final VoidCallback? onArrived;
+
+  /// The account exists now; the login that follows can still fail.
+  final ValueChanged<String>? onRegistered;
 
   /// 桌面壳把登录页铺满整个窗口：去掉居中卡片的外边距与圆角，表单和舞台顶到窗口边缘。
   final bool edgeToEdge;
@@ -238,6 +242,7 @@ class _LoginScreenState extends State<LoginScreen>
           emailCode: _code.text.trim(),
         );
         registered = true;
+        widget.onRegistered?.call(_email.text.trim());
       }
       await widget.state.login(
         email: _email.text.trim(),

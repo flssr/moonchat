@@ -33,6 +33,7 @@ class MoonSettings {
     this.themeMode = ThemeMode.system,
     this.notifyOnMessage = true,
     this.messageSound = 'bounce',
+    this.guideEmail,
   });
 
   static const MoonSettings defaults = MoonSettings();
@@ -46,6 +47,9 @@ class MoonSettings {
 
   /// One of [kMessageSounds], or [kMessageSoundOff].
   final String messageSound;
+
+  /// The email registered on this device that has not finished the first-run guide yet.
+  final String? guideEmail;
 
   /// 本地偏好是信任边界：只接受三档字号、四门语言和三种主题，其他值回默认。
   factory MoonSettings.fromJson(JsonMap json) {
@@ -71,6 +75,7 @@ class MoonSettings {
       _ => ThemeMode.system,
     };
     final Object? rawSound = json['message_sound'];
+    final Object? rawGuide = json['guide_email'];
     return MoonSettings(
       textScale: scale,
       languageCode: language,
@@ -80,6 +85,7 @@ class MoonSettings {
           rawSound == kMessageSoundOff || kMessageSounds.contains(rawSound)
           ? rawSound! as String
           : kMessageSounds.first,
+      guideEmail: rawGuide is String && rawGuide.isNotEmpty ? rawGuide : null,
     );
   }
 
@@ -93,6 +99,7 @@ class MoonSettings {
     },
     'notify': notifyOnMessage,
     'message_sound': messageSound,
+    if (guideEmail != null) 'guide_email': guideEmail,
   };
 }
 

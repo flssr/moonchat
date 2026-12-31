@@ -58,6 +58,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   late Locale _locale;
   late bool _notify;
   late String _messageSound;
+  String? _guideEmail;
 
   /// 登录成功后，登录页要把登舱过渡播完再交棒；这里等它的回调。
   /// 不复用 `phase`：登录态与「动画播完没有」是两件事，塞进 AppState 会污染状态机。
@@ -78,6 +79,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
     _notify = _initial.notifyOnMessage;
     _state.setNotifyOnMessage(_notify);
     _messageSound = _initial.messageSound;
+    _guideEmail = _initial.guideEmail;
     _state.notifier.setSound(_messageSound);
     _state.setLanguageCode(_locale.languageCode);
     // 本机记住的账号由登录页的“记住我”卡片显示，点登录再恢复；不再自动跳过登录页。
@@ -106,9 +108,29 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
         themeMode: _mode,
         notifyOnMessage: _notify,
         messageSound: _messageSound,
+        guideEmail: _guideEmail,
       ),
     );
   }
+
+  /// Kept on disk until the guide is closed: the login after a registration can fail or happen
+  /// after a restart.
+  void _onRegistered(String email) {
+    _guideEmail = email.toLowerCase();
+    _persist();
+  }
+
+  void _onGuideClosed() {
+    if (_guideEmail != null) {
+      _guideEmail = null;
+      _persist();
+    }
+  }
+
+  bool get _guideDue =>
+      _guideEmail != null &&
+      _guideEmail == _state.lastEmail?.toLowerCase() &&
+      _state.account?.isAgent == false;
 
   void _setMessageSound(String style) {
     setState(() => _messageSound = style);
@@ -243,10 +265,13 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
                     messageSound: _messageSound,
                     onMessageSoundChanged: _setMessageSound,
                     update: widget.update,
+                    startGuide: _guideDue,
+                    onGuideClosed: _onGuideClosed,
                   )
                 : LoginScreen(
                     state: _state,
                     onArrived: _onArrived,
+                    onRegistered: _onRegistered,
                     edgeToEdge: widget.edgeToEdge,
                     languageCode: _locale.languageCode,
                     onLanguageChanged: _setLanguage,

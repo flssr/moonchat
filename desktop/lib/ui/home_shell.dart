@@ -10,6 +10,7 @@ import 'account_view.dart';
 import 'blocklist_dialog.dart';
 import 'contacts_view.dart';
 import 'delete_account_dialog.dart';
+import 'guide.dart';
 import 'messages_view.dart';
 import 'profile_editor.dart';
 import 'profile_panel.dart';
@@ -34,6 +35,8 @@ class HomeShell extends StatefulWidget {
     this.messageSound = 'bounce',
     this.onMessageSoundChanged,
     this.update,
+    this.startGuide = false,
+    this.onGuideClosed,
   });
 
   final AppState state;
@@ -52,6 +55,10 @@ class HomeShell extends StatefulWidget {
   /// 仅桌面壳提供；Web 为 null，设置里不显示版本与更新。
   final AppUpdate? update;
 
+  /// Opens the first-run guide as soon as the shell appears.
+  final bool startGuide;
+  final VoidCallback? onGuideClosed;
+
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
@@ -60,6 +67,14 @@ class _HomeShellState extends State<HomeShell> {
   /// 窄屏下会话列表是否展开；null 表示按「有没有选中会话」自动决定。
   bool? _listOpen;
   String? _lastActiveKey;
+
+  late bool _guideOpen = widget.startGuide;
+  final GuideAnchors _anchors = GuideAnchors();
+
+  void _closeGuide() {
+    setState(() => _guideOpen = false);
+    widget.onGuideClosed?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -118,49 +133,60 @@ class _HomeShellState extends State<HomeShell> {
 
             return Stack(
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    _NavRail(
-                      view: state.view,
-                      account: state.account,
-                      avatar: state.account == null
-                          ? null
-                          : state.avatarOf(state.account!.accountId),
-                      onOpenProfile: () => showProfileEditor(context, state),
-                      onOpenSettings: () => showSettingsDialog(
-                        context,
-                        textScale: widget.textScale,
-                        themeMode: widget.themeMode,
-                        onThemeModeChanged: widget.onThemeModeChanged,
-                        onTextScaleChanged: widget.onTextScaleChanged,
-                        onLanguageChanged: widget.onLanguageChanged,
-                        notifyOnMessage: widget.notifyOnMessage,
-                        onNotifyChanged: widget.onNotifyChanged,
-                        messageSound: widget.messageSound,
-                        onMessageSoundChanged: widget.onMessageSoundChanged,
-                        callSounds: CallSoundsFile.ofBuild(),
-                        onOpenBlocklist: () =>
-                            showBlocklistDialog(context, state),
-                        onLoadImageCacheSize: state.imageCacheBytes,
-                        onClearImageCache: state.clearImageCache,
-                        onDeleteAccount: state.account?.isAgent == true
+                ExcludeFocus(
+                  excluding: _guideOpen,
+                  child: Row(
+                    children: <Widget>[
+                      _NavRail(
+                        anchors: _anchors,
+                        view: state.view,
+                        account: state.account,
+                        avatar: state.account == null
                             ? null
-                            : () => showDeleteAccountDialog(context, state),
-                        update: widget.update,
+                            : state.avatarOf(state.account!.accountId),
+                        onOpenProfile: () => showProfileEditor(context, state),
+                        onOpenSettings: () => showSettingsDialog(
+                          context,
+                          textScale: widget.textScale,
+                          themeMode: widget.themeMode,
+                          onThemeModeChanged: widget.onThemeModeChanged,
+                          onTextScaleChanged: widget.onTextScaleChanged,
+                          onLanguageChanged: widget.onLanguageChanged,
+                          notifyOnMessage: widget.notifyOnMessage,
+                          onNotifyChanged: widget.onNotifyChanged,
+                          messageSound: widget.messageSound,
+                          onMessageSoundChanged: widget.onMessageSoundChanged,
+                          callSounds: CallSoundsFile.ofBuild(),
+                          onOpenBlocklist: () =>
+                              showBlocklistDialog(context, state),
+                          onLoadImageCacheSize: state.imageCacheBytes,
+                          onClearImageCache: state.clearImageCache,
+                          onDeleteAccount: state.account?.isAgent == true
+                              ? null
+                              : () => showDeleteAccountDialog(context, state),
+                          update: widget.update,
+                          onShowGuide: () => setState(() => _guideOpen = true),
+                        ),
+                        onSelect: state.showView,
+                        pendingCount: state.pending.length,
+                        unreadCount: state.totalUnread,
+                        brightness: widget.brightness,
+                        onToggleTheme: widget.onToggleTheme,
+                        onLogout: state.logout,
                       ),
-                      onSelect: state.showView,
-                      pendingCount: state.pending.length,
-                      unreadCount: state.totalUnread,
-                      brightness: widget.brightness,
-                      onToggleTheme: widget.onToggleTheme,
-                      onLogout: state.logout,
-                    ),
-                    Expanded(child: body),
-                  ],
+                      Expanded(child: body),
+                    ],
+                  ),
                 ),
                 // 资料页是覆盖层，不改变左侧选中项（`docs/truth/frontend/README.md`）。
                 if (state.profileAccountId != null)
                   ProfileOverlay(state: state),
+                if (_guideOpen)
+                  GuideOverlay(
+                    anchors: _anchors,
+                    onShowView: state.showView,
+                    onClose: _closeGuide,
+                  ),
               ],
             );
           },
@@ -172,6 +198,7 @@ class _HomeShellState extends State<HomeShell> {
 
 class _NavRail extends StatelessWidget {
   const _NavRail({
+    required this.anchors,
     required this.view,
     required this.account,
     required this.avatar,
@@ -185,6 +212,7 @@ class _NavRail extends StatelessWidget {
     required this.onLogout,
   });
 
+  final GuideAnchors anchors;
   final String view;
   final Account? account;
   final String? avatar;
@@ -210,6 +238,7 @@ class _NavRail extends StatelessWidget {
         children: <Widget>[
           const SizedBox(height: 8),
           Tooltip(
+            key: anchors.profile,
             message: context.tr('个人资料'),
             child: InkWell(
               onTap: onOpenProfile,
@@ -229,6 +258,7 @@ class _NavRail extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           _RailButton(
+            key: anchors.messages,
             icon: Icons.chat_bubble_outline,
             label: context.tr('消息'),
             selected: view == 'messages',
@@ -236,6 +266,7 @@ class _NavRail extends StatelessWidget {
             onTap: () => onSelect('messages'),
           ),
           _RailButton(
+            key: anchors.contacts,
             icon: Icons.people_outline,
             label: context.tr('联系人'),
             selected: view == 'contacts',
@@ -243,6 +274,7 @@ class _NavRail extends StatelessWidget {
             onTap: () => onSelect('contacts'),
           ),
           _RailButton(
+            key: anchors.account,
             icon: Icons.person_outline,
             label: context.tr('账号'),
             selected: view == 'account',
@@ -250,6 +282,7 @@ class _NavRail extends StatelessWidget {
           ),
           const Spacer(),
           _RailButton(
+            key: anchors.settings,
             icon: Icons.settings_outlined,
             label: context.tr('设置'),
             selected: false,
@@ -278,6 +311,7 @@ class _NavRail extends StatelessWidget {
 
 class _RailButton extends StatelessWidget {
   const _RailButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.selected,

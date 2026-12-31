@@ -13,6 +13,9 @@ mod account_nav;
 #[path = "v1_drawers_tests.rs"]
 mod drawers;
 #[cfg(test)]
+#[path = "v1_guide_tests.rs"]
+mod guide_tests;
+#[cfg(test)]
 #[path = "v1_harness_tests.rs"]
 mod harness_tests;
 #[cfg(test)]

@@ -145,6 +145,7 @@ pub enum PendingNav {
     HarnessProfile(String),
     HarnessNew,
     HarnessDuplicate(String),
+    Guide,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -214,6 +215,8 @@ pub struct State {
     pub overview_sub_view: OverviewSubView,
     pub detail_anchor: DetailAnchor,
     pub quick_add_open: bool,
+    /// Page of the first-use guide while it is running.
+    pub guide_step: Option<usize>,
     pub requested_memory_conv: String,
     pub checked_accounts: BTreeSet<String>,
     pub batch_running: bool,
@@ -295,6 +298,9 @@ pub const PREF_VIEW: &str = "jadekaninchen.view";
 pub const PREF_RAIL: &str = "jadekaninchen.railCollapsed";
 pub const PREF_ACCOUNT: &str = "jadekaninchen.account";
 pub const PREF_LOCALE: &str = "jadekaninchen.locale";
+pub const PREF_GUIDE: &str = "jadekaninchen.guide";
+pub const GUIDE_PENDING: &str = "pending";
+pub const GUIDE_DONE: &str = "done";
 pub const PREF_UPDATE_CHANNEL: &str = "jadekaninchen.updateChannel";
 
 /// Tray menu action ids shared by the composition-root event handler and `tray_menu`.
@@ -356,6 +362,8 @@ impl State {
             overview_sub_view: OverviewSubView::Summary,
             detail_anchor: DetailAnchor::Base,
             quick_add_open: false,
+            guide_step: (crate::prefs::get(PREF_GUIDE).as_deref() == Some(GUIDE_PENDING))
+                .then_some(0),
             requested_memory_conv: String::new(),
             checked_accounts: BTreeSet::new(),
             batch_running: false,
@@ -473,6 +481,11 @@ impl State {
 
     pub fn show_onboarding(&self) -> bool {
         self.status.is_some() && self.accounts().is_empty()
+    }
+
+    /// The guide explains an account's pages, so it waits until one is there.
+    pub fn guide_open(&self) -> bool {
+        self.guide_step.is_some() && self.current_account().is_some()
     }
 
     pub fn platform_mac(&self) -> bool {

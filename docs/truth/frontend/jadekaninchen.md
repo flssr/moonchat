@@ -21,7 +21,7 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 | `views` | `actions`、`state`、`ui`、`theme`、`logic`、`forms`、`model`、`format`、`i18n` |
 | `lib` / `main` / `app` | 组合根，可依赖任意已分类层 |
 
-`demo` 是 14 个 headless 场景的夹具数据，不是接线根：只有 `app.rs`（注册场景）与专用测试文件可以引用它，它自身只允许操作 `State` 与领域数据；给它组合根特权属于无谓放宽，已收回。
+`demo` 是 15 个 headless 场景的夹具数据，不是接线根：只有 `app.rs`（注册场景）与专用测试文件可以引用它，它自身只允许操作 `State` 与领域数据；给它组合根特权属于无谓放宽，已收回。
 
 ## 专用测试文件
 
@@ -55,6 +55,14 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 - 全局配置 `defaultPresetId` 默认值为 `opencode`，可在「设置 → 常规」或「引擎」工作台修改；首次启动三步引导第 2 步自动扫描本机厂牌，按「本机已就绪」与「需要配置 / 未安装」分段呈现，并内嵌未就绪修复命令条与一键连接测试。
 - 侧栏第 4 项（快捷键 `4`）升级为双栏 **引擎（Harnesses）** 工作台（`views/presets.rs` + `views/harness_panel.rs` + `views/harness_sections.rs` + `views/harness_advanced.rs`）：左栏区分「内置厂牌」与「自定义配置」（内置厂牌禁止删除、支持「恢复默认」与「复制配置」），右栏按厂牌动态呈现环境与连接状态、动态模型列表与按能力显示的 Effort 推理强度分段条、厂牌专属选项（OpenCode Provider Key 透传芯片、DSH Profile/`DSH_HOME`、Codex 原生状态/`CODEX_HOME`、Antigravity 登录与防自更新说明）及默认折叠的高级 CLI 参数。
 - 概览页顶部展示可点击的 **Harness 厂牌健康芯片**（`[厂牌图标] 名称 · 模型 · 状态圆点`，直达引擎工作台，移除旧静态 `ACP` 芯片）；账号详情页切换运行中账号的 `presetId` 时，Daemon `PUT /api/accounts/:id` 自动热切换底层 Runtime 并重置活跃会话（保持 MondChat 连接不断线、历史与记忆完整保留），失败则原子回滚并由界面给出明确热切换反馈。连接抽屉与激活清单识别带 `brand` 和 `remediation` 的 `HumanError`，直接提供修复命令一键复制与跳转引擎页入口。
+
+## 新手引导
+
+第一个账号创建成功并出现在列表后，自动出现 8 页引导（`actions/guide.rs`、`views/guide.rs`）：依次点亮左栏的概览、会话、人格、引擎、设置与日志，内容区同步切到对应页面。它接在三步账号向导之后，不替代向导，也不替代激活清单。
+
+- 进度标记是 `ui-state.json` 的 `jadekaninchen.guide`：`pending` 表示没看完，重启后从第一页再出现；`done` 表示看完或跳过，删光账号重新添加也不再自动出现。已有账号的用户升级后不会看到它。
+- 「设置 → 桌面 → 新手引导」可以重新打开；设置有未保存修改时先走统一的离开确认。
+- 引导打开时全局导航快捷键不生效；`Esc` 跳过，左右方向键翻页。
 
 ## 人格独立模块与侧边栏入口
 

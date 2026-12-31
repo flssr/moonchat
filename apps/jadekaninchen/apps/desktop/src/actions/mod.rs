@@ -14,6 +14,7 @@ mod api_persona_gallery;
 mod api_presets;
 mod api_settings;
 mod daemon;
+mod guide;
 mod nav;
 mod updater;
 
@@ -26,6 +27,7 @@ pub use api_persona_gallery::*;
 pub use api_presets::*;
 pub use api_settings::*;
 pub use daemon::*;
+pub use guide::*;
 pub use nav::*;
 pub use updater::*;
 

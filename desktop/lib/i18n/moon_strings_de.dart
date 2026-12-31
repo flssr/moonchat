@@ -1,4 +1,5 @@
 import 'avatar_crop_strings.dart';
+import 'guide_strings.dart';
 import 'room_admin_strings.dart';
 import 'sound_strings.dart';
 import 'update_strings.dart';
@@ -6,6 +7,7 @@ import 'update_strings.dart';
 /// German UI copy keyed by the Chinese source text.
 const Map<String, String> kMoonStringsDe = <String, String>{
   ...kAvatarCropDe,
+  ...kGuideStringsDe,
   ...kRoomAdminDe,
   ...kUpdateStringsDe,
   ...kSoundStringsDe,

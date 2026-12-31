@@ -7,6 +7,7 @@ pub mod command_palette;
 pub mod connection;
 mod connection_error;
 pub mod conversations;
+mod guide;
 mod harness_advanced;
 mod harness_panel;
 mod harness_sections;
@@ -61,6 +62,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(drawer) = logs::logs_drawer(s, &p) {
         overlays.push(drawer);
+    }
+    if let Some(guide) = guide::guide_overlay(s, &p, cx) {
+        overlays.push(guide);
     }
     if s.quick_add_open {
         let mut dialog_overlays = Vec::new();
