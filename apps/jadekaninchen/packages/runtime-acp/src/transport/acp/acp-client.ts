@@ -198,7 +198,10 @@ export class AcpSessionClient {
         input: child.stdout,
         crlfDelay: Infinity,
       });
-      rl.on("line", (line) => this.handleStdoutLine(line));
+      rl.on("line", (line) => {
+        if (this.child !== child) return;
+        this.handleStdoutLine(line);
+      });
     }
 
     const initCapabilities = {

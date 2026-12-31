@@ -179,8 +179,8 @@ export class McpTurnBridge {
     }
 
     this.inFlightToolCalls += 1;
-    this.activityObserver?.(this.inFlightToolCalls);
     try {
+      this.activityObserver?.(this.inFlightToolCalls);
       if (tool === "mondchat_unread") {
         const result = await this.activeTurn.handlers.getUnread();
         sendJson(200, { ok: true, result });

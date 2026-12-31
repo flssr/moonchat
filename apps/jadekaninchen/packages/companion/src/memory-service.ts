@@ -789,8 +789,8 @@ export class MemoryService {
     if (newFactLines.length > 0) {
       mergeFactsIntoFiles(p, newFactLines, completedAt);
     }
-    const backlogOnly = batch.every((m) => m.isBacklog === true);
-    if (!backlogOnly) {
+    const hasBacklog = batch.some((m) => m.isBacklog === true);
+    if (!hasBacklog) {
       for (const rem of extracted.reminders) {
         this.onReminderExtracted?.(accountId, convKey, rem);
       }
