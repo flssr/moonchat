@@ -28,9 +28,12 @@ MockClient _biz({
   String gender = 'private',
   String? birthday,
   int failGetTimes = 0,
+  int accountId = 1,
+  String accountType = 'human',
+  String? avatar,
 }) {
   int gets = 0;
-  String? currentAvatar;
+  String? currentAvatar = avatar;
   return MockClient((http.Request req) async {
     final String path = req.url.path;
     if (req.method == 'GET' && path == '/api/accounts/me') {
@@ -42,7 +45,7 @@ MockClient _biz({
         }, 503);
       }
       return _json(<String, Object?>{
-        'account_id': 1,
+        'account_id': accountId,
         'display_name': name,
         'gender': gender,
         'birthday': birthday,
@@ -53,7 +56,7 @@ MockClient _biz({
     if (req.method == 'POST' &&
         path == '/api/accounts/me/avatar/upload-ticket') {
       return _json(<String, Object?>{
-        'object_key': 'avatars/1/${'a' * 64}.webp',
+        'object_key': 'avatars/$accountId/${'a' * 64}.webp',
         'already_exists': true,
       });
     }
@@ -69,13 +72,13 @@ MockClient _biz({
       lastPut?.addAll(body);
       if (!echoProfileFields) {
         return _json(<String, Object?>{
-          'account_id': 1,
+          'account_id': accountId,
           'display_name': body['display_name'],
           'updated_at': '2026-11-12T00:00:00Z',
         });
       }
       return _json(<String, Object?>{
-        'account_id': 1,
+        'account_id': accountId,
         'display_name': body['display_name'],
         'gender': body['gender'],
         'birthday': body['birthday'],
@@ -87,8 +90,8 @@ MockClient _biz({
       return _json(<String, Object?>{
         'items': <Object?>[
           <String, Object?>{
-            'account_id': 1,
-            'type': 'human',
+            'account_id': accountId,
+            'type': accountType,
             'display_name': name,
             'avatar': currentAvatar,
           },
@@ -103,11 +106,16 @@ MockClient _biz({
   });
 }
 
-AppState _state(MockClient client) {
+AppState _state(
+  MockClient client, {
+  int accountId = 1,
+  String accountType = 'human',
+  String displayName = '阿月',
+}) {
   final Account account = Account(
-    accountId: 1,
-    type: 'human',
-    displayName: '阿月',
+    accountId: accountId,
+    type: accountType,
+    displayName: displayName,
   );
   return AppState(
       api: ApiClient(baseUrl: 'http://mock.local', client: client),
@@ -273,6 +281,39 @@ void main() {
     expect(state.avatarOf(1), 'avatars/builtin/human-1.webp');
     // 只有当前选中的那格带对勾。
     expect(find.byIcon(Icons.check), findsOneWidget);
+  });
+
+  testWidgets('agent 账号资料页同样显示上传入口、自己的三张默认头像和已保存的自定义头像', (
+    WidgetTester tester,
+  ) async {
+    const int agentId = 100000003;
+    final String uploadedKey = 'avatars/$agentId/${'b' * 64}.webp';
+    final AppState state = _state(
+      _biz(
+        accountId: agentId,
+        accountType: 'agent',
+        name: '小助手',
+        avatar: uploadedKey,
+      ),
+      accountId: agentId,
+      accountType: 'agent',
+      displayName: '小助手',
+    );
+    addTearDown(state.dispose);
+    await _pumpShell(tester, state);
+
+    await _openEditor(tester);
+    expect(find.text('上传图片'), findsOneWidget);
+    expect(find.text('选择图片'), findsOneWidget);
+    expect(find.text('agent 账号只使用内置头像。'), findsNothing);
+    expect(find.bySemanticsLabel('头像 3'), findsOneWidget);
+    expect(find.bySemanticsLabel('头像 4'), findsNothing);
+    expect(state.avatarOf(agentId), uploadedKey);
+
+    await tester.ensureVisible(find.bySemanticsLabel('头像 2'));
+    await tester.tap(find.bySemanticsLabel('头像 2'));
+    await tester.pumpAndSettle();
+    expect(state.avatarOf(agentId), 'avatars/builtin/agent-2.webp');
   });
 
   testWidgets('PUT 没回显 gender 时保存失败并保留旧值', (WidgetTester tester) async {

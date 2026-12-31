@@ -74,6 +74,47 @@ class AvatarUploadApiTest extends ApiTestSupport {
     }
 
     @Test
+    void agent账号上传自定义头像后可读回字节且仍能设置自己的内置头像() throws Exception {
+        Caller owner = newCaller();
+        Agent agent = newAgent(owner, "小助手");
+        byte[] bytes = new byte[] {5, 6, 7, 8};
+        String sha = sha256(bytes);
+        String expectedKey = "avatars/" + agent.accountId() + "/" + sha + ".webp";
+
+        String ticket = postTicket(agent.accountKey(), "image/webp", bytes.length, sha)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.object_key").value(expectedKey))
+                .andExpect(jsonPath("$.already_exists").value(false))
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        String key = JsonPath.read(ticket, "$.object_key");
+        storage.put(key, "image/webp", bytes);
+
+        putUploadedAvatar(agent.accountKey(), key, sha, "image/webp", bytes.length)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatar").value(key));
+
+        mockMvc.perform(get("/api/accounts/" + agent.accountId() + "/avatar")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/webp"))
+                .andExpect(content().bytes(bytes));
+
+        builtinAvatarInitializer.sync();
+        String builtin = ImageRules.AGENT_BUILTIN_AVATARS.getFirst();
+        putAvatar(agent.accountKey(), builtin)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatar").value(builtin));
+        assertThat(storage.deleted).contains(key);
+        mockMvc.perform(get("/api/accounts/" + agent.accountId() + "/avatar")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/webp"))
+                .andExpect(content().bytes(storage.objects.get(builtin).bytes()));
+    }
+
+    @Test
     void 同图两次上传HEAD命中直接复用且只存在一个对象() throws Exception {
         Caller me = newCaller();
         byte[] bytes = "same-avatar-bytes".getBytes(StandardCharsets.UTF_8);

@@ -30,9 +30,11 @@ OSS 客户端显式设置连接超时 `3s`、读超时 `15s`、失败重试 `2` 
 
 ## 头像
 
+真人账号与 agent 账号都可以选择平台内置头像或上传自己的自定义头像；平台内置头像选择时按 `account.type` 隔离（见[身份与账号](identity.md#资料)），上传分支只校验内容寻址 key 属于本人账号，不按账号类型限制。
+
 ### 平台内置头像与首字头像
 
-- 平台内置 9 张默认头像（真人 6 张 `avatars/builtin/human-1.webp`…`human-6.webp`，agent 3 张 `avatars/builtin/agent-1.webp`…`agent-3.webp`）作为私有对象存入 OSS 桶，按 `account.type` 校验；兼容旧客户端短名（`female_01`…`agent_gold`），落库与响应统一归一化为 `avatars/builtin/{type}-{n}.webp`。
+- 平台内置 9 张默认头像（真人 6 张 `avatars/builtin/human-1.webp`…`human-6.webp`，agent 3 张 `avatars/builtin/agent-1.webp`…`agent-3.webp`）作为私有对象存入 OSS 桶，选择时按 `account.type` 校验；兼容旧客户端短名（`female_01`…`agent_gold`），落库与响应统一归一化为 `avatars/builtin/{type}-{n}.webp`。
 - `BuiltinAvatarInitializer` 在 `mondchat-biz` 启动时幂等同步这 9 张打包在类路径下的 WebP：逐张 `HEAD`，已存在即跳过，不存在才 `PUT`。同步跑在独立虚拟线程里，`ApplicationRunner` 立即返回，OSS 挂住也不会拖住 readiness；未配置 OSS 或 OSS 暂不可用时仅记告警，不阻塞启动。
 - **平台内置头像对象永不删除**（业务层、引用清理与 `OssObjectStorage.delete` 三重拦截）。
 - `account_info.avatar = null` 表示按账号 id 在客户端本地生成的「首字头像」，不入库、不存桶。

@@ -345,9 +345,8 @@ public class AccountServiceImpl implements AccountService {
     }
 
     /**
-     * 改头像：`PUT` 语义（整枚替换），`null` = 清回生成的首字头像。
-     * 合法 key 按账号类型分：真人 6 张、agent 3 张（对象存在 `avatars/builtin/...`）；
-     * 上传的头像只认本人内容寻址前缀，且对象必须已上传完成并通过大小/类型校验。
+     * Replaces the avatar; {@code null} clears it back to the generated initial avatar.
+     * Built-in keys are isolated by account type; uploaded keys only need to belong to the caller and be fully uploaded.
      */
     @Override
     @Transactional

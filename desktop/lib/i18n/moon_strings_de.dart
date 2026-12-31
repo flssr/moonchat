@@ -249,7 +249,6 @@ const Map<String, String> kMoonStringsDe = <String, String>{
   '选择图片': 'Bild wählen',
   '重新选择': 'Anderes Bild wählen',
   '应用头像': 'Avatar übernehmen',
-  'agent 账号只使用内置头像。': 'Agent-Konten verwenden nur integrierte Avatare.',
   '正在压缩图片': 'Bild wird komprimiert',
   '申请上传凭证': 'Upload-Ticket wird angefordert',
   '保存头像': 'Avatar wird gespeichert',
