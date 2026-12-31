@@ -14,6 +14,7 @@ const requiredFiles = [
   "app.js",
   "sky.js",
   "assets/mondchat-logo.svg",
+  "assets/jadekaninchen-logo.webp",
 ];
 let failed = false;
 

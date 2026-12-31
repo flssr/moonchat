@@ -441,26 +441,12 @@ h1 span span {
   align-items: center;
   gap: 14px;
 }
-.dl-card__mark,
-.dl-card__icon {
+.dl-card__mark {
+  display: block;
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  border-radius: 10px;
-}
-.dl-card__mark {
-  box-shadow: 0 0 0 1px var(--line);
-}
-.dl-card__icon {
-  display: grid;
-  place-items: center;
-  background: var(--surface-2);
-  border: 1px solid var(--line-strong);
-  color: var(--ink);
-}
-.dl-card__icon svg {
-  width: 20px;
-  height: 20px;
+  border-radius: 9px;
 }
 .dl-card__title {
   font-size: 20px;

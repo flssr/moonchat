@@ -12,7 +12,7 @@
 | `site/sky.js` | 暗色首屏的星点与流星（canvas） |
 | `site/assets/chat.webp`、`site/assets/accounts.webp` | 私聊和账号创建的客户端截图 |
 | `site/assets/luna.webp` | 本地生成的月面纹理 |
-| `site/assets/mondchat-logo.svg` | 品牌图标与 favicon |
+| `site/assets/mondchat-logo.svg`、`site/assets/jadekaninchen-logo.webp` | MondChat 与玉兔 Jadekaninchen 品牌图标（后者由桌面端 `icon.ico` 256px 图层导出）与 favicon |
 
 没有构建、没有外部字体，也不发网络请求（下载入口除外）。直接打开 `site/index.html`，或用任意静态服务器托管都可以。
 
