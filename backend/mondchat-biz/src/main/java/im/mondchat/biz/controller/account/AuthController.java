@@ -7,6 +7,8 @@ import im.mondchat.biz.service.account.AccountService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -58,10 +60,13 @@ public class AuthController {
         return accountService.refresh(me);
     }
 
-    /** 生产反代为单跳本机 OpenResty（`$proxy_add_x_forwarded_for`），仅在来源为回环时取 XFF 最右端，防客户端伪造绕过 IP 限频。 */
-    private static String resolveClientIp(HttpServletRequest request) {
+    /**
+     * OpenResty appends the real client IP to X-Forwarded-For, and Docker forwarding makes the
+     * direct peer a private gateway address, so trust the rightmost entry for loopback/private peers only.
+     */
+    static String resolveClientIp(HttpServletRequest request) {
         String remote = request.getRemoteAddr();
-        if ("127.0.0.1".equals(remote) || "::1".equals(remote) || "0:0:0:0:0:0:0:1".equals(remote)) {
+        if (isTrustedProxy(remote)) {
             String forwarded = request.getHeader("X-Forwarded-For");
             if (forwarded != null && !forwarded.isBlank()) {
                 String[] parts = forwarded.split(",");
@@ -74,5 +79,39 @@ public class AuthController {
             }
         }
         return remote == null || remote.isBlank() ? "unknown" : remote;
+    }
+
+    private static boolean isTrustedProxy(String remote) {
+        if (remote == null || remote.isBlank() || !isIpLiteral(remote)) {
+            return false;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(remote);
+            if (address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress()) {
+                return true;
+            }
+            byte[] bytes = address.getAddress();
+            // Java's site-local predicate omits IPv6 unique local addresses (fc00::/7).
+            return bytes.length == 16 && (bytes[0] & 0xFE) == 0xFC;
+        } catch (UnknownHostException e) {
+            return false;
+        }
+    }
+
+    // Skip DNS lookup for non-literal remote addresses.
+    private static boolean isIpLiteral(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            boolean allowed = (c >= '0' && c <= '9')
+                    || (c >= 'a' && c <= 'f')
+                    || (c >= 'A' && c <= 'F')
+                    || c == '.'
+                    || c == ':'
+                    || c == '%';
+            if (!allowed) {
+                return false;
+            }
+        }
+        return true;
     }
 }

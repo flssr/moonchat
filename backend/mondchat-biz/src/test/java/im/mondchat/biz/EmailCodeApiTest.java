@@ -22,6 +22,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** 注册发码与双闸全链路集成测试：真实 PG + Redis，人机验证与邮件发送替换为内存桩，不依赖外网。 */
 @Import(EmailCodeApiTest.StubVerificationConfig.class)
@@ -210,6 +211,52 @@ class EmailCodeApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 私有或回环代理来源取XFF最右端且不同客户端各自成桶() throws Exception {
+        String[] proxies = {"172.19.0.1", "10.1.2.3", "192.168.1.5", "127.0.0.1", "::1", "fd00::1", "fe80::1"};
+        for (int i = 0; i < proxies.length; i++) {
+            String clientIp = "203.0.113." + (100 + i);
+            mockMvc.perform(post("/api/auth/email-code")
+                            .with(remoteAddr(proxies[i]))
+                            .header("X-Forwarded-For", "192.0.2.1, " + clientIp)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"email":"%s","captcha_verify_param":"t-%d"}
+                                    """.formatted(uniqueEmail(), i)))
+                    .andExpect(status().isOk());
+            assertThat(redis.opsForValue().get("mondchat:ratelimit:email-code:ip:" + clientIp))
+                    .isEqualTo("1");
+        }
+        assertThat(redis.hasKey("mondchat:ratelimit:email-code:ip:172.19.0.1")).isFalse();
+    }
+
+    @Test
+    void 公网来源忽略伪造XFF仍按remoteAddr限流() throws Exception {
+        // Test class sets the per-IP hourly cap to 4.
+        for (int i = 0; i < 4; i++) {
+            mockMvc.perform(post("/api/auth/email-code")
+                            .with(remoteAddr("192.0.2.5"))
+                            .header("X-Forwarded-For", "203.0.113." + (150 + i))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"email":"%s","captcha_verify_param":"t-%d"}
+                                    """.formatted(uniqueEmail(), i)))
+                    .andExpect(status().isOk());
+        }
+
+        mockMvc.perform(post("/api/auth/email-code")
+                        .with(remoteAddr("192.0.2.5"))
+                        .header("X-Forwarded-For", "203.0.113.200")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","captcha_verify_param":"t-blocked"}
+                                """.formatted(uniqueEmail())))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("rate_limited"));
+        assertThat(redis.hasKey("mondchat:ratelimit:email-code:ip:203.0.113.150"))
+                .isFalse();
+    }
+
+    @Test
     void 已注册邮箱发码返回409且不发信() throws Exception {
         String email = uniqueEmail();
         register(email, "secret123", "已存在");
@@ -275,6 +322,13 @@ class EmailCodeApiTest extends ApiTestSupport {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.field").value("captcha_verify_param"));
+    }
+
+    private static RequestPostProcessor remoteAddr(String remoteAddr) {
+        return request -> {
+            request.setRemoteAddr(remoteAddr);
+            return request;
+        };
     }
 
     record SentMail(String email, String code, int ttlMinutes) {}
