@@ -10,11 +10,14 @@ import im.mondchat.biz.entity.Account;
 import im.mondchat.biz.entity.AccountInfo;
 import im.mondchat.biz.entity.AccountRoom;
 import im.mondchat.biz.entity.RoomInfo;
+import im.mondchat.biz.entity.RoomJoinRequest;
 import im.mondchat.biz.entity.RoomMember;
 import im.mondchat.biz.mapper.account.AccountInfoMapper;
+import im.mondchat.biz.mapper.account.AccountMapper;
 import im.mondchat.biz.mapper.message.ConversationMapper;
 import im.mondchat.biz.mapper.room.AccountRoomMapper;
 import im.mondchat.biz.mapper.room.RoomInfoMapper;
+import im.mondchat.biz.mapper.room.RoomJoinRequestMapper;
 import im.mondchat.biz.mapper.room.RoomMemberMapper;
 import im.mondchat.biz.service.account.AccountLockService;
 import im.mondchat.biz.service.authz.AuthzCache;
@@ -28,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -43,14 +47,23 @@ public class RoomServiceImpl implements RoomService {
 
     private static final String FROZEN = "frozen";
     private static final String HUMAN = "human";
+    private static final String AGENT = "agent";
     private static final String ACCEPTED = "accepted";
+    private static final String ROLE_OWNER = "owner";
+    private static final String ROLE_ADMIN = "admin";
+    private static final String ROLE_MEMBER = "member";
+    private static final String PENDING = "pending";
+    private static final String APPROVED = "approved";
+    private static final String REJECTED = "rejected";
     private static final int MAX_PAGE_SIZE = 100;
     private static final long MAX_ROOM_MEMBERS = 200;
 
     private final RoomInfoMapper roomInfoMapper;
     private final RoomMemberMapper roomMemberMapper;
+    private final RoomJoinRequestMapper roomJoinRequestMapper;
     private final AccountRoomMapper accountRoomMapper;
     private final AccountInfoMapper accountInfoMapper;
+    private final AccountMapper accountMapper;
     private final AccountLockService accountLocks;
     private final FriendshipService friendshipService;
     private final BlocklistService blocklistService;
@@ -114,7 +127,9 @@ public class RoomServiceImpl implements RoomService {
     @Override
     public RoomResponses.InfoResponse info(CurrentAccount me, long roomId) {
         RoomInfo room = requireRoom(roomId);
-        requireMember(roomId, me.accountId());
+        RoomMember member = requireMemberRow(roomId, me.accountId());
+        String myRole = roleOf(room, member);
+        long pendingCount = pendingJoinRequestCount(room, member, me);
         return new RoomResponses.InfoResponse(
                 room.getId(),
                 room.getName(),
@@ -122,6 +137,8 @@ public class RoomServiceImpl implements RoomService {
                 room.getOwnerAccountId(),
                 memberCount(roomId),
                 MAX_ROOM_MEMBERS,
+                myRole,
+                pendingCount,
                 room.getCreatedAt().toInstant());
     }
 
@@ -140,7 +157,7 @@ public class RoomServiceImpl implements RoomService {
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw ApiException.validationFailed("size", "size 取 1.." + MAX_PAGE_SIZE);
         }
-        requireRoom(roomId);
+        RoomInfo room = requireRoom(roomId);
         requireMember(roomId, me.accountId());
 
         long total = memberCount(roomId);
@@ -150,18 +167,22 @@ public class RoomServiceImpl implements RoomService {
                 .orderByAsc(RoomMember::getJoinedAt)
                 .orderByAsc(RoomMember::getAccountId)
                 .last("limit " + size + " offset " + ((long) (page - 1) * size)));
-        Map<Long, AccountInfo> infos =
-                infos(rows.stream().map(RoomMember::getAccountId).toList());
+        List<Long> accountIds = rows.stream().map(RoomMember::getAccountId).toList();
+        Map<Long, AccountInfo> infos = infos(accountIds);
+        Map<Long, Account> accounts = accounts(accountIds);
         Set<Long> friends = acceptedFriendIds(me.accountId());
         List<RoomResponses.MemberItem> items = rows.stream()
                 .map(row -> {
                     AccountInfo member = infos.get(row.getAccountId());
+                    Account account = accounts.get(row.getAccountId());
                     return new RoomResponses.MemberItem(
                             row.getAccountId(),
                             member == null ? null : member.getDisplayName(),
                             member == null ? null : member.getAvatar(),
                             friends.contains(row.getAccountId()),
-                            row.getJoinedAt().toInstant());
+                            row.getJoinedAt().toInstant(),
+                            roleOf(room, row),
+                            account == null ? null : account.getType());
                 })
                 .toList();
         return new RoomResponses.MembersResponse(items, page, size, total);
@@ -169,7 +190,7 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     @Transactional
-    public RoomResponses.MemberResponse addMember(
+    public RoomService.AddMemberResult addMember(
             CurrentAccount me, long roomId, RoomRequests.AddMemberRequest request) {
         long accountId = request.accountId();
         if (me.source() == CurrentAccount.Source.AGENT) {
@@ -185,10 +206,12 @@ public class RoomServiceImpl implements RoomService {
         Account operator = locked.get(me.accountId());
         ensureHuman(me, operator);
         ensureNotFrozen(operator.getId());
-        lockRoom(roomId);
-        if (!isMember(roomId, operator.getId())) {
+        RoomInfo room = lockRoom(roomId);
+        RoomMember operatorMember = findMember(roomId, operator.getId());
+        if (operatorMember == null || operatorMember.getDeletedAt() != null) {
             throw ApiException.forbidden("你不是这个群的成员");
         }
+        String operatorRole = roleOf(room, operatorMember);
         AccountInfo target = accountInfoMapper.selectById(accountId);
         if (target == null) {
             throw ApiException.notFound("账号不存在");
@@ -212,8 +235,29 @@ public class RoomServiceImpl implements RoomService {
         }
 
         OffsetDateTime now = OffsetDateTime.now();
-        addMembership(roomId, accountId, now);
-        return new RoomResponses.MemberResponse(roomId, accountId, now.toInstant());
+        if (ROLE_OWNER.equals(operatorRole)) {
+            addMembership(roomId, accountId, now);
+            closePendingRequestOnDirectJoin(roomId, accountId, operator.getId(), now);
+            return RoomService.AddMemberResult.joined(
+                    new RoomResponses.MemberResponse(roomId, accountId, now.toInstant()));
+        }
+        if (findPendingRequest(roomId, accountId) != null) {
+            throw ApiException.joinRequestPending();
+        }
+        RoomJoinRequest joinRequest = RoomJoinRequest.builder()
+                .roomId(roomId)
+                .accountId(accountId)
+                .inviterAccountId(operator.getId())
+                .status(PENDING)
+                .createdAt(now)
+                .build();
+        try {
+            roomJoinRequestMapper.insert(joinRequest);
+        } catch (DuplicateKeyException e) {
+            throw ApiException.joinRequestPending();
+        }
+        return RoomService.AddMemberResult.pending(
+                new RoomResponses.PendingJoinRequestResponse(joinRequest.getId(), PENDING));
     }
 
     @Override
@@ -221,7 +265,7 @@ public class RoomServiceImpl implements RoomService {
     public void leave(CurrentAccount me, long roomId) {
         Account account = lockHuman(me);
         ensureNotFrozen(account.getId());
-        RoomInfo room = requireRoom(roomId);
+        RoomInfo room = lockRoom(roomId);
         if (room.getOwnerAccountId() == account.getId().longValue()) {
             throw ApiException.ownerCannotLeave();
         }
@@ -240,9 +284,11 @@ public class RoomServiceImpl implements RoomService {
         Account operator = locked.get(me.accountId());
         ensureHuman(me, operator);
         ensureNotFrozen(operator.getId());
-        RoomInfo room = requireRoom(roomId);
-        if (room.getOwnerAccountId() != operator.getId().longValue()) {
-            throw ApiException.forbidden("只有群主能移除成员");
+        RoomInfo room = lockRoom(roomId);
+        RoomMember operatorMember = findMember(roomId, operator.getId());
+        String operatorRole = roleOf(room, operatorMember);
+        if (!ROLE_OWNER.equals(operatorRole) && !ROLE_ADMIN.equals(operatorRole)) {
+            throw ApiException.forbidden("只有群主或管理员能移除成员");
         }
         if (accountId == room.getOwnerAccountId()) {
             throw ApiException.ownerCannotLeave();
@@ -251,9 +297,180 @@ public class RoomServiceImpl implements RoomService {
         if (existing == null || existing.getDeletedAt() != null) {
             throw ApiException.notFound("这个账号不是有效成员");
         }
+        String targetRole = roleOf(room, existing);
+        if (ROLE_ADMIN.equals(operatorRole) && !ROLE_MEMBER.equals(targetRole)) {
+            throw ApiException.forbidden("管理员只能移除普通成员");
+        }
 
         OffsetDateTime now = OffsetDateTime.now();
         quit(roomId, accountId, now);
+    }
+
+    @Override
+    @Transactional
+    public void setAdmin(CurrentAccount me, long roomId, long accountId, boolean admin) {
+        Map<Long, Account> locked = accountLocks.lockAll(List.of(me.accountId(), accountId));
+        Account operator = locked.get(me.accountId());
+        Account target = locked.get(accountId);
+        ensureHuman(me, operator);
+        ensureNotFrozen(operator.getId());
+        RoomInfo room = lockRoom(roomId);
+        if (room.getOwnerAccountId() != operator.getId().longValue()) {
+            throw ApiException.forbidden("只有群主能设置或取消管理员");
+        }
+        if (accountId == room.getOwnerAccountId()) {
+            throw ApiException.conflict("不能设置或取消群主的管理员身份");
+        }
+        if (AGENT.equals(target.getType())) {
+            throw ApiException.agentCannotBeAdmin();
+        }
+        RoomMember existing = findMember(roomId, accountId);
+        if (existing == null || existing.getDeletedAt() != null) {
+            throw ApiException.notFound("这个账号不是有效成员");
+        }
+        String role = admin ? ROLE_ADMIN : ROLE_MEMBER;
+        if (role.equals(existing.getRole())) {
+            return;
+        }
+        roomMemberMapper.update(
+                null,
+                new LambdaUpdateWrapper<RoomMember>()
+                        .eq(RoomMember::getRoomId, roomId)
+                        .eq(RoomMember::getAccountId, accountId)
+                        .set(RoomMember::getRole, role));
+    }
+
+    @Override
+    public RoomResponses.JoinRequestsResponse joinRequests(CurrentAccount me, long roomId) {
+        if (me.source() == CurrentAccount.Source.AGENT) {
+            throw ApiException.forbidden("只有群主或管理员能查看入群申请");
+        }
+        RoomInfo room = requireRoom(roomId);
+        RoomMember reviewer = requireMemberRow(roomId, me.accountId());
+        String reviewerRole = roleOf(room, reviewer);
+        if (!ROLE_OWNER.equals(reviewerRole) && !ROLE_ADMIN.equals(reviewerRole)) {
+            throw ApiException.forbidden("只有群主或管理员能查看入群申请");
+        }
+        List<RoomJoinRequest> pending = pendingRequests(roomId);
+        if (pending.isEmpty()) {
+            return new RoomResponses.JoinRequestsResponse(List.of());
+        }
+        Map<Long, RoomMember> inviters = inviterMembers(roomId, pending);
+        List<RoomJoinRequest> visible = pending.stream()
+                .filter(request -> canReview(room, reviewer, inviters.get(request.getInviterAccountId())))
+                .toList();
+        if (visible.isEmpty()) {
+            return new RoomResponses.JoinRequestsResponse(List.of());
+        }
+        List<Long> accountIds = visible.stream()
+                .flatMap(request -> Stream.of(request.getAccountId(), request.getInviterAccountId()))
+                .distinct()
+                .toList();
+        Map<Long, AccountInfo> infos = infos(accountIds);
+        Map<Long, Account> inviteeAccounts = accounts(
+                visible.stream().map(RoomJoinRequest::getAccountId).distinct().toList());
+        List<RoomResponses.JoinRequestItem> items = visible.stream()
+                .map(request -> {
+                    AccountInfo invitee = infos.get(request.getAccountId());
+                    AccountInfo inviterInfo = infos.get(request.getInviterAccountId());
+                    Account inviteeAccount = inviteeAccounts.get(request.getAccountId());
+                    RoomMember inviterMember = inviters.get(request.getInviterAccountId());
+                    return new RoomResponses.JoinRequestItem(
+                            request.getId(),
+                            request.getAccountId(),
+                            invitee == null ? null : invitee.getDisplayName(),
+                            invitee == null ? null : invitee.getAvatar(),
+                            inviteeAccount == null ? null : inviteeAccount.getType(),
+                            request.getInviterAccountId(),
+                            inviterInfo == null ? null : inviterInfo.getDisplayName(),
+                            roleOf(room, inviterMember),
+                            request.getCreatedAt().toInstant());
+                })
+                .toList();
+        return new RoomResponses.JoinRequestsResponse(items);
+    }
+
+    @Override
+    @Transactional
+    public void approveJoinRequest(CurrentAccount me, long roomId, long requestId) {
+        reviewJoinRequest(me, roomId, requestId, true);
+    }
+
+    @Override
+    @Transactional
+    public void rejectJoinRequest(CurrentAccount me, long roomId, long requestId) {
+        reviewJoinRequest(me, roomId, requestId, false);
+    }
+
+    private void reviewJoinRequest(CurrentAccount me, long roomId, long requestId, boolean approve) {
+        if (me.source() == CurrentAccount.Source.AGENT) {
+            throw ApiException.forbidden("只有群主或管理员能审批入群申请");
+        }
+        RoomInfo room = requireRoom(roomId);
+        RoomMember reviewer = requireMemberRow(roomId, me.accountId());
+        String reviewerRole = roleOf(room, reviewer);
+        if (!ROLE_OWNER.equals(reviewerRole) && !ROLE_ADMIN.equals(reviewerRole)) {
+            throw ApiException.forbidden("只有群主或管理员能审批入群申请");
+        }
+        RoomJoinRequest request = findJoinRequest(roomId, requestId);
+        if (request == null) {
+            throw ApiException.notFound("入群申请不存在");
+        }
+        if (!PENDING.equals(request.getStatus())) {
+            throw ApiException.conflict("这条入群申请已经被处理");
+        }
+        accountLocks.lockAll(List.of(me.accountId(), request.getInviterAccountId(), request.getAccountId()));
+        room = lockRoom(roomId);
+        request = findJoinRequest(roomId, requestId);
+        if (request == null) {
+            throw ApiException.notFound("入群申请不存在");
+        }
+        if (!PENDING.equals(request.getStatus())) {
+            throw ApiException.conflict("这条入群申请已经被处理");
+        }
+        reviewer = findMember(roomId, me.accountId());
+        if (reviewer == null || reviewer.getDeletedAt() != null) {
+            throw ApiException.notRoomMember();
+        }
+        reviewerRole = roleOf(room, reviewer);
+        if (!ROLE_OWNER.equals(reviewerRole) && !ROLE_ADMIN.equals(reviewerRole)) {
+            throw ApiException.forbidden("只有群主或管理员能审批入群申请");
+        }
+        RoomMember inviter = findMember(roomId, request.getInviterAccountId());
+        if (!canReview(room, reviewer, inviter)) {
+            throw ApiException.forbidden("你没有权限处理这条入群申请");
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        if (!approve) {
+            markJoinRequest(request.getId(), REJECTED, me.accountId(), now);
+            return;
+        }
+        if (inviter == null || inviter.getDeletedAt() != null) {
+            throw ApiException.conflict("邀请已失效");
+        }
+        long inviteeId = request.getAccountId();
+        AccountInfo inviteeInfo = accountInfoMapper.selectById(inviteeId);
+        if (inviteeInfo == null) {
+            throw ApiException.notFound("账号不存在");
+        }
+        RoomMember existing = findMember(roomId, inviteeId);
+        if (existing != null && existing.getDeletedAt() == null) {
+            throw ApiException.conflict("这个账号已经在群里");
+        }
+        if (!friendshipService.areFriends(request.getInviterAccountId(), inviteeId)) {
+            throw ApiException.notFriend();
+        }
+        if (blocklistService.hasBlockedEither(request.getInviterAccountId(), inviteeId)) {
+            throw ApiException.blocked();
+        }
+        if (FROZEN.equals(inviteeInfo.getStatus())) {
+            throw ApiException.accountFrozen();
+        }
+        if (memberCount(roomId) >= MAX_ROOM_MEMBERS) {
+            throw ApiException.roomFull();
+        }
+        addMembership(roomId, inviteeId, now);
+        markJoinRequest(request.getId(), APPROVED, me.accountId(), now);
     }
 
     /**
@@ -267,6 +484,7 @@ public class RoomServiceImpl implements RoomService {
                 roomMemberMapper.insert(RoomMember.builder()
                         .roomId(roomId)
                         .accountId(accountId)
+                        .role(ROLE_MEMBER)
                         .joinedAt(now)
                         .build());
                 accountRoomMapper.insert(AccountRoom.builder()
@@ -286,6 +504,7 @@ public class RoomServiceImpl implements RoomService {
                         .eq(RoomMember::getRoomId, roomId)
                         .eq(RoomMember::getAccountId, accountId)
                         .set(RoomMember::getJoinedAt, now)
+                        .set(RoomMember::getRole, ROLE_MEMBER)
                         .set(RoomMember::getDeletedAt, null));
         accountRoomMapper.update(
                 null,
@@ -304,14 +523,133 @@ public class RoomServiceImpl implements RoomService {
                 new LambdaUpdateWrapper<RoomMember>()
                         .eq(RoomMember::getRoomId, roomId)
                         .eq(RoomMember::getAccountId, accountId)
-                        .set(RoomMember::getDeletedAt, now));
+                        .set(RoomMember::getDeletedAt, now)
+                        .set(RoomMember::getRole, ROLE_MEMBER));
         accountRoomMapper.update(
                 null,
                 new LambdaUpdateWrapper<AccountRoom>()
                         .eq(AccountRoom::getAccountId, accountId)
                         .eq(AccountRoom::getRoomId, roomId)
                         .set(AccountRoom::getDeletedAt, now));
+        rejectPendingRequestsByInviter(roomId, accountId, now);
         authzCache.evictRoomAfterCommit(roomId, accountId);
+    }
+
+    private void rejectPendingRequestsByInviter(long roomId, long inviterId, OffsetDateTime now) {
+        roomJoinRequestMapper.update(
+                null,
+                new LambdaUpdateWrapper<RoomJoinRequest>()
+                        .eq(RoomJoinRequest::getRoomId, roomId)
+                        .eq(RoomJoinRequest::getInviterAccountId, inviterId)
+                        .eq(RoomJoinRequest::getStatus, PENDING)
+                        .set(RoomJoinRequest::getStatus, REJECTED)
+                        .set(RoomJoinRequest::getReviewedAt, now));
+    }
+
+    private void closePendingRequestOnDirectJoin(long roomId, long accountId, long ownerId, OffsetDateTime now) {
+        roomJoinRequestMapper.update(
+                null,
+                new LambdaUpdateWrapper<RoomJoinRequest>()
+                        .eq(RoomJoinRequest::getRoomId, roomId)
+                        .eq(RoomJoinRequest::getAccountId, accountId)
+                        .eq(RoomJoinRequest::getStatus, PENDING)
+                        .set(RoomJoinRequest::getStatus, APPROVED)
+                        .set(RoomJoinRequest::getReviewerAccountId, ownerId)
+                        .set(RoomJoinRequest::getReviewedAt, now));
+    }
+
+    private void markJoinRequest(long requestId, String status, long reviewerId, OffsetDateTime now) {
+        int updated = roomJoinRequestMapper.update(
+                null,
+                new LambdaUpdateWrapper<RoomJoinRequest>()
+                        .eq(RoomJoinRequest::getId, requestId)
+                        .eq(RoomJoinRequest::getStatus, PENDING)
+                        .set(RoomJoinRequest::getStatus, status)
+                        .set(RoomJoinRequest::getReviewerAccountId, reviewerId)
+                        .set(RoomJoinRequest::getReviewedAt, now));
+        if (updated == 0) {
+            throw ApiException.conflict("这条入群申请已经被处理");
+        }
+    }
+
+    private RoomJoinRequest findJoinRequest(long roomId, long requestId) {
+        return roomJoinRequestMapper.selectOne(new LambdaQueryWrapper<RoomJoinRequest>()
+                .eq(RoomJoinRequest::getId, requestId)
+                .eq(RoomJoinRequest::getRoomId, roomId));
+    }
+
+    private RoomJoinRequest findPendingRequest(long roomId, long accountId) {
+        return roomJoinRequestMapper.selectOne(new LambdaQueryWrapper<RoomJoinRequest>()
+                .eq(RoomJoinRequest::getRoomId, roomId)
+                .eq(RoomJoinRequest::getAccountId, accountId)
+                .eq(RoomJoinRequest::getStatus, PENDING));
+    }
+
+    private List<RoomJoinRequest> pendingRequests(long roomId) {
+        return roomJoinRequestMapper.selectList(new LambdaQueryWrapper<RoomJoinRequest>()
+                .eq(RoomJoinRequest::getRoomId, roomId)
+                .eq(RoomJoinRequest::getStatus, PENDING)
+                .orderByAsc(RoomJoinRequest::getCreatedAt)
+                .orderByAsc(RoomJoinRequest::getId));
+    }
+
+    private Map<Long, RoomMember> inviterMembers(long roomId, List<RoomJoinRequest> pending) {
+        List<Long> inviterIds = pending.stream()
+                .map(RoomJoinRequest::getInviterAccountId)
+                .distinct()
+                .toList();
+        return roomMemberMapper
+                .selectList(new LambdaQueryWrapper<RoomMember>()
+                        .eq(RoomMember::getRoomId, roomId)
+                        .in(RoomMember::getAccountId, inviterIds))
+                .stream()
+                .collect(Collectors.toMap(RoomMember::getAccountId, Function.identity()));
+    }
+
+    private boolean canReview(RoomInfo room, RoomMember reviewer, RoomMember inviter) {
+        if (reviewer == null || reviewer.getDeletedAt() != null || inviter == null || inviter.getDeletedAt() != null) {
+            return false;
+        }
+        if (reviewer.getAccountId().longValue() == inviter.getAccountId().longValue()) {
+            return false;
+        }
+        String reviewerRole = roleOf(room, reviewer);
+        String inviterRole = roleOf(room, inviter);
+        if (ROLE_OWNER.equals(reviewerRole)) {
+            return true;
+        }
+        if (ROLE_ADMIN.equals(reviewerRole)) {
+            return ROLE_MEMBER.equals(inviterRole);
+        }
+        return false;
+    }
+
+    private long pendingJoinRequestCount(RoomInfo room, RoomMember member, CurrentAccount me) {
+        if (me.source() == CurrentAccount.Source.AGENT) {
+            return 0;
+        }
+        String role = roleOf(room, member);
+        if (!ROLE_OWNER.equals(role) && !ROLE_ADMIN.equals(role)) {
+            return 0;
+        }
+        List<RoomJoinRequest> pending = pendingRequests(room.getId());
+        if (pending.isEmpty()) {
+            return 0;
+        }
+        Map<Long, RoomMember> inviters = inviterMembers(room.getId(), pending);
+        return pending.stream()
+                .filter(request -> canReview(room, member, inviters.get(request.getInviterAccountId())))
+                .count();
+    }
+
+    private String roleOf(RoomInfo room, RoomMember member) {
+        if (member == null || member.getDeletedAt() != null) {
+            return null;
+        }
+        if (member.getAccountId().longValue() == room.getOwnerAccountId().longValue()) {
+            return ROLE_OWNER;
+        }
+        return ROLE_ADMIN.equals(member.getRole()) ? ROLE_ADMIN : ROLE_MEMBER;
     }
 
     private RoomInfo requireRoom(long roomId) {
@@ -322,16 +660,24 @@ public class RoomServiceImpl implements RoomService {
         return room;
     }
 
-    private void lockRoom(long roomId) {
-        if (roomInfoMapper.lockById(roomId) == null) {
+    private RoomInfo lockRoom(long roomId) {
+        RoomInfo room = roomInfoMapper.lockById(roomId);
+        if (room == null) {
             throw ApiException.notFound("群不存在");
         }
+        return room;
     }
 
     private void requireMember(long roomId, long accountId) {
-        if (!isMember(roomId, accountId)) {
+        requireMemberRow(roomId, accountId);
+    }
+
+    private RoomMember requireMemberRow(long roomId, long accountId) {
+        RoomMember member = findMember(roomId, accountId);
+        if (member == null || member.getDeletedAt() != null) {
             throw ApiException.notRoomMember();
         }
+        return member;
     }
 
     /** 授权事实只读 `room_member` 的有效行，不看 `account_room`。 */
@@ -378,6 +724,14 @@ public class RoomServiceImpl implements RoomService {
                 .selectList(new LambdaQueryWrapper<AccountInfo>().in(AccountInfo::getAccountId, accountIds))
                 .stream()
                 .collect(Collectors.toMap(AccountInfo::getAccountId, info -> info));
+    }
+
+    private Map<Long, Account> accounts(List<Long> accountIds) {
+        if (accountIds.isEmpty()) {
+            return Map.of();
+        }
+        return accountMapper.selectList(new LambdaQueryWrapper<Account>().in(Account::getId, accountIds)).stream()
+                .collect(Collectors.toMap(Account::getId, Function.identity()));
     }
 
     /** 成员列表里的 `is_friend`：一次取到我的好友集合，省掉每行一次查询。 */

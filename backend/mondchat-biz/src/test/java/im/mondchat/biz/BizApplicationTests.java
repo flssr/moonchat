@@ -20,7 +20,7 @@ class BizApplicationTests extends ApiTestSupport {
     }
 
     @Test
-    void 迁移建齐十三张表() {
+    void 迁移建齐十四张表() {
         List<String> tables = jdbc.queryForList("""
                 select table_name from information_schema.tables
                 where table_schema = 'public' and table_name <> 'flyway_schema_history'
@@ -39,6 +39,7 @@ class BizApplicationTests extends ApiTestSupport {
                         "friendship_reverse",
                         "message",
                         "room_info",
+                        "room_join_request",
                         "room_member",
                         "sticker",
                         "sticker_pack");

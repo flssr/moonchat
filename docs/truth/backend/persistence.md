@@ -16,6 +16,14 @@ PostgreSQL 是业务与消息真相，持久层统一使用 MyBatis-Plus。当�
 | `V11__biz_message_reply.sql` | `message.reply_to_message_id` 与普通索引 |
 | `V12__biz_sticker.sql` | `sticker_pack`、`sticker`（个人表情包，软删） |
 | `V13__media_optimizations.sql` | `account_info.avatar` 内置 key 迁移与 `sticker_object_key_idx` 索引 |
+| `V14__biz_room_admin.sql` | `room_member.role` 与 `room_join_request` |
+
+## 群与成员
+
+- `room_member.role` 为 `text not null default 'member'`，约束只允许 `member` / `admin`；群主仍只存 `room_info.owner_account_id`，旧行迁移后全部是 `member`。
+- `room_join_request` 保存 `id`、`room_id`、`account_id`（被邀请人）、`inviter_account_id`、`status`（`pending` / `approved` / `rejected`）、可空 `reviewer_account_id`、`created_at`、可空 `reviewed_at`。
+- 部分唯一索引 `room_join_request_pending_uq (room_id, account_id) where status = 'pending'` 保证同群同一被邀请人最多一条待审批邀请，已处理行保留为历史；另有按待审批邀请人与被邀请人的部分索引支撑筛选和账号注销关闭。
+- 设置管理员、移除成员、退群与入群审批都先按账号 id 加行锁再锁 `room_info` 行，串行化角色变更、成员数校验与审批状态迁移；邀请人退群/被移除、被邀请人或邀请人账号注销会关闭 pending 项，群主直接拉入将对应 pending 项标为 `approved`。
 
 ## 消息与会话
 

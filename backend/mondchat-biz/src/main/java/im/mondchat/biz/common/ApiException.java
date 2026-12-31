@@ -81,6 +81,14 @@ public class ApiException extends RuntimeException {
         return new ApiException("room_full", HttpStatus.CONFLICT, "群最多 200 人", null);
     }
 
+    public static ApiException agentCannotBeAdmin() {
+        return new ApiException("agent_cannot_be_admin", HttpStatus.FORBIDDEN, "agent 不能当管理员", null);
+    }
+
+    public static ApiException joinRequestPending() {
+        return new ApiException("join_request_pending", HttpStatus.CONFLICT, "已经有人邀请了 TA，正在等待审批", null);
+    }
+
     /** 注销会留下无群主群；V1 没有转让或解散能力，只能拒绝。 */
     public static ApiException ownerCannotDeleteAccount() {
         return new ApiException("owner_cannot_delete_account", HttpStatus.CONFLICT, "群主不能注销账号，V1 也不能转让或解散群", null);
