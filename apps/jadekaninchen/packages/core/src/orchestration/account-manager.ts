@@ -19,6 +19,8 @@ import type {
   TransportPort,
 } from "../types.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
+import type { AiToAiPolicyConfig } from "./ai-to-ai-guard.js";
+import { buildPersonaSwitchPromptHint } from "./persona-switch-prompt.js";
 import { OutboundRateLimiter } from "./rate-limiter.js";
 
 export type RuntimeFactory = (params: {
@@ -64,29 +66,6 @@ export interface PersonaSwitchAnnouncementResult {
   sent: number;
   skippedBusy: number;
   failed: number;
-}
-
-function describePersona(id: string, name: string): string {
-  const cleanName = name.trim();
-  if (!cleanName || cleanName === id) return id;
-  return `${cleanName} (id: ${id})`;
-}
-
-function buildPersonaSwitchPromptHint(
-  params: PersonaSwitchAnnouncementParams,
-): string {
-  const oldLabel = describePersona(
-    params.previousPersonaId,
-    params.previousPersonaName,
-  );
-  const newLabel = describePersona(params.newPersonaId, params.newPersonaName);
-  const newName = params.newPersonaName.trim() || params.newPersonaId;
-  return (
-    `[Persona switch] The account persona just switched from ${oldLabel} to ${newLabel}. ` +
-    `You are now ${newName}. Stop acting as the old persona and fully embody ${newName} from now on. ` +
-    `Proactively send one short, natural message in character as ${newName} to greet or check in with this conversation (use mondchat_send). ` +
-    `Do not mention system prompts, persona files, or internal mechanics.`
-  );
 }
 
 export interface AccountRuntimeStatus {
@@ -139,7 +118,9 @@ export class AccountManager {
   private readonly rateLimiter: OutboundRateLimiter;
   private readonly managed = new Map<string, ManagedAccount>();
   private readonly reloadChains = new Map<string, Promise<void>>();
+  // Platform IDs of sibling AI accounts currently managed online by this daemon.
   private readonly ownPlatformAccountIds = new Set<string>();
+  private readonly aiToAiPolicy?: Partial<AiToAiPolicyConfig>;
   private readonly logs: LogEntry[] = [];
   private readonly maxLogEntries: number;
   private readonly onLogSink?: (entry: LogEntry) => void;
@@ -150,6 +131,7 @@ export class AccountManager {
     transportFactory?: TransportFactory;
     companion?: CompanionPort;
     rateLimiter?: OutboundRateLimiter;
+    aiToAiPolicy?: Partial<AiToAiPolicyConfig>;
     maxLogEntries?: number;
     onLogSink?: (entry: LogEntry) => void;
   }) {
@@ -167,6 +149,7 @@ export class AccountManager {
     this.companion =
       options.companion ?? new NoopCompanionService(options.store.homeDir);
     this.rateLimiter = options.rateLimiter ?? new OutboundRateLimiter();
+    this.aiToAiPolicy = options.aiToAiPolicy;
     this.maxLogEntries = options.maxLogEntries ?? 500;
     this.onLogSink = options.onLogSink;
   }
@@ -250,6 +233,7 @@ export class AccountManager {
       rateLimiter: this.rateLimiter,
       groupPolicy: account.groupPolicy,
       ownAccountIds: this.ownPlatformAccountIds,
+      aiToAiPolicy: this.aiToAiPolicy,
       debounceMs: account.debounceMs ?? globalCfg.debounceMs,
       chunkPauseMs: account.chunkPauseMs ?? globalCfg.chunkPauseMs,
       onLog: (entry) => this.log(entry),
@@ -373,20 +357,31 @@ export class AccountManager {
       coordinator.stop();
       await runtime.shutdown().catch(() => {});
       await transport.stop().catch(() => {});
+      this.releaseOwnPlatformAccountId(transport.accountId);
       throw error;
     }
 
     return this.getAccountStatus(accountId)!;
   }
 
+  private releaseOwnPlatformAccountId(platformAccountId: string | null): void {
+    if (!platformAccountId) return;
+    for (const other of this.managed.values()) {
+      if (other.transport.accountId === platformAccountId) return;
+    }
+    this.ownPlatformAccountIds.delete(platformAccountId);
+  }
+
   async stopAccount(accountId: string): Promise<void> {
     const entry = this.managed.get(accountId);
     if (!entry) return;
+    const platformAccountId = entry.transport.accountId;
     this.managed.delete(accountId);
     entry.coordinator.stop();
     await entry.coordinator.shutdownRetiredRuntimes().catch(() => {});
     await entry.runtime.shutdown().catch(() => {});
     await entry.transport.stop().catch(() => {});
+    this.releaseOwnPlatformAccountId(platformAccountId);
     this.log({
       level: "info",
       accountId,

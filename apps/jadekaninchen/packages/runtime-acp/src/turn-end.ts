@@ -6,6 +6,7 @@ export const SILENCE_MARKER = "<silence/>";
 /** Some agents prompt themselves again after every tool call, so a turn needs a fixed end. */
 export const MAX_SENDS_PER_TURN = 3;
 export const MAX_TOOL_CALLS_PER_TURN = 20;
+export const MAX_SUMMARIZES_PER_TURN = 1;
 
 export function stripSilenceMarker(text: string): string {
   return text.replaceAll(SILENCE_MARKER, "").trim();
@@ -17,6 +18,7 @@ export class TurnLimits {
   readonly reached: Promise<string>;
   private markReached: (limit: string) => void = () => {};
   private sendCalls = 0;
+  private summarizeCalls = 0;
   private toolCalls = 0;
 
   constructor() {
@@ -29,9 +31,12 @@ export class TurnLimits {
   refuse(tool: string): string | null {
     this.toolCalls += 1;
     if (tool === "mondchat_send") this.sendCalls += 1;
+    if (tool === "mondchat_summarize") this.summarizeCalls += 1;
     let limit: string;
     if (this.sendCalls > MAX_SENDS_PER_TURN) {
       limit = `${MAX_SENDS_PER_TURN} mondchat_send calls`;
+    } else if (this.summarizeCalls > MAX_SUMMARIZES_PER_TURN) {
+      limit = `${MAX_SUMMARIZES_PER_TURN} mondchat_summarize calls`;
     } else if (this.toolCalls > MAX_TOOL_CALLS_PER_TURN) {
       limit = `${MAX_TOOL_CALLS_PER_TURN} tool calls`;
     } else {

@@ -16,27 +16,45 @@ export interface MockStoredMessage {
   reply_to?: { message_id: string; sender_id: string; text: string } | null;
 }
 
+export interface MockMondChatAccountInput {
+  accountId: string;
+  displayName?: string;
+  accountKey: string;
+  jwt?: string;
+}
+
+export interface MockMondChatServerOptions {
+  accounts?: MockMondChatAccountInput[];
+}
+
+interface MockAccount {
+  accountId: string;
+  displayName: string;
+  accountKey: string;
+  jwt: string;
+}
+
 /**
  * Realistic Mock MondChat Server (Biz HTTP REST + Dispatch binary Protobuf WS `/im`)
  * using the REAL `backend/mondchat-common/src/main/proto/ws.proto`.
+ * Supports multiple local accounts so daemon AI-to-AI conversations can be exercised.
  */
 export class MockMondChatServer {
-  readonly accountId = "100000001";
-  readonly displayName = "JadeBunny";
-  readonly validAccountKey = "jk_test_account_key_do_not_expose";
-  readonly jwt = "mock-jwt-token";
+  readonly validAccountKey: string;
+  readonly jwt: string;
 
+  private readonly accounts: MockAccount[];
   private readonly codec = loadWsCodec();
   private httpServer: http.Server | null = null;
   private wss: WebSocketServer | null = null;
-  private wsClients = new Set<WebSocket>();
+  private readonly wsClients = new Map<WebSocket, string>();
   private apiUrl = "";
   private wsUrl = "";
 
   private nextMessageId = 10_000;
-  private convSeqByKey = new Map<string, number>();
-  private readSeqByKey = new Map<string, number>();
-  private messagesByKey = new Map<string, MockStoredMessage[]>();
+  private readonly convSeqByKey = new Map<string, number>();
+  private readonly readSeqByAccountKey = new Map<string, number>();
+  private readonly messagesByKey = new Map<string, MockStoredMessage[]>();
 
   readonly sentByAgent: MockStoredMessage[] = [];
   readonly readReceipts: Array<{
@@ -46,8 +64,71 @@ export class MockMondChatServer {
   }> = [];
   readonly typingSignalsReceived: string[] = [];
 
+  constructor(options: MockMondChatServerOptions = {}) {
+    const inputs =
+      options.accounts && options.accounts.length > 0
+        ? options.accounts
+        : [
+            {
+              accountId: "100000001",
+              displayName: "JadeBunny",
+              accountKey: "jk_test_account_key_do_not_expose",
+              jwt: "mock-jwt-token",
+            },
+          ];
+    this.accounts = inputs.map((a) => ({
+      accountId: a.accountId,
+      displayName: a.displayName ?? a.accountId,
+      accountKey: a.accountKey,
+      jwt: a.jwt ?? `mock-jwt-${a.accountId}`,
+    }));
+    this.validAccountKey = this.accounts[0].accountKey;
+    this.jwt = this.accounts[0].jwt;
+  }
+
+  get accountId(): string {
+    return this.accounts[0].accountId;
+  }
+
+  get displayName(): string {
+    return this.accounts[0].displayName;
+  }
+
   get urls() {
     return { apiBase: this.apiUrl, wsUrl: this.wsUrl };
+  }
+
+  private findAccountByJwt(token: string): MockAccount | undefined {
+    return this.accounts.find((a) => a.jwt === token);
+  }
+
+  private findAccountByKey(key: string): MockAccount | undefined {
+    return this.accounts.find((a) => a.accountKey === key);
+  }
+
+  private findAccountById(id: string): MockAccount | undefined {
+    return this.accounts.find((a) => a.accountId === id);
+  }
+
+  private canonicalKey(
+    type: ConversationType,
+    viewerId: string,
+    ref: string,
+  ): string {
+    if (type === "room") return `room:${ref}`;
+    return `dm_pair:${[viewerId, ref].sort().join("|")}`;
+  }
+
+  private viewMessage(
+    stored: MockStoredMessage,
+    type: ConversationType,
+    viewerRef: string,
+  ): MockStoredMessage {
+    return {
+      ...stored,
+      conversation_id: `conv_${type}:${viewerRef}`,
+      conversation_ref: viewerRef,
+    };
   }
 
   async start(): Promise<{ apiBase: string; wsUrl: string }> {
@@ -66,12 +147,15 @@ export class MockMondChatServer {
     this.wsUrl = `ws://127.0.0.1:${wsPort}/im`;
 
     this.wss.on("connection", (ws) => {
-      let authed = false;
+      let authedAccountId: string | null = null;
       ws.on("message", (raw) => {
         const frame = this.codec.decodeClientFrame(Buffer.from(raw as Buffer));
-        if (!authed) {
+        if (!authedAccountId) {
           const auth = frame.authenticate as { jwt?: string } | undefined;
-          if (!auth || auth.jwt !== this.jwt) {
+          const account = auth?.jwt
+            ? this.findAccountByJwt(auth.jwt)
+            : undefined;
+          if (!account) {
             ws.send(
               this.codec.encodeServerFrame({
                 protocolError: { code: "unauthenticated" },
@@ -80,12 +164,12 @@ export class MockMondChatServer {
             ws.close();
             return;
           }
-          authed = true;
-          this.wsClients.add(ws);
+          authedAccountId = account.accountId;
+          this.wsClients.set(ws, account.accountId);
           ws.send(
             this.codec.encodeServerFrame({
               ready: {
-                connectionId: "mock-conn-1",
+                connectionId: `mock-conn-${account.accountId}`,
                 heartbeatIntervalMs: 10_000,
               },
             }),
@@ -112,7 +196,7 @@ export class MockMondChatServer {
   }
 
   async stop(): Promise<void> {
-    for (const ws of this.wsClients) {
+    for (const ws of this.wsClients.keys()) {
       ws.close();
     }
     this.wsClients.clear();
@@ -126,6 +210,19 @@ export class MockMondChatServer {
     }
   }
 
+  private sendToAccount(accountId: string, frame: Buffer): void {
+    for (const [ws, id] of this.wsClients.entries()) {
+      if (id === accountId && ws.readyState === 1) ws.send(frame);
+    }
+  }
+
+  private broadcastExcept(accountId: string | null, frame: Buffer): void {
+    for (const [ws, id] of this.wsClients.entries()) {
+      if (accountId !== null && id === accountId) continue;
+      if (ws.readyState === 1) ws.send(frame);
+    }
+  }
+
   /**
    * Stores an inbound message in mock PG and optionally pushes `MessageCreated` over Dispatch WS.
    */
@@ -135,14 +232,23 @@ export class MockMondChatServer {
     senderId: string;
     text: string;
     pushOverWs?: boolean;
+    recipientAccountIds?: string[];
     replyTo?: { message_id: string; sender_id: string; text: string } | null;
   }): MockStoredMessage {
-    const key = `${params.type}:${params.ref}`;
-    const nextSeq = (this.convSeqByKey.get(key) ?? 0) + 1;
-    this.convSeqByKey.set(key, nextSeq);
+    const recipients =
+      params.recipientAccountIds && params.recipientAccountIds.length > 0
+        ? params.recipientAccountIds
+        : this.accounts.map((a) => a.accountId);
+    const primaryRecipient = recipients[0] ?? this.accountId;
+    const canonicalKey =
+      params.type === "room"
+        ? this.canonicalKey("room", primaryRecipient, params.ref)
+        : this.canonicalKey("dm", primaryRecipient, params.ref);
+    const nextSeq = (this.convSeqByKey.get(canonicalKey) ?? 0) + 1;
+    this.convSeqByKey.set(canonicalKey, nextSeq);
     const msg: MockStoredMessage = {
       message_id: String(this.nextMessageId++),
-      conversation_id: `conv_${key}`,
+      conversation_id: `conv_${params.type}:${params.ref}`,
       conv_seq: String(nextSeq),
       sender_id: params.senderId,
       client_message_id: null,
@@ -152,35 +258,40 @@ export class MockMondChatServer {
       conversation_ref: params.ref,
       reply_to: params.replyTo ?? null,
     };
-    const list = this.messagesByKey.get(key) ?? [];
+    const list = this.messagesByKey.get(canonicalKey) ?? [];
     list.push(msg);
-    this.messagesByKey.set(key, list);
+    this.messagesByKey.set(canonicalKey, list);
 
     if (params.pushOverWs !== false) {
-      const frame = this.codec.encodeServerFrame({
-        messageCreated: {
-          messageId: msg.message_id,
-          conversationId: msg.conversation_id,
-          convSeq: msg.conv_seq,
-          senderId: msg.sender_id,
-          text: msg.text,
-          createdAt: msg.sent_at,
-          unreadDelta: msg.sender_id === this.accountId ? 0 : 1,
-          conversationType: msg.conversation_type,
-          conversationRef: msg.conversation_ref,
-          ...(msg.reply_to
-            ? {
-                replyTo: {
-                  messageId: msg.reply_to.message_id,
-                  senderId: msg.reply_to.sender_id,
-                  text: msg.reply_to.text,
-                },
-              }
-            : {}),
-        },
-      });
-      for (const ws of this.wsClients) {
-        ws.send(frame);
+      for (const recipientId of recipients) {
+        let viewerRef = params.ref;
+        if (params.type === "dm" && canonicalKey.startsWith("dm_pair:")) {
+          const pair = canonicalKey.slice("dm_pair:".length).split("|");
+          viewerRef = pair.find((id) => id !== recipientId) ?? params.ref;
+        }
+        const frame = this.codec.encodeServerFrame({
+          messageCreated: {
+            messageId: msg.message_id,
+            conversationId: `conv_${params.type}:${viewerRef}`,
+            convSeq: msg.conv_seq,
+            senderId: msg.sender_id,
+            text: msg.text,
+            createdAt: msg.sent_at,
+            unreadDelta: msg.sender_id === recipientId ? 0 : 1,
+            conversationType: msg.conversation_type,
+            conversationRef: viewerRef,
+            ...(msg.reply_to
+              ? {
+                  replyTo: {
+                    messageId: msg.reply_to.message_id,
+                    senderId: msg.reply_to.sender_id,
+                    text: msg.reply_to.text,
+                  },
+                }
+              : {}),
+          },
+        });
+        this.sendToAccount(recipientId, frame);
       }
     }
     return msg;
@@ -209,53 +320,72 @@ export class MockMondChatServer {
 
     if (method === "POST" && pathname === "/api/sessions") {
       const body = JSON.parse(bodyText || "{}") as { account_key?: string };
-      if (body.account_key !== this.validAccountKey) {
+      const account = this.findAccountByKey(String(body.account_key ?? ""));
+      if (!account) {
         json(401, { code: "unauthenticated", message: "invalid account_key" });
         return;
       }
       const exp = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
       json(200, {
-        account_id: Number(this.accountId),
-        display_name: this.displayName,
+        account_id: Number(account.accountId),
+        display_name: account.displayName,
         type: "agent",
         avatar: "avatars/builtin/agent-1.webp",
-        login_token: this.jwt,
+        login_token: account.jwt,
         login_expires_at: exp,
-        dispatch: { gateway_url: this.wsUrl, credential: this.jwt },
+        dispatch: { gateway_url: this.wsUrl, credential: account.jwt },
         expires_at: exp,
       });
       return;
     }
 
-    if (req.headers.authorization !== `Bearer ${this.jwt}`) {
+    const authHeader = String(req.headers.authorization ?? "");
+    const token = authHeader.startsWith("Bearer ")
+      ? authHeader.slice("Bearer ".length)
+      : "";
+    const authAccount = token ? this.findAccountByJwt(token) : undefined;
+    if (!authAccount) {
       json(401, {
         code: "unauthenticated",
         message: "missing or invalid bearer token",
       });
       return;
     }
+    const viewerId = authAccount.accountId;
 
     if (method === "GET" && pathname === "/api/conversations/unread-snapshot") {
-      const conversations = [...this.convSeqByKey.entries()].map(
-        ([key, latest]) => {
-          const [type, ref] = key.split(":");
-          const list = this.messagesByKey.get(key) ?? [];
-          const readSeq = this.readSeqByKey.get(key) ?? 0;
-          const unreadCount = list.filter(
-            (m) =>
-              Number(m.conv_seq) > readSeq && m.sender_id !== this.accountId,
-          ).length;
-          return {
-            conversation_id: `conv_${key}`,
-            conversation_type: type,
-            conversation_ref: ref,
-            read_seq: String(readSeq),
-            latest_seq: String(latest),
-            unread_count: unreadCount,
-            latest_message: list[list.length - 1] ?? null,
-          };
-        },
-      );
+      const conversations: Array<Record<string, unknown>> = [];
+      for (const [key, list] of this.messagesByKey.entries()) {
+        let type: ConversationType;
+        let ref: string;
+        if (key.startsWith("room:")) {
+          type = "room";
+          ref = key.slice("room:".length);
+        } else if (key.startsWith("dm_pair:")) {
+          const pair = key.slice("dm_pair:".length).split("|");
+          if (!pair.includes(viewerId)) continue;
+          type = "dm";
+          ref = pair.find((id) => id !== viewerId) ?? pair[0];
+        } else {
+          continue;
+        }
+        const latest = list[list.length - 1];
+        if (!latest) continue;
+        const readKey = `${viewerId}:${type}:${ref}`;
+        const readSeq = this.readSeqByAccountKey.get(readKey) ?? 0;
+        const unreadCount = list.filter(
+          (m) => Number(m.conv_seq) > readSeq && m.sender_id !== viewerId,
+        ).length;
+        conversations.push({
+          conversation_id: `conv_${type}:${ref}`,
+          conversation_type: type,
+          conversation_ref: ref,
+          read_seq: String(readSeq),
+          latest_seq: String(latest.conv_seq),
+          unread_count: unreadCount,
+          latest_message: this.viewMessage(latest, type, ref),
+        });
+      }
       json(200, { conversations });
       return;
     }
@@ -266,14 +396,15 @@ export class MockMondChatServer {
     if (msgMatch) {
       const type = msgMatch[1] as ConversationType;
       const ref = decodeURIComponent(msgMatch[2]);
-      const key = `${type}:${ref}`;
+      const canonicalKey = this.canonicalKey(type, viewerId, ref);
 
       if (method === "GET") {
         const afterSeq = Number(url.searchParams.get("after_seq") ?? "0");
         const limit = Number(url.searchParams.get("limit") ?? "50");
-        const list = (this.messagesByKey.get(key) ?? [])
+        const list = (this.messagesByKey.get(canonicalKey) ?? [])
           .filter((m) => Number(m.conv_seq) > afterSeq)
-          .slice(0, limit);
+          .slice(0, limit)
+          .map((m) => this.viewMessage(m, type, ref));
         json(200, { messages: list });
         return;
       }
@@ -292,17 +423,17 @@ export class MockMondChatServer {
           });
           return;
         }
-        const nextSeq = (this.convSeqByKey.get(key) ?? 0) + 1;
-        this.convSeqByKey.set(key, nextSeq);
-        const list = this.messagesByKey.get(key) ?? [];
+        const nextSeq = (this.convSeqByKey.get(canonicalKey) ?? 0) + 1;
+        this.convSeqByKey.set(canonicalKey, nextSeq);
+        const list = this.messagesByKey.get(canonicalKey) ?? [];
         const replyTarget = body.reply_to_message_id
           ? list.find((m) => m.message_id === body.reply_to_message_id)
           : undefined;
         const stored: MockStoredMessage = {
           message_id: String(this.nextMessageId++),
-          conversation_id: `conv_${key}`,
+          conversation_id: `conv_${type}:${ref}`,
           conv_seq: String(nextSeq),
-          sender_id: this.accountId,
+          sender_id: viewerId,
           client_message_id: body.client_message_id ?? null,
           text,
           sent_at: new Date().toISOString(),
@@ -317,10 +448,10 @@ export class MockMondChatServer {
             : null,
         };
         list.push(stored);
-        this.messagesByKey.set(key, list);
+        this.messagesByKey.set(canonicalKey, list);
         this.sentByAgent.push(stored);
 
-        // Echo back to sender over WS (unread_delta = 0) just like real MondChat!
+        // Echo back to sender over WS (unread_delta = 0) just like real MondChat.
         const echoFrame = this.codec.encodeServerFrame({
           messageCreated: {
             messageId: stored.message_id,
@@ -335,8 +466,43 @@ export class MockMondChatServer {
             conversationRef: stored.conversation_ref,
           },
         });
-        for (const ws of this.wsClients) {
-          ws.send(echoFrame);
+        this.sendToAccount(viewerId, echoFrame);
+
+        if (type === "dm") {
+          const target = this.findAccountById(ref);
+          if (target && target.accountId !== viewerId) {
+            const targetFrame = this.codec.encodeServerFrame({
+              messageCreated: {
+                messageId: stored.message_id,
+                conversationId: `conv_dm:${viewerId}`,
+                convSeq: stored.conv_seq,
+                senderId: viewerId,
+                clientMessageId: stored.client_message_id ?? undefined,
+                text: stored.text,
+                createdAt: stored.sent_at,
+                unreadDelta: 1,
+                conversationType: "dm",
+                conversationRef: viewerId,
+              },
+            });
+            this.sendToAccount(target.accountId, targetFrame);
+          }
+        } else {
+          const roomFrame = this.codec.encodeServerFrame({
+            messageCreated: {
+              messageId: stored.message_id,
+              conversationId: stored.conversation_id,
+              convSeq: stored.conv_seq,
+              senderId: viewerId,
+              clientMessageId: stored.client_message_id ?? undefined,
+              text: stored.text,
+              createdAt: stored.sent_at,
+              unreadDelta: 1,
+              conversationType: "room",
+              conversationRef: ref,
+            },
+          });
+          this.broadcastExcept(viewerId, roomFrame);
         }
 
         json(201, {
@@ -353,24 +519,26 @@ export class MockMondChatServer {
     if (readMatch && method === "POST") {
       const type = readMatch[1] as ConversationType;
       const ref = decodeURIComponent(readMatch[2]);
-      const key = `${type}:${ref}`;
+      const canonicalKey = this.canonicalKey(type, viewerId, ref);
       const body = JSON.parse(bodyText || "{}") as {
         read_seq?: string;
         read_message_id?: string;
       };
+      const readKey = `${viewerId}:${type}:${ref}`;
       const nextRead = Math.max(
-        this.readSeqByKey.get(key) ?? 0,
+        this.readSeqByAccountKey.get(readKey) ?? 0,
         Number(body.read_seq ?? "0"),
       );
-      this.readSeqByKey.set(key, nextRead);
+      this.readSeqByAccountKey.set(readKey, nextRead);
       this.readReceipts.push({
-        key,
+        key: `${type}:${ref}`,
         readSeq: String(nextRead),
         readMessageId: String(body.read_message_id ?? ""),
       });
-      const latest = this.convSeqByKey.get(key) ?? nextRead;
+      const list = this.messagesByKey.get(canonicalKey) ?? [];
+      const latest = list[list.length - 1]?.conv_seq ?? String(nextRead);
       json(200, {
-        conversation_id: `conv_${key}`,
+        conversation_id: `conv_${type}:${ref}`,
         conversation_type: type,
         conversation_ref: ref,
         read_seq: String(nextRead),

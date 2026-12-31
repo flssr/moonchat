@@ -145,7 +145,7 @@ describe("L2 GroupGate (mention/reply default + 3-turn circuit breaker)", () => 
       false,
     );
 
-    // Ignored sender or sibling managed account -> blocked even if mentioning
+    // Ignored sender blocked even if mentioning; sibling managed AI is allowed.
     assert.equal(
       gate.evaluate(
         makeMsg({
@@ -166,7 +166,7 @@ describe("L2 GroupGate (mention/reply default + 3-turn circuit breaker)", () => 
           text: "@Bunny hi",
         }),
       ).allow,
-      false,
+      true,
     );
 
     // Mention & reply-to-self allowed for 3 turns
@@ -372,14 +372,11 @@ describe("L2 ConversationCoordinator (echo filter, debounce batching, serial loc
         typingIntervalMs: 40,
       });
 
-      // 1. Echo from self & own sibling account -> ignored
+      // 1. Echo from self -> ignored; sibling account is allowed by the AI-to-AI policy.
       await coordinator.handleInboundMessage(
         makeMsg({ senderId: "100", text: "my echo" }),
       );
-      await coordinator.handleInboundMessage(
-        makeMsg({ senderId: "101", text: "sibling echo" }),
-      );
-      assert.equal(coordinator.getStats().inboundFilteredEcho, 2);
+      assert.equal(coordinator.getStats().inboundFilteredEcho, 1);
 
       // 2. Backlog message -> logged to JSONL but NOT replied
       await coordinator.handleInboundMessage(

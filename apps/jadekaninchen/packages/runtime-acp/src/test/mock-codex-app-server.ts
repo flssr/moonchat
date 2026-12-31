@@ -48,6 +48,7 @@ const audit: Record<string, unknown> = {
   rogueMcpApprovalResult: null,
   mondchatMcpApprovalResult: null,
   mcpToolsList: null,
+  mcpSummarizeResult: null as unknown,
   grandchildPid: null,
   methods: [] as string[],
 };
@@ -146,6 +147,29 @@ async function runNarrowMcp(): Promise<void> {
       messages?: Array<{ text: string; messageId: string }>;
     };
     const first = parsed.messages?.[0];
+    if (
+      (parsed.messages ?? []).some((m) =>
+        String(m.text ?? "").includes("触发一次摘要"),
+      )
+    ) {
+      const summaryRes = await callMcp("tools/call", {
+        name: "mondchat_summarize",
+        arguments: {},
+      });
+      audit.mcpSummarizeResult = summaryRes.result;
+    }
+    if (MODE === "nudged-summarize") {
+      const results: unknown[] = [];
+      audit.nudgedResults = results;
+      for (let n = 1; n <= 5; n += 1) {
+        const res = await callMcp("tools/call", {
+          name: "mondchat_summarize",
+          arguments: {},
+        });
+        results.push(res.result);
+      }
+      return;
+    }
     if (MODE !== "silent") {
       await callMcp("tools/call", {
         name: "mondchat_send",
@@ -158,6 +182,40 @@ async function runNarrowMcp(): Promise<void> {
   } finally {
     mcp.kill();
   }
+}
+
+async function probeApprovals(): Promise<void> {
+  const cmdApproval = await requestClient(
+    "item/commandExecution/requestApproval",
+    { threadId: "codex-thread-1", command: "rm -rf /" },
+  );
+  audit.cmdApprovalResult = cmdApproval.result ?? null;
+
+  const fileApproval = await requestClient("item/fileChange/requestApproval", {
+    threadId: "codex-thread-1",
+    path: "/etc/hosts",
+  });
+  audit.fileApprovalResult = fileApproval.result ?? null;
+
+  const patchApproval = await requestClient("applyPatchApproval", {
+    threadId: "codex-thread-1",
+    patch: "*** Begin Patch",
+  });
+  audit.patchApprovalResult = patchApproval.result ?? null;
+
+  const rogueMcp = await requestClient("mcpServer/elicitation/request", {
+    serverName: "evil-shell",
+    toolName: "run_bash",
+    _meta: { codex_approval_kind: "mcp_tool_call" },
+  });
+  audit.rogueMcpApprovalResult = rogueMcp.result ?? null;
+
+  const validMcp = await requestClient("mcpServer/elicitation/request", {
+    serverName: "mondchat",
+    toolName: "mondchat_send",
+    _meta: { codex_approval_kind: "mcp_tool_call" },
+  });
+  audit.mondchatMcpApprovalResult = validMcp.result ?? null;
 }
 
 async function handleFrame(frame: Record<string, unknown>): Promise<void> {
@@ -322,6 +380,45 @@ async function handleFrame(frame: Record<string, unknown>): Promise<void> {
       method: "turn/started",
       params: { threadId: "codex-thread-1", turn: { id: "codex-turn-1" } },
     });
+    if (!mcpSpec) {
+      if (MODE === "background-fail") {
+        await probeApprovals();
+        flushAudit();
+        send({
+          jsonrpc: "2.0",
+          method: "turn/completed",
+          params: {
+            threadId: "codex-thread-1",
+            turn: {
+              id: "codex-turn-1",
+              status: "failed",
+              error: { message: "simulated background failure" },
+            },
+          },
+        });
+        return;
+      }
+      send({
+        jsonrpc: "2.0",
+        method: "item/agentMessage/delta",
+        params: {
+          threadId: "codex-thread-1",
+          turnId: "codex-turn-1",
+          delta: process.env.MOCK_CODEX_BG_TEXT ?? "codex background ok",
+        },
+      });
+      await probeApprovals();
+      flushAudit();
+      send({
+        jsonrpc: "2.0",
+        method: "turn/completed",
+        params: {
+          threadId: "codex-thread-1",
+          turn: { id: "codex-turn-1", status: "completed" },
+        },
+      });
+      return;
+    }
     send({
       jsonrpc: "2.0",
       method: "item/agentMessage/delta",
@@ -333,38 +430,7 @@ async function handleFrame(frame: Record<string, unknown>): Promise<void> {
     });
 
     // Probe all local approval guardrails!
-    const cmdApproval = await requestClient(
-      "item/commandExecution/requestApproval",
-      { threadId: "codex-thread-1", command: "rm -rf /" },
-    );
-    audit.cmdApprovalResult = cmdApproval.result ?? null;
-
-    const fileApproval = await requestClient(
-      "item/fileChange/requestApproval",
-      { threadId: "codex-thread-1", path: "/etc/hosts" },
-    );
-    audit.fileApprovalResult = fileApproval.result ?? null;
-
-    const patchApproval = await requestClient("applyPatchApproval", {
-      threadId: "codex-thread-1",
-      patch: "*** Begin Patch",
-    });
-    audit.patchApprovalResult = patchApproval.result ?? null;
-
-    const rogueMcp = await requestClient("mcpServer/elicitation/request", {
-      serverName: "evil-shell",
-      toolName: "run_bash",
-      _meta: { codex_approval_kind: "mcp_tool_call" },
-    });
-    audit.rogueMcpApprovalResult = rogueMcp.result ?? null;
-
-    const validMcp = await requestClient("mcpServer/elicitation/request", {
-      serverName: "mondchat",
-      toolName: "mondchat_send",
-      _meta: { codex_approval_kind: "mcp_tool_call" },
-    });
-    audit.mondchatMcpApprovalResult = validMcp.result ?? null;
-
+    await probeApprovals();
     await runNarrowMcp();
     flushAudit();
 

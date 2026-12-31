@@ -17,6 +17,8 @@ import { CustomHarnessAdapter } from "./brands/custom/index.js";
 import { DshHarnessAdapter } from "./brands/dsh/index.js";
 import { OpenCodeHarnessAdapter } from "./brands/opencode/index.js";
 import type {
+  BackgroundCompletionParams,
+  BackgroundCompletionResult,
   HarnessBrandAdapter,
   HarnessDiscoverOptions,
   HarnessProbeContext,
@@ -54,6 +56,14 @@ export class HarnessRegistry {
     onLog?: (entry: Omit<LogEntry, "ts">) => void;
   }): ConversationRuntime {
     return this.getAdapter(params.profile.brand).createRuntime(params);
+  }
+
+  runBackgroundCompletion(
+    params: BackgroundCompletionParams,
+  ): Promise<BackgroundCompletionResult> {
+    return this.getAdapter(params.profile.brand).runBackgroundCompletion(
+      params,
+    );
   }
 
   probeProfile(

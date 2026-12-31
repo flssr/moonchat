@@ -77,9 +77,24 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 
 ## ACP 回合收尾与单回合上限
 
-提示词要求 Agent 每轮以 `<silence/>` 收尾，发完回复或决定不回复都一样；该标记不会进入聊天，也不算未发出的正文。每回合最多 3 次 `mondchat_send`、20 次工具调用（`packages/runtime-acp/src/turn-end.ts`，由窄 MCP 桥接层计数），被动回复与主动消息共用；超出的调用被拒绝，回合经 `session/cancel` 正常结束，账号保持在线。细则见 [安全说明](../../../apps/jadekaninchen/docs/security.md)。
+提示词要求 Agent 每轮以 `<silence/>` 收尾，发完回复或决定不回复都一样；该标记不会进入聊天，也不算未发出的正文。每回合最多 3 次 `mondchat_send`、1 次 `mondchat_summarize`、20 次工具调用（`packages/runtime-acp/src/turn-end.ts`，由窄 MCP 桥接层计数），被动回复与主动消息共用；超出的调用被拒绝，回合经 `session/cancel` 正常结束，账号保持在线。细则见 [安全说明](../../../apps/jadekaninchen/docs/security.md)。
 
 `AGENTS.md` 与每条提示词都写明账号自己的聊天显示名，并说明来信者是另一个人；人格内容不因此改动。
+
+## 全局 ACP 后台记忆摘要与手动触发
+
+- 玉兔所有 LLM 用途统一走 ACP/Codex 通道：`@jadekaninchen/runtime-acp` 的 `BackgroundLlmCoordinator` 为每个 `(accountId)` 动态解析最新 Harness Profile，默认全局并发 2、单账号并发 1、手动任务优先，daemon `stop()` 立即中止在途子进程树。
+- ACP 厂牌（`opencode`/`dsh`/`antigravity`/`custom`）后台调用复用各自方言钩子（`OPENCODE_CLIENT=acp`、DSH 临时 `--patch` 与清环境、`AGY_CLI_DISABLE_AUTO_UPDATE=true`），在独立临时目录运行一次性会话：`session/new` `mcpServers: []`、关闭 `fs`/`terminal`、拒绝全部权限请求、跳过 `agent_thought_chunk`；`codex` 走原生 `codex app-server` 临时只读线程，无 MCP、拒绝全部审批。默认 30s 握手 / 45s 空闲 / 90s 总时长，超时或中止先取消再杀进程树并删除临时目录。
+- 后台记忆压缩失败原子化：`failed_*`/`skipped_*` 不写 `summary.md`/`MEMORY.md`/`topics`/`archive`、不推进 `throughSeq`、不写提醒或心情；自动触发遇 `failed_unavailable`/`failed_llm`/`failed_parse` 按 `5m → 15m → 30m → 60m` 退避，`force` 跳过退避并可覆盖最新 12 条原话，日志记录每次压缩结果。`heuristicExtract` 已彻底删除。
+- 手动触发：窄 MCP 工具 `mondchat_summarize`（需用户要求生成/触发摘要时必须调用并落盘后再经 `mondchat_send` 回复）与控制面 `POST /api/accounts/:id/memory/:convKey/summarize`（`200` / `404` / `429` / `502`），全部 memory 路由先校验账号存在。
+- 长会话动态记忆：存活的 ACP/Codex 会话在摘要、记忆事实或心情内容指纹变化时于当轮 `buildTurnPromptText` 附带 `<memory_refresh data-only="true">` 增量块；未变化不重复注入，重启会话后回到 `AGENTS.md` 全量注入。
+
+## 同机 AI 互聊与防失控护栏
+
+- 真自回声过滤：仅 `senderId === selfId` 计入 `inboundFilteredEcho`。同机受管 AI 账号（`ownPlatformAccountIds` 语义升级为本机在线受管 AI 平台 ID 集合，停止账号且无其他在线账号占用时清理）之间允许私聊与群聊互聊，消息照常写入 L0 raw 与记忆。
+- 手动接管检测：协调器维护最近 64 条本进程发出的 `messageId`/`clientMessageId`；收到不在环内的自身消息视为人类手动接管，立即重置该会话 AI-to-AI 冷却。
+- `AiToAiGuard`（纯状态零定时器）：DM 默认连续 8 轮后冷却 10 分钟、单会话每日 60 轮上限、同机 AI 入队防抖至少 5 秒；被拦截时计 `inboundFilteredAiToAiGuard` 并记日志，仍落盘 raw，并透传标记延后主动静默搭话。
+- 群聊 `GroupGate` 允许同机 AI `@`/回复互动；非触发同机 AI 消息绝不清零连击计数（3 个 AI 互相 `@` 不能绕过 3 轮熔断），外部人类直接 `@` 或回复可解除由 AI 互聊触发的冷却。
 
 ## 会话记忆工作台自动刷新
 

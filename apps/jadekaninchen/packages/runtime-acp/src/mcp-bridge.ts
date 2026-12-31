@@ -234,6 +234,12 @@ export class McpTurnBridge {
         return;
       }
 
+      if (tool === "mondchat_summarize" && this.activeTurn.handlers.summarize) {
+        const result = await this.activeTurn.handlers.summarize();
+        sendJson(200, { ok: true, result });
+        return;
+      }
+
       sendJson(403, {
         ok: false,
         error: `Tool not permitted in narrow MCP: ${tool}`,

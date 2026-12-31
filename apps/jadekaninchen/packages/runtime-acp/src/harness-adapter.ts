@@ -2,6 +2,7 @@ import {
   getHarnessBrandMeta,
   resolveEffectiveCommand,
   type AccountConfig,
+  type BackgroundLlmMessage,
   type ConversationRuntime,
   type HarnessBrand,
   type HarnessBrandMeta,
@@ -28,6 +29,23 @@ export interface HarnessDiscoverOptions {
   signal?: AbortSignal;
 }
 
+export interface BackgroundCompletionParams {
+  profile: HarnessProfileConfig;
+  messages: BackgroundLlmMessage[];
+  maxTokens?: number;
+  temperature?: number;
+  jsonMode?: boolean;
+  timeoutMs?: number;
+  idleTimeoutMs?: number;
+  signal?: AbortSignal;
+  onLog?: (entry: Omit<LogEntry, "ts">) => void;
+}
+
+export interface BackgroundCompletionResult {
+  text: string;
+  usage?: { promptTokens?: number; completionTokens?: number };
+}
+
 export interface HarnessBrandAdapter {
   readonly brand: HarnessBrand;
   readonly meta: HarnessBrandMeta;
@@ -52,6 +70,10 @@ export interface HarnessBrandAdapter {
     profile: HarnessProfileConfig;
     onLog?: (entry: Omit<LogEntry, "ts">) => void;
   }): ConversationRuntime;
+
+  runBackgroundCompletion(
+    params: BackgroundCompletionParams,
+  ): Promise<BackgroundCompletionResult>;
 
   classifyError(rawMessage: string): HarnessHumanError | null;
 }

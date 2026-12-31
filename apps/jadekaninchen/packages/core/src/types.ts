@@ -45,6 +45,10 @@ export interface ChatMessage {
   replyTo: MessageReply | null;
   /** True when recovered during SYNC after a long disconnect (> backlogThresholdMs). */
   isBacklog?: boolean;
+  /** Marks messages sent by a sibling managed AI account on this daemon. */
+  fromPeerAgent?: boolean;
+  /** Proactive silence checks are deferred until this timestamp while AI-to-AI guard is paused. */
+  proactiveSuppressedUntil?: number;
 }
 
 export interface ConversationState {
@@ -256,6 +260,41 @@ export interface BackgroundLlmMessage {
   content: string;
 }
 
+export type MemoryCompactionStatus =
+  | "compacted"
+  | "skipped_threshold"
+  | "skipped_empty"
+  | "skipped_busy"
+  | "skipped_backoff"
+  | "failed_unavailable"
+  | "failed_budget"
+  | "failed_llm"
+  | "failed_parse";
+
+export interface MemoryCompactionResult {
+  compacted: boolean;
+  status: MemoryCompactionStatus;
+  factsAdded: number;
+  messagesCompacted: number;
+  throughSeq: number;
+  previousThroughSeq: number;
+  remainingUncompacted: number;
+  summary?: string;
+  error?: string;
+}
+
+export interface SummarizeToolResult {
+  ok: boolean;
+  compacted: boolean;
+  status: MemoryCompactionStatus;
+  messagesCompacted?: number;
+  throughSeq?: number;
+  factsAdded?: number;
+  remainingUncompacted?: number;
+  summary?: string;
+  error?: string;
+}
+
 /**
  * Narrow LLM port injected into Phase 1 Product-Services (MemoryService / MoodService).
  */
@@ -265,6 +304,8 @@ export interface BackgroundLlmPort {
     temperature?: number;
     maxTokens?: number;
     jsonMode?: boolean;
+    /** Manual user-triggered work dequeues before automatic background work. */
+    priority?: "manual" | "auto";
   }): Promise<{
     text: string;
     usage?: { promptTokens?: number; completionTokens?: number };
@@ -307,6 +348,11 @@ export interface CompanionPort {
     fact: string,
     topic?: string,
   ): Promise<void>;
+  summarize?(
+    accountId: string,
+    convKey: ConversationKey,
+    options?: { force?: boolean },
+  ): Promise<MemoryCompactionResult>;
   getMood?(accountId: string): Promise<MoodSnapshot>;
 }
 
@@ -487,6 +533,7 @@ export interface RuntimeToolHandlers {
   // Phase 1 optional narrow memory tools
   recall?: (query: string, limit?: number) => Promise<MemorySnippet[]>;
   remember?: (fact: string, topic?: string) => Promise<void>;
+  summarize?: () => Promise<SummarizeToolResult>;
 }
 
 export interface RuntimeTurnInput {

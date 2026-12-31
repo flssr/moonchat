@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { getAccountPaths } from "../storage/paths.js";
 import {
   makeConversationKey,
@@ -12,10 +12,17 @@ import {
   type OutboundPriority,
   type TransportPort,
 } from "../types.js";
+import { AiToAiGuard, type AiToAiPolicyConfig } from "./ai-to-ai-guard.js";
 import { GroupGate } from "./group-gate.js";
+import { OwnSentRing } from "./own-sent-ring.js";
 import { OutboundRateLimiter } from "./rate-limiter.js";
 import { RuntimeGenerationTracker } from "./runtime-generation-tracker.js";
-import { describeStickerText, splitOutboundMessages } from "./stickers.js";
+import {
+  sendOutboundMessage,
+  type SendOutboundOptions,
+} from "./outbound-sender.js";
+import { describeStickerText } from "./stickers.js";
+import { createSummarizeToolHandler } from "./summarize-tool.js";
 import { sleep } from "../sleep.js";
 
 export interface ConversationCoordinatorOptions {
@@ -28,6 +35,7 @@ export interface ConversationCoordinatorOptions {
   rateLimiter: OutboundRateLimiter;
   groupPolicy: GroupPolicyConfig;
   ownAccountIds?: Set<string>;
+  aiToAiPolicy?: Partial<AiToAiPolicyConfig>;
   debounceMs?: number;
   chunkPauseMs?: number;
   typingIntervalMs?: number;
@@ -61,7 +69,7 @@ export interface ConversationRuntimeInfo {
 
 /**
  * Layer 2 per-account ConversationCoordinator:
- * - Echo filter (never replies to self or other managed accounts)
+ * - Echo filter (never replies to self; sibling managed AIs are allowed under AiToAiGuard)
  * - Group chat gate (mention/reply default + 3-turn consecutive auto-reply circuit breaker)
  * - Per-conversation serial lock + 3s inbound debounce batching
  * - DM TypingSignal keepalive while runtime executes
@@ -91,6 +99,9 @@ export class ConversationCoordinator {
   private readonly onTurnSuccess?: (convKey: ConversationKey) => void;
 
   private groupGate: GroupGate;
+  private readonly aiToAiGuard: AiToAiGuard;
+  private readonly aiToAiPolicy: AiToAiPolicyConfig;
+  private readonly ownSentRing = new OwnSentRing();
   private readonly queues = new Map<ConversationKey, ConvQueueState>();
   private stopped = false;
 
@@ -98,6 +109,7 @@ export class ConversationCoordinator {
   private stats = {
     inboundReceived: 0,
     inboundFilteredEcho: 0,
+    inboundFilteredAiToAiGuard: 0,
     inboundFilteredBacklog: 0,
     inboundFilteredGroupGate: 0,
     turnsExecuted: 0,
@@ -124,6 +136,8 @@ export class ConversationCoordinator {
     this.onLog = options.onLog;
     this.onTurnError = options.onTurnError;
     this.onTurnSuccess = options.onTurnSuccess;
+    this.aiToAiGuard = new AiToAiGuard(options.aiToAiPolicy);
+    this.aiToAiPolicy = this.aiToAiGuard.policy;
 
     this.groupGate = new GroupGate({
       policy: options.groupPolicy,
@@ -230,18 +244,50 @@ export class ConversationCoordinator {
       message.conversationRef,
     );
 
-    // 1. Echo filter: never reply to own messages or other managed accounts.
-    if (
-      message.senderId === selfId ||
-      this.ownAccountIds.has(message.senderId)
-    ) {
+    // 1. Echo filter: only true self echoes are dropped; sibling managed AIs may converse.
+    if (message.senderId === selfId) {
+      if (
+        !this.ownSentRing.wasSentByUs(
+          message.messageId,
+          message.clientMessageId,
+        )
+      ) {
+        // A self message outside our own send ring means the human manually took over the account.
+        this.aiToAiGuard.resetConversation(convKey);
+        this.log(
+          "info",
+          "orchestrator",
+          `Detected manual self message (${convKey}); reset AI-to-AI guard`,
+        );
+      }
       this.stats.inboundFilteredEcho += 1;
       return;
     }
+    const isPeerAgent = this.ownAccountIds.has(message.senderId);
+    let guardBlocked = false;
+    let proactiveSuppressedUntil: number | undefined;
+    if (isPeerAgent && message.conversationType === "dm") {
+      const decision = this.aiToAiGuard.evaluate(convKey, Date.now());
+      if (!decision.allow) {
+        guardBlocked = true;
+        proactiveSuppressedUntil = decision.retryAt;
+      }
+    }
+    const effectiveMessage: ChatMessage = {
+      ...message,
+      ...(isPeerAgent ? { fromPeerAgent: true } : {}),
+      ...(proactiveSuppressedUntil !== undefined
+        ? { proactiveSuppressedUntil }
+        : {}),
+    };
 
     // Always persist inbound message to raw JSONL via L3 CompanionPort immediately.
     try {
-      await this.companion.recordInbound(this.accountId, convKey, message);
+      await this.companion.recordInbound(
+        this.accountId,
+        convKey,
+        effectiveMessage,
+      );
     } catch (err) {
       this.log(
         "warn",
@@ -279,15 +325,29 @@ export class ConversationCoordinator {
       }
     }
 
-    // 4. Enqueue for per-conversation serial execution + 3s inbound debounce batching.
-    queue.pending.push(message);
+    // 4. AI-to-AI DM guard pause: history is already persisted above, only the auto-reply is skipped.
+    if (guardBlocked) {
+      this.stats.inboundFilteredAiToAiGuard += 1;
+      this.log(
+        "info",
+        "orchestrator",
+        `AI-to-AI guard paused reply (${convKey}, peer=${message.senderId}): cooldown/daily cap`,
+      );
+      return;
+    }
+
+    // 5. Enqueue for per-conversation serial execution + inbound debounce batching.
+    queue.pending.push(effectiveMessage);
 
     if (queue.inFlight) {
       // Turn currently running: stay queued and flush after turn completes.
       return;
     }
 
-    this.scheduleDebounce(convKey, queue);
+    const delayMs = isPeerAgent
+      ? Math.max(this.debounceMs, this.aiToAiPolicy.minReplyDelayMs)
+      : this.debounceMs;
+    this.scheduleDebounce(convKey, queue, delayMs);
   }
 
   private getQueue(convKey: ConversationKey): ConvQueueState {
@@ -309,19 +369,20 @@ export class ConversationCoordinator {
   private scheduleDebounce(
     convKey: ConversationKey,
     queue: ConvQueueState,
+    delayMs = this.debounceMs,
   ): void {
     if (queue.debounceTimer) {
       clearTimeout(queue.debounceTimer);
       queue.debounceTimer = null;
     }
-    if (this.debounceMs <= 0) {
+    if (delayMs <= 0) {
       void this.drainConversation(convKey);
       return;
     }
     queue.debounceTimer = setTimeout(() => {
       queue.debounceTimer = null;
       void this.drainConversation(convKey);
-    }, this.debounceMs);
+    }, delayMs);
     queue.debounceTimer.unref?.();
   }
 
@@ -331,7 +392,7 @@ export class ConversationCoordinator {
     if (queue.inFlight || queue.pending.length === 0) return;
 
     queue.inFlight = true;
-    const batch = queue.pending.splice(0, queue.pending.length);
+    let batch = queue.pending.splice(0, queue.pending.length);
     let typingTimer: NodeJS.Timeout | null = null;
     let sentInTurn = 0;
 
@@ -349,6 +410,11 @@ export class ConversationCoordinator {
 
     try {
       const { type, ref } = parseConversationKey(convKey);
+      if (type === "room") {
+        // Messages queued just before the breaker tripped must re-check cooldown at drain time.
+        batch = batch.filter((m) => this.groupGate.evaluate(m).allow);
+        if (batch.length === 0) return;
+      }
 
       // Start DM TypingSignal keepalive inside try/finally so a throwing transport never deadlocks queue.inFlight.
       if (type === "dm") {
@@ -431,6 +497,11 @@ export class ConversationCoordinator {
                       topic,
                     )
                 : undefined,
+              summarize: createSummarizeToolHandler(
+                this.companion,
+                this.accountId,
+                convKey,
+              ),
             },
           }),
         );
@@ -454,7 +525,8 @@ export class ConversationCoordinator {
       if (sentInTurn === 0) {
         this.stats.turnsSilent += 1;
       } else if (type === "room") {
-        const breaker = this.groupGate.recordBotReply(ref);
+        const peerAi = batch.some((m) => m.fromPeerAgent);
+        const breaker = this.groupGate.recordBotReply(ref, { peerAi });
         if (breaker.tripped) {
           this.log(
             "warn",
@@ -462,6 +534,8 @@ export class ConversationCoordinator {
             `Room ${ref} reached ${breaker.consecutiveAutoReplies} consecutive auto-replies; entering silent cooldown`,
           );
         }
+      } else if (batch.some((m) => m.fromPeerAgent)) {
+        this.aiToAiGuard.recordReply(convKey, Date.now());
       }
 
       // Report read receipt for the latest message in the processed batch.
@@ -592,6 +666,11 @@ export class ConversationCoordinator {
                     topic,
                   )
               : undefined,
+            summarize: createSummarizeToolHandler(
+              this.companion,
+              this.accountId,
+              params.convKey,
+            ),
           },
         }),
       );
@@ -612,138 +691,35 @@ export class ConversationCoordinator {
     }
   }
 
-  /**
-   * Splits outbound text (soft 120, hard 500 UTF-16), enforces token bucket (45/min account,
-   * 14/min conversation), sends via L1 with 400ms inter-chunk pause, and persists raw JSONL.
-   */
   async sendOutbound(
     convKey: ConversationKey,
     text: string,
-    options: {
-      replyToMessageId?: string;
-      priority?: OutboundPriority;
-      turnId?: string;
-      sentInTurnKeys?: Map<string, string>;
-    } = {},
+    options: SendOutboundOptions = {},
   ): Promise<{
     sentCount: number;
     messageIds: string[];
     unknownStickers?: string[];
   }> {
-    const { chunks, unknownStickers } = splitOutboundMessages(text);
-    const unknown = unknownStickers.length > 0 ? { unknownStickers } : {};
-    if (unknownStickers.length > 0) {
-      this.log(
-        "warn",
-        "orchestrator",
-        `Dropped unknown sticker name(s) (${convKey}): ${unknownStickers.join(", ")}`,
-      );
-    }
-    if (chunks.length === 0) {
-      return { sentCount: 0, messageIds: [], ...unknown };
-    }
-
-    const { type, ref } = parseConversationKey(convKey);
-    const priority = options.priority ?? "P0";
-    const messageIds: string[] = [];
-    // (c) Enforce a single-call wall-clock total budget across all chunks (< 150s MCP bridge timeout < 180s turn limit).
-    // When using standard budgets (> 30s), reserve 25s headroom (20s REST timeout + 5s margin) before starting a chunk's REST call.
-    const callDeadline = Date.now() + this.sendTotalBudgetMs;
-    const restHeadroomMs = this.sendTotalBudgetMs > 30_000 ? 25_000 : 0;
-
-    for (let i = 0; i < chunks.length; i += 1) {
-      // S4: Deterministic idempotency key per (turnId, text, chunkIndex) so same-turn retries
-      // reuse `client_message_id` and skip already-succeeded identical chunks locally (intentional same-turn dedup).
-      const clientMessageId = options.turnId
-        ? `jk_${createHash("sha256").update(`${options.turnId}:${text}:${i}`).digest("hex").slice(0, 24)}`
-        : `jk_${randomUUID()}`;
-
-      const prevSentId = options.sentInTurnKeys?.get(clientMessageId);
-      if (prevSentId) {
-        messageIds.push(prevSentId);
-        continue;
-      }
-
-      const remainingMs = callDeadline - Date.now();
-      const budgetWaitCap = Math.max(0, remainingMs - restHeadroomMs);
-      if (
-        remainingMs <= 0 ||
-        (restHeadroomMs > 0 && remainingMs <= restHeadroomMs)
-      ) {
-        this.log(
-          "warn",
-          "rate-limiter",
-          `Outbound total budget exhausted; aborting early before MCP bridge timeout (${convKey}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`,
-        );
-        if (priority === "P2" && i === 0) {
-          return { sentCount: 0, messageIds: [] };
-        }
-        throw new Error(
-          `Outbound send total budget (${this.sendTotalBudgetMs}ms) exceeded before chunk ${i + 1}/${chunks.length} (${convKey}); retryable with same turn idempotency key`,
-        );
-      }
-
-      const maxWaitForChunk = Math.min(this.rateLimitMaxWaitMs, budgetWaitCap);
-      const allowed = await this.rateLimiter.acquire(
-        this.accountId,
-        convKey,
-        priority,
-        maxWaitForChunk,
-      );
-      if (!allowed) {
-        const hitTotalBudget = maxWaitForChunk < this.rateLimitMaxWaitMs;
-        this.log(
-          "warn",
-          "rate-limiter",
-          hitTotalBudget
-            ? `Failed to acquire rate-limit token within outbound total budget (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length}, budgetMs=${this.sendTotalBudgetMs})`
-            : `Outbound rate limiter rejected send (${convKey}, priority=${priority}, chunk=${i + 1}/${chunks.length})`,
-        );
-        // S6: Never silently truncate a P0/P1 or mid-message multi-chunk reply!
-        if (priority === "P2" && i === 0) {
-          return { sentCount: 0, messageIds: [] };
-        }
-        if (hitTotalBudget) {
-          throw new Error(
-            `Outbound send total budget (${this.sendTotalBudgetMs}ms) exceeded while waiting for rate limit (${convKey}, sent ${i}/${chunks.length} chunks); retryable with same turn idempotency key`,
-          );
-        }
-        throw new Error(
-          `Outbound rate limit exhausted (${convKey}, priority=${priority}, sent ${i}/${chunks.length} chunks)`,
-        );
-      }
-
-      const sent = await this.transport.sendMessage(type, ref, {
-        text: chunks[i],
-        clientMessageId,
-        replyToMessageId: i === 0 ? options.replyToMessageId : undefined,
-      });
-
-      options.sentInTurnKeys?.set(clientMessageId, sent.messageId);
-      messageIds.push(sent.messageId);
-      this.stats.outboundSent += 1;
-
-      try {
-        await this.companion.recordOutbound(this.accountId, convKey, {
-          ...sent,
-          text: describeStickerText(sent.text),
-        });
-      } catch {
-        // non-fatal
-      }
-
-      if (i < chunks.length - 1 && this.chunkPauseMs > 0) {
-        const pauseBudget = Math.max(
-          0,
-          callDeadline - Date.now() - restHeadroomMs,
-        );
-        if (pauseBudget > 0) {
-          await this.sleep(Math.min(this.chunkPauseMs, pauseBudget));
-        }
-      }
-    }
-
-    return { sentCount: messageIds.length, messageIds, ...unknown };
+    return sendOutboundMessage(
+      {
+        accountId: this.accountId,
+        transport: this.transport,
+        companion: this.companion,
+        rateLimiter: this.rateLimiter,
+        ownSentRing: this.ownSentRing,
+        chunkPauseMs: this.chunkPauseMs,
+        rateLimitMaxWaitMs: this.rateLimitMaxWaitMs,
+        sendTotalBudgetMs: this.sendTotalBudgetMs,
+        sleep: this.sleep,
+        onOutboundSent: () => {
+          this.stats.outboundSent += 1;
+        },
+        log: (level, scope, message) => this.log(level, scope, message),
+      },
+      convKey,
+      text,
+      options,
+    );
   }
 
   private log(level: LogEntry["level"], scope: string, message: string): void {

@@ -87,6 +87,16 @@ const MEMORY_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "mondchat_summarize",
+    description:
+      "Generate and save a rolling conversation summary (summary.md) and extract long-term facts for the current conversation via the background summarizer. Always call this tool when the user asks to trigger a summary, compact memory, or update summary.md; do not just summarize in chat text without calling this tool.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
 ];
 
 const TOOLS = ENABLE_MEMORY_TOOLS

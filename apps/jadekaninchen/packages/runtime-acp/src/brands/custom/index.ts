@@ -14,9 +14,11 @@ import {
   type HarnessBrandAdapter,
   type HarnessDiscoverOptions,
   type HarnessProbeContext,
+  type BackgroundCompletionParams,
 } from "../../harness-adapter.js";
 import { probeCliVersion } from "../../probe/version-probe.js";
 import { AcpAgentAdapter } from "../../transport/acp/acp-adapter.js";
+import { runDisposableAcpCompletion } from "../../transport/acp/acp-background-completion.js";
 import { runDisposableAcpSessionProbe } from "../../transport/acp/acp-session-probe.js";
 
 export class CustomHarnessAdapter implements HarnessBrandAdapter {
@@ -157,6 +159,10 @@ export class CustomHarnessAdapter implements HarnessBrandAdapter {
       preset: params.profile,
       onLog: params.onLog,
     });
+  }
+
+  runBackgroundCompletion(params: BackgroundCompletionParams) {
+    return runDisposableAcpCompletion(params);
   }
 
   classifyError(rawMessage: string): HarnessHumanError | null {

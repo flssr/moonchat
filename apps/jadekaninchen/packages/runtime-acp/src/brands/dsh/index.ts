@@ -18,6 +18,7 @@ import {
   type HarnessBrandAdapter,
   type HarnessDiscoverOptions,
   type HarnessProbeContext,
+  type BackgroundCompletionParams,
 } from "../../harness-adapter.js";
 import {
   compareSemver,
@@ -26,6 +27,7 @@ import {
   probeCliVersion,
 } from "../../probe/version-probe.js";
 import { AcpAgentAdapter } from "../../transport/acp/acp-adapter.js";
+import { runDisposableAcpCompletion } from "../../transport/acp/acp-background-completion.js";
 import { runDisposableAcpSessionProbe } from "../../transport/acp/acp-session-probe.js";
 import {
   createDshIsolatedPatchArgs,
@@ -315,6 +317,22 @@ export class DshHarnessAdapter implements HarnessBrandAdapter {
         resolveWireEffort: mapDshEffortToWire,
       },
       onLog: params.onLog,
+    });
+  }
+
+  runBackgroundCompletion(params: BackgroundCompletionParams) {
+    return runDisposableAcpCompletion({
+      ...params,
+      prepareTempDir: (tempDir) => ({
+        extraArgs: createDshIsolatedPatchArgs(tempDir),
+      }),
+      extraEnv: buildDshExtraEnv(params.profile, process.env),
+      scrubEnvKeys: DSH_SCRUB_ENV_KEYS,
+      dialect: {
+        resolveWireModel: (requested, _effort, entries) =>
+          resolveDshWireModel(requested, entries),
+        resolveWireEffort: mapDshEffortToWire,
+      },
     });
   }
 

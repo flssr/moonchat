@@ -16,6 +16,7 @@ import {
 import {
   buildConversationAgentsMd,
   buildTurnPromptText,
+  memoryContextFingerprint,
   UNSENT_REPLY_REMINDER,
 } from "../../conversation-prompt.js";
 import { McpTurnBridge } from "../../mcp-bridge.js";
@@ -70,6 +71,7 @@ export class AcpSessionClient {
   private pending = new Map<number, PendingRpc>();
   private closed = false;
   private terminatingPromise: Promise<void> | null = null;
+  private lastMemoryFingerprint: string | null = null;
   private activeUpdateListener:
     | ((update: Record<string, unknown>) => void)
     | null = null;
@@ -159,6 +161,18 @@ export class AcpSessionClient {
     });
     this.child = child;
     this.stderrBuf = attachStderrDrainer(child, 100);
+
+    child.stdin?.on("error", (err) => {
+      this.closed = true;
+      const error = new Error(`ACP stdin error: ${err.message}`);
+      for (const [, p] of this.pending) p.reject(error);
+      this.pending.clear();
+      this.onLog?.({
+        level: "warn",
+        scope: "acp",
+        message: error.message,
+      });
+    });
 
     const spawnError = new Promise<never>((_resolve, reject) => {
       child.once("error", (err) => {
@@ -269,11 +283,16 @@ export class AcpSessionClient {
     const startedAt = Date.now();
     const isNewSession = await this.ensureStarted(
       context,
-      Boolean(tools.recall || tools.remember),
+      Boolean(tools.recall || tools.remember || tools.summarize),
     );
     if (!this.sessionId || !this.bridge) {
       throw new Error("ACP session failed to initialize");
     }
+    const fingerprint = memoryContextFingerprint(context);
+    const includeMemoryRefresh =
+      !isNewSession &&
+      this.lastMemoryFingerprint !== null &&
+      this.lastMemoryFingerprint !== fingerprint;
 
     const idleTimeoutMs =
       this.preset.idleTimeoutMs ?? DEFAULT_ACP_IDLE_TIMEOUT_MS;
@@ -314,8 +333,13 @@ export class AcpSessionClient {
       Boolean(stripSilenceMarker(streamedTextChunks.join("")));
     const promptWithReminder = async () => {
       const response = await prompt(
-        buildTurnPromptText(context, { includeRecentHistory: isNewSession }),
+        buildTurnPromptText(context, {
+          includeRecentHistory: isNewSession,
+          includeMemoryRefresh,
+        }),
       );
+      // The session saw the current memory block once the prompt round-tripped.
+      this.lastMemoryFingerprint = fingerprint;
       if (
         settled ||
         allowInBand ||
@@ -452,6 +476,7 @@ export class AcpSessionClient {
 
   private async doTerminate(): Promise<void> {
     this.closed = true;
+    this.lastMemoryFingerprint = null;
     const child = this.child;
     const pid = child?.pid;
     this.child = null;
@@ -486,14 +511,26 @@ export class AcpSessionClient {
     if (!this.child?.stdin || this.child.stdin.destroyed) {
       throw new Error("ACP stdin is not writable");
     }
-    this.child.stdin.write(`${JSON.stringify(payload)}\n`);
+    try {
+      this.child.stdin.write(`${JSON.stringify(payload)}\n`);
+    } catch (err) {
+      throw err instanceof Error ? err : new Error(String(err));
+    }
   }
 
   private sendNotification(
     method: string,
     params: Record<string, unknown>,
   ): void {
-    this.sendRaw({ jsonrpc: "2.0", method, params });
+    try {
+      this.sendRaw({ jsonrpc: "2.0", method, params });
+    } catch (err) {
+      this.onLog?.({
+        level: "warn",
+        scope: "acp",
+        message: `ACP notification ${method} failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   }
 
   private request(
@@ -578,7 +615,17 @@ export class AcpSessionClient {
       method,
       reqParams: params,
       audit: this.audit,
-      sendRaw: (payload) => this.sendRaw(payload),
+      sendRaw: (payload) => {
+        try {
+          this.sendRaw(payload);
+        } catch (err) {
+          this.onLog?.({
+            level: "warn",
+            scope: "acp",
+            message: `Failed to answer ACP server request: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      },
       onLog: this.onLog,
     });
   }
