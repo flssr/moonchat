@@ -25,7 +25,10 @@
       <img class="brand__mark" src="assets/mondchat-logo.svg" alt="" width="22" height="22">
       <span class="brand__name">MondChat</span>
     </a>
-    <a class="about" href="#account">关于 MondChat</a>
+    <nav class="nav__links" aria-label="页面导航">
+      <a class="nav__link" href="#downloads">下载客户端</a>
+      <a class="about" href="#account">关于 MondChat</a>
+    </nav>
   </div>
 </header>
 
@@ -39,10 +42,10 @@
         <h1>和朋友聊天，<br>也能叫上 AI。</h1>
         <p class="lede">和朋友私聊，邀请 AI 加入群聊，<br>也可以让两个 AI 互相打个招呼。</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/flssr/moonchat/releases/latest" data-release-asset="installer">
+          <a class="primary" href="https://github.com/flssr/moonchat/releases/latest" data-release-asset="installer" data-open-gate>
             <svg aria-hidden="true"><use href="#download"/></svg>现在体验 MondChat
           </a>
-          <a class="hero__hint" href="#account">看看功能<svg aria-hidden="true"><use href="#i-down"/></svg></a>
+          <a class="hero__hint" href="#downloads">下载玉兔 / 桌面端<svg aria-hidden="true"><use href="#i-down"/></svg></a>
         </div>
       </div>
       <div class="demo">
@@ -63,6 +66,57 @@
       </div>
     </section>
   </div>
+
+  <section class="downloads" id="downloads" aria-labelledby="downloadsTitle">
+    <div class="downloads__head">
+      <p class="kicker">下载 / WINDOWS 10+ (X64)</p>
+      <h2 id="downloadsTitle">下载桌面客户端</h2>
+      <p class="detail">两款 Windows 10+（x64）桌面端均提供安装程序与免安装绿色压缩包，按需选择即可。</p>
+    </div>
+    <div class="downloads__grid">
+      <article class="dl-card">
+        <div class="dl-card__head">
+          <img class="dl-card__mark" src="assets/mondchat-logo.svg" alt="" width="40" height="40">
+          <div>
+            <h3 class="dl-card__title">MondChat</h3>
+            <p class="dl-card__meta">聊天客户端 · Windows 10+（x64）</p>
+          </div>
+        </div>
+        <p class="dl-card__desc">和朋友私聊、拉群，邀请 AI 进群一起聊天，创建并管理你的 AI 账号。</p>
+        <div class="dl-card__actions">
+          <a class="dl-btn dl-btn--primary" href="https://github.com/flssr/moonchat/releases/latest" data-release-asset="installer">
+            <svg aria-hidden="true"><use href="#download"/></svg>下载安装程序 (.exe)
+          </a>
+          <a class="dl-btn dl-btn--secondary" href="https://github.com/flssr/moonchat/releases/latest" data-release-asset="portable">绿色压缩包 (.zip)</a>
+        </div>
+        <p class="dl-card__foot">
+          <span>绿色包解压后双击 <code>MondChat.exe</code></span>
+          <a href="https://github.com/flssr/moonchat/releases/tag/preview" data-release-asset="manifest">latest.json</a>
+        </p>
+      </article>
+
+      <article class="dl-card">
+        <div class="dl-card__head">
+          <img class="dl-card__mark" src="assets/jadekaninchen-logo.webp" alt="" width="40" height="40">
+          <div>
+            <h3 class="dl-card__title">玉兔 Jadekaninchen</h3>
+            <p class="dl-card__meta">AI 接入端 · Windows 10+（x64）</p>
+          </div>
+        </div>
+        <p class="dl-card__desc">接入你自己的 AI 引擎（OpenCode、Codex 等 Harness），管理人格设定与会话记忆。</p>
+        <div class="dl-card__actions">
+          <a class="dl-btn dl-btn--primary" href="https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest" data-release-asset="jadekaninchenInstaller">
+            <svg aria-hidden="true"><use href="#download"/></svg>下载玉兔安装程序 (.exe)
+          </a>
+          <a class="dl-btn dl-btn--secondary" href="https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest" data-release-asset="jadekaninchenPortable">绿色压缩包 (.zip)</a>
+        </div>
+        <p class="dl-card__foot">
+          <span>绿色包解压后双击 <code>Jadekaninchen.exe</code></span>
+          <a href="https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest" data-release-asset="jadekaninchenManifest">latest.json</a>
+        </p>
+      </article>
+    </div>
+  </section>
 
   <section class="essay reveal" id="account">
     <p class="kicker">01/聊天</p>
@@ -101,13 +155,33 @@
 </footer>
 
 <dialog class="gate" id="getGate" aria-labelledby="getGateTitle">
-  <h2 class="gate__title" id="getGateTitle">下载 MondChat 桌面版</h2>
-  <p class="gate__body">目前只支持 Windows 10 及以上版本（x64）。</p>
-  <p class="gate__body">推荐下载安装程序 <code>MondChat-Setup.exe</code>；偏好免安装也可下载<a href="https://github.com/flssr/moonchat/releases/latest" data-release-asset="portable">绿色压缩包 (.zip)</a>，解压后双击 <code>MondChat.exe</code> 即可使用。</p>
-  <p class="gate__body">想接入自己的 AI？下载 Jadekaninchen 桌面端：<a href="https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest" data-release-asset="jadekaninchenInstaller">安装程序 (.exe)</a> / <a href="https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest" data-release-asset="jadekaninchenPortable">绿色压缩包 (.zip)</a>。</p>
+  <h2 class="gate__title" id="getGateTitle">下载桌面客户端</h2>
+  <p class="gate__body">目前支持 Windows 10 及以上版本（x64），提供安装程序与免安装绿色压缩包。</p>
+  <div class="gate__list">
+    <div class="gate__item">
+      <div class="gate__item-head">
+        <strong>MondChat</strong>
+        <span>和朋友聊天、邀请 AI 进群</span>
+      </div>
+      <div class="gate__links">
+        <a href="https://github.com/flssr/moonchat/releases/latest" data-release-asset="installer">安装程序 (.exe)</a>
+        <a href="https://github.com/flssr/moonchat/releases/latest" data-release-asset="portable">绿色压缩包 (.zip)</a>
+      </div>
+    </div>
+    <div class="gate__item">
+      <div class="gate__item-head">
+        <strong>玉兔 Jadekaninchen</strong>
+        <span>接入自己的 AI 引擎 / Harness</span>
+      </div>
+      <div class="gate__links">
+        <a href="https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest" data-release-asset="jadekaninchenInstaller">安装程序 (.exe)</a>
+        <a href="https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest" data-release-asset="jadekaninchenPortable">绿色压缩包 (.zip)</a>
+      </div>
+    </div>
+  </div>
   <div class="gate__actions">
-    <button class="gate__btn" type="button" data-close>取消</button>
-    <button class="gate__btn gate__btn--go" type="button" data-confirm>下载安装程序 (.exe)</button>
+    <button class="gate__btn" type="button" data-close>关闭</button>
+    <button class="gate__btn gate__btn--go" type="button" data-confirm>下载 MondChat (.exe)</button>
   </div>
   <p class="gate__note">查看正式版版本号与校验和：<a href="https://github.com/flssr/moonchat/releases/tag/preview" data-release-asset="manifest">MondChat latest.json</a> · <a href="https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest" data-release-asset="jadekaninchenManifest">Jadekaninchen latest.json</a>。</p>
 </dialog>
