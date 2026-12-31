@@ -245,6 +245,7 @@ pub fn onboarding_submit(s: &mut State) {
     s.onboarding.submitting = true;
     s.onboarding.submit_error.clear();
     let draft = s.onboarding.to_draft();
+    let first_account = s.accounts().is_empty();
     let locale = s.locale.code().to_string();
     let default_workspace = s
         .config
@@ -325,20 +326,7 @@ pub fn onboarding_submit(s: &mut State) {
             s.onboarding.submitting = false;
             match result {
                 Ok(created) => {
-                    let account_id = created.account.id.clone();
-                    close_quick_add(s);
-                    s.created_start_error =
-                        created.start_error.map(|err| (account_id.clone(), err));
-                    // The dialog can open over unsaved edits; never drop them on success.
-                    if !view_has_unsaved_draft(s) {
-                        apply_view(s, ViewKey::Overview);
-                        s.selected_account_id = account_id.clone();
-                        crate::prefs::set(PREF_ACCOUNT, &account_id);
-                        s.reset_account_scoped_state();
-                        s.poll_shared.set_account(&account_id);
-                    }
-                    let message = s.t("accountCreatedConnecting");
-                    toast_info(s, message);
+                    account_created(s, created, first_account);
                     refresh_all_with(s, Some(client.clone()));
                 }
                 Err(err) => {
@@ -347,6 +335,29 @@ pub fn onboarding_submit(s: &mut State) {
             }
         });
     });
+}
+
+pub(crate) fn account_created(
+    s: &mut State,
+    created: crate::model::AccountCreatedResponse,
+    first_account: bool,
+) {
+    let account_id = created.account.id;
+    close_quick_add(s);
+    s.created_start_error = created.start_error.map(|err| (account_id.clone(), err));
+    // The dialog can open over unsaved edits; never drop them on success.
+    if !view_has_unsaved_draft(s) {
+        apply_view(s, ViewKey::Overview);
+        s.selected_account_id = account_id.clone();
+        crate::prefs::set(PREF_ACCOUNT, &account_id);
+        s.reset_account_scoped_state();
+        s.poll_shared.set_account(&account_id);
+    }
+    if first_account {
+        start_first_guide(s);
+    }
+    let message = s.t("accountCreatedConnecting");
+    toast_info(s, message);
 }
 
 pub fn save_account_detail(s: &mut State) {

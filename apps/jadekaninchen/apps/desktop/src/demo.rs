@@ -656,6 +656,10 @@ pub fn apply_scene(s: &mut State, scene: &str) {
                 _ => {}
             }
         }
+        "guide" => {
+            sample_account_bundle(s);
+            s.guide_step = Some(0);
+        }
         "detail" => {
             sample_account_bundle(s);
             s.overview_sub_view = OverviewSubView::Detail;

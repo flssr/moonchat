@@ -348,8 +348,25 @@ pub(super) fn desktop_panel(s: &State, p: &Palette) -> El {
         ));
     }
 
-    panel = panel.child(super::settings_update::desktop_update_card(s, p));
+    let guide_hint = s.t("guideHint");
     panel
+        .child(super::settings_update::desktop_update_card(s, p))
+        .child(ui::card(
+            p,
+            "settings-guide-card",
+            Some(&s.t("guideTitle")),
+            Some(guide_hint.as_str()),
+            None,
+            vec![row().key("settings-guide-row").child(ui::button(
+                p,
+                "settings-guide-open",
+                &s.t("guideShowAgain"),
+                ButtonVariant::Secondary,
+                ButtonSize::Sm,
+                true,
+                |s: &mut State, _tx: &mut Tx| actions::request_guide(s),
+            ))],
+        ))
 }
 
 pub(super) fn runtime_panel(s: &State, p: &Palette) -> El {

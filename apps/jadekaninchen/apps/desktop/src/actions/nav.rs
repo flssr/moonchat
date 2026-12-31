@@ -281,6 +281,10 @@ pub fn resolve_pending(s: &mut State, discard: bool) {
             discard_harness_draft(s);
             apply_duplicate_harness_profile(s, &id);
         }
+        PendingNav::Guide => {
+            discard_view_draft(s);
+            start_guide(s);
+        }
     }
 }
 
