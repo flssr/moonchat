@@ -36,11 +36,12 @@ Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用：桌面壳与�
 
 ## 2. 内置 Harness 厂牌说明
 
-应用启动时幂等对齐 4 大内置厂牌到 `$JADEKANINCHEN_HOME/presets.json`（内置厂牌不可删除，支持在双栏「引擎」工作台恢复默认或复制为自定义配置）：
+应用启动时幂等对齐 5 大内置厂牌到 `$JADEKANINCHEN_HOME/presets.json`（内置厂牌不可删除，支持在双栏「引擎」工作台恢复默认或复制为自定义配置）：
 
 - `opencode`：**OpenCode**（`opencode acp`，支持 DeepSeek / OpenAI / Anthropic / Gemini / Ollama BYOK，提供常用 Provider Key 透传芯片与 CLI/会话混合模型发现）
 - `dsh`：**DeepSeek Harness**（`dsh --profile acp`，内置 JSON 元组模型 ID 双向映射、`DSH_HOME`/Profile 配置与 `dsh web` 登录引导）
 - `codex`：**Codex**（原生 `codex app-server` JSON-RPC 驱动，**无需安装第三方 `codex-acp` 适配器**，原生支持 `account/read`、`model/list` 与推理强度 Effort 档位，支持 `CODEX_HOME` 与 `codex login` 引导）
+- `claude`：**Claude Agent**（驱动本机安装的 Claude Code `claude -p` 流式 JSON，需 2.1.200 或更新版本；用 `ANTHROPIC_API_KEY` 或 `claude auth login --console` 认证；聊天时无内置工具，不加载用户自己的 `CLAUDE.md`、钩子与 MCP 服务器；测试连接只检查程序与认证状态，不发送模型请求，因此无法发现已失效的 Key）
 - `antigravity`：**Antigravity**（`agy acp`，使用本机 Google 登录态 `agy login`，自动注入 `AGY_CLI_DISABLE_AUTO_UPDATE=true` 防后台弹窗，并自动折叠模型家族与 Effort 档位）
 - `custom`：**自定义 ACP**（兜底类型，允许配置任意第三方 ACP 兼容 CLI 命令、参数与环境变量）
 

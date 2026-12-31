@@ -362,11 +362,13 @@ export interface CompanionPort {
 // Layer 4 Agent Harness & Runtime Port
 // ============================================================================
 
-export type BuiltinHarnessBrand = "opencode" | "dsh" | "codex" | "antigravity";
+export type BuiltinHarnessBrand =
+  "opencode" | "dsh" | "codex" | "claude" | "antigravity";
 
 export type HarnessBrand = BuiltinHarnessBrand | "custom";
 
-export type HarnessTransportKind = "acp" | "codex-app-server";
+export type HarnessTransportKind =
+  "acp" | "codex-app-server" | "claude-stream-json";
 
 export type RuntimeType = HarnessTransportKind;
 

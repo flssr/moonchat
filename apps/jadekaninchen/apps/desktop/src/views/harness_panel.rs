@@ -71,11 +71,11 @@ fn env_status_card(
         (true, Some(det)) => format!("{det} ({})", s.t("harnessSourceDetected")),
         (true, None) => s.t("harnessPathNotFound"),
     };
-    let transport_label = if brand == "codex" {
-        s.t("harnessTransportCodexNative")
-    } else {
-        s.t("harnessTransportAcp")
-    };
+    let transport_label = s.t(match brand {
+        "codex" => "harnessTransportCodexNative",
+        "claude" => "harnessTransportClaude",
+        _ => "harnessTransportAcp",
+    });
     let auth_value = match probe {
         Some(report) => crate::views::connection_error::localize_probe_auth(s, report),
         None => s.t("harnessAuthUnknown"),

@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
 pub use crate::model::DEFAULT_HARNESS_ID;
-pub const BUILTIN_BRAND_ORDER: [&str; 4] = ["opencode", "dsh", "codex", "antigravity"];
+pub const BUILTIN_BRAND_ORDER: [&str; 5] = ["opencode", "dsh", "codex", "claude", "antigravity"];
 pub const OPENCODE_PASS_ENV_CHIPS: [&str; 6] = [
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
@@ -109,6 +109,8 @@ pub fn normalize_brand(profile: &PresetItem) -> String {
         "dsh".into()
     } else if cmd.contains("codex") {
         "codex".into()
+    } else if cmd == "claude" {
+        "claude".into()
     } else if cmd == "agy" || cmd.contains("antigravity") {
         "antigravity".into()
     } else {
@@ -125,6 +127,7 @@ pub fn brand_icon_name(brand: &str) -> &'static str {
         "opencode" => "brand-opencode",
         "dsh" => "brand-dsh",
         "codex" => "brand-codex",
+        "claude" => "brand-claude",
         "antigravity" => "brand-antigravity",
         _ => "brand-custom",
     }
@@ -135,6 +138,7 @@ pub fn brand_display_name(brand: &str) -> &'static str {
         "opencode" => "OpenCode",
         "dsh" => "DeepSeek Harness",
         "codex" => "Codex",
+        "claude" => "Claude Agent",
         "antigravity" => "Antigravity",
         _ => "Custom ACP",
     }
@@ -145,6 +149,7 @@ pub fn brand_model_placeholder(brand: &str) -> &'static str {
         "opencode" => "openai/gpt-5",
         "dsh" => "deepseek-official/deepseek-chat",
         "codex" => "gpt-5.3-codex",
+        "claude" => "sonnet",
         "antigravity" => "gemini-2.5-pro",
         _ => "model-id",
     }
@@ -155,6 +160,7 @@ pub fn default_login_command(brand: &str) -> Option<&'static str> {
         "opencode" => Some("opencode auth login"),
         "dsh" => Some("dsh web"),
         "codex" => Some("codex login"),
+        "claude" => Some("claude auth login --console"),
         "antigravity" => Some("agy login"),
         _ => None,
     }
@@ -164,6 +170,7 @@ pub fn default_install_command(brand: &str) -> Option<&'static str> {
     match brand.trim().to_ascii_lowercase().as_str() {
         "opencode" => Some("npm install -g opencode-ai"),
         "codex" => Some("npm install -g @openai/codex"),
+        "claude" => Some("npm install -g @anthropic-ai/claude-code"),
         _ => None,
     }
 }
@@ -173,6 +180,7 @@ pub fn default_docs_url(brand: &str) -> Option<&'static str> {
         "opencode" => Some("https://opencode.ai/docs"),
         "dsh" => Some("https://platform.deepseek.com"),
         "codex" => Some("https://developers.openai.com/codex"),
+        "claude" => Some("https://code.claude.com/docs/en/authentication"),
         "antigravity" => Some("https://antigravity.google"),
         _ => None,
     }
@@ -183,6 +191,7 @@ pub fn brand_description_key(brand: &str) -> &'static str {
         "opencode" => "harnessBrandDescOpencode",
         "dsh" => "harnessBrandDescDsh",
         "codex" => "harnessBrandDescCodex",
+        "claude" => "harnessBrandDescClaude",
         "antigravity" => "harnessBrandDescAntigravity",
         _ => "harnessBrandDescCustom",
     }

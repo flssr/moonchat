@@ -9,6 +9,7 @@ export const BUILTIN_HARNESS_BRANDS: readonly BuiltinHarnessBrand[] = [
   "opencode",
   "dsh",
   "codex",
+  "claude",
   "antigravity",
 ] as const;
 
@@ -113,6 +114,35 @@ export const HARNESS_BRAND_META: Readonly<
       supportsProfile: false,
       supportsCustomCwd: true,
       authModes: ["cli_login", "api_key"],
+    },
+  },
+  claude: {
+    brand: "claude",
+    displayName: "Claude Agent",
+    description:
+      "Runs the locally installed Claude Code CLI in stream-json mode (no third-party adapter required).",
+    transport: "claude-stream-json",
+    defaultCommand: "claude",
+    defaultArgs: ["-p"],
+    defaultPassEnv: [
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_AUTH_TOKEN",
+      "ANTHROPIC_BASE_URL",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "CLAUDE_CONFIG_DIR",
+    ],
+    modelPlaceholder: "sonnet",
+    minVersion: "2.1.200",
+    installCommand: "npm install -g @anthropic-ai/claude-code",
+    loginCommand: "claude auth login --console",
+    docsUrl: "https://code.claude.com/docs/en/authentication",
+    capabilities: {
+      modelDiscovery: "session",
+      supportsEffort: true,
+      effortLevels: ["low", "medium", "high", "xhigh", "max"],
+      supportsProfile: false,
+      supportsCustomCwd: true,
+      authModes: ["api_key", "cli_login"],
     },
   },
   antigravity: {

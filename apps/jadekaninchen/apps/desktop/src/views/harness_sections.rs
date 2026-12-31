@@ -367,6 +367,25 @@ pub(super) fn brand_options_card(s: &State, p: &Palette, brand: &str) -> El {
                 &s.t("copied"),
             ),
         ],
+        "claude" => vec![
+            text(s.t("harnessClaudeHint"))
+                .key("claude-hint")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap(),
+            copy_cmd_strip(
+                p,
+                "claude-login-cmd",
+                "claude auth login --console",
+                &s.t("copy"),
+                &s.t("copied"),
+            ),
+            text(s.t("harnessClaudeIsolationNote"))
+                .key("claude-isolation-note")
+                .font(theme::small())
+                .color(p.text_tertiary)
+                .wrap(),
+        ],
         "antigravity" => vec![
             text(s.t("harnessAntigravityHint"))
                 .key("agy-hint")

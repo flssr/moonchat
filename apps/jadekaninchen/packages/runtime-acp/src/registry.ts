@@ -12,6 +12,7 @@ import {
   type LogEntry,
 } from "@jadekaninchen/core";
 import { AntigravityHarnessAdapter } from "./brands/antigravity/index.js";
+import { ClaudeHarnessAdapter } from "./brands/claude/index.js";
 import { CodexHarnessAdapter } from "./brands/codex/index.js";
 import { CustomHarnessAdapter } from "./brands/custom/index.js";
 import { DshHarnessAdapter } from "./brands/dsh/index.js";
@@ -32,6 +33,7 @@ export class HarnessRegistry {
       new OpenCodeHarnessAdapter(),
       new DshHarnessAdapter(),
       new CodexHarnessAdapter(),
+      new ClaudeHarnessAdapter(),
       new AntigravityHarnessAdapter(),
       new CustomHarnessAdapter(),
     ];

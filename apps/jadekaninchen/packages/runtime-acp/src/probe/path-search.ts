@@ -21,6 +21,7 @@ const KNOWN_PROBE_KEYS = new Set([
   "antigravity",
   "codex",
   "codex-acp",
+  "claude",
   "dsh",
 ]);
 
@@ -346,7 +347,8 @@ function shortcutCandidates(key: string, target: string): string[] {
   }
 
   // Generic executable-name match; skip GUI app targets whose CLI lives elsewhere.
-  if (key !== "opencode" && key !== "antigravity") {
+  // `claude.exe` in the Start Menu is the desktop chat app, not the CLI.
+  if (key !== "opencode" && key !== "antigravity" && key !== "claude") {
     if (
       targetBase === `${key}.exe` ||
       targetBase === `${key}.cmd` ||

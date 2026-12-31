@@ -13,7 +13,7 @@
 - **隐私硬隔离**：严格按 `accountId + convKey` 隔离，私聊 A 事实对私聊 B 与群聊 **0 泄露**；仅人工维护的 `memory/self/MEMORY.md` 跨会话只读共享。
 - **手改即生效**：人类通过编辑器或控制面 `PUT /api/accounts/:id/memory/:convKey` 修改 `MEMORY.md` 后，`SqliteMemoryIndex` 按文件 `mtimeMs` 自动增量重建，立即被 `mondchat_recall` 命中。
 - **双轨写入**：
-  - 后台 ACP 摘要：积压达阈值（默认 40 条或 24,000 字符，自动保留最新 12 条原话不压）时调用注入的 `BackgroundLlmPort`（生产由 `BackgroundLlmCoordinator` 统一走一次性无工具 ACP/Codex 后台会话，全局并发 2、单账号并发 1，手动优先出队），抽取 `{ summary, facts[], reminders[], moodDelta }`，受 `CostGuard` 每日调用次数/预算封顶。无可用通道、超预算、LLM 失败或输出解析失败均不写 `summary.md`/`MEMORY.md`、不推进 `throughSeq`、不写提醒或心情；`failed_budget` 不记录退避，自动触发仅对 `failed_unavailable`/`failed_llm`/`failed_parse` 按 `5m → 15m → 30m → 60m` 退避，手动 `force` 跳过退避并可覆盖全部未压缩消息（含最新 12 条原话，单批上限 60 条）。彻底移除本地启发式降级。
+  - 后台 ACP 摘要：积压达阈值（默认 40 条或 24,000 字符，自动保留最新 12 条原话不压）时调用注入的 `BackgroundLlmPort`（生产由 `BackgroundLlmCoordinator` 统一走一次性无工具 ACP/Codex/Claude 后台会话，全局并发 2、单账号并发 1，手动优先出队），抽取 `{ summary, facts[], reminders[], moodDelta }`，受 `CostGuard` 每日调用次数/预算封顶。无可用通道、超预算、LLM 失败或输出解析失败均不写 `summary.md`/`MEMORY.md`、不推进 `throughSeq`、不写提醒或心情；`failed_budget` 不记录退避，自动触发仅对 `failed_unavailable`/`failed_llm`/`failed_parse` 按 `5m → 15m → 30m → 60m` 退避，手动 `force` 跳过退避并可覆盖全部未压缩消息（含最新 12 条原话，单批上限 60 条）。彻底移除本地启发式降级。
   - 手动触发摘要：窄 MCP `mondchat_summarize`（单会话作用域、单回合最多 1 次）与控制面 `POST /api/accounts/:id/memory/:convKey/summarize`（可选 `{ force?: boolean }`，默认 `true`；返回 `200` / `404` / `429` / `502`），落盘后桌面工作台 2 秒轮询自动同步。
   - 回合内显式工具：挂载窄 MCP `mondchat_recall` / `mondchat_remember` / `mondchat_summarize`（单会话作用域）。
   - 长会话动态记忆：已存活的 ACP/Codex 会话检测到摘要/事实持久化状态哈希或心情离散字段（`level`/`toneTag`/`reason`，不含连续衰减数值）相对上次发送发生变化时，当轮提示词追加 `<memory_refresh data-only="true">` 增量快照，无需重启会话；未变化不重复注入。
