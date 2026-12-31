@@ -94,16 +94,19 @@ pub fn settings_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         ));
     }
 
-    col()
-        .key("settings-view")
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .padding(SPACE_6)
-        .child(inner)
+    ui::scroll_bar_y(
+        p,
+        col()
+            .key("settings-view")
+            .w_full()
+            .h_full()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .padding(SPACE_6)
+            .child(inner),
+    )
 }
 
 fn settings_header(s: &State, p: &Palette, dirty: bool) -> El {

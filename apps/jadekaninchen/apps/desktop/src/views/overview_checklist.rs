@@ -17,6 +17,7 @@ use rune::{col, el, row, text, Color, Cursor, El, Tx};
 fn item_slug(id: ActivationItemId) -> &'static str {
     match id {
         ActivationItemId::Key => "key",
+        ActivationItemId::Harness => "harness",
         ActivationItemId::Connection => "connection",
         ActivationItemId::Message => "message",
     }
@@ -34,7 +35,13 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
         .as_ref()
         .filter(|(id, _)| id.as_str() == account.id.as_str())
         .map(|(_, human)| localize_human_error(s, human));
-    let items = derive_activation_checklist(account, s.conversations.len(), fallback.as_ref());
+    let harness_probe = s.harness_probes.get(&account.preset_id);
+    let items = derive_activation_checklist(
+        account,
+        s.conversations.len(),
+        fallback.as_ref(),
+        harness_probe,
+    );
     let complete = activation_complete(&items);
     let done_count = items
         .iter()
@@ -96,6 +103,7 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
         let id_slug = item_slug(item.id);
         let title = match item.id {
             ActivationItemId::Key => s.t("checklistKeyTitle"),
+            ActivationItemId::Harness => s.t("checklistHarnessTitle"),
             ActivationItemId::Connection => s.t("checklistConnectionTitle"),
             ActivationItemId::Message => s.t("checklistMessageTitle"),
         };
@@ -216,6 +224,67 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
                                 .color(p.danger)
                                 .wrap(),
                         );
+                    }
+                }
+                ActivationItemId::Harness => {
+                    let avail = item.harness_availability.as_deref().unwrap_or("unknown");
+                    let detail_line = match item.state {
+                        ActivationState::Done => s.t("checklistHarnessDetail"),
+                        ActivationState::Pending => s.t("checklistHarnessPending"),
+                        ActivationState::Failed => {
+                            let status_label =
+                                s.t(crate::logic::harness::availability_label_key(avail));
+                            s.tf("checklistHarnessFailed", &[("status", &status_label)])
+                        }
+                    };
+                    detail = detail.child(
+                        text(detail_line)
+                            .key("harness-detail")
+                            .font(theme::small())
+                            .color(if item.state == ActivationState::Failed {
+                                p.danger
+                            } else {
+                                p.text_secondary
+                            })
+                            .wrap(),
+                    );
+                    if item.state != ActivationState::Done {
+                        let rendered_rem = localized_runtime_error
+                            .as_ref()
+                            .or(fallback.as_ref())
+                            .filter(|h| h.category == "harness" || h.brand.is_some())
+                            .and_then(|human| {
+                                remediation_actions(
+                                    s,
+                                    p,
+                                    "checklist-error",
+                                    human,
+                                    &account.preset_id,
+                                )
+                            });
+                        if let Some(rem) = rendered_rem {
+                            detail = detail.child(rem);
+                        } else {
+                            let target_preset = account.preset_id.clone();
+                            detail = detail.child(
+                                row()
+                                    .key("checklist-harness-actions")
+                                    .w_full()
+                                    .gap(6.0)
+                                    .flex_wrap()
+                                    .child(ui::button(
+                                        p,
+                                        "checklist-open-harness",
+                                        &s.t("harnessOpenSettings"),
+                                        ButtonVariant::Primary,
+                                        ButtonSize::Sm,
+                                        true,
+                                        move |s: &mut State, _tx: &mut Tx| {
+                                            actions::open_harness_workbench(s, &target_preset);
+                                        },
+                                    )),
+                            );
+                        }
                     }
                 }
                 ActivationItemId::Connection => {
@@ -384,6 +453,8 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
                     );
                 }
                 ActivationItemId::Message => {
+                    let inbound = item.inbound_count.unwrap_or(0);
+                    let outbound = item.outbound_count.unwrap_or(0);
                     let line = if item.state == ActivationState::Done {
                         s.tf(
                             "checklistMessageDetail",
@@ -404,6 +475,11 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
                                 ),
                             ],
                         )
+                    } else if inbound > 0 && outbound == 0 {
+                        s.tf(
+                            "checklistMessageReceivedNoReply",
+                            &[("inbound", &format_number(inbound as f64, s.locale))],
+                        )
                     } else {
                         s.t("checklistMessagePending")
                     };
@@ -411,9 +487,43 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
                         text(line)
                             .key("message-detail")
                             .font(theme::small())
-                            .color(p.text_secondary)
+                            .color(if item.state == ActivationState::Failed {
+                                p.danger
+                            } else {
+                                p.text_secondary
+                            })
                             .wrap(),
                     );
+                    if inbound > 0 && outbound == 0 {
+                        let target_preset = account.preset_id.clone();
+                        detail = detail.child(
+                            row()
+                                .key("checklist-message-actions")
+                                .w_full()
+                                .gap(6.0)
+                                .flex_wrap()
+                                .child(ui::button(
+                                    p,
+                                    "checklist-message-open-harness",
+                                    &s.t("harnessOpenSettings"),
+                                    ButtonVariant::Secondary,
+                                    ButtonSize::Sm,
+                                    true,
+                                    move |s: &mut State, _tx: &mut Tx| {
+                                        actions::open_harness_workbench(s, &target_preset);
+                                    },
+                                ))
+                                .child(ui::button(
+                                    p,
+                                    "checklist-message-logs",
+                                    &s.t("errorLogs"),
+                                    ButtonVariant::Secondary,
+                                    ButtonSize::Sm,
+                                    true,
+                                    |s: &mut State, _tx: &mut Tx| actions::open_logs_for_error(s),
+                                )),
+                        );
+                    }
                 }
             }
             item_col = item_col.child(detail);

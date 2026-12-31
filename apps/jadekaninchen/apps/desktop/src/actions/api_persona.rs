@@ -303,7 +303,7 @@ pub fn save_persona(s: &mut State, activate: bool) {
                     refresh_account_now(s);
                 }
                 Err(err) => {
-                    s.persona_form.error = error_text(&err);
+                    s.persona_form.error = localized_error_text(s, &err);
                 }
             }
         });
@@ -429,7 +429,7 @@ pub(super) fn run_delete_persona(s: &mut State, persona_id: String, return_to_ga
                     refresh_account_now(s);
                 }
                 Err(err) => {
-                    s.persona_form.error = error_text(&err);
+                    s.persona_form.error = localized_error_text(s, &err);
                 }
             }
         });
@@ -450,6 +450,22 @@ fn sample_template_content(s: &State) -> String {
 }
 
 pub fn fill_persona_template(s: &mut State) {
+    if !s.persona_form.body.text.trim().is_empty() && !s.persona_form.confirming_template {
+        s.persona_form.confirming_template = true;
+        return;
+    }
+    apply_persona_template(s);
+}
+
+pub fn confirm_fill_persona_template(s: &mut State) {
+    apply_persona_template(s);
+}
+
+pub fn cancel_fill_persona_template(s: &mut State) {
+    s.persona_form.confirming_template = false;
+}
+
+fn apply_persona_template(s: &mut State) {
     let parsed = persona_logic::parse_persona_content(&sample_template_content(s));
     s.persona_form.name.replace_text(parsed.name);
     s.persona_form.description.replace_text(parsed.description);
@@ -458,11 +474,13 @@ pub fn fill_persona_template(s: &mut State) {
     s.persona_form.extra_lines = parsed.extra_lines;
     s.persona_form.field_errors.clear();
     s.persona_form.error.clear();
+    s.persona_form.confirming_template = false;
 }
 
 pub fn select_persona_option(s: &mut State, id: &str) {
     let account_id = s.active_account_id();
     s.persona_form.confirming_delete = false;
+    s.persona_form.confirming_template = false;
     s.persona_form.notice.clear();
     s.persona_form.error.clear();
     s.persona_form.cover_error.clear();

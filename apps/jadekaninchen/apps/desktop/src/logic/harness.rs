@@ -168,6 +168,44 @@ pub fn default_install_command(brand: &str) -> Option<&'static str> {
     }
 }
 
+pub fn default_docs_url(brand: &str) -> Option<&'static str> {
+    match brand.trim().to_ascii_lowercase().as_str() {
+        "opencode" => Some("https://opencode.ai/docs"),
+        "dsh" => Some("https://platform.deepseek.com"),
+        "codex" => Some("https://developers.openai.com/codex"),
+        "antigravity" => Some("https://antigravity.google"),
+        _ => None,
+    }
+}
+
+pub fn brand_description_key(brand: &str) -> &'static str {
+    match brand.trim().to_ascii_lowercase().as_str() {
+        "opencode" => "harnessBrandDescOpencode",
+        "dsh" => "harnessBrandDescDsh",
+        "codex" => "harnessBrandDescCodex",
+        "antigravity" => "harnessBrandDescAntigravity",
+        _ => "harnessBrandDescCustom",
+    }
+}
+
+pub fn remediation_docs_url<'a>(
+    remediation: Option<&'a HarnessRemediation>,
+    brand_meta: Option<&'a HarnessBrandMeta>,
+    brand: &str,
+) -> Option<&'a str> {
+    remediation
+        .and_then(|r| r.docs_url.as_deref())
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .or_else(|| {
+            brand_meta
+                .and_then(|m| m.docs_url.as_deref())
+                .map(str::trim)
+                .filter(|u| !u.is_empty())
+        })
+        .or_else(|| default_docs_url(brand))
+}
+
 pub fn availability_rank(availability: &str) -> u8 {
     match availability.trim() {
         "ready" => 0,

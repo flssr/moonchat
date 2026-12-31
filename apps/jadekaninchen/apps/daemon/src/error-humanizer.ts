@@ -45,7 +45,7 @@ export function humanizeError(
       code: "rate_limit",
       title: "Platform send rate limit reached (HTTP 429)",
       suggestion:
-        "Automatic backoff is active per Retry-After; no manual resend needed. If this happens often, reduce concurrent active conversations or slow down replies.",
+        "Automatic backoff is active; no manual resend needed. If this happens often, reduce concurrent active conversations or slow down replies.",
       raw,
     };
   }
@@ -66,7 +66,7 @@ export function humanizeError(
       code: "rate_limit",
       title: "Platform send rate limit reached (HTTP 429)",
       suggestion:
-        "Automatic backoff is active per Retry-After; no manual resend needed. If this happens often, reduce concurrent active conversations or slow down replies.",
+        "Automatic backoff is active; no manual resend needed. If this happens often, reduce concurrent active conversations or slow down replies.",
       raw,
     };
   }

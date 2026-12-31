@@ -45,6 +45,7 @@ pub struct PersonaForm {
     pub notice: String,
     pub error: String,
     pub confirming_delete: bool,
+    pub confirming_template: bool,
     pub context_menu: Option<PersonaContextMenu>,
     pub delete_confirm_id: Option<String>,
     pub batch_mode: bool,
@@ -74,6 +75,7 @@ impl Default for PersonaForm {
             notice: String::new(),
             error: String::new(),
             confirming_delete: false,
+            confirming_template: false,
             context_menu: None,
             delete_confirm_id: None,
             batch_mode: false,
@@ -130,6 +132,7 @@ impl PersonaForm {
         self.field_errors.clear();
         self.cover_error.clear();
         self.error.clear();
+        self.confirming_template = false;
         self.baseline = Some(self.snapshot());
     }
 
@@ -145,6 +148,7 @@ impl PersonaForm {
         self.field_errors.clear();
         self.cover_error.clear();
         self.error.clear();
+        self.confirming_template = false;
         self.baseline = Some(self.snapshot());
     }
 }

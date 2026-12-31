@@ -76,15 +76,10 @@ fn env_status_card(
     } else {
         s.t("harnessTransportAcp")
     };
-    let auth_value = probe
-        .and_then(|r| r.auth_detail.as_deref())
-        .filter(|d| !d.trim().is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| match probe.map(|r| r.auth_status.as_str()) {
-            Some("authenticated") => s.t("harnessAuthOk"),
-            Some("unauthenticated") => s.t("harnessAuthMissing"),
-            _ => s.t("harnessAuthUnknown"),
-        });
+    let auth_value = match probe {
+        Some(report) => crate::views::connection_error::localize_probe_auth(s, report),
+        None => s.t("harnessAuthUnknown"),
+    };
 
     let mut children = vec![
         kv_line(p, "env-path", &s.t("harnessExecutable"), &path_value, true),
@@ -133,6 +128,7 @@ fn env_status_card(
                     ),
             );
         } else if let Some(err) = &result.error {
+            let localized = crate::views::connection::localize_human_error(s, err);
             let mut err_box = col()
                 .key("harness-test-result-err")
                 .role("alert")
@@ -143,21 +139,23 @@ fn env_status_card(
                 .fill(p.danger_soft)
                 .border(1.0, p.danger_border)
                 .child(
-                    text(&err.title)
+                    text(&localized.title)
                         .key("title")
                         .font(theme::subheading())
                         .color(p.danger)
                         .wrap(),
-                )
-                .child(
-                    text(&err.suggestion)
+                );
+            if !localized.suggestion.trim().is_empty() {
+                err_box = err_box.child(
+                    text(&localized.suggestion)
                         .key("suggestion")
                         .font(theme::small())
                         .color(p.text_secondary)
                         .wrap(),
                 );
+            }
             if let Some(cmd) = harness_logic::remediation_command(
-                err.remediation.as_ref(),
+                localized.remediation.as_ref(),
                 meta,
                 probe.map(|r| r.availability.as_str()).unwrap_or("error"),
                 brand,
@@ -176,44 +174,84 @@ fn env_status_card(
 
     if let Some(probe) = probe {
         if probe.availability != "ready" {
-            if let Some(cmd) = harness_logic::remediation_command(
+            let cmd = harness_logic::remediation_command(
                 probe.remediation.as_ref(),
                 meta,
                 &probe.availability,
                 brand,
-            ) {
-                let brand_name = harness_logic::brand_display_name(brand);
-                let hint_key = match probe.availability.as_str() {
-                    "needs_auth" => "onboardingRemediationNeedsAuth",
-                    "not_installed" => "onboardingRemediationNotInstalled",
-                    "outdated" => "onboardingRemediationOutdated",
-                    _ => "onboardingRemediationError",
-                };
-                children.push(
-                    col()
-                        .key("harness-probe-remediation")
+            );
+            let docs_url =
+                harness_logic::remediation_docs_url(probe.remediation.as_ref(), meta, brand);
+            let brand_name = harness_logic::brand_display_name(brand);
+            let hint_key = match probe.availability.as_str() {
+                "needs_auth" => "harnessRemediationNeedsAuth",
+                "not_installed" => "harnessRemediationNotInstalled",
+                "outdated" => "harnessRemediationOutdated",
+                _ => "harnessRemediationError",
+            };
+            let profile_for_recheck = profile_id.to_string();
+            let mut action_row = row().key("actions").gap(SPACE_2).center_y().flex_wrap();
+            if let Some(url) = docs_url {
+                let url_owned = url.to_string();
+                action_row = action_row.child(ui::button(
+                    p,
+                    "harness-probe-docs",
+                    &s.t("harnessOpenDocs"),
+                    ButtonVariant::Secondary,
+                    ButtonSize::Sm,
+                    true,
+                    move |s: &mut State, tx: &mut Tx| {
+                        actions::open_external_url(s, tx, &url_owned);
+                    },
+                ));
+            }
+            action_row = action_row.child(ui::button(
+                p,
+                "harness-probe-recheck",
+                &s.t("harnessRecheck"),
+                ButtonVariant::Secondary,
+                ButtonSize::Sm,
+                !s.harness_probing,
+                move |s: &mut State, _tx: &mut Tx| {
+                    actions::probe_harnesses(s, Some(vec![profile_for_recheck.clone()]), true);
+                },
+            ));
+            let mut rem_box = col()
+                .key("harness-probe-remediation")
+                .w_full()
+                .gap(6.0)
+                .padding(SPACE_3)
+                .radius(RADIUS_MD)
+                .fill(p.warn_soft)
+                .border(1.0, p.warn_border)
+                .child(
+                    row()
+                        .key("head")
                         .w_full()
-                        .gap(6.0)
-                        .padding(SPACE_3)
-                        .radius(RADIUS_MD)
-                        .fill(p.warn_soft)
-                        .border(1.0, p.warn_border)
+                        .gap(SPACE_2)
+                        .center_y()
+                        .flex_wrap()
                         .child(
                             text(s.tf(hint_key, &[("brand", brand_name)]))
                                 .key("hint")
                                 .font(theme::small())
                                 .color(p.text)
+                                .grow(1.0)
+                                .shrink()
                                 .wrap(),
                         )
-                        .child(copy_cmd_strip(
-                            p,
-                            "harness-probe-cmd",
-                            &cmd,
-                            &s.t("copy"),
-                            &s.t("copied"),
-                        )),
+                        .child(action_row),
                 );
+            if let Some(command) = cmd {
+                rem_box = rem_box.child(copy_cmd_strip(
+                    p,
+                    "harness-probe-cmd",
+                    &command,
+                    &s.t("copy"),
+                    &s.t("copied"),
+                ));
             }
+            children.push(rem_box);
         }
     }
 
@@ -252,10 +290,12 @@ pub(super) fn harness_detail_pane(s: &State, p: &Palette, overlays: &mut Vec<El>
     } else {
         draft.name.clone()
     };
-    let subtitle = if !draft.description.is_empty() {
-        draft.description.clone()
+    let subtitle = if !draft.description.trim().is_empty() {
+        draft.description.trim().to_string()
+    } else if form.builtin || harness_logic::is_builtin_brand(&brand) {
+        s.t(harness_logic::brand_description_key(&brand))
     } else {
-        meta.map(|m| m.description.clone()).unwrap_or_default()
+        String::new()
     };
 
     let mut title_row = row()
@@ -370,6 +410,12 @@ pub(super) fn harness_detail_pane(s: &State, p: &Palette, overlays: &mut Vec<El>
         }
     }
 
+    let usage_text = s.tf("presetUsage", &[("count", &usage.to_string())]);
+    let subtitle_line = if subtitle.is_empty() {
+        usage_text
+    } else {
+        format!("{subtitle} · {usage_text}")
+    };
     let mut header_card = col()
         .key("harness-detail-header")
         .w_full()
@@ -378,14 +424,11 @@ pub(super) fn harness_detail_pane(s: &State, p: &Palette, overlays: &mut Vec<El>
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
         .child(title_row)
         .child(
-            text(format!(
-                "{subtitle} · {}",
-                s.tf("presetUsage", &[("count", &usage.to_string())])
-            ))
-            .key("harness-detail-subtitle")
-            .font(theme::small())
-            .color(p.text_secondary)
-            .wrap(),
+            text(subtitle_line)
+                .key("harness-detail-subtitle")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap(),
         )
         .child(action_bar);
 

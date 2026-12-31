@@ -209,6 +209,7 @@ fn combined_showcase_has_no_a11y_audit_issues() {
                 "showcase-modal",
                 false,
                 "Hidden modal",
+                "Close",
                 |_: &mut State, _: &mut Tx| {},
                 text("Hidden").font(crate::theme::body()).color(p.text),
                 None,

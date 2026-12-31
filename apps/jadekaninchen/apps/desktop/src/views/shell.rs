@@ -227,6 +227,7 @@ fn topbar(s: &State, p: &Palette, command_shortcut: &str, overlays: &mut Vec<El>
 
 fn error_banner(s: &State, p: &Palette) -> Option<El> {
     let mut key_error = false;
+    let mut harness_error_profile: Option<String> = None;
     let (title, detail, global, account_id) = if let Some(global) = s
         .api_error
         .as_deref()
@@ -243,6 +244,14 @@ fn error_banner(s: &State, p: &Palette) -> Option<El> {
         let runtime = &account.runtime;
         if let Some(human) = &runtime.human_error {
             key_error = human.category == "auth";
+            if human.category == "harness" || human.brand.is_some() {
+                let target = if !account.preset_id.trim().is_empty() {
+                    account.preset_id.clone()
+                } else {
+                    human.brand.clone().unwrap_or_default()
+                };
+                harness_error_profile = Some(target);
+            }
             let localized = localize_human_error(s, human);
             let detail = if !localized.raw.trim().is_empty() {
                 localized.raw.clone()
@@ -256,6 +265,14 @@ fn error_banner(s: &State, p: &Palette) -> Option<El> {
             .filter(|(id, _)| id.as_str() == account.id.as_str())
         {
             key_error = human.category == "auth";
+            if human.category == "harness" || human.brand.is_some() {
+                let target = if !account.preset_id.trim().is_empty() {
+                    account.preset_id.clone()
+                } else {
+                    human.brand.clone().unwrap_or_default()
+                };
+                harness_error_profile = Some(target);
+            }
             let localized = localize_human_error(s, human);
             let detail = if !localized.raw.trim().is_empty() {
                 localized.raw.clone()
@@ -320,8 +337,18 @@ fn error_banner(s: &State, p: &Palette) -> Option<El> {
                 .truncate()
                 .help(detail),
         );
-    // Retrying cannot fix a rejected key, so lead with the place to replace it.
-    if key_error {
+    // Retrying cannot fix a rejected key or local CLI issue, so lead with the direct fix.
+    if let Some(profile_id) = harness_error_profile.clone() {
+        banner = banner.child(ui::button(
+            p,
+            "error-banner-harness",
+            &s.t("harnessOpenSettings"),
+            ButtonVariant::Primary,
+            ButtonSize::Sm,
+            true,
+            move |s: &mut State, _tx: &mut Tx| actions::open_harness_workbench(s, &profile_id),
+        ));
+    } else if key_error {
         banner = banner.child(ui::button(
             p,
             "error-banner-key",
@@ -332,43 +359,44 @@ fn error_banner(s: &State, p: &Palette) -> Option<El> {
             crate::views::account_detail::open_credentials,
         ));
     }
-    Some(
-        banner
-            .child(ui::button(
-                p,
-                "error-banner-details",
-                &s.t("errorDetails"),
-                ButtonVariant::Secondary,
-                ButtonSize::Sm,
-                true,
-                |s: &mut State, _tx: &mut Tx| actions::open_connection_drawer(s),
-            ))
-            .child(ui::button(
-                p,
-                "error-banner-logs",
-                &s.t("errorLogs"),
-                ButtonVariant::Secondary,
-                ButtonSize::Sm,
-                true,
-                |s: &mut State, _tx: &mut Tx| actions::open_logs_for_error(s),
-            ))
-            .child(ui::button_children(
-                p,
-                "error-banner-retry",
-                &retry_label,
-                retry_children,
-                ButtonVariant::Secondary,
-                ButtonSize::Sm,
-                !busy,
-                move |s: &mut State, _tx: &mut Tx| {
-                    if global || account_id.is_empty() {
-                        actions::refresh_all(s);
-                    } else {
-                        actions::start_connection_action(s, &account_id, "restart");
-                    }
-                },
-            )),
-    )
+    banner = banner
+        .child(ui::button(
+            p,
+            "error-banner-details",
+            &s.t("errorDetails"),
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            true,
+            |s: &mut State, _tx: &mut Tx| actions::open_connection_drawer(s),
+        ))
+        .child(ui::button(
+            p,
+            "error-banner-logs",
+            &s.t("errorLogs"),
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            true,
+            |s: &mut State, _tx: &mut Tx| actions::open_logs_for_error(s),
+        ));
+    if harness_error_profile.is_none() {
+        banner = banner.child(ui::button_children(
+            p,
+            "error-banner-retry",
+            &retry_label,
+            retry_children,
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            !busy,
+            move |s: &mut State, _tx: &mut Tx| {
+                if global || account_id.is_empty() {
+                    actions::refresh_all(s);
+                } else {
+                    actions::start_connection_action(s, &account_id, "restart");
+                }
+            },
+        ));
+    }
+    Some(banner)
 }
 
 fn toast_action_code(kind: ToastActionKind) -> &'static str {

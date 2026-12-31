@@ -647,15 +647,18 @@ pub fn logs_drawer(s: &State, p: &Palette) -> Option<El> {
         rows
     };
 
-    let list = col()
-        .key("logs-list")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: s.logs_form.following,
-        })
-        .child(list_body);
+    let list = ui::scroll_bar_y(
+        p,
+        col()
+            .key("logs-list")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: s.logs_form.following,
+            })
+            .child(list_body),
+    );
 
     let panel = col()
         .key("logs-drawer")

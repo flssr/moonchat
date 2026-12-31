@@ -585,15 +585,18 @@ pub fn account_detail_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
                 .wrap(),
         );
     }
-    col()
-        .key("account-detail")
-        .role("region")
-        .label(s.tf("detailPageLabel", &[("label", &account.label)]))
-        .w_full()
-        .h_full()
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .items_center()
-        .child(content)
+    ui::scroll_bar_y(
+        p,
+        col()
+            .key("account-detail")
+            .role("region")
+            .label(s.tf("detailPageLabel", &[("label", &account.label)]))
+            .w_full()
+            .h_full()
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .items_center()
+            .child(content),
+    )
 }

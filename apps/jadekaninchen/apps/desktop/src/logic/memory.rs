@@ -22,6 +22,7 @@ impl ConversationType {
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkbenchConversation {
     pub key: String,
+    pub display_name: Option<String>,
     pub r#type: ConversationType,
     pub unread_count: u32,
     pub pending_count: u32,
@@ -66,6 +67,12 @@ pub fn merge_conversations(
         seen.insert(key.to_string());
         rows.push(WorkbenchConversation {
             key: key.to_string(),
+            display_name: item
+                .display_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string),
             r#type: if item.conversation_type == "room" {
                 ConversationType::Room
             } else {
@@ -107,6 +114,7 @@ pub fn merge_conversations(
         let conversation_type = conversation_type_of(&key);
         rows.push(WorkbenchConversation {
             key,
+            display_name: None,
             r#type: conversation_type,
             unread_count: 0,
             pending_count: 0,
@@ -209,6 +217,7 @@ mod tests {
                 "dm".into()
             },
             conversation_ref: key.split(':').nth(1).unwrap_or("").into(),
+            display_name: None,
             unread_count: 0,
             pending_count: 0,
             latest_seq: "0".into(),

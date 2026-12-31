@@ -353,6 +353,7 @@ pub struct ConversationItem {
     pub conversation_key: String,
     pub conversation_type: String,
     pub conversation_ref: String,
+    pub display_name: Option<String>,
     pub unread_count: u32,
     pub pending_count: u32,
     pub latest_seq: String,

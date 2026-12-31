@@ -96,21 +96,24 @@ pub fn memory_tabs(s: &State, p: &Palette) -> El {
         MemoryTab::Recall => recall_panel(s, p),
     };
 
-    let content = col()
-        .key("memory-content")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(
-            col()
-                .key("memory-content-inner")
-                .w_full()
-                .gap(SPACE_3)
-                .child(panel),
-        );
+    let content = ui::scroll_bar_y(
+        p,
+        col()
+            .key("memory-content")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(
+                col()
+                    .key("memory-content-inner")
+                    .w_full()
+                    .gap(SPACE_3)
+                    .child(panel),
+            ),
+    );
 
     let mut root = col()
         .key("memory-tabs-root")
@@ -182,18 +185,21 @@ fn read_only_box(p: &Palette, key: &str, content: &str, height: f32) -> El {
         .color(p.code_text)
         .selectable(true)
         .wrap();
-    col()
-        .key(key)
-        .w_full()
-        .h(height)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .padding(SPACE_3)
-        .radius(RADIUS_MD)
-        .fill(p.code_bg)
-        .border(1.0, p.border)
-        .child(body)
+    ui::scroll_bar_y(
+        p,
+        col()
+            .key(key)
+            .w_full()
+            .h(height)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .padding(SPACE_3)
+            .radius(RADIUS_MD)
+            .fill(p.code_bg)
+            .border(1.0, p.border)
+            .child(body),
+    )
 }
 
 fn topic_row(

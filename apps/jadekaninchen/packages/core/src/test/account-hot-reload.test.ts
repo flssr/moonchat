@@ -11,9 +11,15 @@ import {
   type TransportPort,
 } from "../index.js";
 
-function createFakeTransport(): TransportPort & {
+function createFakeTransport(options?: {
+  friends?: Array<{ peerAccountId: string; displayName: string }>;
+  rooms?: Array<{ roomId: string; name: string }>;
+}): TransportPort & {
   stopCalls: number;
   emitMessage: (text: string, seq: string) => void;
+  emitError: (err: Error) => void;
+  emitRateLimited: (retryAfterMs: number) => void;
+  emitState: (state: TransportPort["state"]) => void;
 } {
   let events: TransportEvents = {};
   let currentState: TransportPort["state"] = "DISCONNECTED";
@@ -33,6 +39,16 @@ function createFakeTransport(): TransportPort & {
         conversationRef: "200",
         replyTo: null,
       });
+    },
+    emitError(err: Error) {
+      events.onError?.(err);
+    },
+    emitRateLimited(retryAfterMs: number) {
+      events.onRateLimited?.(retryAfterMs);
+    },
+    emitState(state: TransportPort["state"]) {
+      currentState = state;
+      events.onStateChange?.(state);
     },
     get state() {
       return currentState;
@@ -86,8 +102,21 @@ function createFakeTransport(): TransportPort & {
       displayName: "User",
       avatar: null,
     }),
-    listFriends: async () => [],
-    listRooms: async () => [],
+    listFriends: async () =>
+      (options?.friends ?? []).map((f) => ({
+        peerAccountId: f.peerAccountId,
+        displayName: f.displayName,
+        avatar: null,
+        status: "accepted",
+        incoming: false,
+        requestedAt: new Date().toISOString(),
+      })),
+    listRooms: async () =>
+      (options?.rooms ?? []).map((r) => ({
+        roomId: r.roomId,
+        name: r.name,
+        ownerAccountId: "1",
+      })),
     getRoomInfo: async (id) => ({
       roomId: id,
       name: "Room",
@@ -292,6 +321,112 @@ describe("AccountManager hot runtime reload", () => {
         .getConversations("acc1")
         .find((c) => c.conversationKey === "dm:200");
       assert.equal(conv?.runtimeSessionId, "fresh-dsh-sid");
+
+      await manager.stopAll();
+    } finally {
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+
+  it("auto-clears lastError on LIVE recovery and turn success, and attaches conversation displayName", async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "jk-error-clear-"));
+    try {
+      const store = new ConfigStore(tmpHome);
+      store.addAccount({
+        id: "acc1",
+        label: "Bunny",
+        presetId: "opencode",
+        accountKey: "secret-key",
+        debounceMs: 0,
+      });
+
+      const transport = createFakeTransport({
+        friends: [{ peerAccountId: "200", displayName: "Alice" }],
+        rooms: [{ roomId: "88", name: "Tea Party" }],
+      });
+      let failNextTurn = true;
+      let turnDone!: () => void;
+      let turnPromise = new Promise<void>((r) => {
+        turnDone = r;
+      });
+
+      const manager = new AccountManager({
+        store,
+        transportFactory: () => transport,
+        runtimeFactory: ({ preset }) => ({
+          type: "acp",
+          brand: preset.brand,
+          async runTurn() {
+            try {
+              if (failNextTurn) {
+                throw new Error("OpenCode CLI failed");
+              }
+              return {
+                sentViaTool: false,
+                sentCount: 0,
+                silent: true,
+                durationMs: 1,
+              };
+            } finally {
+              turnDone();
+            }
+          },
+          async resetConversation() {},
+          async shutdown() {},
+        }),
+      });
+
+      await manager.startAccount("acc1");
+      await new Promise((r) => setImmediate(r));
+
+      // Display names cached from listFriends / listRooms on LIVE transition.
+      const conv = manager
+        .getConversations("acc1")
+        .find((c) => c.conversationKey === "dm:200");
+      assert.equal(conv?.displayName, "Alice");
+      assert.equal(
+        manager.getConversationDisplayName("acc1", "room:88"),
+        "Tea Party",
+      );
+
+      // Transport error clears automatically when transport returns to LIVE.
+      transport.emitState("CONNECTING");
+      transport.emitError(new Error("Dispatch WS disconnected"));
+      assert.match(
+        manager.getAccountStatus("acc1")?.lastError ?? "",
+        /Dispatch WS/,
+      );
+      transport.emitState("LIVE");
+      assert.equal(manager.getAccountStatus("acc1")?.lastError, null);
+
+      // Rate-limit error clears on LIVE or successful turn.
+      transport.emitRateLimited(1000);
+      assert.match(manager.getAccountStatus("acc1")?.lastError ?? "", /429/);
+      transport.emitState("LIVE");
+      assert.equal(manager.getAccountStatus("acc1")?.lastError, null);
+
+      // Turn error persists across LIVE transitions until a turn succeeds.
+      transport.emitMessage("fail-turn", "2");
+      await turnPromise;
+      await new Promise((r) => setImmediate(r));
+      assert.match(
+        manager.getAccountStatus("acc1")?.lastError ?? "",
+        /OpenCode/,
+      );
+      transport.emitState("LIVE");
+      assert.match(
+        manager.getAccountStatus("acc1")?.lastError ?? "",
+        /OpenCode/,
+      );
+
+      failNextTurn = false;
+      turnPromise = new Promise<void>((r) => {
+        turnDone = r;
+      });
+      transport.emitMessage("recover-turn", "3");
+      await turnPromise;
+      await new Promise((r) => setImmediate(r));
+      assert.equal(manager.getAccountStatus("acc1")?.lastError, null);
 
       await manager.stopAll();
     } finally {

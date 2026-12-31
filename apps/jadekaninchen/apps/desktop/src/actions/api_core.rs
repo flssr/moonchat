@@ -167,7 +167,7 @@ fn apply_core_result(s: &mut State, result: Result<CoreData, ControlError>, tx: 
             }
         }
         Err(err) => {
-            s.api_error = Some(error_text(&err));
+            s.api_error = Some(localized_error_text(s, &err));
         }
     }
 }
@@ -218,7 +218,7 @@ fn apply_logs_result(s: &mut State, result: Result<LogsResponse, ControlError>, 
             s.logs_error.clear();
         }
         Err(err) => {
-            s.logs_error = error_text(&err);
+            s.logs_error = localized_error_text(s, &err);
         }
     }
 }

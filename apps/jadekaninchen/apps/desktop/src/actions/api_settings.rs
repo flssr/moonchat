@@ -68,7 +68,7 @@ pub fn save_settings(s: &mut State) {
                     refresh_account_now(s);
                 }
                 Err(err) => {
-                    let message = error_text(&err);
+                    let message = localized_error_text(s, &err);
                     s.settings.error = message.clone();
                     toast_error(s, message);
                 }
@@ -132,7 +132,7 @@ pub fn update_config_language_with_previous(
                 } else {
                     crate::prefs::remove(PREF_LOCALE);
                 }
-                let msg = error_text(&err);
+                let msg = localized_error_text(s, &err);
                 toast_error(s, msg);
             }
         });

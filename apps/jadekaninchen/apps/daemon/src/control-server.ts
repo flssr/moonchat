@@ -450,7 +450,7 @@ export class ControlHttpServer {
             runtimeReloaded: result.runtimeReloaded,
             resetSessions: result.resetSessions,
           });
-          if (result.personaSwitched) {
+          if (result.personaSwitched && body.announceSwitch === true) {
             this.schedulePersonaSwitchAnnouncement(
               id,
               result.previousActiveId,
@@ -550,6 +550,9 @@ export class ControlHttpServer {
               conversationKey: key,
               conversationType: existing?.conversationType ?? convType,
               conversationRef: existing?.conversationRef ?? convRef,
+              displayName:
+                (existing?.displayName as string | null | undefined) ??
+                this.accountManager.getConversationDisplayName(id, key),
               unreadCount: existing?.unreadCount ?? 0,
               pendingCount: existing?.pendingCount ?? 0,
               latestSeq: existing?.latestSeq ?? lastRaw?.convSeq ?? "0",
@@ -627,7 +630,7 @@ export class ControlHttpServer {
             persona: saved,
             personas: this.companion.persona.listPersonas(id),
           });
-          if (switched) {
+          if (switched && body.announceSwitch === true) {
             this.schedulePersonaSwitchAnnouncement(
               id,
               previousActiveId,

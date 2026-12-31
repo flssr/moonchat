@@ -313,6 +313,29 @@ describe("Daemon Harness Control API routes, hot reload, and security", () => {
       );
       assert.equal(statusData.accounts[0].runtime.activeEffort, "high");
 
+      const saveRes = await fetch(`${addr.url}/api/presets`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          id: "dsh",
+          brand: "dsh",
+          name: "DeepSeek Harness",
+          model: "deepseek-official/deepseek-reasoner",
+          effort: "medium",
+        }),
+      });
+      assert.equal(saveRes.status, 200);
+      const saveData = (await saveRes.json()) as {
+        reloadedAccounts: string[];
+        reloadFailedAccounts: Array<{ accountId: string; error: string }>;
+      };
+      assert.deepEqual(saveData.reloadedAccounts, ["acc-hot"]);
+      assert.deepEqual(saveData.reloadFailedAccounts, []);
+      assert.equal(
+        daemon.accountManager.getAccountStatus("acc-hot")?.activeModel,
+        "deepseek-official/deepseek-reasoner",
+      );
+
       // Failed hot-reload atomically rolls back ALL modified fields (label, persona, groupPolicy, presetId).
       const beforeFail = daemon.store.getAccount("acc-hot");
       assert.ok(beforeFail);

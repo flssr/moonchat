@@ -169,6 +169,36 @@ export class HarnessRouteController {
     throw new Error(`Harness profile not found: ${profileId}`);
   }
 
+  private async reloadBoundRunningAccounts(
+    profile: HarnessProfileConfig,
+  ): Promise<{
+    reloadedAccounts: string[];
+    reloadFailedAccounts: Array<{ accountId: string; error: string }>;
+  }> {
+    const reloadedAccounts: string[] = [];
+    const reloadFailedAccounts: Array<{ accountId: string; error: string }> =
+      [];
+    for (const acc of this.store.listAccounts()) {
+      if (acc.presetId !== profile.id) continue;
+      const status = this.accountManager.getAccountStatus(acc.id);
+      if (!status?.running) continue;
+      try {
+        await this.accountManager.reloadAccountRuntime(acc.id, profile);
+        reloadedAccounts.push(acc.id);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        reloadFailedAccounts.push({ accountId: acc.id, error: message });
+        this.accountManager.log({
+          level: "warn",
+          accountId: acc.id,
+          scope: "harness",
+          message: `Failed to hot-reload runtime after profile update (${profile.id}): ${message}`,
+        });
+      }
+    }
+    return { reloadedAccounts, reloadFailedAccounts };
+  }
+
   async handle(ctx: HarnessRouteContext): Promise<boolean> {
     const { method, pathname, url, req, readJsonBody, json } = ctx;
 
@@ -236,7 +266,14 @@ export class HarnessRouteController {
         const parsed = parseProfileBody(body, existing);
         const saved = this.store.upsertPreset(parsed);
         this.invalidateProfile(saved.id);
-        json(200, { preset: saved, profile: saved });
+        const { reloadedAccounts, reloadFailedAccounts } =
+          await this.reloadBoundRunningAccounts(saved);
+        json(200, {
+          preset: saved,
+          profile: saved,
+          reloadedAccounts,
+          reloadFailedAccounts,
+        });
         return true;
       }
     }
@@ -286,15 +323,14 @@ export class HarnessRouteController {
       if (action === "reset") {
         const profile = this.store.resetPreset(profileId);
         this.invalidateProfile(profileId);
-        const reloadedAccounts: string[] = [];
-        for (const acc of this.store.listAccounts()) {
-          if (acc.presetId !== profileId) continue;
-          const status = this.accountManager.getAccountStatus(acc.id);
-          if (!status?.running) continue;
-          await this.accountManager.reloadAccountRuntime(acc.id, profile);
-          reloadedAccounts.push(acc.id);
-        }
-        json(200, { profile, preset: profile, reloadedAccounts });
+        const { reloadedAccounts, reloadFailedAccounts } =
+          await this.reloadBoundRunningAccounts(profile);
+        json(200, {
+          profile,
+          preset: profile,
+          reloadedAccounts,
+          reloadFailedAccounts,
+        });
         return true;
       }
     }

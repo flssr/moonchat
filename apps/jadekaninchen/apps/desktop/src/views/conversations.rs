@@ -152,7 +152,7 @@ fn conversation_list(s: &State, p: &Palette, merged: &[WorkbenchConversation]) -
         for item in merged {
             rows = rows.child(conversation_row(s, p, item, now));
         }
-        rows
+        ui::scroll_bar_y(p, rows)
     };
 
     let can_open = !s.workbench.custom_key.text.trim().is_empty();
@@ -229,7 +229,17 @@ fn conversation_row(s: &State, p: &Palette, item: &WorkbenchConversation, now: i
     let key_for_press = key.clone();
     let row_key = format!("conv-row-{}", key_token(&item.key));
     let visible_key = memory_logic::ellipsize_key(&key);
-    let mut label_parts = vec![type_label.clone(), visible_key, relative.clone()];
+    let display_name = item
+        .display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let primary_label = display_name.unwrap_or(&visible_key);
+    let mut label_parts = vec![
+        type_label.clone(),
+        primary_label.to_string(),
+        relative.clone(),
+    ];
     if item.unread_count > 0 {
         label_parts.push(format::format_number(item.unread_count as f64, s.locale));
     }
@@ -273,6 +283,32 @@ fn conversation_row(s: &State, p: &Palette, item: &WorkbenchConversation, now: i
     if active {
         item_el = item_el.current(Current::True);
     }
+    let mut title_block = col()
+        .key("title-col")
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(1.0)
+        .child(
+            text(primary_label.to_string())
+                .key("key")
+                .font(if display_name.is_some() {
+                    theme::label()
+                } else {
+                    theme::mono()
+                })
+                .color(p.text)
+                .truncate(),
+        );
+    if display_name.is_some() {
+        title_block = title_block.child(
+            text(visible_key)
+                .key("raw-key")
+                .font(theme::mono_small())
+                .color(p.text_tertiary)
+                .truncate(),
+        );
+    }
     item_el = item_el
         .child(
             row()
@@ -281,15 +317,7 @@ fn conversation_row(s: &State, p: &Palette, item: &WorkbenchConversation, now: i
                 .gap(6.0)
                 .center_y()
                 .child(ui::badge(p, &type_label, type_tone).key("type"))
-                .child(
-                    text(memory_logic::ellipsize_key(&key))
-                        .key("key")
-                        .font(theme::mono())
-                        .color(p.text)
-                        .grow(1.0)
-                        .shrink()
-                        .truncate(),
-                ),
+                .child(title_block),
         )
         .child(
             row()
@@ -429,15 +457,41 @@ fn detail_head(s: &State, p: &Palette, selected: Option<&WorkbenchConversation>)
     } else {
         selected_key.clone()
     };
-    head = head.child(
-        text(key_display)
-            .key("conv-detail-key")
-            .font(theme::mono())
-            .color(p.text)
-            .max_w(280.0)
-            .shrink()
-            .truncate(),
-    );
+    let selected_display_name = selected
+        .and_then(|item| item.display_name.as_deref())
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    if let Some(name) = selected_display_name {
+        head = head
+            .child(
+                text(name.to_string())
+                    .key("conv-detail-name")
+                    .font(theme::subheading())
+                    .color(p.text)
+                    .max_w(240.0)
+                    .shrink()
+                    .truncate(),
+            )
+            .child(
+                text(key_display)
+                    .key("conv-detail-key")
+                    .font(theme::mono_small())
+                    .color(p.text_tertiary)
+                    .max_w(180.0)
+                    .shrink()
+                    .truncate(),
+            );
+    } else {
+        head = head.child(
+            text(key_display)
+                .key("conv-detail-key")
+                .font(theme::mono())
+                .color(p.text)
+                .max_w(280.0)
+                .shrink()
+                .truncate(),
+        );
+    }
 
     if let Some(item) = selected {
         let raw = raw_count.to_string();
