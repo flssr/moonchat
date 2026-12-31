@@ -33,6 +33,7 @@ Future<void> showSettingsDialog(
   Future<int> Function()? onLoadImageCacheSize,
   Future<void> Function()? onClearImageCache,
   AppUpdate? update,
+  VoidCallback? onShowGuide,
 }) async {
   await showDialog<void>(
     context: context,
@@ -53,6 +54,7 @@ Future<void> showSettingsDialog(
       onLoadImageCacheSize: onLoadImageCacheSize,
       onClearImageCache: onClearImageCache,
       update: update,
+      onShowGuide: onShowGuide,
     ),
   );
 }
@@ -75,6 +77,7 @@ class _SettingsDialog extends StatefulWidget {
     this.onLoadImageCacheSize,
     this.onClearImageCache,
     this.update,
+    this.onShowGuide,
   });
 
   final double textScale;
@@ -97,6 +100,9 @@ class _SettingsDialog extends StatefulWidget {
 
   /// 桌面端才有；Web 传 null，设置里不出现版本这一块。
   final AppUpdate? update;
+
+  /// Runs after the dialog has closed, because the guide points at the page below it.
+  final VoidCallback? onShowGuide;
 
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
@@ -326,6 +332,21 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           if (widget.onClearImageCache != null) _imageCache(p),
           if (widget.update != null)
             SettingsUpdate(update: widget.update!, t: _t),
+        ],
+      ),
+    if (widget.onShowGuide != null)
+      SettingsGroup(
+        title: _t('新手引导'),
+        children: <Widget>[
+          SettingsRow(
+            label: _t('重新看一遍'),
+            onTap: () {
+              Navigator.of(context).pop();
+              widget.onShowGuide!();
+            },
+            small: true,
+            control: Icon(Icons.chevron_right, size: 16, color: p.ink3),
+          ),
         ],
       ),
     if (widget.onDeleteAccount != null)
