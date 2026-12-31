@@ -6,6 +6,7 @@ import '../../api/models.dart';
 import '../../i18n/context_tr.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
+import '../confirm_dialog.dart';
 import '../friend_picker.dart';
 import '../widgets.dart';
 import 'room_join_requests.dart';
@@ -60,13 +61,30 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
       await action();
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() => _memberError = e.displayText);
+        setState(() => _memberError = e.displayTextIn(context));
       }
     } finally {
       if (mounted) {
         setState(() => _busy = false);
       }
     }
+  }
+
+  void _showFeedback(String message, {bool isError = false}) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: TextStyle(
+            color: isError ? context.moon.accent : context.moon.ink,
+          ),
+        ),
+        backgroundColor: context.moon.surface,
+      ),
+    );
   }
 
   Future<void> _openInvite() async {
@@ -78,11 +96,11 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
     if (detail != null &&
         detail.memberLimit > 0 &&
         count >= detail.memberLimit) {
-      setState(
-        () => _memberError = trArgs(context, '群已满 {limit} 人', <String, String>{
-          'limit': '${detail.memberLimit}',
-        }),
-      );
+      final String msg = trArgs(context, '群已满 {limit} 人', <String, String>{
+        'limit': '${detail.memberLimit}',
+      });
+      setState(() => _memberError = msg);
+      _showFeedback(msg, isError: true);
       return;
     }
     final Set<int> memberIds =
@@ -93,7 +111,7 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
       context,
       state: widget.state,
       exclude: memberIds,
-      multi: false,
+      multi: true,
     );
     if (picked == null || picked.isEmpty || !mounted) {
       return;
@@ -103,24 +121,77 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
       _memberError = null;
       _notice = null;
     });
+    int joinedCount = 0;
+    int pendingCount = 0;
+    final List<(String, String)> failed = <(String, String)>[];
+    final Map<int, String> friendNames = <int, String>{
+      for (final Friendship f in widget.state.friends)
+        f.peerAccountId: f.displayName,
+    };
     try {
-      // `addMember` 已经把成员刷新过了，这里不再整群重拉。
-      final bool pending = await widget.state.addMember(
-        widget.roomId,
-        picked.first,
-      );
-      if (pending && mounted) {
-        setState(
-          () => _notice = detail?.myRole == RoomRole.admin
+      for (final int accountId in picked) {
+        try {
+          final bool pending = await widget.state.addMember(
+            widget.roomId,
+            accountId,
+          );
+          if (pending) {
+            pendingCount++;
+          } else {
+            joinedCount++;
+          }
+        } on ApiException catch (e) {
+          final String who =
+              friendNames[accountId] ?? '#${shortAccountId(accountId)}';
+          final String reason = e.code == 'not_friend'
+              ? '只能邀请好友入群'
+              : e.displayText;
+          failed.add((who, reason));
+        }
+      }
+      if (!mounted) {
+        return;
+      }
+      String? summary;
+      if (picked.length == 1 && pendingCount == 1 && failed.isEmpty) {
+        summary = context.tr(
+          detail?.myRole == RoomRole.admin
               ? '已提交，等群主同意后入群。'
               : '已提交，等群主或管理员同意后入群。',
         );
-      }
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _memberError = e.code == 'not_friend' ? '只能邀请好友入群' : e.displayText;
+      } else if (joinedCount > 0 && pendingCount > 0) {
+        summary = trArgs(
+          context,
+          '已加入 {joined} 人，待审批 {pending} 人',
+          <String, String>{
+            'joined': '$joinedCount',
+            'pending': '$pendingCount',
+          },
+        );
+      } else if (pendingCount > 0) {
+        summary = trArgs(context, '已提交 {n} 份入群邀请，等待审批', <String, String>{
+          'n': '$pendingCount',
         });
+      } else if (joinedCount > 0 && picked.length > 1) {
+        summary = trArgs(context, '已邀请 {n} 位好友入群', <String, String>{
+          'n': '$joinedCount',
+        });
+      }
+      final String? failText = failed.isEmpty
+          ? null
+          : trArgs(context, '部分好友邀请失败：{detail}', <String, String>{
+              'detail': failed
+                  .map(((String, String) f) => '${f.$1}（${context.tr(f.$2)}）')
+                  .join('、'),
+            });
+      setState(() {
+        _notice = summary;
+        _memberError = failText;
+      });
+      if (failText != null) {
+        _showFeedback(failText, isError: true);
+      } else if (summary != null) {
+        _showFeedback(summary);
       }
     } finally {
       if (mounted) {
@@ -129,14 +200,38 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
     }
   }
 
+  Future<void> _confirmRemoveMember(RoomMember m) async {
+    final bool confirmed = await confirmMoonAction(
+      context,
+      title: context.tr('移除成员'),
+      body: trArgs(context, '确认将 {name} 移出群聊？', <String, String>{
+        'name': m.displayName,
+      }),
+      confirmLabel: context.tr('移除'),
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    await _act(() => widget.state.removeMember(widget.roomId, m.accountId));
+  }
+
   Future<void> _leave() async {
+    final bool confirmed = await confirmMoonAction(
+      context,
+      title: context.tr('退出群聊'),
+      body: context.tr('确认退出这个群聊？退出后需要重新被邀请才能加入。'),
+      confirmLabel: context.tr('退群'),
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
     setState(() => _busy = true);
     try {
-      // 退群是显式动作：状态层会把当前会话清掉，不再用 `-1` 哨兵通知外层。
       await widget.state.leaveRoom(widget.roomId);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _inviteError = e.displayText);
+        _showFeedback(e.displayTextIn(context), isError: true);
       }
     } finally {
       if (mounted) {
@@ -201,7 +296,25 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
             ),
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+        if (_notice != null) ...<Widget>[
+          Text(_notice!, style: TextStyle(fontSize: 11.5, color: p.ink2)),
+          const SizedBox(height: 8),
+        ],
+        if (_memberError != null) ...<Widget>[
+          Text(
+            _memberError!,
+            style: TextStyle(fontSize: 11.5, color: p.accent),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (_inviteError != null) ...<Widget>[
+          Text(
+            context.tr(_inviteError!),
+            style: TextStyle(fontSize: 11.5, color: p.accent),
+          ),
+          const SizedBox(height: 8),
+        ],
         if (requests.isNotEmpty)
           RoomJoinRequests(
             requests: requests,
@@ -222,90 +335,128 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
         ),
         const SizedBox(height: 6),
         for (final RoomMember m in members?.items ?? const <RoomMember>[])
-          InkWell(
-            onTap: () => widget.state.openProfile(m.accountId),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                children: <Widget>[
-                  MoonAvatar(
-                    name: m.displayName,
-                    seed: m.accountId,
-                    avatar: widget.state.avatarOf(m.accountId),
-                    size: 24,
+          Builder(
+            builder: (BuildContext context) {
+              final bool canToggleAdmin =
+                  myRole == RoomRole.owner && m.isHuman && m.accountId != me;
+              final bool canRemove =
+                  m.accountId != me &&
+                  (isOwner ||
+                      (myRole == RoomRole.admin && m.role == RoomRole.member));
+              return InkWell(
+                onTap: () => widget.state.openProfile(m.accountId),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: <Widget>[
+                      MoonAvatar(
+                        name: m.displayName,
+                        seed: m.accountId,
+                        avatar: widget.state.avatarOf(m.accountId),
+                        size: 24,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          m.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, color: p.ink),
+                        ),
+                      ),
+                      if (m.type == 'agent') ...<Widget>[
+                        const SizedBox(width: 4),
+                        const MoonTag(text: 'AI'),
+                      ],
+                      if (m.accountId == detail?.ownerAccountId) ...<Widget>[
+                        const SizedBox(width: 4),
+                        MoonTag(text: context.tr('群主'), strong: true),
+                      ] else if (m.role == RoomRole.admin) ...<Widget>[
+                        const SizedBox(width: 4),
+                        MoonTag(text: context.tr('管理员')),
+                      ],
+                      if (canToggleAdmin || canRemove)
+                        PopupMenuButton<String>(
+                          tooltip: context.tr('成员操作'),
+                          enabled: !_busy,
+                          padding: EdgeInsets.zero,
+                          color: p.surface,
+                          elevation: 6,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            side: BorderSide(color: p.line),
+                          ),
+                          icon: Icon(Icons.more_horiz, size: 16, color: p.ink3),
+                          onSelected: (String action) {
+                            if (action == 'admin') {
+                              _act(
+                                () => widget.state.roomsCubit.setAdmin(
+                                  widget.roomId,
+                                  m.accountId,
+                                  admin: m.role != RoomRole.admin,
+                                ),
+                              );
+                            } else if (action == 'remove') {
+                              _confirmRemoveMember(m);
+                            }
+                          },
+                          itemBuilder: (BuildContext context) =>
+                              <PopupMenuEntry<String>>[
+                                if (canToggleAdmin)
+                                  PopupMenuItem<String>(
+                                    value: 'admin',
+                                    child: Text(
+                                      context.tr(
+                                        m.role == RoomRole.admin
+                                            ? '取消管理员'
+                                            : '设为管理员',
+                                      ),
+                                      style: const TextStyle(fontSize: 12.5),
+                                    ),
+                                  ),
+                                if (canRemove)
+                                  PopupMenuItem<String>(
+                                    value: 'remove',
+                                    child: Text(
+                                      context.tr('移除'),
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: p.accent,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                        ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      m.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, color: p.ink),
-                    ),
-                  ),
-                  if (m.accountId == detail?.ownerAccountId)
-                    MoonTag(text: context.tr('群主'), strong: true)
-                  else if (m.role == RoomRole.admin)
-                    MoonTag(text: context.tr('管理员')),
-                  if (myRole == RoomRole.owner &&
-                      m.isHuman &&
-                      m.accountId != me)
-                    IconButton(
-                      tooltip: context.tr(
-                        m.role == RoomRole.admin ? '取消管理员' : '设为管理员',
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _busy
-                          ? null
-                          : () => _act(
-                              () => widget.state.roomsCubit.setAdmin(
-                                widget.roomId,
-                                m.accountId,
-                                admin: m.role != RoomRole.admin,
-                              ),
-                            ),
-                      icon: Icon(
-                        m.role == RoomRole.admin
-                            ? Icons.remove_moderator_outlined
-                            : Icons.add_moderator_outlined,
-                        size: 14,
-                        color: p.ink2,
-                      ),
-                    ),
-                  if (m.accountId != me &&
-                      (isOwner ||
-                          (myRole == RoomRole.admin &&
-                              m.role == RoomRole.member)))
-                    IconButton(
-                      tooltip: context.tr('移除'),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _busy
-                          ? null
-                          : () => _act(
-                              () => widget.state.removeMember(
-                                widget.roomId,
-                                m.accountId,
-                              ),
-                            ),
-                      icon: Icon(
-                        Icons.person_remove_outlined,
-                        size: 14,
-                        color: p.accent,
-                      ),
-                    ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
-        // 成员接口是唯一分页的接口（默认 50）；超过一页时明确告诉用户，别假装是全部。
         if ((members?.total ?? 0) > (members?.items.length ?? 0))
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: MonoText(
-              trArgs(context, '仅显示前 {n} 位，共 {m} 位', <String, String>{
-                'n': '${members!.items.length}',
-                'm': '${members.total}',
-              }),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: MonoText(
+                    trArgs(context, '仅显示前 {n} 位，共 {m} 位', <String, String>{
+                      'n': '${members!.items.length}',
+                      'm': '${members.total}',
+                    }),
+                  ),
+                ),
+                MoonButton(
+                  label: context.tr('加载更多'),
+                  kind: MoonButtonKind.text,
+                  small: true,
+                  onPressed: _busy
+                      ? null
+                      : () => _act(
+                          () => widget.state.loadMoreMembers(widget.roomId),
+                        ),
+                ),
+              ],
             ),
           ),
         Opacity(
@@ -347,34 +498,12 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
               style: TextStyle(fontSize: 11, color: p.ink3),
             ),
           ),
-        const SizedBox(height: 16),
-        if (_notice != null) ...<Widget>[
-          Text(
-            context.tr(_notice!),
-            style: TextStyle(fontSize: 11, color: p.ink2),
-          ),
-          const SizedBox(height: 8),
-        ],
-        if (_memberError != null) ...<Widget>[
-          Text(
-            context.tr(_memberError!),
-            style: TextStyle(fontSize: 11, color: p.accent),
-          ),
-          const SizedBox(height: 8),
-        ],
-        if (_inviteError != null) ...<Widget>[
-          Text(
-            context.tr(_inviteError!),
-            style: TextStyle(fontSize: 11, color: p.accent),
-          ),
-          const SizedBox(height: 8),
-        ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 24),
         if (isOwner)
           Align(
             alignment: Alignment.centerLeft,
             child: Tooltip(
-              message: context.tr('群主不能退群：V1 没有群主转让，也没有解散群'),
+              message: context.tr('当前暂不支持群主转让或解散群'),
               child: Opacity(
                 opacity: 0.4,
                 child: MoonButton(
@@ -397,7 +526,7 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
         Text(
           context.tr(
             isOwner
-                ? '群主不能退群（V1 没有转让）。'
+                ? '当前暂不支持群主转让或解散群'
                 : switch (myRole) {
                     RoomRole.admin => '你邀请的人需要群主同意后才能入群。',
                     RoomRole.member => '你邀请的人需要群主或管理员同意后才能入群。',

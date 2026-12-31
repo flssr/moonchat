@@ -260,8 +260,8 @@ void main() {
     expect(find.text('语言'), findsOneWidget);
     expect(find.text('隐私'), findsOneWidget);
     expect(find.text('黑名单管理'), findsOneWidget);
-    expect(find.text('我的友情关系'), findsOneWidget);
-    expect(find.text('敬请期待'), findsOneWidget);
+    expect(find.text('我的友情关系'), findsNothing);
+    expect(find.text('敬请期待'), findsNothing);
     // 黑名单入口已接上：点开是一个列表弹窗，不再是「待接入」占位。
     expect(find.text('待接入'), findsNothing);
     await tester.tap(find.text('黑名单管理'));

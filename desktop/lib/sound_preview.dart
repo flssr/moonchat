@@ -25,6 +25,11 @@ class SoundPreview extends ValueNotifier<String?> {
       stop();
       return true;
     }
+    return play(file, volume: volume);
+  }
+
+  /// Replaces any active preview with [file] at [volume].
+  bool play(String file, {int volume = 100}) {
     stop();
     try {
       final Uint8List wave = quieter(File(file).readAsBytesSync(), volume);
@@ -67,7 +72,6 @@ Duration lengthOf(Uint8List wave) => Duration(
 );
 
 /// 0 to 100 as heard, which is not how samples scale.
-@visibleForTesting
 Uint8List quieter(Uint8List wave, int volume) {
   final double level = pow(volume.clamp(0, 100) / 100, 2).toDouble();
   final Uint8List result = Uint8List.fromList(wave);

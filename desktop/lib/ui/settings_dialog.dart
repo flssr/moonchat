@@ -12,7 +12,6 @@ import '../update_channel.dart';
 import 'settings_rows.dart';
 import 'settings_update.dart';
 import 'sound_settings.dart';
-import 'widgets.dart';
 
 /// 设置：字体、界面语言、隐私入口。字体与语言立即生效。
 Future<void> showSettingsDialog(
@@ -26,6 +25,8 @@ Future<void> showSettingsDialog(
   ValueChanged<bool>? onNotifyChanged,
   String messageSound = 'bounce',
   ValueChanged<String>? onMessageSoundChanged,
+  int messageSoundVolume = 100,
+  ValueChanged<int>? onMessageSoundVolumeChanged,
   CallSoundsFile? callSounds,
   WavePlayer? playSound,
   Future<void> Function()? onOpenBlocklist,
@@ -47,6 +48,8 @@ Future<void> showSettingsDialog(
       onNotifyChanged: onNotifyChanged,
       messageSound: messageSound,
       onMessageSoundChanged: onMessageSoundChanged,
+      messageSoundVolume: messageSoundVolume,
+      onMessageSoundVolumeChanged: onMessageSoundVolumeChanged,
       callSounds: callSounds,
       playSound: playSound,
       onOpenBlocklist: onOpenBlocklist,
@@ -70,6 +73,8 @@ class _SettingsDialog extends StatefulWidget {
     required this.onNotifyChanged,
     required this.messageSound,
     this.onMessageSoundChanged,
+    this.messageSoundVolume = 100,
+    this.onMessageSoundVolumeChanged,
     this.callSounds,
     this.playSound,
     this.onOpenBlocklist,
@@ -89,6 +94,8 @@ class _SettingsDialog extends StatefulWidget {
   final ValueChanged<bool>? onNotifyChanged;
   final String messageSound;
   final ValueChanged<String>? onMessageSoundChanged;
+  final int messageSoundVolume;
+  final ValueChanged<int>? onMessageSoundVolumeChanged;
   final CallSoundsFile? callSounds;
 
   /// Only for tests.
@@ -306,6 +313,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       onNotify: (bool value) => widget.onNotifyChanged?.call(value),
       messageSound: widget.messageSound,
       onMessageSound: widget.onMessageSoundChanged,
+      messageSoundVolume: widget.messageSoundVolume,
+      onMessageSoundVolume: widget.onMessageSoundVolumeChanged,
       callSounds: widget.callSounds,
       play: widget.playSound,
     ),
@@ -317,11 +326,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           onTap: widget.onOpenBlocklist,
           small: true,
           control: Icon(Icons.chevron_right, size: 16, color: p.ink3),
-        ),
-        SettingsRow(
-          label: _t('我的友情关系'),
-          small: true,
-          control: MoonTag(text: _t('敬请期待')),
         ),
       ],
     ),

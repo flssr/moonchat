@@ -82,7 +82,24 @@ class ConversationMark extends StatelessWidget {
   }
 }
 
-/// 群聊输入 `@` 后的成员候选：按前缀过滤，点一个把 `@前缀` 替换成 `@显示名 `。
+/// Shared room @-mention filter so MentionPicker and keyboard handling stay in sync.
+List<RoomMember> filterMentionCandidates(
+  AppState state,
+  Conversation conversation,
+  String query,
+) {
+  final int me = state.account?.accountId ?? 0;
+  final String needle = query.toLowerCase();
+  return (state.membersOf(conversation.targetId)?.items ?? const <RoomMember>[])
+      .where(
+        (RoomMember m) =>
+            m.accountId != me &&
+            (needle.isEmpty || m.displayName.toLowerCase().contains(needle)),
+      )
+      .take(8)
+      .toList(growable: false);
+}
+
 class MentionPicker extends StatelessWidget {
   const MentionPicker({
     super.key,
@@ -90,31 +107,27 @@ class MentionPicker extends StatelessWidget {
     required this.conversation,
     required this.query,
     required this.onPick,
+    this.selectedIndex = 0,
   });
 
   final AppState state;
   final Conversation conversation;
   final String query;
   final ValueChanged<RoomMember> onPick;
+  final int selectedIndex;
 
   @override
   Widget build(BuildContext context) {
     final MoonPalette p = context.moon;
-    final int me = state.account?.accountId ?? 0;
-    final String needle = query.toLowerCase();
-    final List<RoomMember> members =
-        (state.membersOf(conversation.targetId)?.items ?? const <RoomMember>[])
-            .where(
-              (RoomMember m) =>
-                  m.accountId != me &&
-                  (needle.isEmpty ||
-                      m.displayName.toLowerCase().contains(needle)),
-            )
-            .take(8)
-            .toList(growable: false);
+    final List<RoomMember> members = filterMentionCandidates(
+      state,
+      conversation,
+      query,
+    );
     if (members.isEmpty) {
       return const SizedBox.shrink();
     }
+    final int activeIndex = selectedIndex.clamp(0, members.length - 1);
     return Container(
       constraints: const BoxConstraints(maxHeight: 168),
       decoration: BoxDecoration(
@@ -124,10 +137,11 @@ class MentionPicker extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.symmetric(vertical: 4),
         children: <Widget>[
-          for (final RoomMember m in members)
+          for (int i = 0; i < members.length; i++)
             InkWell(
-              onTap: () => onPick(m),
-              child: Padding(
+              onTap: () => onPick(members[i]),
+              child: Container(
+                color: i == activeIndex ? p.surface2 : Colors.transparent,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 6,
@@ -135,21 +149,24 @@ class MentionPicker extends StatelessWidget {
                 child: Row(
                   children: <Widget>[
                     MoonAvatar(
-                      name: m.displayName,
-                      seed: m.accountId,
-                      avatar: state.avatarOf(m.accountId),
+                      name: members[i].displayName,
+                      seed: members[i].accountId,
+                      avatar: state.avatarOf(members[i].accountId),
                       size: 24,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        m.displayName,
+                        members[i].displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12.5, color: p.ink),
                       ),
                     ),
-                    MonoText('#${shortAccountId(m.accountId)}', color: p.ink3),
+                    MonoText(
+                      '#${shortAccountId(members[i].accountId)}',
+                      color: p.ink3,
+                    ),
                   ],
                 ),
               ),
@@ -251,16 +268,18 @@ class _HoverBubbleState extends State<HoverBubble> {
     );
   }
 
-  /// 引用块：原发送者 + 原文摘要；只显示就够，不提供越权定位。
   Widget _quote(BuildContext context) {
     final MoonPalette p = context.moon;
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
     final MessageReply reply = widget.reply!;
     return Container(
       constraints: const BoxConstraints(minWidth: 120),
       padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
       decoration: BoxDecoration(
         color: Color.alphaBlend(
-          Colors.black.withValues(alpha: 0.05),
+          dark
+              ? Colors.white.withValues(alpha: 0.06)
+              : Colors.black.withValues(alpha: 0.05),
           widget.color,
         ),
         borderRadius: BorderRadius.circular(6),

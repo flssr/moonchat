@@ -411,7 +411,10 @@ class ConversationsCubit extends Cubit<ConversationsState> {
   /// Side effects when a peer message lands: push the read cursor while it is
   /// being read, otherwise accrue the badge, notification and room mention.
   void afterPeerMessage(String key, MessageRecord message) {
-    final bool reading = key == _activeConversationKey() && _windowFocused();
+    final bool reading =
+        key == _activeConversationKey() &&
+        _isMessagesView() &&
+        _windowFocused();
     if (reading) {
       if (!_isSyncing()) {
         scheduleReadReport(key);
@@ -458,6 +461,7 @@ class ConversationsCubit extends Cubit<ConversationsState> {
   /// silently clears unread and burns the typing-hint window early.
   void scheduleReadReport(String key) {
     if (!_windowFocused() ||
+        !_isMessagesView() ||
         key != _activeConversationKey() ||
         state.states[key] == null) {
       return;
@@ -484,7 +488,9 @@ class ConversationsCubit extends Cubit<ConversationsState> {
   /// Reports only the highest position already rendered in the list; failures
   /// stay silent and retry on the next open or refocus.
   Future<void> reportRead(String key) async {
-    if (!_windowFocused() || key != _activeConversationKey()) {
+    if (!_windowFocused() ||
+        !_isMessagesView() ||
+        key != _activeConversationKey()) {
       return;
     }
     final ConversationState? current = stateOf(key);

@@ -176,31 +176,43 @@ class ConversationSidebar extends StatelessWidget {
                               ),
                             ),
                           ),
-                          // 未读数挂在页签右上角：切到另一类时也能看到另一类有几条。
-                          if (state.unreadForType(key) > 0)
+                          if ((state.unreadForType(key) +
+                                  (key == 'room'
+                                      ? state.totalPendingJoinRequests
+                                      : 0)) >
+                              0)
                             Positioned(
                               top: 2,
                               right: 8,
-                              child: Container(
-                                constraints: const BoxConstraints(minWidth: 14),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: p.accent,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  state.unreadForType(key) > 99
-                                      ? '99+'
-                                      : '${state.unreadForType(key)}',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    color: p.accentInk,
-                                  ),
-                                ),
+                              child: Builder(
+                                builder: (BuildContext context) {
+                                  final int badgeCount =
+                                      state.unreadForType(key) +
+                                      (key == 'room'
+                                          ? state.totalPendingJoinRequests
+                                          : 0);
+                                  return Container(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 14,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.accent,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      badgeCount > 99 ? '99+' : '$badgeCount',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        color: p.accentInk,
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             ),
                         ],
@@ -223,10 +235,12 @@ class ConversationSidebar extends StatelessWidget {
                       final Conversation c = filtered[i];
                       final bool selected =
                           c.key == state.activeConversationKey;
+                      final int pendingApprovals = c.isRoom
+                          ? state.pendingJoinRequestsOf(c.targetId)
+                          : 0;
                       return InkWell(
-                        // 再点一次已经打开的会话行：收起它，中间回到问候页。
-                        onTap: () =>
-                            state.selectConversation(selected ? null : c.key),
+                        // Re-tapping an active conversation keeps it open instead of collapsing.
+                        onTap: () => state.selectConversation(c.key),
                         // 右键：置顶 / 取消置顶 / 删除（本机隐藏）。
                         onSecondaryTapDown: (TapDownDetails detail) =>
                             _conversationMenu(
@@ -368,7 +382,35 @@ class ConversationSidebar extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                if (c.isRoom &&
+                                if (c.isRoom && pendingApprovals > 0)
+                                  Container(
+                                    margin: const EdgeInsets.only(left: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.accentSoft,
+                                      borderRadius: BorderRadius.circular(9),
+                                      border: Border.all(
+                                        color: p.accent.withValues(alpha: 0.45),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      trArgs(
+                                        context,
+                                        '待审批 {n}',
+                                        <String, String>{
+                                          'n': '$pendingApprovals',
+                                        },
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        color: p.accent,
+                                      ),
+                                    ),
+                                  )
+                                else if (c.isRoom &&
                                     c.ownerAccountId ==
                                         state.account?.accountId)
                                   MoonTag(text: context.tr('群主')),

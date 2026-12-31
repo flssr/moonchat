@@ -3,6 +3,7 @@ import 'guide_strings.dart';
 import 'room_admin_strings.dart';
 import 'sound_strings.dart';
 import 'update_strings.dart';
+import 'ux_strings.dart';
 
 /// German UI copy keyed by the Chinese source text.
 const Map<String, String> kMoonStringsDe = <String, String>{
@@ -11,6 +12,7 @@ const Map<String, String> kMoonStringsDe = <String, String>{
   ...kRoomAdminDe,
   ...kUpdateStringsDe,
   ...kSoundStringsDe,
+  ...kUxStringsDe,
   // Navigation und Einstellungen
   '消息': 'Nachrichten',
   '联系人': 'Kontakte',

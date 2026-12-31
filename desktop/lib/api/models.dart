@@ -414,21 +414,34 @@ class Room {
     required this.name,
     required this.ownerAccountId,
     required this.joinedAt,
+    this.myRole,
+    this.pendingJoinRequests = 0,
   });
 
-  /// 列表返回带 `joined_at`；`POST /api/rooms` 的返回只有 `created_at`（自己刚建的群，
-  /// 加入时间就是创建时间），缺哪个用另一个顶上，而不是留空。
   factory Room.fromJson(JsonMap j) => Room(
     roomId: _int(j['room_id']),
     name: _str(j['name']),
     ownerAccountId: _int(j['owner_account_id']),
     joinedAt: _date(j['joined_at'] ?? j['created_at']),
+    myRole: RoomRole.parse(j['my_role']),
+    pendingJoinRequests: _intOrNull(j['pending_join_request_count']) ?? 0,
+  );
+
+  Room copyWith({RoomRole? myRole, int? pendingJoinRequests}) => Room(
+    roomId: roomId,
+    name: name,
+    ownerAccountId: ownerAccountId,
+    joinedAt: joinedAt,
+    myRole: myRole ?? this.myRole,
+    pendingJoinRequests: pendingJoinRequests ?? this.pendingJoinRequests,
   );
 
   final int roomId;
   final String name;
   final int ownerAccountId;
   final DateTime? joinedAt;
+  final RoomRole? myRole;
+  final int pendingJoinRequests;
 }
 
 /// `null` on the wire means the server predates room roles; the UI then keeps the legacy layout.

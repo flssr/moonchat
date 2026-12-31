@@ -71,30 +71,58 @@ void main() {
     expect(param, 'aliyun-verify-param-xyz');
   });
 
-  test('BrowserCaptchaChallenge 取消时返回 captcha_failed 并关闭监听', () async {
-    final Completer<void> launched = Completer<void>();
-    final BrowserCaptchaChallenge challenge = BrowserCaptchaChallenge(
-      launchUrl: (Uri uri) async {
-        launched.complete();
-      },
-    );
+  test(
+    'BrowserCaptchaChallenge 取消返回 captcha_cancelled，支持重开，超时返回 captcha_timeout',
+    () async {
+      final Completer<void> launched = Completer<void>();
+      final List<Uri> launches = <Uri>[];
+      final BrowserCaptchaChallenge challenge = BrowserCaptchaChallenge(
+        launchUrl: (Uri uri) async {
+          launches.add(uri);
+          if (!launched.isCompleted) {
+            launched.complete();
+          }
+        },
+      );
 
-    final Future<String> pending = challenge.verify(
-      config: const CaptchaConfig(prefix: 'p', sceneId: 's', region: 'cn'),
-      languageCode: 'en',
-    );
-    await launched.future;
-    challenge.cancel();
+      final Future<String> pending = challenge.verify(
+        config: const CaptchaConfig(prefix: 'p', sceneId: 's', region: 'cn'),
+        languageCode: 'en',
+      );
+      await launched.future;
+      await challenge.reopen();
+      expect(launches, hasLength(2));
+      expect(launches[1], launches[0]);
+      challenge.cancel();
 
-    await expectLater(
-      pending,
-      throwsA(
-        isA<ApiException>().having(
-          (ApiException e) => e.code,
-          'code',
-          'captcha_failed',
+      await expectLater(
+        pending,
+        throwsA(
+          isA<ApiException>().having(
+            (ApiException e) => e.code,
+            'code',
+            'captcha_cancelled',
+          ),
         ),
-      ),
-    );
-  });
+      );
+
+      final BrowserCaptchaChallenge timedOut = BrowserCaptchaChallenge(
+        launchUrl: (_) async {},
+        timeout: const Duration(milliseconds: 20),
+      );
+      await expectLater(
+        timedOut.verify(
+          config: const CaptchaConfig(prefix: 'p', sceneId: 's', region: 'cn'),
+          languageCode: 'ja',
+        ),
+        throwsA(
+          isA<ApiException>().having(
+            (ApiException e) => e.code,
+            'code',
+            'captcha_timeout',
+          ),
+        ),
+      );
+    },
+  );
 }

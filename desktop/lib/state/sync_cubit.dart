@@ -150,6 +150,21 @@ class SyncCubit extends Cubit<SyncState> {
     _reconnectAttempt = 0;
   }
 
+  /// Triggered by the user from the offline banner: skips backoff and reconnects now.
+  void reconnectNow() {
+    if (isClosed || !_sessionActive() || state.realtimeUp) {
+      return;
+    }
+    resetReconnect();
+    unawaited(() async {
+      if (!await _renewCredential()) {
+        scheduleReconnect();
+        return;
+      }
+      await connect();
+    }());
+  }
+
   Future<void> connect() async {
     final DispatchCredential? current = _currentCredential();
     if (current == null ||

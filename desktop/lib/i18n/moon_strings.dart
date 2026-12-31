@@ -4,6 +4,7 @@ import 'room_admin_strings.dart';
 import 'moon_strings_de.dart';
 import 'sound_strings.dart';
 import 'update_strings.dart';
+import 'ux_strings.dart';
 
 /// UI 文案表：中文是 key，其他语言按 key 取译文。
 /// 设置页、导航与全部界面文案都从这里走；缺译文时 `moonText` 会在 debug 下断言。
@@ -39,6 +40,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     ...kRoomAdminEn,
     ...kUpdateStringsEn,
     ...kSoundStringsEn,
+    ...kUxStringsEn,
     // 导航与设置
     '消息': 'Messages',
     '联系人': 'Contacts',
@@ -413,6 +415,7 @@ const Map<String, Map<String, String>> _tables = <String, Map<String, String>>{
     ...kRoomAdminJa,
     ...kUpdateStringsJa,
     ...kSoundStringsJa,
+    ...kUxStringsJa,
     // ナビゲーションと設定
     '消息': 'メッセージ',
     '联系人': '連絡先',

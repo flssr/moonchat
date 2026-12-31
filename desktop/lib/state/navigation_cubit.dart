@@ -175,17 +175,8 @@ class NavigationCubit extends Cubit<NavigationState> {
   }
 
   void showView(String nextView) {
-    // Re-tapping messages collapses the active thread back to the welcome pane.
-    final bool collapseActive =
-        nextView != 'messages' || state.view == 'messages';
-    _emitLoud(
-      state.copyWith(
-        view: nextView,
-        activeConversationKey: collapseActive
-            ? null
-            : state.activeConversationKey,
-      ),
-    );
+    // Keep activeConversationKey so switching to contacts/account and back restores the open chat.
+    _emitLoud(state.copyWith(view: nextView));
   }
 
   bool selectConversation(String? key, {bool notify = true}) {

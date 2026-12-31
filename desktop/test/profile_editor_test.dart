@@ -30,6 +30,7 @@ MockClient _biz({
   int failGetTimes = 0,
 }) {
   int gets = 0;
+  String? currentAvatar;
   return MockClient((http.Request req) async {
     final String path = req.url.path;
     if (req.method == 'GET' && path == '/api/accounts/me') {
@@ -45,13 +46,22 @@ MockClient _biz({
         'display_name': name,
         'gender': gender,
         'birthday': birthday,
+        'avatar': currentAvatar,
         'updated_at': '2026-11-12T00:00:00Z',
+      });
+    }
+    if (req.method == 'POST' &&
+        path == '/api/accounts/me/avatar/upload-ticket') {
+      return _json(<String, Object?>{
+        'object_key': 'avatars/1/${'a' * 64}.webp',
+        'already_exists': true,
       });
     }
     if (req.method == 'PUT' && path == '/api/accounts/me/avatar') {
       final Map<String, dynamic> body =
           jsonDecode(req.body) as Map<String, dynamic>;
-      return _json(<String, Object?>{'avatar': body['avatar']});
+      currentAvatar = body['avatar'] as String?;
+      return _json(<String, Object?>{'avatar': currentAvatar});
     }
     if (req.method == 'PUT' && path == '/api/accounts/me') {
       final Map<String, dynamic> body =
@@ -69,6 +79,7 @@ MockClient _biz({
         'display_name': body['display_name'],
         'gender': body['gender'],
         'birthday': body['birthday'],
+        'avatar': currentAvatar,
         'updated_at': '2026-11-12T00:00:00Z',
       });
     }
@@ -79,6 +90,7 @@ MockClient _biz({
             'account_id': 1,
             'type': 'human',
             'display_name': name,
+            'avatar': currentAvatar,
           },
         ],
       });
@@ -371,7 +383,10 @@ void main() {
     await _pumpShell(tester, state);
     await _openEditor(tester);
 
-    await tester.tap(find.text('更换头像'));
+    expect(find.text('更换头像'), findsNothing);
+    await tester.ensureVisible(find.text('选择图片'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('选择图片'));
     await waitFor(find.text('裁剪头像'));
     // The busy spinner behind the dialog never settles.
     await tester.pump(const Duration(milliseconds: 300));
@@ -383,12 +398,19 @@ void main() {
     expect(find.text('裁剪头像'), findsNothing);
     expect(find.text('应用头像'), findsNothing);
 
-    await tester.tap(find.text('更换头像'));
+    await tester.ensureVisible(find.text('选择图片'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('选择图片'));
     await waitFor(find.text('完成裁剪'));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('完成裁剪'));
     await waitFor(find.text('应用头像'));
     expect(find.text('上传预览，尚未保存'), findsOneWidget);
     expect(state.avatarOf(1), isNull);
+
+    // Clicking Save with a pending cropped avatar uploads it automatically instead of discarding.
+    await _tapSave(tester);
+    expect(find.text('个人资料'), findsNothing);
+    expect(state.avatarOf(1), 'avatars/1/${'a' * 64}.webp');
   });
 }

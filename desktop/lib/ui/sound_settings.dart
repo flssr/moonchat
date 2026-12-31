@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../call_sounds.dart';
@@ -22,6 +24,8 @@ class SoundSettings extends StatefulWidget {
     required this.onNotify,
     required this.messageSound,
     required this.onMessageSound,
+    this.messageSoundVolume = 100,
+    this.onMessageSoundVolume,
     required this.callSounds,
     this.play,
   });
@@ -33,6 +37,8 @@ class SoundSettings extends StatefulWidget {
 
   /// Null where there is no message sound to choose.
   final ValueChanged<String>? onMessageSound;
+  final int messageSoundVolume;
+  final ValueChanged<int>? onMessageSoundVolume;
 
   /// Null in builds without calls.
   final CallSoundsFile? callSounds;
@@ -48,6 +54,7 @@ class _SoundSettingsState extends State<SoundSettings> {
   late final SoundPreview _preview = SoundPreview(play: widget.play);
   late bool _notify = widget.notify;
   late String _message = widget.messageSound;
+  late int _messageVolume = widget.messageSoundVolume;
   late CallSounds _calls = widget.callSounds?.load() ?? const CallSounds();
   String? _problem;
 
@@ -57,6 +64,14 @@ class _SoundSettingsState extends State<SoundSettings> {
     super.dispose();
   }
 
+  void _autoPreview(String file, int volume) {
+    if (!File(file).existsSync()) {
+      _preview.stop();
+      return;
+    }
+    _preview.play(file, volume: volume);
+  }
+
   void _setNotify(bool value) {
     _preview.stop();
     setState(() => _notify = value);
@@ -64,13 +79,30 @@ class _SoundSettingsState extends State<SoundSettings> {
   }
 
   void _setMessage(String style) {
-    _preview.stop();
-    setState(() => _message = style);
+    setState(() {
+      _message = style;
+      _problem = null;
+    });
     widget.onMessageSound!(style);
+    if (style == kMessageSoundOff) {
+      _preview.stop();
+    } else {
+      _autoPreview(messageSoundFile(style), _messageVolume);
+    }
   }
 
-  void _setCalls(CallSounds sounds) {
-    _preview.stop();
+  void _setMessageVolume(int volume) {
+    setState(() {
+      _messageVolume = volume;
+      _problem = null;
+    });
+    widget.onMessageSoundVolume?.call(volume);
+    if (_message != kMessageSoundOff) {
+      _autoPreview(messageSoundFile(_message), volume);
+    }
+  }
+
+  void _setCalls(CallSounds sounds, {String? previewFile}) {
     final bool saved = widget.callSounds!.save(sounds);
     setState(() {
       _problem = saved ? null : '操作失败，请重试';
@@ -78,6 +110,11 @@ class _SoundSettingsState extends State<SoundSettings> {
         _calls = sounds;
       }
     });
+    if (!saved || previewFile == null) {
+      _preview.stop();
+      return;
+    }
+    _autoPreview(previewFile, sounds.volume);
   }
 
   void _listen(String file, int volume) {
@@ -163,22 +200,43 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
           ),
         ),
-        if (widget.onMessageSound != null)
+        if (widget.onMessageSound != null) ...<Widget>[
           _sound(
             key: 'message',
             label: '消息提示音',
             style: _message,
             onChanged: _notify ? _setMessage : null,
             file: messageSoundFile,
+            volume: _messageVolume,
           ),
+          SettingsRow(
+            label: t('消息提示音音量'),
+            control: SettingsChoice<int>(
+              key: const ValueKey<String>('message-volume'),
+              name: t('消息提示音音量'),
+              options: <(int, String)>[
+                for (final (int volume, String label) in _volumes)
+                  (volume, t(label)),
+              ],
+              selected: (int volume) => volume == _messageVolume,
+              onChanged: _notify && _message != kMessageSoundOff
+                  ? _setMessageVolume
+                  : null,
+            ),
+          ),
+        ],
         if (calls != null) ...<Widget>[
           _sound(
             key: 'ring',
             label: '来电铃声',
             about: 'AI 打来时响',
             style: _calls.ring,
-            onChanged: (String style) =>
-                _setCalls(_calls.copyWith(ring: style)),
+            onChanged: (String style) => _setCalls(
+              _calls.copyWith(ring: style),
+              previewFile: style == kMessageSoundOff
+                  ? null
+                  : calls.wav('$style-ring'),
+            ),
             file: (String style) => calls.wav('$style-ring'),
             volume: _calls.volume,
           ),
@@ -187,8 +245,12 @@ class _SoundSettingsState extends State<SoundSettings> {
             label: '等待音',
             about: '你打过去时，接通前播放；这时麦克风不收音',
             style: _calls.wait,
-            onChanged: (String style) =>
-                _setCalls(_calls.copyWith(wait: style)),
+            onChanged: (String style) => _setCalls(
+              _calls.copyWith(wait: style),
+              previewFile: style == kMessageSoundOff
+                  ? null
+                  : calls.wav('$style-wait'),
+            ),
             file: (String style) => calls.wav('$style-wait'),
             volume: _calls.volume,
           ),
@@ -204,7 +266,12 @@ class _SoundSettingsState extends State<SoundSettings> {
               selected: (int volume) => volume == _calls.volume,
               onChanged: callsSilent
                   ? null
-                  : (int volume) => _setCalls(_calls.copyWith(volume: volume)),
+                  : (int volume) => _setCalls(
+                      _calls.copyWith(volume: volume),
+                      previewFile: _calls.ring != kMessageSoundOff
+                          ? calls.wav('${_calls.ring}-ring')
+                          : calls.wav('${_calls.wait}-wait'),
+                    ),
             ),
           ),
         ],

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 
 import 'settings/settings.dart';
+import 'sound_preview.dart';
 
 final String _bundled = <String>[
   File(Platform.resolvedExecutable).parent.path,
@@ -27,10 +28,12 @@ typedef SoundPlayer = bool Function(String file);
 class MessageSound {
   MessageSound({
     SoundPlayer? play,
+    WavePlayer? playScaled,
     bool Function()? quiet,
     DateTime Function()? now,
     String? folder,
   }) : _play = play ?? _playFile,
+       _playScaled = playScaled ?? playWave,
        _quiet = quiet ?? _isQuiet,
        _now = now ?? DateTime.now,
        _folder = folder ?? _bundled;
@@ -39,13 +42,17 @@ class MessageSound {
   static const Duration apart = Duration(seconds: 2);
 
   final SoundPlayer _play;
+  final WavePlayer _playScaled;
   final bool Function() _quiet;
-  final DateTime Function() _now;
+  final DateTime Function()? _now;
   final String _folder;
   DateTime? _last;
 
   /// One of [kMessageSounds], or [kMessageSoundOff].
   String style = kMessageSounds.first;
+
+  /// Percentage volume (40 / 70 / 100); below 100 plays scaled WAV bytes in memory.
+  int volume = 100;
 
   /// Whether the notification should be silent, because this has taken care of the sound.
   bool forMessage() {
@@ -53,16 +60,20 @@ class MessageSound {
       return true;
     }
     try {
-      final DateTime now = _now();
+      final DateTime now = (_now ?? DateTime.now)();
       final DateTime? last = _last;
       if (last != null && now.difference(last).abs() < apart || _quiet()) {
         return true;
       }
       _last = now;
       final String file = _fileIn(_folder, style);
-      return kMessageSounds.contains(style) &&
-          File(file).existsSync() &&
-          _play(file);
+      if (!kMessageSounds.contains(style) || !File(file).existsSync()) {
+        return false;
+      }
+      if (volume < 100) {
+        return _playScaled(quieter(File(file).readAsBytesSync(), volume));
+      }
+      return _play(file);
     } catch (_) {
       return false; // then Windows plays its own
     }

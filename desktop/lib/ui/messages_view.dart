@@ -52,8 +52,8 @@ class _MessagesViewState extends State<MessagesView> {
   final Map<String, String> _sendErrors = <String, String>{};
   bool _sending = false;
 
-  /// 群聊输入框里 `@` 后面的成员名前缀；null 表示当前没在选人。
   String? _mentionQuery;
+  int _mentionIndex = 0;
 
   /// 右键「回复」选中的消息；只在同一个会话里有效。
   ChatMessage? _replyTo;
@@ -116,6 +116,10 @@ class _MessagesViewState extends State<MessagesView> {
     final bool switched = key != _loadedKey;
     if (switched) {
       _loadedKey = key;
+      // A stale mention popup from the previous conversation must not hijack
+      // Enter/Tab in the newly opened room.
+      _mentionQuery = null;
+      _mentionIndex = 0;
       _loadActive();
     }
     // 资料浮层是全屏遮罩：用户在浮层里点「发消息」或点遮罩关掉后，
@@ -156,31 +160,80 @@ class _MessagesViewState extends State<MessagesView> {
     }
   }
 
-  /// 输入框里的 Enter：直接发送；Shift+Enter 交给默认行为换行（issue #24）。
-  ///
-  /// 输入法组词中（中文候选还没上屏）的 Enter 必须放过，否则会把半截候选当成消息发出去。
   KeyEventResult _handleComposerKey(Conversation conv, KeyEvent event) {
-    if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.enter) {
-      return KeyEventResult.ignored;
-    }
-    if (HardwareKeyboard.instance.isShiftPressed) {
+    if (event is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
     final TextRange composing = _draftFor(conv.key).value.composing;
-    if (composing.isValid && !composing.isCollapsed) {
+    final bool isComposing = composing.isValid && !composing.isCollapsed;
+    if (_mentionQuery != null && conv.isRoom) {
+      final List<RoomMember> candidates = filterMentionCandidates(
+        widget.state,
+        conv,
+        _mentionQuery!,
+      );
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        setState(() {
+          _mentionQuery = null;
+          _mentionIndex = 0;
+        });
+        return KeyEventResult.handled;
+      }
+      if (candidates.isNotEmpty) {
+        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+          setState(
+            () => _mentionIndex = (_mentionIndex + 1) % candidates.length,
+          );
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+          setState(
+            () => _mentionIndex =
+                (_mentionIndex - 1 + candidates.length) % candidates.length,
+          );
+          return KeyEventResult.handled;
+        }
+        if (!isComposing &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.tab)) {
+          _pickMention(
+            conv,
+            candidates[_mentionIndex.clamp(0, candidates.length - 1)],
+          );
+          return KeyEventResult.handled;
+        }
+      }
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        _replyKey == conv.key &&
+        _replyTo != null) {
+      setState(() {
+        _replyTo = null;
+        _replyKey = null;
+      });
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.enter) {
+      return KeyEventResult.ignored;
+    }
+    if (HardwareKeyboard.instance.isShiftPressed || isComposing) {
       return KeyEventResult.ignored;
     }
     _send(conv);
     return KeyEventResult.handled;
   }
 
-  /// 输入框变化：更新草稿、群聊里的 @ 候选。
   void _onComposerChanged(Conversation conv, String value) {
     widget.state.setDraft(conv.key, value);
     widget.state.noteTyping(conv);
+    final String? nextQuery = conv.isRoom
+        ? _mentionPrefix(_draftFor(conv.key))
+        : null;
     setState(() {
-      _mentionQuery = conv.isRoom ? _mentionPrefix(_draftFor(conv.key)) : null;
+      if (nextQuery != _mentionQuery) {
+        _mentionIndex = 0;
+      }
+      _mentionQuery = nextQuery;
     });
   }
 
@@ -210,7 +263,10 @@ class _MessagesViewState extends State<MessagesView> {
       selection: TextSelection.collapsed(offset: start + insert.length),
     );
     widget.state.setDraft(conv.key, next);
-    setState(() => _mentionQuery = null);
+    setState(() {
+      _mentionQuery = null;
+      _mentionIndex = 0;
+    });
     _composerFocus.requestFocus();
   }
 
@@ -220,7 +276,15 @@ class _MessagesViewState extends State<MessagesView> {
     if (text.trim().isEmpty || _sending) {
       return;
     }
-    // 删好友后历史会话还在，但私聊必须仍是好友；后端也会拒，先在客户端给出提示。
+    final ChatMessage? reply = _replyKey == conv.key ? _replyTo : null;
+    final String body = reply != null && conv.isRoom && _replyMention
+        ? '@${widget.state.senderNameFor(conv, reply)} ${text.trim()}'
+        : text.trim();
+    if (body.length > MessageComposer.maxBodyLength) {
+      setState(() => _sendErrors[conv.key] = '消息不能超过 500 字');
+      return;
+    }
+    // Deleted friends keep read-only DM history; guard before posting.
     if (!conv.isRoom &&
         !widget.state.friends.any(
           (Friendship f) => f.peerAccountId == conv.targetId,
@@ -246,37 +310,102 @@ class _MessagesViewState extends State<MessagesView> {
       }
       return;
     }
+    // Clear composer once sendMessage synchronously appends the local bubble so
+    // a failed send never leaves duplicate text in both composer and failed bubble.
+    composer.clear();
     setState(() {
       _sending = true;
       _sendErrors.remove(conv.key);
       _mentionQuery = null;
+      _mentionIndex = 0;
+      _replyTo = null;
+      _replyKey = null;
     });
     try {
-      // 引用回复：结构化引用随消息发送；群里可以另外勾选 @ 被回复者，两者互不替代。
-      final ChatMessage? reply = _replyKey == conv.key ? _replyTo : null;
-      final String body = reply != null && conv.isRoom && _replyMention
-          ? '@${widget.state.senderNameFor(conv, reply)} ${text.trim()}'
-          : text;
       await widget.state.sendMessage(conv, body, replyTo: reply);
-      // 发送期间用户可能接着打字：只有输入框还是刚发出去的那句时才清空。
-      if (mounted && composer.text.trim() == text.trim()) {
-        composer.clear();
-      }
-      if (mounted) {
-        setState(() {
-          _replyTo = null;
-          _replyKey = null;
-        });
-      }
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _sendErrors[conv.key] = e.displayText);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _sendErrors[conv.key] = '操作失败，请重试');
       }
     } finally {
       if (mounted) {
         setState(() => _sending = false);
       }
     }
+  }
+
+  Future<void> _openRoomInfoDrawer(BuildContext context, int roomId) async {
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext context) {
+        final MoonPalette p = context.moon;
+        return Align(
+          alignment: Alignment.centerRight,
+          child: Material(
+            color: p.bg,
+            elevation: 8,
+            child: SizedBox(
+              width: 280,
+              height: double.infinity,
+              child: ListenableBuilder(
+                listenable: widget.state,
+                builder: (BuildContext context, Widget? _) {
+                  if (widget.state.conversationOf('room:$roomId') == null) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (context.mounted) {
+                        Navigator.of(context).pop();
+                      }
+                    });
+                    return const SizedBox.shrink();
+                  }
+                  return Column(
+                    children: <Widget>[
+                      Container(
+                        height: 48,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          border: Border(bottom: BorderSide(color: p.line)),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Text(
+                              context.tr('群信息'),
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.ink,
+                              ),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              tooltip: context.tr('关闭'),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => Navigator.of(context).pop(),
+                              icon: Icon(Icons.close, size: 16, color: p.ink3),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: RoomInfoPanel(
+                          key: ValueKey<int>(roomId),
+                          state: widget.state,
+                          roomId: roomId,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   /// 发送表情：正文用固定标记 `[sticker:uuid]`，接收端按同一规则渲染成图片。
@@ -360,40 +489,89 @@ class _MessagesViewState extends State<MessagesView> {
                             conversation: active,
                           ),
                           const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: <Widget>[
-                              Text(
-                                active.title,
-                                style: TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.ink,
-                                ),
-                              ),
-                              if (active.isRoom)
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: <Widget>[
                                 Text(
-                                  active.memberCount == null
-                                      ? context.tr('群聊')
-                                      : trArgs(
-                                          context,
-                                          '群聊 · {m} 人',
-                                          <String, String>{
-                                            'm': '${active.memberCount}',
-                                          },
-                                        ),
-                                  style: TextStyle(fontSize: 11, color: p.ink3),
-                                )
-                              else if (peerOnline != null)
-                                PresenceSubtitle(online: peerOnline)
-                              else
-                                Text(
-                                  context.tr('私聊'),
-                                  style: TextStyle(fontSize: 11, color: p.ink3),
+                                  active.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.ink,
+                                  ),
                                 ),
-                            ],
+                                if (active.isRoom)
+                                  Text(
+                                    active.memberCount == null
+                                        ? context.tr('群聊')
+                                        : trArgs(
+                                            context,
+                                            '群聊 · {m} 人',
+                                            <String, String>{
+                                              'm': '${active.memberCount}',
+                                            },
+                                          ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.ink3,
+                                    ),
+                                  )
+                                else if (peerOnline != null)
+                                  PresenceSubtitle(online: peerOnline)
+                                else
+                                  Text(
+                                    context.tr('私聊'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.ink3,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
+                          if (!widget.showInfo && active.isRoom)
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: <Widget>[
+                                IconButton(
+                                  tooltip: context.tr('群信息'),
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => _openRoomInfoDrawer(
+                                    context,
+                                    active.targetId,
+                                  ),
+                                  icon: Icon(
+                                    Icons.group_outlined,
+                                    size: 18,
+                                    color: p.ink3,
+                                  ),
+                                ),
+                                if (widget.state.pendingJoinRequestsOf(
+                                      active.targetId,
+                                    ) >
+                                    0)
+                                  Positioned(
+                                    right: 6,
+                                    top: 6,
+                                    child: Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        color: p.accent,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -441,6 +619,7 @@ class _MessagesViewState extends State<MessagesView> {
                       sending: _sending,
                       sendError: _sendErrors[active.key],
                       mentionQuery: _mentionQuery,
+                      mentionIndex: _mentionIndex,
                       replyTo: _replyKey == active.key ? _replyTo : null,
                       replyMention: _replyMention,
                       onChanged: (String value) =>
