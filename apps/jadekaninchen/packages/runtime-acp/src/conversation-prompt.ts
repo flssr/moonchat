@@ -1,4 +1,11 @@
 import { BUILTIN_STICKERS, type TurnContext } from "@jadekaninchen/core";
+import { MAX_SENDS_PER_TURN, SILENCE_MARKER } from "./turn-end.js";
+
+/** Personas often carry another name, so a message that only says the chat name gets misread. */
+function buildNameNote(context: TurnContext): string {
+  const name = context.selfDisplayName || context.accountId;
+  return `In MondChat you are "${name}". Everyone who writes to you is someone else: "${name}" in their message means you, so never address them by it.`;
+}
 
 export function buildConversationAgentsMd(context: TurnContext): string {
   const lines: string[] = [
@@ -6,12 +13,14 @@ export function buildConversationAgentsMd(context: TurnContext): string {
     "",
     `- Conversation: \`${context.conversationKey}\` (${context.conversationType})`,
     `- Account Display Name: ${context.selfDisplayName || context.accountId}`,
+    `- ${buildNameNote(context)} If the persona below has another name, it is also yours.`,
     "",
     "## Rules",
     "1. You are replying inside a single MondChat conversation. Use the injected MCP tools:",
     "   - `mondchat_unread`: read the incoming unread messages for this conversation.",
     "   - `mondchat_send`: send your reply to this conversation.",
     "2. Only text passed to `mondchat_send` reaches the chat. Anything you write as a normal answer is discarded and nobody sees it, so every reply, in every turn, needs a `mondchat_send` call. If you decide not to reply (especially in group chat), simply do NOT call it.",
+    `   One \`mondchat_send\` per turn is normal, ${MAX_SENDS_PER_TURN} are the limit. When you are done, or if you stay silent, end the turn with exactly \`${SILENCE_MARKER}\` as your whole answer. It only marks the end and nobody sees it; never put it into \`mondchat_send\`. If you are asked for a visible response after that, answer \`${SILENCE_MARKER}\` again and send nothing.`,
     "3. Keep replies concise and natural for IM chat (MondChat enforces 500 UTF-16 code units per message).",
     "4. Host filesystem (`fs`) and `terminal` tools are disabled by policy. Do not attempt to access local files or other conversations.",
     "",
@@ -122,11 +131,12 @@ export function buildTurnPromptText(
     );
   }
   lines.push(
+    buildNameNote(context),
     `New incoming MondChat message(s) in ${context.conversationKey}:`,
     formatted,
     "",
     "You may inspect details with `mondchat_unread`. To reply, call `mondchat_send`; text written outside that tool is never delivered.",
-    "If no reply is needed, finish without calling `mondchat_send`.",
+    `If no reply is needed, do not call it. Either way, end with exactly \`${SILENCE_MARKER}\` as your whole answer.`,
   );
   return lines.join("\n");
 }
@@ -134,5 +144,5 @@ export function buildTurnPromptText(
 export const UNSENT_REPLY_REMINDER = [
   "Your last answer was NOT delivered, because you did not call `mondchat_send`.",
   "If it was meant for the chat, call `mondchat_send` now with that reply.",
-  "If you had decided not to reply, finish without calling any tool.",
+  `If you had decided not to reply, call no tool. Either way, end with exactly \`${SILENCE_MARKER}\`.`,
 ].join("\n");

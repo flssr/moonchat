@@ -14,6 +14,7 @@ import {
 } from "../types.js";
 import { GroupGate } from "./group-gate.js";
 import { OutboundRateLimiter } from "./rate-limiter.js";
+import { RuntimeGenerationTracker } from "./runtime-generation-tracker.js";
 import { describeStickerText, splitOutboundMessages } from "./stickers.js";
 import { sleep } from "../sleep.js";
 
@@ -53,6 +54,7 @@ export interface ConversationRuntimeInfo {
   pendingCount: number;
   lastActivityAt: string | null;
   hasBacklog: boolean;
+  runtimeSessionId: string | null;
   acpSessionId: string | null;
 }
 
@@ -70,7 +72,7 @@ export class ConversationCoordinator {
   private readonly homeDir: string;
   private readonly workspaceRoot?: string;
   private readonly transport: TransportPort;
-  private readonly runtime: ConversationRuntime;
+  private readonly runtimeTracker: RuntimeGenerationTracker;
   private readonly companion: CompanionPort;
   private readonly rateLimiter: OutboundRateLimiter;
   private readonly ownAccountIds: Set<string>;
@@ -107,7 +109,7 @@ export class ConversationCoordinator {
     this.homeDir = options.homeDir;
     this.workspaceRoot = options.workspaceRoot?.trim() || undefined;
     this.transport = options.transport;
-    this.runtime = options.runtime;
+    this.runtimeTracker = new RuntimeGenerationTracker(options.runtime);
     this.companion = options.companion;
     this.rateLimiter = options.rateLimiter;
     this.ownAccountIds = options.ownAccountIds ?? new Set();
@@ -145,18 +147,48 @@ export class ConversationCoordinator {
     return { ...this.stats };
   }
 
+  swapRuntime(
+    nextRuntime: ConversationRuntime,
+    onPreviousShutdownError?: (err: unknown) => void,
+  ): {
+    clearedSessions: number;
+    previousRuntime: ConversationRuntime;
+    inFlightOnPrevious: number;
+    deferredShutdown: boolean;
+  } {
+    const swap = this.runtimeTracker.swap(nextRuntime, onPreviousShutdownError);
+    let clearedSessions = 0;
+    for (const q of this.queues.values()) {
+      if (q.lastSessionId !== null) {
+        q.lastSessionId = null;
+        clearedSessions += 1;
+      }
+    }
+    return { clearedSessions, ...swap };
+  }
+
+  /**
+   * Forces shutdown of any swapped-out runtimes still draining in-flight turns.
+   */
+  async shutdownRetiredRuntimes(): Promise<void> {
+    await this.runtimeTracker.shutdownRetired();
+  }
+
   getConversationStates(): ConversationRuntimeInfo[] {
     const out: ConversationRuntimeInfo[] = [];
     for (const [convKey, q] of this.queues.entries()) {
       const liveSid =
-        this.runtime.getSessionId?.(this.accountId, convKey) ?? null;
+        this.runtimeTracker.current.getSessionId?.(this.accountId, convKey) ??
+        null;
+      const sessionId = liveSid ?? q.lastSessionId;
       out.push({
         conversationKey: convKey,
         inFlight: q.inFlight,
         pendingCount: q.pending.length,
         lastActivityAt: q.lastActivityAt,
         hasBacklog: q.hasBacklog,
-        acpSessionId: liveSid ?? q.lastSessionId,
+        runtimeSessionId: sessionId,
+        acpSessionId: sessionId,
       });
     }
     return out;
@@ -347,47 +379,63 @@ export class ConversationCoordinator {
       const sentInTurnKeys = new Map<string, string>();
 
       // STRICT RULE: Never retry runtime.runTurn (session/prompt) on failure or timeout!
-      const result = await this.runtime.runTurn({
-        accountId: this.accountId,
-        conversationKey: convKey,
-        workspaceDir,
-        context,
-        tools: {
-          getUnread: async () => ({
+      const { value: result, generation: turnGeneration } =
+        await this.runtimeTracker.runTurn((runtime) =>
+          runtime.runTurn({
+            accountId: this.accountId,
             conversationKey: convKey,
-            conversationType: type,
-            conversationRef: ref,
-            messages: batch.map((m) => ({
-              messageId: m.messageId,
-              convSeq: m.convSeq,
-              senderId: m.senderId,
-              text: m.text,
-              sentAt: m.sentAt,
-              replyTo: m.replyTo,
-            })),
+            workspaceDir,
+            context,
+            tools: {
+              getUnread: async () => ({
+                conversationKey: convKey,
+                conversationType: type,
+                conversationRef: ref,
+                messages: batch.map((m) => ({
+                  messageId: m.messageId,
+                  convSeq: m.convSeq,
+                  senderId: m.senderId,
+                  text: m.text,
+                  sentAt: m.sentAt,
+                  replyTo: m.replyTo,
+                })),
+              }),
+              sendMessage: async (input) => {
+                const res = await this.sendOutbound(convKey, input.text, {
+                  replyToMessageId: input.replyToMessageId,
+                  priority: "P0",
+                  turnId,
+                  sentInTurnKeys,
+                });
+                sentInTurn += res.sentCount;
+                return res;
+              },
+              recall: this.companion.recall
+                ? (query, limit) =>
+                    this.companion.recall!(
+                      this.accountId,
+                      convKey,
+                      query,
+                      limit,
+                    )
+                : undefined,
+              remember: this.companion.remember
+                ? (fact, topic) =>
+                    this.companion.remember!(
+                      this.accountId,
+                      convKey,
+                      fact,
+                      topic,
+                    )
+                : undefined,
+            },
           }),
-          sendMessage: async (input) => {
-            const res = await this.sendOutbound(convKey, input.text, {
-              replyToMessageId: input.replyToMessageId,
-              priority: "P0",
-              turnId,
-              sentInTurnKeys,
-            });
-            sentInTurn += res.sentCount;
-            return res;
-          },
-          recall: this.companion.recall
-            ? (query, limit) =>
-                this.companion.recall!(this.accountId, convKey, query, limit)
-            : undefined,
-          remember: this.companion.remember
-            ? (fact, topic) =>
-                this.companion.remember!(this.accountId, convKey, fact, topic)
-            : undefined,
-        },
-      });
+        );
 
-      if (result.runtimeSessionId) {
+      if (
+        result.runtimeSessionId &&
+        turnGeneration === this.runtimeTracker.generation
+      ) {
         queue.lastSessionId = result.runtimeSessionId;
       }
 
@@ -501,46 +549,48 @@ export class ConversationCoordinator {
         this.workspaceRoot,
       ).workspaceDirFor(params.convKey);
 
-      const result = await this.runtime.runTurn({
-        accountId: this.accountId,
-        conversationKey: params.convKey,
-        workspaceDir,
-        context,
-        tools: {
-          getUnread: async () => ({
-            conversationKey: params.convKey,
-            conversationType: type,
-            conversationRef: ref,
-            messages: [],
-          }),
-          sendMessage: async (input) => {
-            const res = await this.sendOutbound(params.convKey, input.text, {
-              replyToMessageId: input.replyToMessageId,
-              priority: params.priority,
-            });
-            sentInTurn += res.sentCount;
-            return res;
+      const { value: result } = await this.runtimeTracker.runTurn((runtime) =>
+        runtime.runTurn({
+          accountId: this.accountId,
+          conversationKey: params.convKey,
+          workspaceDir,
+          context,
+          tools: {
+            getUnread: async () => ({
+              conversationKey: params.convKey,
+              conversationType: type,
+              conversationRef: ref,
+              messages: [],
+            }),
+            sendMessage: async (input) => {
+              const res = await this.sendOutbound(params.convKey, input.text, {
+                replyToMessageId: input.replyToMessageId,
+                priority: params.priority,
+              });
+              sentInTurn += res.sentCount;
+              return res;
+            },
+            recall: this.companion.recall
+              ? (query, limit) =>
+                  this.companion.recall!(
+                    this.accountId,
+                    params.convKey,
+                    query,
+                    limit,
+                  )
+              : undefined,
+            remember: this.companion.remember
+              ? (fact, topic) =>
+                  this.companion.remember!(
+                    this.accountId,
+                    params.convKey,
+                    fact,
+                    topic,
+                  )
+              : undefined,
           },
-          recall: this.companion.recall
-            ? (query, limit) =>
-                this.companion.recall!(
-                  this.accountId,
-                  params.convKey,
-                  query,
-                  limit,
-                )
-            : undefined,
-          remember: this.companion.remember
-            ? (fact, topic) =>
-                this.companion.remember!(
-                  this.accountId,
-                  params.convKey,
-                  fact,
-                  topic,
-                )
-            : undefined,
-        },
-      });
+        }),
+      );
 
       if (!result.sentViaTool && !result.silent && result.inBandText?.trim()) {
         const res = await this.sendOutbound(params.convKey, result.inBandText, {

@@ -4,11 +4,19 @@ import type { AddressInfo } from "node:net";
 import type { CompanionService } from "@jadekaninchen/companion";
 import type {
   AccountManager,
-  AgentPresetConfig,
   ConfigStore,
   ConversationKey,
 } from "@jadekaninchen/core";
+import {
+  defaultHarnessRegistry,
+  type HarnessRegistry,
+} from "@jadekaninchen/runtime-acp";
+import {
+  AccountUpdateController,
+  effectivePersonaId,
+} from "./account-update-controller.js";
 import { humanizeError } from "./error-humanizer.js";
+import { HarnessRouteController } from "./harness-route.js";
 import { handlePersonaCoverRoute } from "./persona-cover-route.js";
 
 export interface ControlHttpServerOptions {
@@ -18,6 +26,7 @@ export interface ControlHttpServerOptions {
   version?: string;
   store: ConfigStore;
   accountManager: AccountManager;
+  harnessRegistry?: HarnessRegistry;
   companion?: CompanionService | null;
   startedAtMs?: number;
   onShutdownRequested?: () => Promise<void>;
@@ -65,12 +74,6 @@ function safeTokenEquals(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
-function effectivePersonaId(raw: unknown): string {
-  if (typeof raw !== "string") return "default";
-  const trimmed = raw.trim();
-  return trimmed || "default";
-}
-
 export class ControlHttpServer {
   readonly controlToken: string;
   readonly version: string;
@@ -78,6 +81,9 @@ export class ControlHttpServer {
   private readonly requestedPort: number;
   private readonly store: ConfigStore;
   private readonly accountManager: AccountManager;
+  private readonly harnessRegistry: HarnessRegistry;
+  private readonly harnessRoutes: HarnessRouteController;
+  private readonly accountUpdates: AccountUpdateController;
   private readonly companion: CompanionService | null;
   private readonly startedAtMs: number;
   private readonly onShutdownRequested?: () => Promise<void>;
@@ -98,6 +104,18 @@ export class ControlHttpServer {
     this.requestedPort = options.port ?? 17890;
     this.store = options.store;
     this.accountManager = options.accountManager;
+    this.harnessRegistry = options.harnessRegistry ?? defaultHarnessRegistry;
+    this.harnessRoutes = new HarnessRouteController({
+      store: this.store,
+      accountManager: this.accountManager,
+      registry: this.harnessRegistry,
+    });
+    this.accountUpdates = new AccountUpdateController({
+      store: this.store,
+      accountManager: this.accountManager,
+      resetSessionsAfterPersonaChange: (accountId) =>
+        this.resetSessionsAfterPersonaChange(accountId),
+    });
     this.companion = options.companion ?? null;
     this.startedAtMs = options.startedAtMs ?? Date.now();
     this.onShutdownRequested = options.onShutdownRequested;
@@ -345,7 +363,10 @@ export class ControlHttpServer {
           ...item,
           runtime: {
             ...item.runtime,
-            humanError: humanizeError(item.runtime.lastError),
+            humanError: humanizeError(item.runtime.lastError, {
+              brand: item.runtime.harnessBrand ?? undefined,
+              registry: this.harnessRegistry,
+            }),
           },
         }));
         json(200, {
@@ -407,6 +428,10 @@ export class ControlHttpServer {
           } catch (err) {
             startError = humanizeError(
               err instanceof Error ? err.message : String(err),
+              {
+                brand: created.harnessBrand,
+                registry: this.harnessRegistry,
+              },
             );
           }
         }
@@ -419,23 +444,19 @@ export class ControlHttpServer {
         const id = decodeURIComponent(accMatch[1]);
         if (method === "PUT") {
           const body = await readJsonBody(req);
-          const previousActiveId = effectivePersonaId(
-            this.store.getAccount(id)?.persona,
-          );
-          const updated = this.store.updateAccount(id, body);
-          const nextActiveId = effectivePersonaId(updated.persona);
-          const switched = nextActiveId !== previousActiveId;
-          if (switched) {
-            await this.resetSessionsAfterPersonaChange(id);
-          }
-          json(200, { account: updated });
-          if (switched) {
+          const result = await this.accountUpdates.updateAccount(id, body);
+          json(200, {
+            account: result.account,
+            runtimeReloaded: result.runtimeReloaded,
+            resetSessions: result.resetSessions,
+          });
+          if (result.personaSwitched) {
             this.schedulePersonaSwitchAnnouncement(
               id,
-              previousActiveId,
-              this.resolvePersonaDisplayName(id, previousActiveId),
-              nextActiveId,
-              this.resolvePersonaDisplayName(id, nextActiveId),
+              result.previousActiveId,
+              this.resolvePersonaDisplayName(id, result.previousActiveId),
+              result.nextActiveId,
+              this.resolvePersonaDisplayName(id, result.nextActiveId),
             );
           }
           return;
@@ -750,64 +771,16 @@ export class ControlHttpServer {
         return;
       }
 
-      if (method === "GET" && pathname === "/api/presets") {
-        json(200, { presets: this.store.listPresets() });
-        return;
-      }
-
-      if (method === "POST" && pathname === "/api/presets") {
-        const body = await readJsonBody(req);
-        const id = String(body.id ?? "").trim();
-        if (body.type !== undefined && body.type !== "acp") {
-          throw new Error("Only ACP presets are supported");
-        }
-        let acpModel: string | undefined;
-        if (body.model !== undefined && body.model !== null) {
-          if (typeof body.model !== "string") {
-            throw new Error("ACP preset model must be a string");
-          }
-          acpModel = body.model.trim() || undefined;
-        }
-        const preset: AgentPresetConfig = {
-          id,
-          name: String(body.name ?? ""),
-          type: "acp",
-          description:
-            typeof body.description === "string" ? body.description : undefined,
-          command: String(body.command ?? ""),
-          args: Array.isArray(body.args) ? body.args.map(String) : [],
-          model: acpModel,
-          cwd:
-            typeof body.cwd === "string" && body.cwd.trim()
-              ? body.cwd.trim()
-              : undefined,
-          env:
-            body.env && typeof body.env === "object"
-              ? (body.env as Record<string, string>)
-              : undefined,
-          passEnv: Array.isArray(body.passEnv)
-            ? body.passEnv.map(String)
-            : undefined,
-          idleTimeoutMs:
-            typeof body.idleTimeoutMs === "number"
-              ? body.idleTimeoutMs
-              : 45_000,
-          totalTimeoutMs:
-            typeof body.totalTimeoutMs === "number"
-              ? body.totalTimeoutMs
-              : 180_000,
-          allowInBandFallback: Boolean(body.allowInBandFallback),
-        };
-        const saved = this.store.upsertPreset(preset);
-        json(200, { preset: saved });
-        return;
-      }
-
-      const presetMatch = pathname.match(/^\/api\/presets\/([^/]+)$/);
-      if (presetMatch && method === "DELETE") {
-        const id = decodeURIComponent(presetMatch[1]);
-        const deleted = this.store.deletePreset(id);
-        json(deleted ? 200 : 404, { ok: deleted });
+      if (
+        await this.harnessRoutes.handle({
+          req,
+          method,
+          pathname,
+          url,
+          readJsonBody,
+          json,
+        })
+      ) {
         return;
       }
 

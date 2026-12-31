@@ -1,11 +1,27 @@
 export * from "./process-tree.js";
-export {
-  resolveCommandPath,
-  type AgentProbeOptions,
-  type ResolvedCommand,
-} from "./agent-probe.js";
+export * from "./probe/path-search.js";
+export * from "./probe/win-lnk.js";
+export * from "./probe/version-probe.js";
 export * from "./spawn-command.js";
+export * from "./turn-end.js";
 export * from "./mcp-bridge.js";
-export * from "./acp-client.js";
 export * from "./conversation-prompt.js";
-export * from "./acp-adapter.js";
+export * from "./harness-adapter.js";
+export * from "./transport/acp/acp-permissions.js";
+export * from "./transport/acp/acp-model-option.js";
+export * from "./transport/acp/acp-client.js";
+export * from "./transport/acp/acp-session-probe.js";
+export * from "./transport/acp/acp-adapter.js";
+export * from "./transport/codex-app-server/codex-rpc-client.js";
+export * from "./transport/codex-app-server/codex-session-client.js";
+export * from "./transport/codex-app-server/codex-adapter.js";
+export * from "./transport/codex-app-server/codex-probe.js";
+export * from "./brands/opencode/model-listing.js";
+export * from "./brands/opencode/index.js";
+export * from "./brands/dsh/dialect.js";
+export * from "./brands/dsh/index.js";
+export * from "./brands/codex/index.js";
+export * from "./brands/antigravity/model-families.js";
+export * from "./brands/antigravity/index.js";
+export * from "./brands/custom/index.js";
+export * from "./registry.js";

@@ -8,6 +8,7 @@ import {
   getGlobalPaths,
   NoopCompanionService,
   writeJsonAtomic,
+  type AccountConfig,
   type AgentPresetConfig,
   type CompanionPort,
   type ConversationRuntime,
@@ -15,7 +16,10 @@ import {
   type RuntimeFactory,
   type TransportFactory,
 } from "@jadekaninchen/core";
-import { AcpAgentAdapter } from "@jadekaninchen/runtime-acp";
+import {
+  defaultHarnessRegistry,
+  type HarnessRegistry,
+} from "@jadekaninchen/runtime-acp";
 import { ControlHttpServer } from "./control-server.js";
 import { claimHomeDir, readPidFile } from "./pid-guard.js";
 
@@ -28,10 +32,11 @@ export interface DaemonOptions {
   version?: string;
   autoStartAccounts?: boolean;
   writePidFile?: boolean;
-  /** Enable Phase 1 companion capabilities (default true; false degrades to pure ACP bridge). */
+  /** Enable Phase 1 companion capabilities (default true; false degrades to pure runtime bridge). */
   companionEnabled?: boolean;
   /** Proactive engine tick interval in ms (default 60s; 0 disables background timer). */
   proactiveTickMs?: number;
+  harnessRegistry?: HarnessRegistry;
   transportFactory?: TransportFactory;
   runtimeFactory?: RuntimeFactory;
   onLog?: (entry: LogEntry) => void;
@@ -67,14 +72,15 @@ export function installProcessErrorGuards(
 }
 
 export function createRuntimeFromPreset(params: {
+  account?: AccountConfig;
   preset: AgentPresetConfig;
   onLog: (entry: Omit<LogEntry, "ts">) => void;
+  registry?: HarnessRegistry;
 }): ConversationRuntime {
-  if (params.preset.type !== "acp") {
-    throw new Error("Only ACP presets are supported");
-  }
-  return new AcpAgentAdapter({
-    preset: params.preset,
+  const registry = params.registry ?? defaultHarnessRegistry;
+  return registry.createRuntime({
+    account: params.account,
+    profile: params.preset,
     onLog: params.onLog,
   });
 }
@@ -99,6 +105,7 @@ export function readDaemonPackageVersion(): string {
 export class JadekaninchenDaemon {
   readonly version: string;
   readonly store: ConfigStore;
+  readonly harnessRegistry: HarnessRegistry;
   readonly companion: CompanionService | null;
   readonly accountManager: AccountManager;
   readonly controlServer: ControlHttpServer;
@@ -112,6 +119,7 @@ export class JadekaninchenDaemon {
   constructor(options: DaemonOptions = {}) {
     this.version = options.version?.trim() || readDaemonPackageVersion();
     this.store = new ConfigStore(options.homeDir);
+    this.harnessRegistry = options.harnessRegistry ?? defaultHarnessRegistry;
     const cfg = this.store.getGlobalConfig();
     const globalPaths = getGlobalPaths(this.store.homeDir);
     this.writePidFile = options.writePidFile ?? true;
@@ -138,7 +146,13 @@ export class JadekaninchenDaemon {
       transportFactory: options.transportFactory,
       runtimeFactory:
         options.runtimeFactory ??
-        (({ preset, onLog }) => createRuntimeFromPreset({ preset, onLog })),
+        (({ account, preset, onLog }) =>
+          createRuntimeFromPreset({
+            account,
+            preset,
+            onLog,
+            registry: this.harnessRegistry,
+          })),
       onLogSink: (entry) => {
         try {
           fs.appendFileSync(
@@ -160,6 +174,7 @@ export class JadekaninchenDaemon {
       version: this.version,
       store: this.store,
       accountManager: this.accountManager,
+      harnessRegistry: this.harnessRegistry,
       companion: companionService,
       onShutdownRequested: async () => {
         await this.stop();

@@ -18,6 +18,30 @@
 
 新条目在上，旧条目保留。
 
+## Jadekaninchen 按 Harness 厂牌拆分运行时并重构桌面端交互（含原生 Codex app-server）
+
+2026-12-31 03:00 CST   [2026-12-30 19:00 UTC]
+
+决策：(1) 领域与运行时层彻底按 Harness 厂牌拆分，确立 `opencode`、`dsh`、`codex`、`antigravity` 四大内置厂牌与 `custom` 自定义 ACP 兜底，移除旧 `*-acp` ID 历史包袱与冗余静态 `presets/*.json`，全局默认引擎统一为 `opencode`；(2) `codex` 直接通过原生 `codex app-server` JSON-RPC 驱动（零第三方 `codex-acp` 适配器依赖），强制只读沙箱与审批拒绝护栏；`opencode`/`dsh`/`antigravity`/`custom` 经内部共享 ACP 传输层及厂牌方言钩子运行，拆瘦 `acp-client.ts` 并新增集中式 `scheduleUnrefTimeout` 降低 `setTimeout` 水位；(3) Daemon 控制面新增独立路由 `harness-route.ts`（`GET /api/harnesses`、`POST /api/harnesses/probe`、`POST /api/harnesses/:id/{models,test,reset}`），`PUT /api/accounts/:id` 支持运行中切换 Harness 自动热切换 Runtime 并重置活跃会话（失败原子回滚）；(4) Rune 桌面端完成四大交互场景升级（引导第 2 步自动扫描与修复指引/快速测试、双栏「引擎」厂牌工作台与动态模型/Effort/厂牌专属项、概览厂牌健康芯片与账号详情热切换提示、按厂牌精准错误恢复卡片），同步补齐 5 个矢量厂牌图标与 `zh/en/ja/de` 四语言完整文案。
+
+原因：此前玉兔所有运行时强绑定于单一 `acp` 协议视图与 `*-acp` 预设名称，Codex 强依赖易漏装的第三方 `codex-acp` 适配器，首次引导盲选无本机探测反馈，预设编辑暴露过多底层 CLI 细节且缺少模型发现与连接测试，报错笼统归入 `acp_failed`，账号切换引擎也不会热重建 Runtime；按厂牌建模并将传输协议下沉后，安装/登录探测、模型与推理强度发现、精准修复建议和运行中热切换均可按厂牌一次闭环。
+
+## Jadekaninchen 提示词写明账号自己的聊天显示名
+
+2026-12-30 00:43 CET   [2026-12-29 23:43 UTC]
+
+决策：`AGENTS.md` 与每条提示词写明账号的聊天显示名、说明来信者是另一个人，人格里的另一个名字同样属于自己。对方只有数字 ID，不为取得对方名字增加请求。
+
+原因：人格名常与聊天显示名不同，来信只写显示名时，模型会把它当成对方的名字来称呼对方。
+
+## Jadekaninchen 回合以静默标记收尾，并限制单回合发送次数
+
+2026-12-30 00:43 CET   [2026-12-29 23:43 UTC]
+
+决策：Agent 每轮以 `<silence/>` 收尾；桥接层每回合最多放行 3 次 `mondchat_send` 与 20 次工具调用，超出即拒绝并用 `session/cancel` 正常结束回合。取消后 2 秒内不结束的 Agent 进程会被关闭，下一回合新建会话。
+
+原因：OpenCode 在模型调用工具后不写正文就结束时，会自动追加一条要求继续并给出可见输出的提示。部分模型因此反复改写并重发同一条回复，直到回合超时；每次工具调用又会重置它的放弃计数，单靠拒绝发送停不下来。标记消除诱因，上限则不依赖模型是否听从提示词。
+
 ## 线上安全演练漏洞（V-1~V-7）全栈加固闭环
 
 2026-12-29 21:50 CST   [2026-12-29 13:50 UTC]

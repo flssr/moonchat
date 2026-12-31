@@ -207,6 +207,9 @@ pub fn onboarding_next(s: &mut State) -> bool {
         s.onboarding.edited_key = false;
         s.onboarding.edited_api_base = false;
         s.onboarding.submit_error.clear();
+        if s.onboarding.step == 2 && !s.harness_probed_once && !s.harness_probing {
+            probe_harnesses(s, None, false);
+        }
     }
     true
 }
@@ -255,15 +258,41 @@ pub fn onboarding_submit(s: &mut State) {
         .as_ref()
         .map(|c| c.default_preset_id.clone())
         .filter(|id| !id.trim().is_empty())
-        .unwrap_or_else(|| "opencode-acp".into());
+        .unwrap_or_else(|| crate::logic::harness::DEFAULT_HARNESS_ID.into());
     let selected_preset =
         onboarding_logic::effective_preset_id(&s.presets, &draft.preset_id, &default_preset_id)
             .unwrap_or_else(|| default_preset_id.clone());
-    // Persist the chosen ACP preset as global default on first-run onboarding only.
+    // Persist the chosen harness profile as global default on first-run onboarding only.
     let save_default_preset =
         s.onboarding.mode == OnboardingMode::Onboarding && selected_preset != default_preset_id;
+    let selected_model_override = {
+        let chosen = s.onboarding.selected_model.trim();
+        let existing_model = s
+            .presets
+            .iter()
+            .find(|p| p.id == selected_preset)
+            .and_then(|p| p.model.as_deref())
+            .unwrap_or("")
+            .trim();
+        if !chosen.is_empty() && chosen != existing_model {
+            s.presets
+                .iter()
+                .find(|p| p.id == selected_preset)
+                .map(|profile| {
+                    let mut profile_draft = crate::logic::harness::draft_from_profile(profile);
+                    profile_draft.model = chosen.to_string();
+                    let meta = brand_meta_for(s, &profile_draft.brand);
+                    crate::logic::harness::build_harness_profile_payload(&profile_draft, meta)
+                })
+        } else {
+            None
+        }
+    };
     let config_preset_id = selected_preset.clone();
     spawn("create account", move || {
+        if let Some(profile_payload) = selected_model_override {
+            let _ = client.save_preset(&profile_payload);
+        }
         if workspace_changed || save_default_preset {
             let mut body = serde_json::Map::new();
             if workspace_changed {
@@ -356,12 +385,17 @@ pub fn save_account_detail(s: &mut State) {
     let was_running = account.runtime.running;
     let secrets_changed = patch.account_key.is_some();
     let group_policy_changed = patch.group_policy.is_some();
+    let preset_changed = patch
+        .preset_id
+        .as_deref()
+        .is_some_and(|next| next != account.preset_id);
     spawn("save account detail", move || {
         let mut failures: Vec<String> = Vec::new();
+        let mut update_response = crate::model::AccountUpdateResponse::default();
         if !patch.is_empty() {
-            if let Err(err) = client.update_account(&account_id, &patch) {
-                let msg = error_text(&err);
-                failures.push(msg);
+            match client.update_account(&account_id, &patch) {
+                Ok(resp) => update_response = resp,
+                Err(err) => failures.push(error_text(&err)),
             }
         }
         if let Some(proactive) = &proactive_patch {
@@ -384,10 +418,25 @@ pub fn save_account_detail(s: &mut State) {
             s.detail.show_errors = false;
             s.detail.account_key_replacing = false;
             s.detail.account_key.replace_text("");
-            let notice = s.tf("accountDetailSaved", &[("label", &account_label)]);
+            let notice = if update_response.runtime_reloaded {
+                if update_response.reset_sessions > 0 {
+                    s.tf(
+                        "accountDetailHotSwappedSessions",
+                        &[("count", &update_response.reset_sessions.to_string())],
+                    )
+                } else {
+                    s.t("accountDetailHotSwapped")
+                }
+            } else {
+                s.tf("accountDetailSaved", &[("label", &account_label)])
+            };
             s.detail.notice = notice.clone();
             refresh_all_with(s, Some(client.clone()));
-            if was_running && (secrets_changed || group_policy_changed) {
+            if was_running
+                && (secrets_changed
+                    || group_policy_changed
+                    || (preset_changed && !update_response.runtime_reloaded))
+            {
                 let message = s.t("accountDetailSavedRestart");
                 let label = s.t("restartNow");
                 s.push_toast(

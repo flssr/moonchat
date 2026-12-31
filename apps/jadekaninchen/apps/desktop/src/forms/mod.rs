@@ -140,6 +140,7 @@ impl LogLevel {
 }
 
 mod account_detail;
+mod harness;
 mod mood;
 mod onboarding;
 mod persona;
@@ -147,6 +148,7 @@ mod preset;
 mod settings;
 mod workbench;
 pub use account_detail::*;
+pub use harness::*;
 pub use mood::*;
 pub use onboarding::*;
 pub use persona::*;

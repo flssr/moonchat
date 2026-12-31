@@ -10,7 +10,8 @@ fn two_accounts() -> State {
         let mut second = status.accounts[0].clone();
         second.id = "acc-second".into();
         second.label = "Second".into();
-        second.preset_id = "antigravity-acp".into();
+        second.preset_id = "antigravity".into();
+        second.harness_brand = Some("antigravity".into());
         status.accounts.push(second);
     }
     // The daemon poll normally seeds this form; unseeded defaults would count as edits.
@@ -115,11 +116,11 @@ fn add_account_dialog_preset_picker_and_submit_lock() {
     reveal_in(
         &mut rt,
         "quick-add-scroll",
-        "onboarding-preset-option-antigravity-acp",
+        "onboarding-preset-option-antigravity",
     );
-    rt.click("onboarding-preset-option-antigravity-acp");
+    rt.click("onboarding-preset-option-antigravity");
     rt.frame(0.0);
-    assert_eq!(rt.state.onboarding.preset_id, "antigravity-acp");
+    assert_eq!(rt.state.onboarding.preset_id, "antigravity");
     assert!(rt.state.quick_add_open);
 
     rt.update(|s, _| s.onboarding.submitting = true);
@@ -169,8 +170,10 @@ fn key_problems_lead_to_the_credentials_section() {
         status.accounts[0].runtime.human_error = Some(HumanError {
             category: "auth".into(),
             code: Some("auth".into()),
+            brand: None,
             title: "raw".into(),
             suggestion: String::new(),
+            remediation: None,
             raw: "HTTP 401 unauthorized".into(),
         });
     }

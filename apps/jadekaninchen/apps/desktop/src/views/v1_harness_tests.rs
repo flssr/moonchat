@@ -1,0 +1,247 @@
+//! Headless interaction and a11y coverage for the Harness brand workbench,
+//! overview health chip, account hot-swap warning, and remediation diagnostics.
+
+use super::*;
+use crate::model::{HarnessRemediation, HumanError};
+
+#[test]
+fn harness_workbench_switches_brands_and_guards_unsaved_edits() {
+    let mut state = scene_state("presets");
+    state.locale = crate::i18n::Locale::En;
+    let mut rt = runtime(state);
+    assert_a11y(&rt);
+    assert_has(
+        &rt,
+        &[
+            "presets-view",
+            "harness-probe-all",
+            "harness-new-custom",
+            "harness-sidebar",
+            "harness-item-opencode",
+            "harness-item-dsh",
+            "harness-item-codex",
+            "harness-item-antigravity",
+            "harness-detail-pane",
+            "harness-env-card",
+            "harness-model-card",
+            "harness-effort-control",
+            "harness-brand-options-card",
+            "opencode-chip-OPENAI_API_KEY",
+            "harness-advanced-toggle",
+        ],
+    );
+
+    // Switch to DSH and verify brand-specific options.
+    rt.click("harness-item-dsh");
+    rt.frame(0.0);
+    assert_eq!(rt.state.selected_harness_id, "dsh");
+    assert_has(
+        &rt,
+        &[
+            "harness-dsh-profile",
+            "harness-dsh-home",
+            "dsh-login-cmd",
+            "harness-set-default",
+        ],
+    );
+    assert_a11y(&rt);
+
+    // Switch to Codex and verify native codex app-server note and remediation.
+    rt.click("harness-item-codex");
+    rt.frame(0.0);
+    assert_eq!(rt.state.selected_harness_id, "codex");
+    assert_has(
+        &rt,
+        &[
+            "codex-native-note",
+            "harness-codex-home",
+            "codex-login-cmd",
+            "harness-probe-remediation",
+        ],
+    );
+
+    // Switch to Antigravity.
+    rt.click("harness-item-antigravity");
+    rt.frame(0.0);
+    assert_has(&rt, &["agy-login-cmd", "agy-autoupdate-note"]);
+
+    // Edit model to trigger dirty state and verify leave-confirm-modal guards switching.
+    rt.update(|s, _| s.harness_form.model.replace_text("gemini-2.5-pro"));
+    rt.frame(0.0);
+    assert_has(
+        &rt,
+        &[
+            "harness-save-bar",
+            "harness-save-btn",
+            "harness-discard-btn",
+        ],
+    );
+    rt.click("harness-item-opencode");
+    rt.frame(0.0);
+    assert_has(&rt, &["leave-confirm-modal"]);
+    assert_a11y(&rt);
+    rt.click("leave-confirm-discard");
+    rt.frame(0.0);
+    assert_eq!(rt.state.selected_harness_id, "opencode");
+    assert!(!has(&rt, "leave-confirm-modal"));
+
+    // Create custom profile auto-expands advanced parameters.
+    rt.click("harness-new-custom");
+    rt.frame(0.0);
+    assert_eq!(rt.state.harness_form.mode, HarnessFormMode::NewCustom);
+    assert!(rt.state.harness_form.advanced_open);
+    assert_has(
+        &rt,
+        &[
+            "harness-identity-card",
+            "harness-id-input",
+            "harness-advanced-body",
+            "harness-command-override",
+        ],
+    );
+    assert_a11y(&rt);
+}
+
+#[test]
+fn overview_harness_chip_and_account_detail_hotswap_warning() {
+    let mut state = overview_state();
+    state.locale = crate::i18n::Locale::En;
+    let mut rt = runtime(state);
+    assert_has(&rt, &["overview-chip-harness"]);
+    assert!(!has(&rt, "overview-chip-mode"));
+
+    // Clicking the overview harness health chip opens the workbench on that profile.
+    rt.click("overview-chip-harness");
+    rt.frame(0.0);
+    assert_eq!(rt.state.view, ViewKey::Presets);
+    assert_eq!(rt.state.selected_harness_id, "opencode");
+
+    // In account detail, switching preset on a running account reveals the hot-swap hint.
+    let mut detail_state = overview_state();
+    detail_state.locale = crate::i18n::Locale::En;
+    detail_state.overview_sub_view = OverviewSubView::Detail;
+    let mut rt = runtime(detail_state);
+    assert_has(&rt, &["detail-preset-select", "detail-configure-harness"]);
+    assert!(!has(&rt, "detail-hotswap-hint"));
+    rt.click("detail-preset-select");
+    rt.frame(0.0);
+    rt.click("detail-preset-select-option-dsh");
+    rt.frame(0.0);
+    assert_eq!(rt.state.detail.preset_id, "dsh");
+    assert_has(&rt, &["detail-hotswap-hint"]);
+    assert_a11y(&rt);
+}
+
+#[test]
+fn harness_human_error_surfaces_remediation_in_connection_and_checklist() {
+    let mut state = overview_state();
+    state.locale = crate::i18n::Locale::En;
+    state.connection_open = true;
+    if let Some(status) = &mut state.status {
+        status.accounts[0].preset_id = "codex".into();
+        status.accounts[0].runtime.sync_state = "DISCONNECTED".into();
+        status.accounts[0].runtime.human_error = Some(HumanError {
+            category: "harness".into(),
+            code: Some("harness_auth_required".into()),
+            brand: Some("codex".into()),
+            title: "Codex is not signed in".into(),
+            suggestion: "Run codex login".into(),
+            remediation: Some(HarnessRemediation {
+                summary_key: "harness.codex.needs_auth".into(),
+                install_command: Some("npm install -g @openai/codex".into()),
+                login_command: Some("codex login".into()),
+                docs_url: None,
+            }),
+            raw: "Not signed in".into(),
+        });
+    }
+    let mut rt = runtime(state);
+    assert_has(
+        &rt,
+        &[
+            "connection-error-box",
+            "connection-error-remediation",
+            "connection-error-copy-cmd",
+            "connection-error-open-harness",
+            "checklist-error-remediation",
+        ],
+    );
+    assert_a11y(&rt);
+
+    rt.click("connection-error-open-harness");
+    rt.frame(0.0);
+    assert!(!rt.state.connection_open);
+    assert_eq!(rt.state.view, ViewKey::Presets);
+    assert_eq!(rt.state.selected_harness_id, "codex");
+}
+
+#[test]
+fn onboarding_probe_skeleton_renders_while_scanning() {
+    let mut state = without_accounts(overview_state());
+    state.locale = crate::i18n::Locale::En;
+    state.onboarding.step = 2;
+    state.harness_probes.clear();
+    state.harness_probing = true;
+    let rt = runtime(state);
+    assert_has(
+        &rt,
+        &["onboarding-probe-skeleton", "onboarding-harness-rescan"],
+    );
+    assert_a11y(&rt);
+}
+
+#[test]
+fn onboarding_manual_brand_click_is_not_overwritten_by_late_probe_snapshot() {
+    use crate::model::{HarnessProbeReport, HarnessesSnapshot};
+    use std::collections::BTreeMap;
+
+    let mut state = without_accounts(overview_state());
+    state.locale = crate::i18n::Locale::En;
+    state.onboarding.step = 2;
+    state.onboarding.preset_id = "opencode".into();
+    state.onboarding.user_selected_preset = false;
+    let profiles = state.presets.clone();
+    let brands = state.harness_brands.clone();
+
+    let mut rt = runtime(state);
+    rt.click("onboarding-preset-option-codex");
+    rt.frame(0.0);
+    assert_eq!(rt.state.onboarding.preset_id, "codex");
+    assert!(rt.state.onboarding.user_selected_preset);
+
+    // Simulate an async probe snapshot arriving after the user clicked Codex, where DSH is ready.
+    let mut probes = BTreeMap::new();
+    probes.insert(
+        "dsh".into(),
+        HarnessProbeReport {
+            brand: "dsh".into(),
+            profile_id: "dsh".into(),
+            availability: "ready".into(),
+            ..HarnessProbeReport::default()
+        },
+    );
+    probes.insert(
+        "codex".into(),
+        HarnessProbeReport {
+            brand: "codex".into(),
+            profile_id: "codex".into(),
+            availability: "needs_auth".into(),
+            ..HarnessProbeReport::default()
+        },
+    );
+    let snapshot = HarnessesSnapshot {
+        brands,
+        profiles,
+        probes,
+    };
+    rt.update(move |s, _| {
+        crate::actions::apply_harnesses_snapshot(s, snapshot.clone());
+    });
+    rt.frame(0.0);
+
+    assert_eq!(
+        rt.state.onboarding.preset_id, "codex",
+        "late probe snapshot must not override user's manual brand selection"
+    );
+    assert_a11y(&rt);
+}

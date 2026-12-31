@@ -3,6 +3,7 @@ import fs from "node:fs";
 import {
   ConfigStore,
   getGlobalPaths,
+  isHarnessBrand,
   resolveHomeDir,
   sleep,
 } from "@jadekaninchen/core";
@@ -328,15 +329,14 @@ async function main(): Promise<void> {
       process.exitCode = 1;
       return;
     }
-    if (flags.type !== undefined && flags.type !== "acp") {
-      console.error("Only ACP presets are supported");
-      process.exitCode = 1;
-      return;
-    }
+    const brand =
+      typeof flags.brand === "string" && isHarnessBrand(flags.brand)
+        ? flags.brand
+        : "custom";
     const command = typeof flags.command === "string" ? flags.command : "";
     const argsStr = typeof flags.args === "string" ? flags.args : "";
-    if (!command) {
-      console.error("ACP preset requires --command <executable>");
+    if (brand === "custom" && !command) {
+      console.error("Custom harness preset requires --command <executable>");
       process.exitCode = 1;
       return;
     }
@@ -345,22 +345,23 @@ async function main(): Promise<void> {
     store.upsertPreset({
       id,
       name,
-      type: "acp",
-      command,
-      args: argsStr ? argsStr.split(/\s+/).filter(Boolean) : [],
+      brand,
+      builtin: false,
+      ...(command ? { command } : {}),
+      ...(argsStr ? { args: argsStr.split(/\s+/).filter(Boolean) } : {}),
       model: model || undefined,
       idleTimeoutMs: 45_000,
       totalTimeoutMs: 180_000,
     });
-    console.log(`Saved preset ${id} (acp).`);
+    console.log(`Saved harness profile ${id} (${brand}).`);
     return;
   }
 
   if (cmd === "preset" && sub === "list") {
     const store = new ConfigStore(homeDir);
     for (const p of store.listPresets()) {
-      const detail = `${p.command} ${p.args.join(" ")}${p.model ? ` [model=${p.model}]` : ""}`;
-      console.log(`- ${p.id} [${p.type}] ${p.name}: ${detail}`);
+      const detail = `${p.command ?? ""} ${(p.args ?? []).join(" ")}${p.model ? ` [model=${p.model}]` : ""}`;
+      console.log(`- ${p.id} [${p.brand}] ${p.name}: ${detail}`);
     }
     return;
   }

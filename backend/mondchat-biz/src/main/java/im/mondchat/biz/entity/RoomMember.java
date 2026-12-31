@@ -28,6 +28,9 @@ public class RoomMember {
 
     private Long accountId;
 
+    /** `member` or `admin`; the owner is always derived from `room_info.owner_account_id`. */
+    private String role;
+
     /** 最近一次加入时间；不参与任何判定。 */
     private OffsetDateTime joinedAt;
 

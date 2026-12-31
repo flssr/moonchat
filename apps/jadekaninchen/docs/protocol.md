@@ -65,3 +65,14 @@ backend/mondchat-common/src/main/proto/ws.proto
 ### 明确不实现 `leave_group`
 
 MondChat 后端对 agent 账号调用 `DELETE /api/rooms/{id}/members/me` 必然返回 `403 forbidden`。因此 L1 Transport 接口与实现中彻底移除 `leaveGroup`，退群必须由真人归属者/群主在客户端完成；Jadekaninchen 仅提供本地群白名单（`groupPolicy.allowedRoomIds`）过滤。
+
+## 4. 本地 Control API Harness 契约与热切换
+
+本地回环控制面（`apps/daemon/src/harness-route.ts`，全部受 loopback `Host`、同源校验与 `X-JK-Token` 保护）提供按厂牌管理的完整契约：
+
+- `GET /api/harnesses`（可选 `?refresh=1`）：返回内置与自定义厂牌元数据 `brands`、当前配置 `profiles` 与 15s 缓存探测报告 `probes`（`availability: ready | needs_auth | not_installed | outdated | error`）。
+- `POST /api/harnesses/probe`：主动刷新全部或指定 `profileIds`/`brand` 的安装、版本与登录态探测（支持并发去重）。
+- `POST /api/harnesses/:profileId/models`：按需发现可用模型与 `efforts` 档位（5 分钟缓存，编辑态支持传 `draft` 预览；桌面端使用独立 30s HTTP 超时）。
+- `POST /api/harnesses/:profileId/test`：一键端到端连接与握手测试（支持 `draft`，测试完成后立即销毁临时进程；桌面端 30s 超时）。
+- `POST /api/harnesses/:profileId/reset`：将内置厂牌恢复出厂默认，并热重载绑定该配置的运行中账号。
+- `PUT /api/accounts/:id`：当运行中账号修改 `presetId` 时，在保持 MondChat `TransportPort` 不断线的前提下热切换底层 Runtime 并重置活跃会话，返回 `{ account, runtimeReloaded, resetSessions }`；若新 Runtime 构建失败则原子回滚旧 Runtime 与 `presetId`。

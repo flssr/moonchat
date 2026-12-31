@@ -1,6 +1,6 @@
 //! Account overview: activation checklist, stats, connection controls and summaries.
 
-use super::overview_cards::{activity_ms, conn_button, recent_row, stat_card};
+use super::overview_cards::{activity_ms, conn_button, harness_health_chip, recent_row, stat_card};
 use super::overview_checklist::checklist_card;
 use crate::actions;
 use crate::format::format_number;
@@ -66,21 +66,8 @@ fn unavailable(p: &Palette, s: &State) -> El {
 
 fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mut Vec<El>) -> El {
     let runtime = &account.runtime;
-    let preset = s
-        .presets
-        .iter()
-        .find(|preset| preset.id == account.preset_id);
-    let preset_name = preset
-        .map(|preset| preset.name.clone())
-        .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| {
-            if account.preset_id.trim().is_empty() {
-                "—".to_string()
-            } else {
-                account.preset_id.clone()
-            }
-        });
-    let mode_label = s.t("overviewModeAcp");
+    let harness_chip = harness_health_chip(s, p, account);
+
     let persona_id = account
         .persona
         .clone()
@@ -102,22 +89,8 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
         .key("overview-chips")
         .gap(6.0)
         .flex_wrap()
-        .child(
-            ui::badge(
-                p,
-                &s.tf("overviewChipPreset", &[("name", &preset_name)]),
-                BadgeTone::Neutral,
-            )
-            .key("overview-chip-preset"),
-        )
-        .child(
-            ui::badge(
-                p,
-                &s.tf("overviewChipMode", &[("name", &mode_label)]),
-                BadgeTone::Neutral,
-            )
-            .key("overview-chip-mode"),
-        )
+        .center_y()
+        .child(harness_chip)
         .child({
             let persona_chip_label = s.tf("overviewChipPersona", &[("name", &persona_name)]);
             row()

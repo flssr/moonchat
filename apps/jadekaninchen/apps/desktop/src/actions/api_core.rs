@@ -14,18 +14,24 @@ use std::time::Duration;
 struct CoreData {
     status: StatusResponse,
     presets: Vec<PresetItem>,
+    harnesses: Option<HarnessesSnapshot>,
     config: GlobalConfig,
     samples: BTreeMap<String, PersonaItem>,
 }
 
 fn fetch_core(client: &ControlClient) -> Result<CoreData, ControlError> {
     let status = client.status()?;
-    let presets = client.list_presets()?.presets;
+    let harnesses = client.list_harnesses(false).ok();
+    let presets = match &harnesses {
+        Some(snapshot) if !snapshot.profiles.is_empty() => snapshot.profiles.clone(),
+        _ => client.list_presets()?.presets,
+    };
     let config = client.get_config()?.config;
     let samples = client.persona_samples()?.samples;
     Ok(CoreData {
         status,
         presets,
+        harnesses,
         config,
         samples,
     })
@@ -93,6 +99,11 @@ fn apply_core_result(s: &mut State, result: Result<CoreData, ControlError>, tx: 
             let settings_dirty_before = settings_is_dirty(s);
             s.status = Some(data.status);
             s.presets = data.presets;
+            if let Some(snapshot) = data.harnesses {
+                apply_harnesses_snapshot(s, snapshot);
+            } else {
+                sync_harness_selection(s, false);
+            }
             s.config = Some(data.config.clone());
             s.samples = Some(data.samples);
             s.api_error = None;
@@ -185,8 +196,10 @@ pub fn sync_onboarding_defaults(s: &mut State) {
         .as_ref()
         .map(|c| c.default_preset_id.as_str())
         .filter(|id| !id.trim().is_empty())
-        .unwrap_or("opencode-acp");
-    if let Some(id) = crate::logic::onboarding::effective_preset_id(
+        .unwrap_or(crate::logic::harness::DEFAULT_HARNESS_ID);
+    if !s.onboarding.user_selected_preset && !s.harness_probes.is_empty() {
+        maybe_smart_select_onboarding(s);
+    } else if let Some(id) = crate::logic::onboarding::effective_preset_id(
         &s.presets,
         &s.onboarding.preset_id,
         default_preset_id,

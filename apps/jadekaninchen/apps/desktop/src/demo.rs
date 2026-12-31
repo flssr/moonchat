@@ -4,6 +4,7 @@
 use crate::forms::*;
 use crate::model::*;
 use crate::state::*;
+use serde_json::json;
 use std::collections::BTreeMap;
 
 fn sample_account() -> AccountItem {
@@ -11,7 +12,8 @@ fn sample_account() -> AccountItem {
         id: "acc-rabbit".into(),
         label: "玉兔一号".into(),
         api_base: default_api_base().into(),
-        preset_id: "opencode-acp".into(),
+        preset_id: "opencode".into(),
+        harness_brand: Some("opencode".into()),
         enabled: true,
         persona: Some("default".into()),
         group_policy: GroupPolicyConfig {
@@ -29,7 +31,10 @@ fn sample_account() -> AccountItem {
         runtime: AccountRuntimeStatus {
             id: "acc-rabbit".into(),
             label: "玉兔一号".into(),
-            preset_id: "opencode-acp".into(),
+            preset_id: "opencode".into(),
+            harness_brand: Some("opencode".into()),
+            active_model: Some("openai/gpt-5".into()),
+            active_effort: Some("high".into()),
             running: true,
             sync_state: "LIVE".into(),
             platform_account_id: Some("10240001".into()),
@@ -47,45 +52,348 @@ fn sample_account() -> AccountItem {
     }
 }
 
+fn sample_harness_brands() -> Vec<HarnessBrandMeta> {
+    vec![
+        HarnessBrandMeta {
+            brand: "opencode".into(),
+            display_name: "OpenCode".into(),
+            description:
+                "Open-source multi-provider harness (DeepSeek, OpenAI, Anthropic, Gemini, Ollama)."
+                    .into(),
+            transport: "acp".into(),
+            default_command: "opencode".into(),
+            default_args: vec!["acp".into()],
+            default_pass_env: vec![
+                "OPENAI_API_KEY".into(),
+                "ANTHROPIC_API_KEY".into(),
+                "DEEPSEEK_API_KEY".into(),
+                "GEMINI_API_KEY".into(),
+                "OPENROUTER_API_KEY".into(),
+                "OLLAMA_HOST".into(),
+            ],
+            model_placeholder: "openai/gpt-5".into(),
+            min_version: Some("1.18.31".into()),
+            install_command: Some("npm install -g opencode-ai".into()),
+            login_command: Some("opencode auth login".into()),
+            docs_url: Some("https://opencode.ai/docs".into()),
+            capabilities: HarnessCapabilities {
+                model_discovery: "hybrid".into(),
+                supports_effort: true,
+                effort_levels: vec![
+                    "default".into(),
+                    "low".into(),
+                    "medium".into(),
+                    "high".into(),
+                ],
+                supports_profile: false,
+                supports_custom_cwd: true,
+                auth_modes: vec!["api_key".into(), "cli_login".into()],
+            },
+        },
+        HarnessBrandMeta {
+            brand: "dsh".into(),
+            display_name: "DeepSeek Harness".into(),
+            description: "Official DeepSeek Agent Harness with built-in ACP profile.".into(),
+            transport: "acp".into(),
+            default_command: "dsh".into(),
+            default_args: vec!["--profile".into(), "acp".into()],
+            default_pass_env: vec!["DEEPSEEK_API_KEY".into(), "DSH_HOME".into()],
+            model_placeholder: "deepseek-official/deepseek-chat".into(),
+            min_version: Some("0.2.0".into()),
+            install_command: None,
+            login_command: Some("dsh web".into()),
+            docs_url: Some("https://platform.deepseek.com".into()),
+            capabilities: HarnessCapabilities {
+                model_discovery: "session".into(),
+                supports_effort: true,
+                effort_levels: vec![
+                    "default".into(),
+                    "low".into(),
+                    "medium".into(),
+                    "high".into(),
+                ],
+                supports_profile: true,
+                supports_custom_cwd: true,
+                auth_modes: vec!["cli_login".into(), "api_key".into(), "local_config".into()],
+            },
+        },
+        HarnessBrandMeta {
+            brand: "codex".into(),
+            display_name: "Codex".into(),
+            description: "OpenAI Codex via native codex app-server JSON-RPC.".into(),
+            transport: "codex-app-server".into(),
+            default_command: "codex".into(),
+            default_args: vec!["app-server".into()],
+            default_pass_env: vec![
+                "OPENAI_API_KEY".into(),
+                "CODEX_API_KEY".into(),
+                "CODEX_HOME".into(),
+            ],
+            model_placeholder: "gpt-5.3-codex".into(),
+            min_version: None,
+            install_command: Some("npm install -g @openai/codex".into()),
+            login_command: Some("codex login".into()),
+            docs_url: Some("https://developers.openai.com/codex/cli".into()),
+            capabilities: HarnessCapabilities {
+                model_discovery: "session".into(),
+                supports_effort: true,
+                effort_levels: vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
+                supports_profile: false,
+                supports_custom_cwd: true,
+                auth_modes: vec!["cli_login".into(), "api_key".into()],
+            },
+        },
+        HarnessBrandMeta {
+            brand: "antigravity".into(),
+            display_name: "Antigravity".into(),
+            description: "Google Antigravity agent via agy acp.".into(),
+            transport: "acp".into(),
+            default_command: "agy".into(),
+            default_args: vec!["acp".into()],
+            default_pass_env: vec![],
+            model_placeholder: "gemini-2.5-pro".into(),
+            min_version: Some("1.5.15".into()),
+            install_command: None,
+            login_command: Some("agy login".into()),
+            docs_url: Some("https://antigravity.google".into()),
+            capabilities: HarnessCapabilities {
+                model_discovery: "session".into(),
+                supports_effort: true,
+                effort_levels: vec![
+                    "none".into(),
+                    "minimal".into(),
+                    "low".into(),
+                    "medium".into(),
+                    "high".into(),
+                    "max".into(),
+                ],
+                supports_profile: false,
+                supports_custom_cwd: true,
+                auth_modes: vec!["cli_login".into()],
+            },
+        },
+    ]
+}
+
 fn sample_presets() -> Vec<PresetItem> {
+    let mut dsh_opts = BTreeMap::new();
+    dsh_opts.insert("profile".into(), json!("acp"));
     vec![
         PresetItem {
-            id: "opencode-acp".into(),
-            name: "OpenCode (ACP)".into(),
+            id: "opencode".into(),
+            brand: "opencode".into(),
+            builtin: true,
+            name: "OpenCode".into(),
             r#type: "acp".into(),
-            description: Some("Local opencode ACP agent".into()),
+            description: Some("Open-source multi-provider harness".into()),
             command: "opencode".into(),
             args: vec!["acp".into()],
+            model: Some("openai/gpt-5".into()),
+            effort: Some("high".into()),
+            pass_env: vec!["OPENAI_API_KEY".into(), "DEEPSEEK_API_KEY".into()],
             ..PresetItem::default()
         },
         PresetItem {
-            id: "antigravity-acp".into(),
-            name: "Antigravity (ACP)".into(),
+            id: "dsh".into(),
+            brand: "dsh".into(),
+            builtin: true,
+            name: "DeepSeek Harness".into(),
             r#type: "acp".into(),
-            description: Some("Google Antigravity ACP CLI".into()),
+            description: Some("Official DeepSeek Agent Harness".into()),
+            command: "dsh".into(),
+            args: vec!["--profile".into(), "acp".into()],
+            model: Some("deepseek-official/deepseek-chat".into()),
+            brand_options: dsh_opts,
+            pass_env: vec!["DEEPSEEK_API_KEY".into(), "DSH_HOME".into()],
+            ..PresetItem::default()
+        },
+        PresetItem {
+            id: "codex".into(),
+            brand: "codex".into(),
+            builtin: true,
+            name: "Codex".into(),
+            r#type: "codex-app-server".into(),
+            description: Some("OpenAI Codex via native codex app-server".into()),
+            command: "codex".into(),
+            args: vec!["app-server".into()],
+            pass_env: vec![
+                "OPENAI_API_KEY".into(),
+                "CODEX_API_KEY".into(),
+                "CODEX_HOME".into(),
+            ],
+            ..PresetItem::default()
+        },
+        PresetItem {
+            id: "antigravity".into(),
+            brand: "antigravity".into(),
+            builtin: true,
+            name: "Antigravity".into(),
+            r#type: "acp".into(),
+            description: Some("Google Antigravity agent via agy acp".into()),
             command: "agy".into(),
             args: vec!["acp".into()],
             ..PresetItem::default()
         },
-        PresetItem {
-            id: "codex-acp".into(),
-            name: "Codex (ACP)".into(),
-            r#type: "acp".into(),
-            description: Some("OpenAI Codex ACP adapter".into()),
-            command: "codex-acp".into(),
-            args: vec![],
-            ..PresetItem::default()
-        },
-        PresetItem {
-            id: "dsh-acp".into(),
-            name: "DeepSeek Harness (ACP)".into(),
-            r#type: "acp".into(),
-            description: Some("DeepSeek Harness ACP profile".into()),
-            command: "dsh".into(),
-            args: vec!["--profile".into(), "acp".into()],
-            ..PresetItem::default()
-        },
     ]
+}
+
+fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
+    BTreeMap::from([
+        (
+            "opencode".into(),
+            HarnessProbeReport {
+                brand: "opencode".into(),
+                profile_id: "opencode".into(),
+                availability: "ready".into(),
+                resolved_command: Some(
+                    "C:\\Users\\demo\\AppData\\Local\\Programs\\opencode\\opencode-cli.exe".into(),
+                ),
+                command_source: "probe".into(),
+                version: Some("2.0.21".into()),
+                min_version: Some("1.18.31".into()),
+                auth_status: "authenticated".into(),
+                auth_detail: Some("Detected OPENAI_API_KEY".into()),
+                remediation: None,
+                checked_at: "2026-12-30T10:00:00Z".into(),
+            },
+        ),
+        (
+            "dsh".into(),
+            HarnessProbeReport {
+                brand: "dsh".into(),
+                profile_id: "dsh".into(),
+                availability: "ready".into(),
+                resolved_command: Some(
+                    "C:\\Users\\demo\\AppData\\Local\\Programs\\DeepSeek Harness\\dsh.cmd".into(),
+                ),
+                command_source: "probe".into(),
+                version: Some("0.2.4".into()),
+                min_version: Some("0.2.0".into()),
+                auth_status: "authenticated".into(),
+                auth_detail: Some("Detected ~/.dsh/.credentials.yaml".into()),
+                remediation: None,
+                checked_at: "2026-12-30T10:00:00Z".into(),
+            },
+        ),
+        (
+            "codex".into(),
+            HarnessProbeReport {
+                brand: "codex".into(),
+                profile_id: "codex".into(),
+                availability: "needs_auth".into(),
+                resolved_command: Some("C:\\Users\\demo\\AppData\\Roaming\\npm\\codex.cmd".into()),
+                command_source: "path".into(),
+                version: Some("0.167.0".into()),
+                min_version: None,
+                auth_status: "unauthenticated".into(),
+                auth_detail: Some("No credentials in ~/.codex/auth.json".into()),
+                remediation: Some(HarnessRemediation {
+                    summary_key: "harness.codex.needs_auth".into(),
+                    install_command: Some("npm install -g @openai/codex".into()),
+                    login_command: Some("codex login".into()),
+                    docs_url: Some("https://developers.openai.com/codex/cli".into()),
+                }),
+                checked_at: "2026-12-30T10:00:00Z".into(),
+            },
+        ),
+        (
+            "antigravity".into(),
+            HarnessProbeReport {
+                brand: "antigravity".into(),
+                profile_id: "antigravity".into(),
+                availability: "not_installed".into(),
+                resolved_command: None,
+                command_source: "none".into(),
+                version: None,
+                min_version: Some("1.5.15".into()),
+                auth_status: "unknown".into(),
+                auth_detail: None,
+                remediation: Some(HarnessRemediation {
+                    summary_key: "harness.antigravity.not_installed".into(),
+                    install_command: None,
+                    login_command: Some("agy login".into()),
+                    docs_url: Some("https://antigravity.google".into()),
+                }),
+                checked_at: "2026-12-30T10:00:00Z".into(),
+            },
+        ),
+    ])
+}
+
+fn sample_harness_models() -> BTreeMap<String, HarnessModelDiscoveryResponse> {
+    BTreeMap::from([
+        (
+            "opencode".into(),
+            HarnessModelDiscoveryResponse {
+                models: vec![
+                    HarnessModelOption {
+                        id: "openai/gpt-5".into(),
+                        display_name: "GPT-5".into(),
+                        provider: Some("openai".into()),
+                        is_default: true,
+                        efforts: vec![
+                            HarnessEffortOption {
+                                value: "low".into(),
+                                label: "Low".into(),
+                                description: None,
+                            },
+                            HarnessEffortOption {
+                                value: "medium".into(),
+                                label: "Medium".into(),
+                                description: None,
+                            },
+                            HarnessEffortOption {
+                                value: "high".into(),
+                                label: "High".into(),
+                                description: None,
+                            },
+                        ],
+                        default_effort: Some("medium".into()),
+                    },
+                    HarnessModelOption {
+                        id: "deepseek/deepseek-chat".into(),
+                        display_name: "DeepSeek Chat".into(),
+                        provider: Some("deepseek".into()),
+                        is_default: false,
+                        efforts: vec![],
+                        default_effort: None,
+                    },
+                ],
+                source: "cli".into(),
+                default_model: Some("openai/gpt-5".into()),
+                warning: None,
+                cached_at: Some("2026-12-30T10:00:00Z".into()),
+            },
+        ),
+        (
+            "dsh".into(),
+            HarnessModelDiscoveryResponse {
+                models: vec![HarnessModelOption {
+                    id: "deepseek-official/deepseek-chat".into(),
+                    display_name: "DeepSeek Chat".into(),
+                    provider: Some("deepseek-official".into()),
+                    is_default: true,
+                    efforts: vec![
+                        HarnessEffortOption {
+                            value: "low".into(),
+                            label: "Low".into(),
+                            description: None,
+                        },
+                        HarnessEffortOption {
+                            value: "high".into(),
+                            label: "High".into(),
+                            description: None,
+                        },
+                    ],
+                    default_effort: Some("low".into()),
+                }],
+                source: "session".into(),
+                default_model: Some("deepseek-official/deepseek-chat".into()),
+                warning: None,
+                cached_at: Some("2026-12-30T10:00:00Z".into()),
+            },
+        ),
+    ])
 }
 
 fn sample_conversations() -> Vec<ConversationItem> {
@@ -101,6 +409,7 @@ fn sample_conversations() -> Vec<ConversationItem> {
             last_activity_at: Some("2026-12-19T09:30:00Z".into()),
             is_backlog: false,
             in_flight: false,
+            runtime_session_id: Some("sess_demo_abc123".into()),
             acp_session_id: Some("sess_demo_abc123".into()),
             raw_count: 128,
         },
@@ -115,6 +424,7 @@ fn sample_conversations() -> Vec<ConversationItem> {
             last_activity_at: Some("2026-12-19T08:10:00Z".into()),
             is_backlog: true,
             in_flight: true,
+            runtime_session_id: None,
             acp_session_id: None,
             raw_count: 40,
         },
@@ -129,6 +439,7 @@ fn sample_conversations() -> Vec<ConversationItem> {
             last_activity_at: Some("2026-12-18T21:00:00Z".into()),
             is_backlog: false,
             in_flight: false,
+            runtime_session_id: None,
             acp_session_id: None,
             raw_count: 10,
         },
@@ -163,6 +474,29 @@ fn sample_mood() -> MoodResponse {
     }
 }
 
+fn populate_harnesses(s: &mut State) {
+    s.presets = sample_presets();
+    s.harness_brands = sample_harness_brands();
+    s.harness_probes = sample_harness_probes();
+    s.harness_models = sample_harness_models();
+    s.harness_test_results = BTreeMap::from([(
+        "opencode".into(),
+        HarnessTestResult {
+            ok: true,
+            latency_ms: 420,
+            resolved_command: Some("opencode".into()),
+            version: Some("2.0.21".into()),
+            resolved_model: Some("openai/gpt-5".into()),
+            error: None,
+        },
+    )]);
+    s.harness_probed_once = true;
+    s.selected_harness_id = "opencode".into();
+    if let Some(first) = s.presets.first().cloned() {
+        s.harness_form.load_profile(&first);
+    }
+}
+
 fn sample_account_bundle(s: &mut State) {
     let account = sample_account();
     s.status = Some(StatusResponse {
@@ -173,9 +507,10 @@ fn sample_account_bundle(s: &mut State) {
         uptime_sec: 542.0,
         accounts: vec![account.clone()],
     });
-    s.presets = sample_presets();
+    populate_harnesses(s);
     s.config = Some(GlobalConfig {
         language: "zh".into(),
+        default_preset_id: "opencode".into(),
         ..GlobalConfig::default()
     });
     s.conversations = sample_conversations();
@@ -273,8 +608,8 @@ fn sample_logs() -> Vec<LogEntry> {
             ts: "2026-12-19T09:32:44.990Z".into(),
             level: "error".into(),
             account_id: Some("acc-rabbit".into()),
-            scope: "acp".into(),
-            message: "ACP turn failed: HTTP 429 token=sk-secret-value".into(),
+            scope: "harness".into(),
+            message: "Harness turn failed: HTTP 429 token=sk-secret-value".into(),
         },
     ]
 }
@@ -290,6 +625,7 @@ pub fn apply_scene(s: &mut State, scene: &str) {
             uptime_sec: 3.0,
             accounts: Vec::new(),
         });
+        populate_harnesses(s);
         return;
     }
     if s.locale == crate::i18n::Locale::En {
@@ -309,7 +645,7 @@ pub fn apply_scene(s: &mut State, scene: &str) {
                         OnboardingMode::QuickAdd,
                         default_api_base(),
                         "",
-                        "opencode-acp",
+                        "opencode",
                     );
                 }
                 "logs" => {
@@ -351,10 +687,13 @@ pub fn apply_scene(s: &mut State, scene: &str) {
             sample_account_bundle(s);
             s.view = ViewKey::Persona;
         }
-        "presets" => {
+        "presets" | "harnesses" => {
             sample_account_bundle(s);
             s.view = ViewKey::Presets;
-            s.preset_form.open = false;
+            s.selected_harness_id = "opencode".into();
+            if let Some(first) = s.presets.first().cloned() {
+                s.harness_form.load_profile(&first);
+            }
         }
         "settings" => {
             sample_account_bundle(s);

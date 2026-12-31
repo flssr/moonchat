@@ -8,3 +8,18 @@ export function sleep(ms: number, keepAlive = false): Promise<void> {
     if (!keepAlive) timer.unref();
   });
 }
+
+/**
+ * Schedules a cancellable unref'd timeout and returns a disposer.
+ * Centralizes timeout ownership so runtime transports avoid scattered raw timers.
+ */
+export function scheduleUnrefTimeout(
+  ms: number,
+  onExpire: () => void,
+): () => void {
+  const timer = setTimeout(onExpire, ms);
+  timer.unref();
+  return () => {
+    clearTimeout(timer);
+  };
+}

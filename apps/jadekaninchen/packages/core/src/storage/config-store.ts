@@ -7,8 +7,22 @@ import type {
   AgentPresetConfig,
   GlobalConfig,
   GroupPolicyConfig,
+  HarnessBrand,
+  HarnessProfileConfig,
 } from "../types.js";
 import { readJsonSafe, writeJsonAtomic } from "./atomic-fs.js";
+import {
+  BUILTIN_HARNESS_BRANDS,
+  buildDefaultHarnessProfile,
+  DEFAULT_HARNESS_PROFILES,
+  DEFAULT_IDLE_TIMEOUT_MS,
+  DEFAULT_TOTAL_TIMEOUT_MS,
+  HARNESS_BRAND_META,
+  isBuiltinHarnessBrand,
+  isHarnessBrand,
+  resolveEffectiveArgs,
+  resolveEffectiveCommand,
+} from "./harness-defaults.js";
 import {
   ensureDir,
   getAccountPaths,
@@ -23,76 +37,20 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalConfig = {
   language: "",
   defaultApiBase:
     process.env.MONDCHAT_DEFAULT_API_BASE?.trim() || "http://127.0.0.1:8080",
-  defaultPresetId: "opencode-acp",
+  defaultPresetId: "opencode",
   backlogThresholdMs: 30 * 60 * 1000,
   debounceMs: 3000,
   chunkPauseMs: 400,
 };
 
-export const DEFAULT_PRESETS: AgentPresetConfig[] = [
-  {
-    id: "opencode-acp",
-    name: "OpenCode (ACP)",
-    type: "acp",
-    description:
-      "Open-source native ACP agent supporting DeepSeek / OpenAI / Anthropic / Gemini / Ollama",
-    command: "opencode",
-    args: ["acp"],
-    env: {},
-    passEnv: [
-      "OPENAI_API_KEY",
-      "ANTHROPIC_API_KEY",
-      "GEMINI_API_KEY",
-      "DEEPSEEK_API_KEY",
-      "OPENROUTER_API_KEY",
-      "OLLAMA_HOST",
-    ],
-    idleTimeoutMs: 45_000,
-    totalTimeoutMs: 180_000,
-    allowInBandFallback: false,
-  },
-  {
-    id: "antigravity-acp",
-    name: "Antigravity (ACP)",
-    type: "acp",
-    description:
-      "Google Antigravity agent via `agy acp` (sign in with `agy login` first)",
-    command: "agy",
-    args: ["acp"],
-    env: {},
-    passEnv: [],
-    idleTimeoutMs: 45_000,
-    totalTimeoutMs: 180_000,
-    allowInBandFallback: false,
-  },
-  {
-    id: "codex-acp",
-    name: "Codex (ACP)",
-    type: "acp",
-    description:
-      "OpenAI Codex via the codex-acp adapter (sign in with `codex login`; install @agentclientprotocol/codex-acp)",
-    command: "codex-acp",
-    args: [],
-    env: {},
-    passEnv: ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"],
-    idleTimeoutMs: 45_000,
-    totalTimeoutMs: 180_000,
-    allowInBandFallback: false,
-  },
-  {
-    id: "dsh-acp",
-    name: "DeepSeek Harness (ACP)",
-    type: "acp",
-    description: "DeepSeek Harness ACP profile via `dsh --profile acp`",
-    command: "dsh",
-    args: ["--profile", "acp"],
-    env: {},
-    passEnv: ["DEEPSEEK_API_KEY", "DSH_HOME"],
-    idleTimeoutMs: 45_000,
-    totalTimeoutMs: 180_000,
-    allowInBandFallback: false,
-  },
-];
+export const DEFAULT_PRESETS: AgentPresetConfig[] =
+  DEFAULT_HARNESS_PROFILES.map((p) => ({
+    ...p,
+    args: p.args ? [...p.args] : [],
+    passEnv: p.passEnv ? [...p.passEnv] : [],
+    env: p.env ? { ...p.env } : {},
+    ...(p.brandOptions ? { brandOptions: { ...p.brandOptions } } : {}),
+  }));
 
 export const DEFAULT_GROUP_POLICY: GroupPolicyConfig = {
   requireMentionOrReply: true,
@@ -101,6 +59,140 @@ export const DEFAULT_GROUP_POLICY: GroupPolicyConfig = {
   maxConsecutiveAutoReplies: 3,
   cooldownMs: 5 * 60 * 1000,
 };
+
+function sanitizeStringRecord(
+  raw: unknown,
+): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const trimmed = key.trim();
+    if (!trimmed || value === undefined || value === null) continue;
+    out[trimmed] = String(value);
+  }
+  return out;
+}
+
+function sanitizePlainObject(
+  raw: unknown,
+): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  return { ...(raw as Record<string, unknown>) };
+}
+
+function normalizeProfile(
+  input: Partial<HarnessProfileConfig> & { id?: unknown; name?: unknown },
+): HarnessProfileConfig {
+  const id = typeof input.id === "string" ? input.id.trim() : "";
+  if (!id) throw new Error("Harness profile id is required");
+
+  const builtin = isBuiltinHarnessBrand(id);
+  let brand: HarnessBrand;
+  if (builtin) {
+    brand = id;
+  } else if (input.brand === undefined) {
+    brand = "custom";
+  } else if (isHarnessBrand(input.brand)) {
+    brand = input.brand;
+  } else {
+    throw new Error(`Unsupported harness brand: ${String(input.brand)}`);
+  }
+
+  const meta = HARNESS_BRAND_META[brand];
+  const name =
+    typeof input.name === "string" && input.name.trim()
+      ? input.name.trim()
+      : builtin
+        ? meta.displayName
+        : "";
+  if (!name) throw new Error("Harness profile name is required");
+
+  let model: string | undefined;
+  if (input.model !== undefined) {
+    if (typeof input.model !== "string") {
+      throw new Error("Harness profile model must be a string");
+    }
+    const trimmed = input.model.trim();
+    if (!trimmed) throw new Error("Harness profile model must not be empty");
+    if (/\s/.test(trimmed)) {
+      throw new Error("Harness profile model must not contain whitespace");
+    }
+    model = trimmed;
+  }
+
+  let effort: string | undefined;
+  if (input.effort !== undefined) {
+    if (typeof input.effort !== "string") {
+      throw new Error("Harness profile effort must be a string");
+    }
+    const trimmed = input.effort.trim();
+    if (trimmed) effort = trimmed;
+  }
+
+  const commandOverride =
+    typeof input.commandOverride === "string" && input.commandOverride.trim()
+      ? input.commandOverride.trim()
+      : undefined;
+  const argsOverride = Array.isArray(input.argsOverride)
+    ? input.argsOverride.map(String)
+    : undefined;
+  const brandOptions = sanitizePlainObject(input.brandOptions);
+
+  const draft: HarnessProfileConfig = {
+    id,
+    brand,
+    builtin,
+    name,
+    description:
+      typeof input.description === "string"
+        ? input.description
+        : builtin
+          ? meta.description
+          : undefined,
+    command:
+      typeof input.command === "string" && input.command.trim()
+        ? input.command.trim()
+        : undefined,
+    args: Array.isArray(input.args) ? input.args.map(String) : undefined,
+    commandOverride,
+    argsOverride,
+    model,
+    effort,
+    brandOptions,
+    cwd:
+      typeof input.cwd === "string" && input.cwd.trim()
+        ? input.cwd.trim()
+        : undefined,
+    env: sanitizeStringRecord(input.env) ?? {},
+    passEnv: Array.isArray(input.passEnv)
+      ? input.passEnv.map((v) => String(v).trim()).filter(Boolean)
+      : [...meta.defaultPassEnv],
+    handshakeTimeoutMs:
+      typeof input.handshakeTimeoutMs === "number" &&
+      Number.isFinite(input.handshakeTimeoutMs)
+        ? Math.max(1_000, Math.round(input.handshakeTimeoutMs))
+        : undefined,
+    idleTimeoutMs:
+      typeof input.idleTimeoutMs === "number" &&
+      Number.isFinite(input.idleTimeoutMs)
+        ? Math.max(1_000, Math.round(input.idleTimeoutMs))
+        : DEFAULT_IDLE_TIMEOUT_MS,
+    totalTimeoutMs:
+      typeof input.totalTimeoutMs === "number" &&
+      Number.isFinite(input.totalTimeoutMs)
+        ? Math.max(1_000, Math.round(input.totalTimeoutMs))
+        : DEFAULT_TOTAL_TIMEOUT_MS,
+    allowInBandFallback: Boolean(input.allowInBandFallback),
+  };
+
+  const effectiveCommand = resolveEffectiveCommand(draft);
+  if (brand === "custom" && !effectiveCommand) {
+    throw new Error("Custom harness profile requires a command");
+  }
+  draft.command = effectiveCommand;
+  draft.args = resolveEffectiveArgs(draft);
+  return draft;
+}
 
 export class ConfigStore {
   readonly homeDir: string;
@@ -123,6 +215,52 @@ export class ConfigStore {
     }
     if (!fs.existsSync(this.paths.presetsFile)) {
       writeJsonAtomic(this.paths.presetsFile, DEFAULT_PRESETS);
+      return;
+    }
+
+    // Idempotently align the four built-in brand profiles without overwriting user edits.
+    const rawLoaded = readJsonSafe<unknown[]>(this.paths.presetsFile, []);
+    const existing = Array.isArray(rawLoaded) ? rawLoaded : [];
+    const aligned: HarnessProfileConfig[] = [];
+    const seen = new Set<string>();
+    let changed = false;
+
+    for (const item of existing) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        changed = true;
+        continue;
+      }
+      const record = item as Partial<HarnessProfileConfig>;
+      try {
+        const normalized = normalizeProfile(record);
+        if (seen.has(normalized.id)) {
+          changed = true;
+          continue;
+        }
+        seen.add(normalized.id);
+        aligned.push(normalized);
+        if (
+          record.brand !== normalized.brand ||
+          record.builtin !== normalized.builtin
+        ) {
+          changed = true;
+        }
+      } catch {
+        // Drop malformed entries rather than breaking startup.
+        changed = true;
+      }
+    }
+
+    for (const brand of BUILTIN_HARNESS_BRANDS) {
+      if (!seen.has(brand)) {
+        aligned.push(buildDefaultHarnessProfile(brand));
+        seen.add(brand);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      writeJsonAtomic(this.paths.presetsFile, aligned);
     }
   }
 
@@ -140,34 +278,21 @@ export class ConfigStore {
     return next;
   }
 
-  listPresets(): AgentPresetConfig[] {
-    return readJsonSafe<AgentPresetConfig[]>(
+  listPresets(): HarnessProfileConfig[] {
+    return readJsonSafe<HarnessProfileConfig[]>(
       this.paths.presetsFile,
       DEFAULT_PRESETS,
     );
   }
 
-  getPreset(id: string): AgentPresetConfig | undefined {
+  getPreset(id: string): HarnessProfileConfig | undefined {
     return this.listPresets().find((p) => p.id === id);
   }
 
-  upsertPreset(preset: AgentPresetConfig): AgentPresetConfig {
-    if (!preset.id?.trim()) throw new Error("Preset id is required");
-    if (!preset.name?.trim()) throw new Error("Preset name is required");
-    if (preset.type !== "acp") {
-      throw new Error("Only ACP presets are supported");
-    }
-    let normalized = preset;
-    if (preset.model !== undefined) {
-      if (typeof preset.model !== "string") {
-        throw new Error("ACP preset model must be a string");
-      }
-      const model = preset.model.trim();
-      if (!model) throw new Error("ACP preset model must not be empty");
-      if (/\s/.test(model))
-        throw new Error("ACP preset model must not contain whitespace");
-      normalized = { ...preset, model };
-    }
+  upsertPreset(
+    preset: Partial<HarnessProfileConfig> & { id: string; name: string },
+  ): HarnessProfileConfig {
+    const normalized = normalizeProfile(preset);
     const presets = this.listPresets();
     const idx = presets.findIndex((p) => p.id === normalized.id);
     if (idx >= 0) {
@@ -179,10 +304,32 @@ export class ConfigStore {
     return normalized;
   }
 
+  resetPreset(id: string): HarnessProfileConfig {
+    if (!isBuiltinHarnessBrand(id)) {
+      throw new Error(`Only built-in harness profiles can be reset: ${id}`);
+    }
+    const fresh = buildDefaultHarnessProfile(id);
+    const presets = this.listPresets();
+    const idx = presets.findIndex((p) => p.id === id);
+    if (idx >= 0) {
+      presets[idx] = fresh;
+    } else {
+      presets.push(fresh);
+    }
+    writeJsonAtomic(this.paths.presetsFile, presets);
+    return fresh;
+  }
+
   deletePreset(id: string): boolean {
     const presets = this.listPresets();
+    const target = presets.find((p) => p.id === id);
+    if (!target) return false;
+    if (target.builtin || isBuiltinHarnessBrand(target.id)) {
+      throw new Error(
+        `Built-in harness profile "${id}" cannot be deleted; use reset instead`,
+      );
+    }
     const next = presets.filter((p) => p.id !== id);
-    if (next.length === presets.length) return false;
     writeJsonAtomic(this.paths.presetsFile, next);
     return true;
   }
@@ -196,14 +343,22 @@ export class ConfigStore {
   }
 
   listAccountPublicViews(): AccountPublicView[] {
-    return this.listAccounts().map((acc) => this.toPublicView(acc));
+    const presetsById = new Map(this.listPresets().map((p) => [p.id, p]));
+    return this.listAccounts().map((acc) =>
+      this.toPublicView(acc, presetsById.get(acc.presetId)),
+    );
   }
 
-  toPublicView(acc: AccountConfig): AccountPublicView {
+  toPublicView(
+    acc: AccountConfig,
+    resolvedPreset?: HarnessProfileConfig,
+  ): AccountPublicView {
     const secrets = this.readSecrets(acc.id);
+    const preset = resolvedPreset ?? this.getPreset(acc.presetId);
     return {
       ...acc,
       hasAccountKey: Boolean(secrets?.accountKey?.trim()),
+      harnessBrand: preset?.brand,
     };
   }
 
@@ -309,6 +464,27 @@ export class ConfigStore {
     }
 
     return this.toPublicView(next);
+  }
+
+  /**
+   * Restores a complete prior AccountConfig snapshot (and optional secrets) so a
+   * failed multi-field update rolls back atomically including cleared optional fields.
+   */
+  restoreAccount(
+    snapshot: AccountConfig,
+    secrets?: AccountSecrets | null,
+  ): void {
+    const accounts = this.listAccounts();
+    const idx = accounts.findIndex((a) => a.id === snapshot.id);
+    if (idx < 0) return;
+    accounts[idx] = {
+      ...snapshot,
+      groupPolicy: { ...snapshot.groupPolicy },
+    };
+    writeJsonAtomic(this.paths.accountsFile, accounts);
+    if (secrets) {
+      this.writeSecrets(snapshot.id, secrets);
+    }
   }
 
   deleteAccount(id: string): boolean {

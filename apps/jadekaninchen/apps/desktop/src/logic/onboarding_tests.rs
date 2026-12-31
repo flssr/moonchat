@@ -24,7 +24,7 @@ fn make_account(runtime: AccountRuntimeStatus, has_account_key: bool) -> Account
         id: "acc_1".into(),
         label: "兔子一号".into(),
         api_base: "https://api.example.com".into(),
-        preset_id: "opencode-acp".into(),
+        preset_id: "opencode".into(),
         enabled: true,
         has_account_key,
         group_policy: GroupPolicyConfig::default(),
@@ -284,17 +284,17 @@ fn preset_action_updates_draft() {
     let state = reduce_onboarding(
         &state,
         OnboardingAction::Preset {
-            preset_id: "antigravity-acp".into(),
+            preset_id: "antigravity".into(),
         },
     );
-    assert_eq!(state.draft.preset_id, "antigravity-acp");
+    assert_eq!(state.draft.preset_id, "antigravity");
     let state = reduce_onboarding(
         &state,
         OnboardingAction::Preset {
-            preset_id: "opencode-acp".into(),
+            preset_id: "opencode".into(),
         },
     );
-    assert_eq!(state.draft.preset_id, "opencode-acp");
+    assert_eq!(state.draft.preset_id, "opencode");
     let state = reduce_onboarding(&state, OnboardingAction::Touch);
     assert!(state.touched);
 }
@@ -303,25 +303,25 @@ fn preset_action_updates_draft() {
 fn effective_preset_prefers_current_then_default_then_first() {
     let presets = vec![
         crate::model::PresetItem {
-            id: "opencode-acp".into(),
+            id: "opencode".into(),
             ..Default::default()
         },
         crate::model::PresetItem {
-            id: "antigravity-acp".into(),
+            id: "antigravity".into(),
             ..Default::default()
         },
     ];
     assert_eq!(
-        effective_preset_id(&presets, "antigravity-acp", "opencode-acp").as_deref(),
-        Some("antigravity-acp")
+        effective_preset_id(&presets, "antigravity", "opencode").as_deref(),
+        Some("antigravity")
     );
     assert_eq!(
-        effective_preset_id(&presets, "", "antigravity-acp").as_deref(),
-        Some("antigravity-acp")
+        effective_preset_id(&presets, "", "antigravity").as_deref(),
+        Some("antigravity")
     );
     assert_eq!(
         effective_preset_id(&presets, "missing", "also-missing").as_deref(),
-        Some("opencode-acp")
+        Some("opencode")
     );
 }
 

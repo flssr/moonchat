@@ -148,20 +148,25 @@ pub(super) fn general_panel(s: &State, p: &Palette, overlays: &mut Vec<El>) -> E
         .presets
         .iter()
         .map(|preset| {
-            (
-                preset.id.clone(),
-                format!("{} ({})", preset.name, preset.id),
-            )
+            let label = match preset
+                .model
+                .as_deref()
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+            {
+                Some(model) => format!("{} · {model}", preset.name),
+                None => preset.name.clone(),
+            };
+            (preset.id.clone(), label)
         })
         .collect();
-    let current_preset_label = s
-        .presets
+    let current_preset_label = preset_options
         .iter()
-        .find(|preset| preset.id == s.settings.default_preset_id)
-        .map(|preset| format!("{} ({})", preset.name, preset.id))
+        .find(|(id, _)| id == &s.settings.default_preset_id)
+        .map(|(_, label)| label.clone())
         .unwrap_or_else(|| {
             if s.settings.default_preset_id.trim().is_empty() {
-                "opencode-acp".to_string()
+                crate::logic::harness::DEFAULT_HARNESS_ID.to_string()
             } else {
                 s.settings.default_preset_id.clone()
             }

@@ -2,11 +2,12 @@
 
 use crate::actions;
 use crate::format::{format_number, format_relative_time, parse_ts_ms};
-use crate::model::ConversationItem;
+use crate::logic::harness::{self as harness_logic, AvailabilityTone};
+use crate::model::{AccountItem, ConversationItem};
 use crate::state::{now_ms, State};
-use crate::theme::{self, Palette, RADIUS_LG, RADIUS_MD, SPACE_4};
+use crate::theme::{self, Palette, RADIUS_FULL, RADIUS_LG, RADIUS_MD, SPACE_2, SPACE_4};
 use crate::ui::{self, BadgeTone, ButtonSize, ButtonVariant};
-use rune::{col, row, text, Color, Cursor, El, TextStyle, Tx};
+use rune::{col, el, row, text, Color, Cursor, El, TextStyle, Tx};
 
 fn slug(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
@@ -21,6 +22,96 @@ fn slug(raw: &str) -> String {
         out.push_str("item");
     }
     out
+}
+
+pub(super) fn harness_health_chip(s: &State, p: &Palette, account: &AccountItem) -> El {
+    let runtime = &account.runtime;
+    let preset = s.presets.iter().find(|item| item.id == account.preset_id);
+    let preset_name = preset
+        .map(|item| item.name.clone())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| {
+            if account.preset_id.trim().is_empty() {
+                "—".to_string()
+            } else {
+                account.preset_id.clone()
+            }
+        });
+    let harness_brand = runtime
+        .harness_brand
+        .as_deref()
+        .or(account.harness_brand.as_deref())
+        .filter(|b| !b.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| preset.map(harness_logic::normalize_brand))
+        .unwrap_or_else(|| "custom".to_string());
+    let active_model = runtime
+        .active_model
+        .as_deref()
+        .or_else(|| preset.and_then(|item| item.model.as_deref()))
+        .map(str::trim)
+        .filter(|m| !m.is_empty());
+    let harness_label = match active_model {
+        Some(model) => format!("{preset_name} · {model}"),
+        None => preset_name,
+    };
+    let probe_avail = s
+        .harness_probes
+        .get(&account.preset_id)
+        .map(|r| r.availability.as_str())
+        .unwrap_or("unknown");
+    let has_harness_err = runtime
+        .human_error
+        .as_ref()
+        .is_some_and(|e| e.category == "harness" || e.brand.is_some());
+    let health_dot_color = if has_harness_err {
+        p.danger
+    } else {
+        match harness_logic::availability_tone(probe_avail) {
+            AvailabilityTone::Success => p.success,
+            AvailabilityTone::Warn => p.warn,
+            AvailabilityTone::Danger => p.danger,
+            AvailabilityTone::Neutral => p.text_tertiary,
+        }
+    };
+    let harness_target_id = account.preset_id.clone();
+    row()
+        .key("overview-chip-harness")
+        .role("button")
+        .label(s.tf("overviewChipHarness", &[("name", &harness_label)]))
+        .help(s.t("navPresets"))
+        .focusable(true)
+        .focus_on_press()
+        .press_on_return()
+        .cursor(Cursor::Pointer)
+        .radius(RADIUS_FULL)
+        .h(26.0)
+        .px(SPACE_2 + 2.0)
+        .gap(6.0)
+        .center_y()
+        .fill(p.surface)
+        .border(1.0, p.border)
+        .hover_fill(p.hover)
+        .press_fill(p.active)
+        .focus_ring(2.0, 1.0, p.focus)
+        .on_press(move |s: &mut State, _tx: &mut Tx| {
+            actions::open_harness_workbench(s, &harness_target_id);
+        })
+        .child(ui::brand_icon(p, &harness_brand, 14.0).key("icon"))
+        .child(
+            text(&harness_label)
+                .key("label")
+                .font(theme::small())
+                .color(p.text)
+                .a11y_hidden(),
+        )
+        .child(
+            el().key("health-dot")
+                .size(7.0, 7.0)
+                .radius(RADIUS_FULL)
+                .fill(health_dot_color)
+                .a11y_hidden(),
+        )
 }
 
 pub(super) fn activity_ms(item: &ConversationItem) -> i64 {

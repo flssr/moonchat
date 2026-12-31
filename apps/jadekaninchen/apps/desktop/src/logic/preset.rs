@@ -272,10 +272,12 @@ mod tests {
         let mut env = BTreeMap::new();
         env.insert("OLLAMA_HOST".into(), "http://127.0.0.1:11434".into());
         PresetItem {
-            id: "opencode-acp".into(),
-            name: "OpenCode (ACP)".into(),
+            id: "opencode".into(),
+            brand: "opencode".into(),
+            builtin: true,
+            name: "OpenCode".into(),
             r#type: "acp".into(),
-            description: Some("ACP preset".into()),
+            description: Some("OpenCode harness".into()),
             command: "opencode".into(),
             args: vec!["acp".into()],
             model: Some("mock/allowed".into()),
@@ -285,6 +287,7 @@ mod tests {
             idle_timeout_ms: Some(45_000),
             total_timeout_ms: Some(180_000),
             allow_in_band_fallback: false,
+            ..PresetItem::default()
         }
     }
 
@@ -416,12 +419,12 @@ mod tests {
 
     #[test]
     fn duplicating_preset_creates_free_id() {
-        let copy = copy_preset_draft(&acp(), &["opencode-acp"]);
-        assert_eq!(copy.id, "opencode-acp-copy");
-        assert_eq!(copy.name, "OpenCode (ACP) (copy)");
+        let copy = copy_preset_draft(&acp(), &["opencode"]);
+        assert_eq!(copy.id, "opencode-copy");
+        assert_eq!(copy.name, "OpenCode (copy)");
         assert_eq!(copy.command, acp().command);
 
-        let second = copy_preset_draft(&acp(), &["opencode-acp", "opencode-acp-copy"]);
-        assert_eq!(second.id, "opencode-acp-copy-2");
+        let second = copy_preset_draft(&acp(), &["opencode", "opencode-copy"]);
+        assert_eq!(second.id, "opencode-copy-2");
     }
 }
