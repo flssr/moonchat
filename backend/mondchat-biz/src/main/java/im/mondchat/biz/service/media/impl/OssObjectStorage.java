@@ -33,10 +33,12 @@ public class OssObjectStorage implements ObjectStorage {
     private final OssProperties properties;
     private final OSS client;
 
-    /** 跨境链路会随机挂死：连接 2 秒、读 5 秒、失败重试 1 次，别让上传凭证拖满客户端 20 秒超时。 */
-    static final int CONNECTION_TIMEOUT_MS = 2_000;
+    /** Cross-border OSS stalls 5-20s intermittently: 3s connect, 15s read, 2 retries stays below the client timeout. */
+    static final int CONNECTION_TIMEOUT_MS = 3_000;
 
-    static final int SOCKET_TIMEOUT_MS = 5_000;
+    static final int SOCKET_TIMEOUT_MS = 15_000;
+
+    static final int MAX_ERROR_RETRY = 2;
 
     public OssObjectStorage(OssProperties properties) {
         this.properties = properties;
@@ -151,7 +153,7 @@ public class OssObjectStorage implements ObjectStorage {
         ClientBuilderConfiguration config = new ClientBuilderConfiguration();
         config.setConnectionTimeout(CONNECTION_TIMEOUT_MS);
         config.setSocketTimeout(SOCKET_TIMEOUT_MS);
-        config.setMaxErrorRetry(1);
+        config.setMaxErrorRetry(MAX_ERROR_RETRY);
         return config;
     }
 

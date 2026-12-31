@@ -58,7 +58,14 @@ class OssObjectStorageTest {
     }
 
     @Test
-    void 不可达endpoint在三秒内返回upstream_unavailable() {
+    void OSS客户端使用调宽后的超时与重试参数() {
+        assertThat(OssObjectStorage.CONNECTION_TIMEOUT_MS).isEqualTo(3_000);
+        assertThat(OssObjectStorage.SOCKET_TIMEOUT_MS).isEqualTo(15_000);
+        assertThat(OssObjectStorage.MAX_ERROR_RETRY).isEqualTo(2);
+    }
+
+    @Test
+    void 不可达endpoint在五秒内返回upstream_unavailable() {
         OssObjectStorage storage = new OssObjectStorage(
                 new OssProperties("ak", "sk", "bucket", "http://127.0.0.1:1", Duration.ofMinutes(10), false));
         long started = System.nanoTime();
@@ -70,7 +77,7 @@ class OssObjectStorageTest {
         } finally {
             storage.shutdown();
         }
-        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)).isLessThan(3000);
+        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)).isLessThan(5000);
     }
 
     @Test
