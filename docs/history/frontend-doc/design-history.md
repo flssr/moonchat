@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 官网实施首次触达与下载闭环 UX 修复
+
+2027-01-01 01:20 CST   [2026-12-31 17:20 UTC]
+
+决策：围绕双客户端心智模型、下载闭环、信任资产与响应式可读性对 `site/` 做一次性收口：首屏主 CTA 下补 `Windows 10/11 (x64) 桌面端 · MIT 开源免费` 提示并将次链接改为「查看桌面端与 AI 接入 ↓」；`#downloads` 建立「第 1 步 · 必装」（MondChat 白色主按钮）与「第 2 步 · 可选（接入自己的 AI）」（玉兔 Jadekaninchen 次级描边主按钮）阶梯主次，去掉 `Harness` 与「按需选择即可」，标注推荐安装程序、体积与 `Jadekaninchen-Setup.exe`，并将 `03 / 接入 AI` 改写为准确三步闭环；`site/app.js` 新增非 Windows 温和提示条（支持复制网址与跳转 GitHub，不强拦下载）及点击下载后不静默关窗的内联状态反馈（含 GitHub Releases 兜底与 3 步快速上手）；`#getGate` 消除 MondChat `.exe` 重复入口；显眼版本入口改为可读 GitHub Releases 页面，原 `latest.json` 链接折叠进 `#downloads` 的 `<details>` 开发者清单（同时保持 `check-site.mjs` 全部 6 键静态校验不变）；页脚补齐 GitHub 开源、更新日志、接入指南与问题反馈链接；修复 `@keyframes rv` 离场模糊、`.nav .about` 误伤移动端页脚「回到顶部 ↑」、弹窗背景锁滚与初始焦点、移动端 ≥42px 触控热区、`.shot` 灯箱/新标签与角标、过时 `alt`、Open Graph 元数据及首屏入场延迟。
+
+原因：UX 审查显示此前官网把双客户端写成对等「按需选择」并在首屏抛出未定义名词「玉兔」，普通用户误以为装完 MondChat 就能直接与 AI 聊天或被「导入记忆」误导；非 Windows/移动端访客缺乏前置平台预期，点击 GitHub Releases 下载后静默关窗无反馈；`latest.json` 写「查看」却强制下载文件，页脚缺少开源与反馈入口，且滚动离场模糊与 `.about` 样式作用域在移动端产生明显缺陷。
+
 ### 官网首页增加双客户端下载区（MondChat 与玉兔 Jadekaninchen）
 
 2026-12-31 23:59 CST   [2026-12-31 15:59 UTC]

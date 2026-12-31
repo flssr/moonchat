@@ -14,6 +14,42 @@
     jadekaninchenManifest: `${JADEKANINCHEN_RELEASE_BASE}latest.json`,
   };
 
+  const ASSET_META = {
+    installer: {
+      name: "MondChat 安装程序 (.exe)",
+      size: "约 14 MB",
+      releaseUrl: "https://github.com/flssr/moonchat/releases/tag/preview",
+    },
+    portable: {
+      name: "MondChat 绿色压缩包 (.zip)",
+      size: "约 16 MB",
+      releaseUrl: "https://github.com/flssr/moonchat/releases/tag/preview",
+    },
+    manifest: {
+      name: "MondChat 版本清单 (latest.json)",
+      size: "JSON 文件",
+      releaseUrl: "https://github.com/flssr/moonchat/releases/tag/preview",
+    },
+    jadekaninchenInstaller: {
+      name: "玉兔（Jadekaninchen）安装程序 (.exe)",
+      size: "约 42 MB",
+      releaseUrl:
+        "https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest",
+    },
+    jadekaninchenPortable: {
+      name: "玉兔（Jadekaninchen）绿色压缩包 (.zip)",
+      size: "约 61 MB",
+      releaseUrl:
+        "https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest",
+    },
+    jadekaninchenManifest: {
+      name: "玉兔（Jadekaninchen）版本清单 (latest.json)",
+      size: "JSON 文件",
+      releaseUrl:
+        "https://github.com/flssr/moonchat/releases/tag/jadekaninchen-latest",
+    },
+  };
+
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   // Map every declarative download and manifest link from the single pointer table.
@@ -22,41 +58,202 @@
     if (url) link.href = url;
   });
 
+  function isNonWindowsPlatform() {
+    const ua = navigator.userAgent || "";
+    const platform =
+      (navigator.userAgentData && navigator.userAgentData.platform) ||
+      navigator.platform ||
+      "";
+    if (/android|iphone|ipad|ipod|mobile/i.test(ua)) return true;
+    if (/mac|linux|x11|cros/i.test(ua)) return true;
+    if (/win/i.test(ua) || /win/i.test(platform)) return false;
+    return true;
+  }
+
+  // Show a non-blocking platform notice on macOS, Linux, and mobile browsers.
+  if (isNonWindowsPlatform()) {
+    document.querySelectorAll("[data-platform-banner]").forEach((banner) => {
+      banner.hidden = false;
+    });
+  }
+
+  async function copySiteUrl(button) {
+    const url =
+      window.location.protocol === "http:" ||
+      window.location.protocol === "https:"
+        ? window.location.href.split("#")[0]
+        : "https://mondchat.com/";
+    let copied = false;
+    if (
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === "function"
+    ) {
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      } catch {
+        // Fallback below handles non-secure contexts or blocked clipboard permissions.
+      }
+    }
+    if (!copied) {
+      const input = document.createElement("textarea");
+      input.value = url;
+      input.setAttribute("readonly", "");
+      input.style.position = "fixed";
+      input.style.opacity = "0";
+      document.body.append(input);
+      input.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      }
+      input.remove();
+    }
+    const defaultLabel =
+      button.dataset.defaultLabel || button.textContent.trim();
+    button.dataset.defaultLabel = defaultLabel;
+    button.textContent = copied ? "已复制网址，可发送到 Windows 电脑" : url;
+    window.setTimeout(() => {
+      button.textContent = defaultLabel;
+    }, 2600);
+  }
+
+  document.querySelectorAll("[data-copy-url]").forEach((button) => {
+    button.addEventListener("click", () => {
+      copySiteUrl(button);
+    });
+  });
+
+  function renderDownloadFeedback(panel, assetKey) {
+    if (!panel) return;
+    const meta = ASSET_META[assetKey] || ASSET_META.installer;
+    const status = panel.querySelector("[data-feedback-status]");
+    const releaseLink = panel.querySelector("[data-feedback-release]");
+    if (status) {
+      status.textContent = `正在从 GitHub Releases 开始下载 ${meta.name}（${meta.size}）…`;
+    }
+    if (releaseLink) {
+      releaseLink.href = meta.releaseUrl;
+    }
+    panel.hidden = false;
+  }
+
+  function triggerAssetDownload(assetKey) {
+    const url = RELEASE_ASSETS[assetKey];
+    if (!url) return;
+    const link = document.createElement("a");
+    link.href = url;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  function isOutsideDialog(dialog, event) {
+    const box = dialog.getBoundingClientRect();
+    return (
+      event.clientX < box.left ||
+      event.clientX > box.right ||
+      event.clientY < box.top ||
+      event.clientY > box.bottom
+    );
+  }
+
+  const downloadsSection = document.getElementById("downloads");
+  const downloadsFeedback = document.getElementById("downloadsFeedback");
+  if (downloadsSection && downloadsFeedback) {
+    downloadsSection.addEventListener("click", (event) => {
+      const link = event.target.closest("a[data-release-asset]");
+      if (link) {
+        renderDownloadFeedback(downloadsFeedback, link.dataset.releaseAsset);
+        return;
+      }
+      if (event.target.closest("[data-feedback-close]")) {
+        downloadsFeedback.hidden = true;
+      }
+    });
+  }
+
   const gate = document.getElementById("getGate");
-  // Hero CTA opens the two-product dialog while card buttons download directly.
+  const gateFeedback = document.getElementById("gateFeedback");
+  // Hero CTA opens the quick-start dialog while card buttons download directly.
   document.querySelectorAll("[data-open-gate]").forEach((trigger) => {
     trigger.addEventListener("click", (event) => {
       // Fall back to direct download when native <dialog> is unavailable.
       if (typeof gate?.showModal !== "function") return;
       event.preventDefault();
+      if (gateFeedback) gateFeedback.hidden = true;
       gate.showModal();
+      // Focus the dialog itself so the first inline link does not get a stray focus ring.
+      gate.focus({ preventScroll: true });
     });
   });
 
   if (gate) {
     gate.addEventListener("click", (event) => {
       const target = event.target;
-      if (target.closest("[data-confirm]")) {
+      const confirmBtn = target.closest("[data-confirm]");
+      if (confirmBtn) {
+        const key = confirmBtn.dataset.downloadKey || "installer";
+        renderDownloadFeedback(gateFeedback, key);
+        triggerAssetDownload(key);
+        return;
+      }
+      if (target.closest("[data-close]")) {
         gate.close();
-        window.location.href = RELEASE_ASSETS.installer;
-      } else if (target.closest("[data-close]")) {
+        return;
+      }
+      const assetLink = target.closest("a[data-release-asset]");
+      if (assetLink) {
+        // Keep the dialog open so users see download status and next steps.
+        renderDownloadFeedback(gateFeedback, assetLink.dataset.releaseAsset);
+        return;
+      }
+      if (target === gate && isOutsideDialog(gate, event)) {
         gate.close();
-      } else if (target.closest("a[data-release-asset]")) {
-        gate.close();
-      } else if (target === gate) {
-        // Close only when clicking outside the dialog bounds.
-        const box = gate.getBoundingClientRect();
-        const outside =
-          event.clientX < box.left ||
-          event.clientX > box.right ||
-          event.clientY < box.top ||
-          event.clientY > box.bottom;
-        if (outside) gate.close();
       }
     });
   }
 
-  // 标题保留完整的无障碍名称，逐字动画只处理视觉层。
+  const lightbox = document.getElementById("shotLightbox");
+  if (lightbox) {
+    const lightboxImg = lightbox.querySelector(".lightbox__img");
+    const lightboxTitle = lightbox.querySelector("#lightboxTitle");
+    const lightboxRaw = lightbox.querySelector("[data-lightbox-raw]");
+
+    document.querySelectorAll("a.shot").forEach((shot) => {
+      shot.addEventListener("click", (event) => {
+        if (typeof lightbox.showModal !== "function") return;
+        const img = shot.querySelector("img");
+        if (!img || !lightboxImg) return;
+        event.preventDefault();
+        const href = shot.getAttribute("href") || img.getAttribute("src") || "";
+        lightboxImg.src = href;
+        lightboxImg.alt = img.alt || "";
+        if (lightboxTitle) {
+          lightboxTitle.textContent = shot.dataset.lightboxTitle || "查看原图";
+        }
+        if (lightboxRaw) {
+          lightboxRaw.href = href;
+        }
+        lightbox.showModal();
+        lightbox.focus({ preventScroll: true });
+      });
+    });
+
+    lightbox.addEventListener("click", (event) => {
+      if (
+        event.target.closest("[data-lightbox-close]") ||
+        (event.target === lightbox && isOutsideDialog(lightbox, event))
+      ) {
+        lightbox.close();
+      }
+    });
+  }
+
+  // Keep the accessible heading intact while splitting visual glyphs for entrance motion.
   const title = document.querySelector(".hero h1");
   title.setAttribute("aria-label", title.textContent);
   let order = 0;
