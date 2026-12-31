@@ -182,6 +182,8 @@ const List<String> kSansFallback = <String>[
   'Segoe UI',
   'PingFang SC',
   'Hiragino Sans GB',
+  // YaHei's hinting thickens some glyphs (请 at 15 px on 150% scaling), so prefer Noto.
+  'Noto Sans SC',
   'Microsoft YaHei',
   'system-ui',
 ];
