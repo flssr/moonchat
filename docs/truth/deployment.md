@@ -44,7 +44,7 @@
 | `MONDCHAT_DISPATCH_GATEWAY_URL` | 客户端入口，例如 `wss://<your-domain>/im` |
 | `MONDCHAT_CAPTCHA_PREFIX` / `MONDCHAT_CAPTCHA_EKEY` / `MONDCHAT_CAPTCHA_SCENE_ID` | 阿里云验证码 2.0 场景配置；缺省不阻塞启动，发码接口回 `503 captcha_unavailable` |
 | `MONDCHAT_CAPTCHA_AK_ID` / `MONDCHAT_CAPTCHA_AK_SECRET` | 服务端调用 `VerifyIntelligentCaptcha` 的 RAM AK/SK；缺省回 `503 captcha_unavailable` |
-| `MONDCHAT_LIMIT_EMAIL_CODE_COOLDOWN_SECONDS` / `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_EMAIL` / `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_IP` | 可选；注册发码限频，默认 `60` 秒、`5` 次/邮箱/小时、`20` 次/IP/小时 |
+| `MONDCHAT_LIMIT_EMAIL_CODE_COOLDOWN_SECONDS` / `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_EMAIL` / `MONDCHAT_LIMIT_EMAIL_CODE_PER_HOUR_PER_IP` | 可选；注册发码限频，默认 `60` 秒、`5` 次/邮箱/小时、`300` 次/IP/小时 |
 | `MONDCHAT_OPENAPI_ENABLED` | 可选；是否启用 `/v3/api-docs`，默认 `false`（生产保持关闭，测试按需开启） |
 | `MONDCHAT_LIMIT_ACCOUNT_PROFILE_PER_MINUTE` | 可选；登录内按账号读取资料页限频，默认 `60` 次/分钟 |
 
@@ -62,7 +62,7 @@
 
 ## 反向代理
 
-对外入口需要把 `/api/` 原样转发到 Biz `127.0.0.1:8080`，并把 `/im` 转发到 Dispatch `127.0.0.1:10510` 且开启 HTTP/1.1 Upgrade 升级 WebSocket；不应向公网暴露 `/actuator`、`/v3/api-docs` 或 `/swagger-ui`。`/api/` 必须保留前缀；生产不开 CORS；`/im` 的读写超时需要覆盖长连接（例如 3600 秒）。`X-Forwarded-For` 由受信反向代理追加，限流取最右端。具体域名、证书与站点配置属于部署方私有环境，不在公仓。
+对外入口需要把 `/api/` 原样转发到 Biz `127.0.0.1:8080`，并把 `/im` 转发到 Dispatch `127.0.0.1:10510` 且开启 HTTP/1.1 Upgrade 升级 WebSocket；不应向公网暴露 `/actuator`、`/v3/api-docs` 或 `/swagger-ui`。`/api/` 必须保留前缀；生产不开 CORS；`/im` 的读写超时需要覆盖长连接（例如 3600 秒）。`X-Forwarded-For` 由受信反向代理追加，直连来源为回环或私有/内网地址时限流取最右端，公网来源忽略该头。具体域名、证书与站点配置属于部署方私有环境，不在公仓。
 
 ## 持续交付与公私仓边界
 

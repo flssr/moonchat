@@ -3,8 +3,10 @@ package im.mondchat.biz;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import im.mondchat.biz.config.LimitProperties;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 
 /**
@@ -13,10 +15,20 @@ import org.springframework.dao.DataAccessException;
  */
 class BizApplicationTests extends ApiTestSupport {
 
+    @Autowired
+    private LimitProperties limitProperties;
+
     @Test
     void 上下文装配起来() {
         assertThat(mockMvc).isNotNull();
         assertThat(jdbc).isNotNull();
+    }
+
+    @Test
+    void 邮箱验证码限流默认值() {
+        assertThat(limitProperties.emailCodeCooldownSeconds()).isEqualTo(60);
+        assertThat(limitProperties.emailCodePerHourPerEmail()).isEqualTo(5);
+        assertThat(limitProperties.emailCodePerHourPerIp()).isEqualTo(300);
     }
 
     @Test

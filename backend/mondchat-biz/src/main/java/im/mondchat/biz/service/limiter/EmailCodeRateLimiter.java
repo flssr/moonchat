@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
  * 注册邮箱验证码限流桶：沿用 `AccountRateLimiter` / `MediaUploadRateLimiter` 的 Redis 原子自增与过期风格。
  *
  * <ul>
- *   <li>同 IP 每小时上限（默认 20，可配）：在调用阿里云人机验证前计数，防刷校验配额；</li>
+ *   <li>同 IP 每小时上限（默认 300，可配）：在调用阿里云人机验证前计数，防刷校验配额；</li>
  *   <li>同邮箱 60 秒冷却与每小时上限（默认 5，可配）：调用人机验证前先只读预检，校验通过后再原子扣减。</li>
  * </ul>
  */
