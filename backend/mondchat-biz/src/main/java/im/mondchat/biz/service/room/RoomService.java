@@ -25,12 +25,32 @@ public interface RoomService {
     /** #15 群成员列表：唯一分页的接口。 */
     RoomResponses.MembersResponse members(CurrentAccount me, long roomId, int page, int size);
 
-    /** #16 Invite an accepted, unblocked friend into the room; invitation joins immediately. */
-    RoomResponses.MemberResponse addMember(CurrentAccount me, long roomId, RoomRequests.AddMemberRequest request);
+    /** #16 Invite an accepted, unblocked friend; owner joins immediately, others create a pending request. */
+    AddMemberResult addMember(CurrentAccount me, long roomId, RoomRequests.AddMemberRequest request);
 
     /** #17 退群：群主退不了（V1 没有转让，也没有解散）。 */
     void leave(CurrentAccount me, long roomId);
 
-    /** #18 移除成员：只有群主能做，也移不掉自己。 */
+    /** #18 Remove a member within the caller's role permissions. */
     void removeMember(CurrentAccount me, long roomId, long accountId);
+
+    /** Owner-only idempotent admin role change. */
+    void setAdmin(CurrentAccount me, long roomId, long accountId, boolean admin);
+
+    /** List pending join requests the caller can review. */
+    RoomResponses.JoinRequestsResponse joinRequests(CurrentAccount me, long roomId);
+
+    void approveJoinRequest(CurrentAccount me, long roomId, long requestId);
+
+    void rejectJoinRequest(CurrentAccount me, long roomId, long requestId);
+
+    record AddMemberResult(RoomResponses.MemberResponse joined, RoomResponses.PendingJoinRequestResponse pending) {
+        public static AddMemberResult joined(RoomResponses.MemberResponse member) {
+            return new AddMemberResult(member, null);
+        }
+
+        public static AddMemberResult pending(RoomResponses.PendingJoinRequestResponse request) {
+            return new AddMemberResult(null, request);
+        }
+    }
 }

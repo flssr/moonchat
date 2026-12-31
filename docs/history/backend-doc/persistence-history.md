@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 群管理员角色与入群申请表
+
+2026-12-31 02:14 CST   [2026-12-30 18:14 UTC]
+
+决策：新增 `V14__biz_room_admin.sql`：`room_member` 加 `role text not null default 'member'` 与 `check in ('member','admin')`；新建 `room_join_request`（`id` 自增、`room_id`、`account_id`、`inviter_account_id`、`status` check `pending/approved/rejected`、可空 `reviewer_account_id`、`created_at`、可空 `reviewed_at`），以 `room_join_request_pending_uq (room_id, account_id) where status = 'pending'` 作为同群同被邀请人唯一待审批兜底，并建 pending 邀请人与被邀请人索引。账号注销时把涉及该账号的 pending 项关闭为 `rejected`，已处理行保留。
+
+原因：角色列默认值让旧成员自动迁移为 `member` 且群主继续只存 `room_info.owner_account_id`；邀请需要保留待审批唯一性并发兜底与处理历史，已处理项不删除才能让重复审批返回 409 而非 404。账号引用入口沿用账号行锁与注销互斥，注销时关闭 pending 项避免留下指向已删账号的待审批记录。
+
 ### 投影事件表
 
 2026-11-22 19:55 CST   [2026-11-22 11:55 UTC]

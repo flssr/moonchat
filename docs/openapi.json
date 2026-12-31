@@ -13,6 +13,60 @@
     "bearerAuth" : [ ]
   } ],
   "paths" : {
+    "/api/rooms/{roomId}/admins/{accountId}" : {
+      "put" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "setAdmin",
+        "parameters" : [ {
+          "name" : "roomId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "accountId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "unsetAdmin",
+        "parameters" : [ {
+          "name" : "roomId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "accountId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        }
+      }
+    },
     "/api/accounts/me" : {
       "get" : {
         "tags" : [ "account-controller" ],
@@ -370,7 +424,7 @@
         },
         "responses" : {
           "201" : {
-            "description" : "Created",
+            "description" : "Owner added the member directly",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -378,6 +432,72 @@
                 }
               }
             }
+          },
+          "202" : {
+            "description" : "Join request created for owner/admin review",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PendingJoinRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rooms/{roomId}/join-requests/{requestId}/reject" : {
+      "post" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "rejectJoinRequest",
+        "parameters" : [ {
+          "name" : "roomId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "requestId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        }
+      }
+    },
+    "/api/rooms/{roomId}/join-requests/{requestId}/approve" : {
+      "post" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "approveJoinRequest",
+        "parameters" : [ {
+          "name" : "roomId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "requestId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
           }
         }
       }
@@ -984,6 +1104,33 @@
         }
       }
     },
+    "/api/rooms/{roomId}/join-requests" : {
+      "get" : {
+        "tags" : [ "room-controller" ],
+        "operationId" : "joinRequests",
+        "parameters" : [ {
+          "name" : "roomId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RoomJoinRequestsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/conversations/unread-snapshot" : {
       "get" : {
         "tags" : [ "conversation-controller" ],
@@ -1531,6 +1678,18 @@
           }
         }
       },
+      "PendingJoinRequestResponse" : {
+        "type" : "object",
+        "properties" : {
+          "request_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        }
+      },
       "FriendshipCreateRequest" : {
         "type" : "object",
         "properties" : {
@@ -2029,6 +2188,13 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "my_role" : {
+            "type" : "string"
+          },
+          "pending_join_request_count" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
           "created_at" : {
             "type" : "string",
             "format" : "date-time"
@@ -2054,6 +2220,12 @@
           "joined_at" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
           }
         }
       },
@@ -2086,6 +2258,53 @@
           "member_count" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }
+      },
+      "JoinRequestItem" : {
+        "type" : "object",
+        "properties" : {
+          "request_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "account_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "display_name" : {
+            "type" : "string"
+          },
+          "avatar" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "inviter_account_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "inviter_display_name" : {
+            "type" : "string"
+          },
+          "inviter_role" : {
+            "type" : "string"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "RoomJoinRequestsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/JoinRequestItem"
+            }
           }
         }
       },
