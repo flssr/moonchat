@@ -42,6 +42,7 @@ fn desktop_settings_update_card_renders_progress_cancel_retry_and_channel() {
             received_bytes: 1024 * 1024,
             total_bytes: Some(2 * 1024 * 1024),
             error_message: None,
+            error_raw: None,
             can_cancel: true,
             can_retry: false,
             cancel_flag: Some(cancel_clone),
@@ -61,13 +62,14 @@ fn desktop_settings_update_card_renders_progress_cancel_retry_and_channel() {
     rt.frame(0.0);
     assert!(cancel_flag.load(Ordering::Relaxed));
 
-    // Failed state surfaces error message and retry button.
+    // Failed state surfaces localized error, collapsible raw detail, download fallback, and retry.
     rt.update(|s, _| {
         s.settings.update_progress = UpdateProgressState {
             stage: UpdateInstallStage::Failed,
             received_bytes: 0,
             total_bytes: None,
-            error_message: Some("SHA-256 mismatch".into()),
+            error_message: Some("SHA-256 verification failed".into()),
+            error_raw: Some("SHA-256 mismatch: got abc".into()),
             can_cancel: false,
             can_retry: true,
             cancel_flag: None,
@@ -76,7 +78,16 @@ fn desktop_settings_update_card_renders_progress_cancel_retry_and_channel() {
     rt.frame(0.0);
     assert_has(
         &rt,
-        &["settings-update-progress-error", "settings-update-retry"],
+        &[
+            "settings-update-progress-error",
+            "settings-update-retry",
+            "settings-update-download",
+            "settings-update-error-details-toggle",
+        ],
     );
+    assert!(!has(&rt, "settings-update-error-raw"));
+    rt.click("settings-update-error-details-toggle");
+    rt.frame(0.0);
+    assert_has(&rt, &["settings-update-error-raw"]);
     assert_a11y(&rt);
 }

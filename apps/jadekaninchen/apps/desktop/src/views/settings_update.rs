@@ -7,6 +7,38 @@ use crate::theme::{self, Palette, RADIUS_SM, SPACE_2};
 use crate::ui::{self, ButtonSize, ButtonVariant};
 use rune::{col, el, row, text, Color, El, Tx};
 
+const FALLBACK_RELEASES_URL: &str = "https://github.com/flssr/moonchat/releases/latest";
+
+fn collapsible_raw_detail(s: &State, p: &Palette, raw: &str) -> El {
+    let open = s.settings.update_error_details_open;
+    let mut wrap = col()
+        .key("settings-update-raw-wrap")
+        .w_full()
+        .gap(SPACE_2)
+        .child(ui::button_with_icon(
+            p,
+            "settings-update-error-details-toggle",
+            if open { "chevron-up" } else { "chevron-down" },
+            &s.t("updateErrorDetailsToggle"),
+            ButtonVariant::Ghost,
+            ButtonSize::Sm,
+            true,
+            |s: &mut State, _tx: &mut Tx| {
+                s.settings.update_error_details_open = !s.settings.update_error_details_open;
+            },
+        ));
+    if open {
+        wrap = wrap.child(
+            text(raw.to_string())
+                .key("settings-update-error-raw")
+                .font(theme::mono_small())
+                .color(p.text_secondary)
+                .wrap_anywhere(),
+        );
+    }
+    wrap
+}
+
 pub(super) fn desktop_update_card(s: &State, p: &Palette) -> El {
     let version = if !s.app_version.is_empty() {
         s.app_version.clone()
@@ -68,14 +100,18 @@ pub(super) fn desktop_update_card(s: &State, p: &Palette) -> El {
                 ));
             }
             "error" => {
-                let detail = result.message.clone().unwrap_or_default();
-                let message = s.tf("updateError", &[("message", &detail)]);
+                let raw = result.message.as_deref().unwrap_or("").trim();
+                let localized = actions::localize_update_check_error(s, raw);
+                let message = s.tf("updateError", &[("message", &localized)]);
                 app_children.push(status_line(
                     "settings-update-result",
                     message,
                     "alert",
                     p.danger,
                 ));
+                if !raw.is_empty() && raw != localized {
+                    app_children.push(collapsible_raw_detail(s, p, raw));
+                }
             }
             _ => {}
         }
@@ -156,28 +192,40 @@ pub(super) fn desktop_update_card(s: &State, p: &Palette) -> El {
         |s: &mut State, _tx: &mut Tx| actions::check_updates_now(s),
     ));
 
-    if let Some(result) = &s.settings.update_result {
-        if result.status == "available" {
-            let fallback_url = result
-                .release_notes_url
-                .as_deref()
-                .or(result.download_url.as_deref())
-                .filter(|url| !url.trim().is_empty());
-            if let Some(url) = fallback_url {
-                let url_owned = url.to_string();
-                update_actions = update_actions.child(ui::button(
-                    p,
-                    "settings-update-download",
-                    &s.t("updateDownload"),
-                    ButtonVariant::Ghost,
-                    ButtonSize::Sm,
-                    !busy,
-                    move |s: &mut State, tx: &mut Tx| {
-                        actions::open_external_url(s, tx, &url_owned);
-                    },
-                ));
-            }
-        }
+    let has_check_error = s
+        .settings
+        .update_result
+        .as_ref()
+        .is_some_and(|result| result.status == "error");
+    if has_available || has_check_error || stage == UpdateInstallStage::Failed {
+        let fallback_url = s
+            .settings
+            .update_result
+            .as_ref()
+            .and_then(|result| {
+                result
+                    .release_notes_url
+                    .as_deref()
+                    .or(result.download_url.as_deref())
+                    .filter(|url| !url.trim().is_empty())
+            })
+            .unwrap_or(FALLBACK_RELEASES_URL)
+            .to_string();
+        update_actions = update_actions.child(ui::button(
+            p,
+            "settings-update-download",
+            &s.t("updateDownload"),
+            if has_check_error || stage == UpdateInstallStage::Failed {
+                ButtonVariant::Secondary
+            } else {
+                ButtonVariant::Ghost
+            },
+            ButtonSize::Sm,
+            !busy,
+            move |s: &mut State, tx: &mut Tx| {
+                actions::open_external_url(s, tx, &fallback_url);
+            },
+        ));
     }
 
     app_children.push(update_actions);
@@ -267,7 +315,7 @@ fn progress_block(s: &State, p: &Palette) -> Option<El> {
                         "status",
                         p.text_secondary,
                     ))
-                    .child(progress_bar(p, ratio)),
+                    .child(progress_bar(s, p, ratio)),
             )
         }
         UpdateInstallStage::Verifying => Some(
@@ -281,7 +329,7 @@ fn progress_block(s: &State, p: &Palette) -> Option<El> {
                     "status",
                     p.text_secondary,
                 ))
-                .child(progress_bar(p, 1.0)),
+                .child(progress_bar(s, p, 1.0)),
         ),
         UpdateInstallStage::Installing => Some(status_line(
             "settings-update-progress-text",
@@ -298,22 +346,31 @@ fn progress_block(s: &State, p: &Palette) -> Option<El> {
         UpdateInstallStage::Failed => {
             let detail = prog.error_message.clone().unwrap_or_default();
             let message = s.tf("updateApplyError", &[("message", &detail)]);
-            Some(status_line(
-                "settings-update-progress-error",
-                message,
-                "alert",
-                p.danger,
-            ))
+            let mut block = col()
+                .key("settings-update-progress-error-block")
+                .w_full()
+                .gap(SPACE_2)
+                .child(status_line(
+                    "settings-update-progress-error",
+                    message,
+                    "alert",
+                    p.danger,
+                ));
+            if let Some(raw) = prog.error_raw.as_deref().filter(|r| !r.trim().is_empty()) {
+                block = block.child(collapsible_raw_detail(s, p, raw));
+            }
+            Some(block)
         }
     }
 }
 
-fn progress_bar(p: &Palette, ratio: f32) -> El {
+fn progress_bar(s: &State, p: &Palette, ratio: f32) -> El {
     let pct = (ratio.clamp(0.0, 1.0) * 100.0).round() as i32;
     let fill_width = (260.0 * ratio.clamp(0.0, 1.0)).max(4.0);
+    let label = s.tf("updateProgressLabel", &[("percent", &pct.to_string())]);
     el().key("settings-update-progress-bar")
         .role("progressbar")
-        .label(format!("Update progress {pct}%"))
+        .label(label)
         .w(260.0)
         .h(6.0)
         .radius(RADIUS_SM)

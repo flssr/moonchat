@@ -83,7 +83,7 @@ pub fn activate_persona(s: &mut State, persona_id: &str) {
                     refresh_account_now(s);
                 }
                 Err(err) => {
-                    s.persona_form.error = error_text(&err);
+                    s.persona_form.error = localized_error_text(s, &err);
                 }
             }
         });

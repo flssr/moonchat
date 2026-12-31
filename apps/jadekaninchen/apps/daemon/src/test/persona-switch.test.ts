@@ -229,7 +229,56 @@ async function createHarness(
 }
 
 describe("Persona switch runtime reset and proactive greeting", () => {
-  it("active persona switch resets tracked sessions and proactively greets DMs with the switch hint", async () => {
+  it("default persona switch resets tracked sessions without sending proactive messages", async () => {
+    const harness = await createHarness({
+      cursors: {
+        "dm:alice": makeCursor("dm", "alice"),
+        "room:88": makeCursor("room", "88"),
+      },
+    });
+    try {
+      const personaRes = await fetch(
+        `${harness.url}/api/accounts/acc1/personas/dafeiyu`,
+        {
+          method: "PUT",
+          headers: harness.headers,
+          body: JSON.stringify({
+            content: "name: 大肥鱼\n你是憨厚的大肥鱼。",
+            activate: true,
+          }),
+        },
+      );
+      assert.equal(personaRes.status, 200);
+      assert.equal(harness.daemon.store.getAccount("acc1")?.persona, "dafeiyu");
+      assert.deepEqual([...harness.resetKeys].sort(), ["dm:alice", "room:88"]);
+
+      harness.resetKeys.length = 0;
+      const accountRes = await fetch(`${harness.url}/api/accounts/acc1`, {
+        method: "PUT",
+        headers: harness.headers,
+        body: JSON.stringify({ persona: "default" }),
+      });
+      assert.equal(accountRes.status, 200);
+      assert.equal(harness.daemon.store.getAccount("acc1")?.persona, "default");
+      assert.deepEqual([...harness.resetKeys].sort(), ["dm:alice", "room:88"]);
+
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      assert.equal(
+        harness.turns.length,
+        0,
+        "Default persona switch must not trigger proactive turns",
+      );
+      assert.equal(
+        harness.sent.length,
+        0,
+        "Default persona switch must not send outbound messages",
+      );
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("opt-in announceSwitch resets tracked sessions and proactively greets DMs with the switch hint", async () => {
     const harness = await createHarness({
       cursors: {
         "dm:alice": makeCursor("dm", "alice"),
@@ -264,6 +313,7 @@ describe("Persona switch runtime reset and proactive greeting", () => {
           body: JSON.stringify({
             content: "name: 大肥鱼\n你是憨厚的大肥鱼。",
             activate: true,
+            announceSwitch: true,
           }),
         },
       );
@@ -298,7 +348,7 @@ describe("Persona switch runtime reset and proactive greeting", () => {
     }
   });
 
-  it("account PUT persona change also resets sessions and announces to known DMs", async () => {
+  it("account PUT persona change with announceSwitch resets sessions and announces to known DMs", async () => {
     const harness = await createHarness({
       cursors: {
         "dm:bob": makeCursor("dm", "bob"),
@@ -309,7 +359,7 @@ describe("Persona switch runtime reset and proactive greeting", () => {
       const res = await fetch(`${harness.url}/api/accounts/acc1`, {
         method: "PUT",
         headers: harness.headers,
-        body: JSON.stringify({ persona: "dafeiyu" }),
+        body: JSON.stringify({ persona: "dafeiyu", announceSwitch: true }),
       });
       assert.equal(res.status, 200);
 
@@ -425,6 +475,7 @@ describe("Persona switch runtime reset and proactive greeting", () => {
           body: JSON.stringify({
             content: "name: 大肥鱼\n大肥鱼。",
             activate: true,
+            announceSwitch: true,
           }),
         },
       );
@@ -455,6 +506,7 @@ describe("Persona switch runtime reset and proactive greeting", () => {
           body: JSON.stringify({
             content: "name: 小三\n第三个人格。",
             activate: true,
+            announceSwitch: true,
           }),
         },
       );
@@ -501,6 +553,7 @@ describe("Persona switch runtime reset and proactive greeting", () => {
           body: JSON.stringify({
             content: "name: 大肥鱼\n大肥鱼。",
             activate: true,
+            announceSwitch: true,
           }),
         },
       );
@@ -543,6 +596,7 @@ describe("Persona switch runtime reset and proactive greeting", () => {
           body: JSON.stringify({
             content: "name: 大肥鱼\n大肥鱼。",
             activate: true,
+            announceSwitch: true,
           }),
         },
       );

@@ -45,6 +45,48 @@ pub fn error_text(err: &ControlError) -> String {
     }
 }
 
+/// Maps low-level control-plane errors onto localized user-facing copy while preserving
+/// already-localized messages from the daemon.
+pub fn localized_error_text(s: &State, err: &ControlError) -> String {
+    match err {
+        ControlError::AuthRequired => s.t("errControlAuth"),
+        ControlError::Transport(_) => s.t("errControlTransport"),
+        ControlError::Json(_) => s.t("errControlInvalidResponse"),
+        ControlError::InvalidBaseUrl(_)
+        | ControlError::InvalidMethod(_)
+        | ControlError::InvalidPath(_) => s.t("errControlRequestInvalid"),
+        ControlError::Api { status, message } => {
+            let trimmed = message.trim();
+            let lower = trimmed.to_ascii_lowercase();
+            if *status == 401 || lower.contains("unauthorized") || lower.contains("x-jk-token") {
+                return s.t("errControlAuth");
+            }
+            if *status == 403 {
+                return s.t("errControlForbidden");
+            }
+            if *status == 404 || lower.contains("not found") {
+                return s.t("errControlNotFound");
+            }
+            if *status >= 500 {
+                return s.t("errControlServer");
+            }
+            if lower.contains("persona content cannot be empty") {
+                return s.t("personaErrEmpty");
+            }
+            if lower.contains("cannot delete the currently active persona") {
+                return s.t("errPersonaDeleteActive");
+            }
+            if lower.contains("connection refused") || lower.contains("econnrefused") {
+                return s.t("errControlTransport");
+            }
+            if trimmed.is_empty() || lower.starts_with("http ") {
+                return s.tf("errControlHttpStatus", &[("code", &status.to_string())]);
+            }
+            trimmed.to_string()
+        }
+    }
+}
+
 pub fn human_error(raw: &str) -> HumanError {
     HumanError {
         category: "unknown".into(),

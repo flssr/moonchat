@@ -223,6 +223,7 @@ fn overview_scene_and_controls() {
         s.detail_anchor = DetailAnchor::Base;
     });
     rt.frame(0.0);
+    reveal_in(&mut rt, "overview", "overview-policy-configure");
     rt.click("overview-policy-configure");
     rt.frame(0.0);
     assert_eq!(rt.state.overview_sub_view, OverviewSubView::Detail);

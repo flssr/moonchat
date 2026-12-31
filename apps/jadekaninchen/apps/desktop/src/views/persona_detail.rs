@@ -187,6 +187,22 @@ pub(super) fn persona_detail_view(s: &State, p: &Palette, _account: &AccountItem
         );
     }
 
+    let mut top_right = row()
+        .key("persona-detail-top-right")
+        .gap(SPACE_2)
+        .center_y();
+    if !creating && !is_active && !draft_id.is_empty() {
+        let activate_id = draft_id.clone();
+        top_right = top_right.child(ui::button(
+            p,
+            "persona-detail-activate",
+            &s.t("personaSetCurrent"),
+            ButtonVariant::Primary,
+            ButtonSize::Sm,
+            !busy,
+            move |s: &mut State, _: &mut Tx| actions::activate_persona(s, &activate_id),
+        ));
+    }
     let delete_disabled =
         busy || creating || draft_id.is_empty() || draft_id == "default" || is_active;
     let delete_btn = ui::button(
@@ -200,6 +216,7 @@ pub(super) fn persona_detail_view(s: &State, p: &Palette, _account: &AccountItem
             s.persona_form.confirming_delete = true;
         },
     );
+    top_right = top_right.child(delete_btn);
 
     let top_bar = row()
         .key("persona-detail-top")
@@ -208,7 +225,7 @@ pub(super) fn persona_detail_view(s: &State, p: &Palette, _account: &AccountItem
         .center_y()
         .child(top_left)
         .child(el().key("persona-top-spacer").grow(1.0).shrink())
-        .child(delete_btn);
+        .child(top_right);
 
     let field_errors = &form.field_errors;
     let id_error = field_errors.get("id").map(String::as_str);
@@ -401,6 +418,18 @@ pub(super) fn persona_detail_view(s: &State, p: &Palette, _account: &AccountItem
             |s: &mut State, _: &mut Tx| {
                 s.persona_form.confirming_delete = false;
             },
+        ));
+    }
+    if form.confirming_template {
+        children.push(ui::inline_confirm(
+            p,
+            &s.t("personaTemplateConfirm"),
+            &s.t("personaTemplateConfirmAction"),
+            &s.t("cancel"),
+            false,
+            false,
+            |s: &mut State, _: &mut Tx| actions::confirm_fill_persona_template(s),
+            |s: &mut State, _: &mut Tx| actions::cancel_fill_persona_template(s),
         ));
     }
     children.push(actions_row);

@@ -37,6 +37,7 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
     if s.view == ViewKey::Persona && next != ViewKey::Persona {
         s.persona_form.select_open = false;
         s.persona_form.confirming_delete = false;
+        s.persona_form.confirming_template = false;
         s.persona_form.context_menu = None;
         s.persona_form.delete_confirm_id = None;
         s.persona_form.clear_batch();
@@ -62,6 +63,8 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
         if !s.harness_probed_once && !s.harness_probing {
             fetch_harnesses(s, false);
         }
+    } else if next == ViewKey::Settings && s.settings.tab == SettingsTab::Desktop {
+        refresh_auto_launch_status(s);
     }
 }
 
@@ -71,6 +74,7 @@ pub fn request_persona_back(s: &mut State) {
         return;
     }
     s.persona_form.confirming_delete = false;
+    s.persona_form.confirming_template = false;
     s.persona_form.select_open = false;
     s.persona_form.sub_view = PersonaSubView::Gallery;
 }
@@ -214,6 +218,15 @@ pub fn request_detail_back(s: &mut State) {
     s.detail_anchor = DetailAnchor::Base;
 }
 
+fn apply_settings_tab(s: &mut State, tab: SettingsTab) {
+    s.settings.tab = tab;
+    s.settings.error.clear();
+    s.settings.notice.clear();
+    if tab == SettingsTab::Desktop {
+        refresh_auto_launch_status(s);
+    }
+}
+
 pub fn request_settings_tab(s: &mut State, tab: SettingsTab) {
     if tab == s.settings.tab {
         return;
@@ -222,12 +235,7 @@ pub fn request_settings_tab(s: &mut State, tab: SettingsTab) {
         s.pending_nav = Some(PendingNav::SettingsTab(tab));
         return;
     }
-    s.settings.tab = tab;
-    s.settings.error.clear();
-    s.settings.notice.clear();
-    if tab == SettingsTab::Desktop {
-        refresh_auto_launch_status(s);
-    }
+    apply_settings_tab(s, tab);
 }
 
 pub fn resolve_pending(s: &mut State, discard: bool) {
@@ -260,7 +268,7 @@ pub fn resolve_pending(s: &mut State, discard: bool) {
         }
         PendingNav::SettingsTab(tab) => {
             discard_settings_draft(s);
-            s.settings.tab = tab;
+            apply_settings_tab(s, tab);
         }
         PendingNav::WorkbenchConversation(key) => {
             discard_workbench_draft(s);

@@ -245,3 +245,102 @@ fn onboarding_manual_brand_click_is_not_overwritten_by_late_probe_snapshot() {
     );
     assert_a11y(&rt);
 }
+
+#[test]
+fn cold_start_shows_neutral_spinner_and_banner_routes_harness_errors() {
+    // Cold start with DaemonPhase::Starting and no api_error must not flash red unavailable view.
+    let mut starting = State::new();
+    starting.locale = crate::i18n::Locale::Zh;
+    starting.daemon_phase = DaemonPhase::Starting;
+    starting.status = None;
+    starting.api_error = None;
+    let rt = runtime(starting);
+    assert_has(&rt, &["overview-starting", "starting-spinner"]);
+    assert!(!has(&rt, "overview-unavailable"));
+    assert_a11y(&rt);
+
+    // Top error banner replaces retry CTA with engine workbench CTA on harness errors.
+    let mut state = overview_state();
+    state.locale = crate::i18n::Locale::Zh;
+    if let Some(status) = &mut state.status {
+        status.accounts[0].preset_id = "dsh".into();
+        status.accounts[0].runtime.human_error = Some(HumanError {
+            category: "harness".into(),
+            code: Some("harness_not_installed".into()),
+            brand: Some("dsh".into()),
+            title: "DSH CLI not found".into(),
+            suggestion: "Install DSH".into(),
+            remediation: None,
+            raw: "ENOENT".into(),
+        });
+    }
+    state.harness_probes.insert(
+        "dsh".into(),
+        crate::model::HarnessProbeReport {
+            brand: "dsh".into(),
+            profile_id: "dsh".into(),
+            availability: "not_installed".into(),
+            ..Default::default()
+        },
+    );
+    let mut rt = runtime(state);
+    assert_has(&rt, &["error-banner", "error-banner-harness"]);
+    assert!(!has(&rt, "error-banner-retry"));
+    rt.click("error-banner-harness");
+    rt.frame(0.0);
+    assert_eq!(rt.state.view, ViewKey::Presets);
+    assert_eq!(rt.state.selected_harness_id, "dsh");
+    // Uninstalled brand without installCommand still renders remediation with docs + recheck.
+    assert_has(
+        &rt,
+        &[
+            "harness-probe-remediation",
+            "harness-probe-docs",
+            "harness-probe-recheck",
+        ],
+    );
+    assert_a11y(&rt);
+}
+
+#[test]
+fn persona_detail_activate_and_template_confirm_and_settings_discard_autolaunch() {
+    // Persona detail shows set-current button for non-active persona and confirms template overwrite.
+    let mut state = scene_state("persona");
+    state.locale = crate::i18n::Locale::Zh;
+    if let Some(resp) = &mut state.personas {
+        resp.current = "default".into();
+        resp.personas.push(crate::model::PersonaItem {
+            id: "alt".into(),
+            name: "Alt".into(),
+            content: "name: Alt\nExisting custom body".into(),
+            cover_rev: None,
+        });
+    }
+    crate::actions::open_persona_card(&mut state, "alt");
+    let mut rt = runtime(state);
+    assert_has(&rt, &["persona-detail-activate", "persona-template"]);
+    reveal_in(&mut rt, "persona", "persona-template");
+    rt.click("persona-template");
+    rt.frame(0.0);
+    assert!(rt.state.persona_form.confirming_template);
+    assert_has(&rt, &["inline-confirm", "inline-confirm-yes"]);
+    assert_a11y(&rt);
+
+    // Discarding unsaved general settings into Desktop tab refreshes auto_launch_supported.
+    let mut s = overview_state();
+    s.view = ViewKey::Settings;
+    s.settings.tab = SettingsTab::General;
+    s.settings.auto_launch_supported = false;
+    s.settings.timezone.replace_text("Asia/Tokyo");
+    crate::actions::request_settings_tab(&mut s, SettingsTab::Desktop);
+    assert!(matches!(
+        s.pending_nav,
+        Some(PendingNav::SettingsTab(SettingsTab::Desktop))
+    ));
+    crate::actions::resolve_pending(&mut s, true);
+    assert_eq!(s.settings.tab, SettingsTab::Desktop);
+    assert_eq!(
+        s.settings.auto_launch_supported,
+        crate::shell::is_auto_launch_supported()
+    );
+}

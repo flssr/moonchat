@@ -38,6 +38,7 @@ export interface AccountConversationSummary {
   conversationKey: ConversationKey;
   conversationType: ConversationType;
   conversationRef: string;
+  displayName?: string | null;
   unreadCount: number;
   pendingCount: number;
   latestSeq: string;
@@ -110,6 +111,10 @@ export interface RuntimeReloadResult {
   resetSessions: number;
 }
 
+type ErrorSource = "transport" | "turn";
+
+const DISPLAY_NAME_REFRESH_COOLDOWN_MS = 60_000;
+
 interface ManagedAccount {
   account: AccountConfig;
   preset: HarnessProfileConfig;
@@ -119,6 +124,10 @@ interface ManagedAccount {
   syncState: SyncState;
   lastError: string | null;
   lastErrorAt: string | null;
+  lastErrorSource: ErrorSource | null;
+  displayNames: Map<string, string>;
+  displayNamesRefreshedAt: number;
+  displayNamesRefreshing: boolean;
   startedAt: string;
 }
 
@@ -249,6 +258,20 @@ export class AccountManager {
         if (entry) {
           entry.lastError = err.message;
           entry.lastErrorAt = new Date().toISOString();
+          entry.lastErrorSource = "turn";
+        }
+      },
+      onTurnSuccess: () => {
+        const entry = this.managed.get(accountId);
+        if (
+          entry &&
+          (entry.lastErrorSource === "turn" ||
+            (entry.syncState === "LIVE" &&
+              entry.lastErrorSource === "transport"))
+        ) {
+          entry.lastError = null;
+          entry.lastErrorAt = null;
+          entry.lastErrorSource = null;
         }
       },
     });
@@ -262,6 +285,10 @@ export class AccountManager {
       syncState: "CONNECTING",
       lastError: null,
       lastErrorAt: null,
+      lastErrorSource: null,
+      displayNames: new Map(),
+      displayNamesRefreshedAt: 0,
+      displayNamesRefreshing: false,
       startedAt: new Date().toISOString(),
     };
     this.managed.set(accountId, record);
@@ -277,6 +304,14 @@ export class AccountManager {
       await transport.start({
         onStateChange: (state, detail) => {
           record.syncState = state;
+          if (state === "LIVE") {
+            if (record.lastErrorSource === "transport") {
+              record.lastError = null;
+              record.lastErrorAt = null;
+              record.lastErrorSource = null;
+            }
+            void this.refreshDisplayNames(accountId);
+          }
           if (transport.accountId) {
             this.ownPlatformAccountIds.add(transport.accountId);
             coordinator.syncIdentity(
@@ -301,6 +336,7 @@ export class AccountManager {
           );
           record.lastError = `HTTP 429 rate limited; backing off ${retryAfterMs}ms`;
           record.lastErrorAt = new Date().toISOString();
+          record.lastErrorSource = "transport";
           this.log({
             level: "warn",
             accountId,
@@ -311,6 +347,7 @@ export class AccountManager {
         onError: (err) => {
           record.lastError = err.message;
           record.lastErrorAt = new Date().toISOString();
+          record.lastErrorSource = "transport";
           this.log({
             level: "error",
             accountId,
@@ -450,6 +487,7 @@ export class AccountManager {
     entry.account = account;
     entry.lastError = null;
     entry.lastErrorAt = null;
+    entry.lastErrorSource = null;
 
     if (swap.deferredShutdown) {
       this.log({
@@ -628,6 +666,55 @@ export class AccountManager {
     };
   }
 
+  private async refreshDisplayNames(accountId: string): Promise<void> {
+    const entry = this.managed.get(accountId);
+    if (!entry || entry.displayNamesRefreshing) return;
+    entry.displayNamesRefreshing = true;
+    try {
+      const [friendsRes, roomsRes] = await Promise.allSettled([
+        entry.transport.listFriends(),
+        entry.transport.listRooms(),
+      ]);
+      if (friendsRes.status === "fulfilled") {
+        for (const friend of friendsRes.value) {
+          const name = friend.displayName?.trim();
+          if (friend.peerAccountId && name) {
+            entry.displayNames.set(`dm:${friend.peerAccountId}`, name);
+          }
+        }
+      }
+      if (roomsRes.status === "fulfilled") {
+        for (const room of roomsRes.value) {
+          const name = room.name?.trim();
+          if (room.roomId && name) {
+            entry.displayNames.set(`room:${room.roomId}`, name);
+          }
+        }
+      }
+      entry.displayNamesRefreshedAt = Date.now();
+    } finally {
+      entry.displayNamesRefreshing = false;
+    }
+  }
+
+  getConversationDisplayName(
+    accountId: string,
+    convKey: string,
+  ): string | null {
+    const entry = this.managed.get(accountId);
+    if (!entry) return null;
+    const cached = entry.displayNames.get(convKey) ?? null;
+    if (
+      !cached &&
+      entry.syncState === "LIVE" &&
+      Date.now() - entry.displayNamesRefreshedAt >
+        DISPLAY_NAME_REFRESH_COOLDOWN_MS
+    ) {
+      void this.refreshDisplayNames(accountId);
+    }
+    return cached;
+  }
+
   getConversations(accountId: string): AccountConversationSummary[] {
     const running = this.managed.get(accountId);
     const cursors: SyncCursorMap = running
@@ -647,6 +734,7 @@ export class AccountManager {
         conversationKey: convKey,
         conversationType: cursor.conversationType,
         conversationRef: cursor.conversationRef,
+        displayName: this.getConversationDisplayName(accountId, convKey),
         unreadCount: cursor.unreadCount ?? 0,
         pendingCount: 0,
         latestSeq: cursor.latestSeq ?? "0",
@@ -671,6 +759,9 @@ export class AccountManager {
           conversationKey: info.conversationKey,
           conversationType: existing?.conversationType ?? convType,
           conversationRef: existing?.conversationRef ?? convRef,
+          displayName:
+            existing?.displayName ??
+            this.getConversationDisplayName(accountId, info.conversationKey),
           unreadCount: existing?.unreadCount ?? info.pendingCount,
           pendingCount: info.pendingCount,
           latestSeq: existing?.latestSeq ?? "0",

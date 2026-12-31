@@ -31,6 +31,7 @@ pub(super) fn remediation_banner(
         &probe.availability,
         &brand,
     );
+    let docs_url = harness_logic::remediation_docs_url(probe.remediation.as_ref(), meta, &brand);
     let (bg, border, fg) = match harness_logic::availability_tone(&probe.availability) {
         AvailabilityTone::Danger => (p.danger_soft, p.danger_border, p.danger),
         _ => (p.warn_soft, p.warn_border, p.warn),
@@ -44,6 +45,33 @@ pub(super) fn remediation_banner(
     };
     let hint_text = s.tf(hint_key, &[("brand", brand_name)]);
     let profile_id = profile.id.clone();
+
+    let mut head_actions = row().key("actions").gap(SPACE_2).center_y().shrink();
+    if let Some(url) = docs_url {
+        let url_owned = url.to_string();
+        head_actions = head_actions.child(ui::button(
+            p,
+            "onboarding-remediation-docs",
+            &s.t("harnessOpenDocs"),
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            true,
+            move |s: &mut State, tx: &mut Tx| {
+                actions::open_external_url(s, tx, &url_owned);
+            },
+        ));
+    }
+    head_actions = head_actions.child(ui::button(
+        p,
+        "onboarding-recheck",
+        &s.t("harnessRecheck"),
+        ButtonVariant::Secondary,
+        ButtonSize::Sm,
+        !s.harness_probing,
+        move |s: &mut State, _tx: &mut Tx| {
+            actions::probe_harnesses(s, Some(vec![profile_id.clone()]), true);
+        },
+    ));
 
     let mut box_col = col()
         .key("onboarding-remediation")
@@ -60,6 +88,7 @@ pub(super) fn remediation_banner(
                 .w_full()
                 .gap(SPACE_2)
                 .center_y()
+                .flex_wrap()
                 .child(ui::icon_colored("alert", 16.0, fg).key("icon"))
                 .child(
                     text(hint_text)
@@ -70,17 +99,7 @@ pub(super) fn remediation_banner(
                         .shrink()
                         .wrap(),
                 )
-                .child(ui::button(
-                    p,
-                    "onboarding-recheck",
-                    &s.t("harnessRecheck"),
-                    ButtonVariant::Secondary,
-                    ButtonSize::Sm,
-                    !s.harness_probing,
-                    move |s: &mut State, _tx: &mut Tx| {
-                        actions::probe_harnesses(s, Some(vec![profile_id.clone()]), true);
-                    },
-                )),
+                .child(head_actions),
         );
     if let Some(command) = cmd {
         box_col = box_col.child(
@@ -178,6 +197,44 @@ pub(super) fn quick_check_card(
     let id_for_models = profile_id.clone();
     let id_for_test = profile_id.clone();
 
+    let refresh_models_label = s.t(if loading_models {
+        "busy"
+    } else {
+        "harnessRefreshModelsShort"
+    });
+    let refresh_models_btn = if loading_models {
+        ui::button_children(
+            p,
+            "onboarding-refresh-models",
+            &refresh_models_label,
+            vec![
+                ui::spinner(p, 13.0).key("spinner"),
+                text(refresh_models_label.clone())
+                    .key("label")
+                    .font(theme::label())
+                    .color(p.text)
+                    .a11y_hidden(),
+            ],
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            false,
+            |_: &mut State, _tx: &mut Tx| {},
+        )
+    } else {
+        ui::button_with_icon(
+            p,
+            "onboarding-refresh-models",
+            "refresh",
+            &refresh_models_label,
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            true,
+            move |s: &mut State, _tx: &mut Tx| {
+                actions::discover_harness_models(s, &id_for_models, true, false);
+            },
+        )
+    };
+
     let mut card = col()
         .key("onboarding-quick-check")
         .w_full()
@@ -204,18 +261,7 @@ pub(super) fn quick_check_card(
                         .min_w(0.0)
                         .child(model_select),
                 )
-                .child(ui::button_with_icon(
-                    p,
-                    "onboarding-refresh-models",
-                    "refresh",
-                    &s.t("harnessRefreshModelsShort"),
-                    ButtonVariant::Secondary,
-                    ButtonSize::Sm,
-                    !loading_models,
-                    move |s: &mut State, _tx: &mut Tx| {
-                        actions::discover_harness_models(s, &id_for_models, true, false);
-                    },
-                ))
+                .child(refresh_models_btn)
                 .child(ui::button_with_icon(
                     p,
                     "onboarding-test-btn",
@@ -264,6 +310,12 @@ pub(super) fn quick_check_card(
                     ),
             );
         } else if let Some(err) = &result.error {
+            let localized = crate::views::connection::localize_human_error(s, err);
+            let msg = if localized.suggestion.trim().is_empty() {
+                localized.title
+            } else {
+                format!("{} — {}", localized.title, localized.suggestion)
+            };
             card = card.child(
                 row()
                     .key("onboarding-test-err")
@@ -273,7 +325,7 @@ pub(super) fn quick_check_card(
                     .items_start()
                     .child(ui::icon_colored("alert", 14.0, p.danger).key("icon"))
                     .child(
-                        text(format!("{} — {}", err.title, err.suggestion))
+                        text(msg)
                             .key("text")
                             .font(theme::small())
                             .color(p.danger)

@@ -80,15 +80,12 @@ fn brand_card(
         .and_then(|r| r.version.as_deref())
         .filter(|v| !v.trim().is_empty())
         .map(|v| format!("v{v}"));
-    let summary = if let Some(detail) = probe
-        .and_then(|r| r.auth_detail.as_deref())
-        .filter(|d| !d.trim().is_empty())
-    {
-        detail.to_string()
+    let summary = if let Some(probe) = probe {
+        crate::views::connection_error::localize_probe_auth(s, probe)
     } else if !profile.command.trim().is_empty() {
         profile.command.clone()
     } else {
-        harness_logic::brand_display_name(&brand).to_string()
+        s.t(harness_logic::brand_description_key(&brand))
     };
 
     let indicator = el()
@@ -163,6 +160,8 @@ fn brand_card(
             s.onboarding.user_selected_preset = true;
             s.onboarding.selected_model = model_default.clone();
             s.onboarding.test_result = None;
+            s.onboarding.confirm_unready_harness = false;
+            actions::maybe_auto_discover_onboarding_models(s);
         })
         .child(
             row()

@@ -6,11 +6,43 @@ use crate::actions;
 use crate::format::format_number;
 use crate::forms::proactive_count_from_response;
 use crate::model::{AccountItem, ConversationItem};
-use crate::state::{State, ViewKey};
+use crate::state::{DaemonPhase, State, ViewKey};
 use crate::theme::{self, Palette, RADIUS_FULL, SPACE_3, SPACE_4, SPACE_5};
 use crate::ui::{self, BadgeTone, ButtonSize, ButtonVariant};
 use crate::views::connection::state_machine_bar;
 use rune::{col, el, row, text, Align, Cursor, El, ScrollSpec, Tx};
+
+fn starting_service(p: &Palette, s: &State) -> El {
+    col()
+        .key("overview-starting")
+        .role("status")
+        .label(s.t("startingServiceTitle"))
+        .w_full()
+        .h_full()
+        .fill(p.bg)
+        .center()
+        .gap(SPACE_3)
+        .padding(32.0)
+        .child(ui::spinner(p, 28.0).key("starting-spinner"))
+        .child(
+            text(s.t("startingServiceTitle"))
+                .key("starting-title")
+                .role("heading")
+                .level(2)
+                .font(theme::title())
+                .color(p.text)
+                .align(Align::Center),
+        )
+        .child(
+            text(s.t("startingServiceDesc"))
+                .key("starting-desc")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .max_w(420.0)
+                .align(Align::Center)
+                .wrap(),
+        )
+}
 
 fn unavailable(p: &Palette, s: &State) -> El {
     let message = s
@@ -526,7 +558,7 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
         .child(summary_row)
         .child(recent_card);
 
-    col()
+    let page = col()
         .key("overview")
         .w_full()
         .h_full()
@@ -540,7 +572,8 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
                 .px(SPACE_5)
                 .py(SPACE_5)
                 .child(inner),
-        )
+        );
+    ui::scroll_bar_y(p, page)
 }
 
 pub fn overview_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
@@ -548,6 +581,9 @@ pub fn overview_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         return crate::views::onboarding::onboarding_view(s, p, overlays);
     }
     if s.status.is_none() {
+        if s.daemon_phase == DaemonPhase::Starting && s.api_error.is_none() {
+            return starting_service(p, s);
+        }
         return unavailable(p, s);
     }
     let Some(account) = s.current_account().cloned() else {

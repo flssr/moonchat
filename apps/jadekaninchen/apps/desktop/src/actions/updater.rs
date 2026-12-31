@@ -34,6 +34,7 @@ pub fn check_updates_now(s: &mut State) {
     s.settings.checking_update = true;
     s.settings.update_result = None;
     s.settings.update_progress = UpdateProgressState::default();
+    s.settings.update_error_details_open = false;
     let version = s.app_version.clone();
     let channel = UpdateChannel::from_code(Some(&s.settings.update_channel));
     let Some(handle) = s.app_handle.clone() else {
@@ -65,20 +66,25 @@ pub fn start_in_app_update(s: &mut State) {
 
     let current_exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("jadekaninchen"));
     let Some(app_dir) = current_exe.parent().map(PathBuf::from) else {
+        let message = s.t("updateErrApplyFailed");
         set_update_failed(
             s,
-            "Cannot determine installation directory for in-place update".into(),
+            message,
+            Some("Cannot determine installation directory for in-place update".into()),
         );
         return;
     };
     if !can_apply_in_place(&current_exe) {
-        set_update_failed(s, s.t("updateInPlaceUnsupported"));
+        let message = s.t("updateInPlaceUnsupported");
+        set_update_failed(s, message, None);
         return;
     }
     let target = match select_update_artifact(&check_result, &app_dir) {
         Ok(target) => target,
         Err(err) => {
-            set_update_failed(s, format_apply_error(s, &err));
+            let message = format_apply_error(s, &err);
+            let raw = Some(err.to_string());
+            set_update_failed(s, message, raw);
             return;
         }
     };
@@ -92,11 +98,13 @@ pub fn start_in_app_update(s: &mut State) {
     let user_agent = format!("Jadekaninchen/{}", s.app_version);
     let cancel_flag = Arc::new(AtomicBool::new(false));
 
+    s.settings.update_error_details_open = false;
     s.settings.update_progress = UpdateProgressState {
         stage: UpdateInstallStage::Downloading,
         received_bytes: 0,
         total_bytes: target.size,
         error_message: None,
+        error_raw: None,
         can_cancel: true,
         can_retry: false,
         cancel_flag: Some(Arc::clone(&cancel_flag)),
@@ -139,7 +147,9 @@ pub fn start_in_app_update(s: &mut State) {
             Err(err) => {
                 worker_handle.update(move |s, _| {
                     let message = format_apply_error(s, &err);
-                    set_update_failed(s, message);
+                    let raw =
+                        (!matches!(err, UpdateApplyError::Cancelled)).then(|| err.to_string());
+                    set_update_failed(s, message, raw);
                 });
                 return;
             }
@@ -156,7 +166,8 @@ pub fn start_in_app_update(s: &mut State) {
                 let _ = std::fs::remove_file(&staged_artifact);
                 worker_handle.update(move |s, _| {
                     let message = format_apply_error(s, &err);
-                    set_update_failed(s, message);
+                    let raw = Some(err.to_string());
+                    set_update_failed(s, message, raw);
                 });
                 return;
             }
@@ -174,7 +185,8 @@ pub fn start_in_app_update(s: &mut State) {
             let _ = std::fs::remove_file(&script_path);
             worker_handle.update(move |s, _| {
                 let message = format_apply_error(s, &err);
-                set_update_failed(s, message);
+                let raw = Some(err.to_string());
+                set_update_failed(s, message, raw);
             });
             return;
         }
@@ -206,22 +218,42 @@ pub fn cleanup_updater_on_boot(handle: rune::AppHandle<State>) {
     spawn("updater startup cleanup", move || {
         if let Some(prior_error) = cleanup_stale_update_artifacts(&home) {
             handle.update(move |s, _| {
-                set_update_failed(s, prior_error);
+                let message = s.t("updateErrApplyFailed");
+                set_update_failed(s, message, Some(prior_error));
             });
         }
     });
 }
 
-fn set_update_failed(s: &mut State, message: String) {
+fn set_update_failed(s: &mut State, message: String, raw: Option<String>) {
+    s.settings.update_error_details_open = false;
     s.settings.update_progress = UpdateProgressState {
         stage: UpdateInstallStage::Failed,
         received_bytes: 0,
         total_bytes: None,
         error_message: Some(message),
+        error_raw: raw.filter(|r| !r.trim().is_empty()),
         can_cancel: false,
         can_retry: true,
         cancel_flag: None,
     };
+}
+
+pub fn localize_update_check_error(s: &State, raw: &str) -> String {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(code) = trimmed.strip_prefix("HTTP ") {
+        if !code.trim().is_empty() {
+            return s.tf("updateErrHttpStatus", &[("code", code.trim())]);
+        }
+    }
+    if lower.contains("https://") || lower.contains("trusted host") {
+        return s.t("updateInsecureUrl");
+    }
+    if lower.contains("manifest") || lower.contains("version field") || lower.contains("json") {
+        return s.t("updateErrInvalidManifest");
+    }
+    s.t("updateErrNetwork")
 }
 
 fn format_apply_error(s: &State, err: &UpdateApplyError) -> String {
@@ -231,7 +263,13 @@ fn format_apply_error(s: &State, err: &UpdateApplyError) -> String {
         UpdateApplyError::SizeMismatch(_) => s.t("updateSizeMismatch"),
         UpdateApplyError::InsecureUrl(_) => s.t("updateInsecureUrl"),
         UpdateApplyError::Unsupported(_) => s.t("updateInPlaceUnsupported"),
-        other => other.to_string(),
+        UpdateApplyError::Network(_) => s.t("updateErrNetwork"),
+        UpdateApplyError::HttpStatus(code) => {
+            s.tf("updateErrHttpStatus", &[("code", &code.to_string())])
+        }
+        UpdateApplyError::Disk(_) => s.t("updateErrDisk"),
+        UpdateApplyError::ApplyFailed(_) => s.t("updateErrApplyFailed"),
+        UpdateApplyError::InvalidManifest(_) => s.t("updateErrInvalidManifest"),
     }
 }
 

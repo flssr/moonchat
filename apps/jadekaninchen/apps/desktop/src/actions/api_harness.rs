@@ -70,23 +70,41 @@ pub fn apply_harnesses_snapshot(s: &mut State, snapshot: HarnessesSnapshot) {
     maybe_smart_select_onboarding(s);
 }
 
-pub fn maybe_smart_select_onboarding(s: &mut State) {
-    if s.onboarding.user_selected_preset || s.presets.is_empty() {
+pub fn maybe_auto_discover_onboarding_models(s: &mut State) {
+    let in_step2 = (s.show_onboarding() || s.quick_add_open) && s.onboarding.step == 2;
+    if !in_step2 {
         return;
     }
-    let config_default = s
-        .config
-        .as_ref()
-        .map(|c| c.default_preset_id.as_str())
-        .filter(|id| !id.trim().is_empty())
-        .unwrap_or(harness_logic::DEFAULT_HARNESS_ID);
-    if let Some(picked) = harness_logic::smart_default_onboarding_profile(
-        &s.presets,
-        &s.harness_probes,
-        config_default,
-    ) {
-        s.onboarding.preset_id = picked;
+    let selected = selected_onboarding_preset_id(s);
+    let is_ready = s
+        .harness_probes
+        .get(&selected)
+        .is_some_and(|p| p.availability == "ready");
+    if is_ready
+        && !s.harness_models.contains_key(&selected)
+        && !s.harness_models_loading.contains(&selected)
+    {
+        discover_harness_models(s, &selected, false, false);
     }
+}
+
+pub fn maybe_smart_select_onboarding(s: &mut State) {
+    if !s.onboarding.user_selected_preset && !s.presets.is_empty() {
+        let config_default = s
+            .config
+            .as_ref()
+            .map(|c| c.default_preset_id.as_str())
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or(harness_logic::DEFAULT_HARNESS_ID);
+        if let Some(picked) = harness_logic::smart_default_onboarding_profile(
+            &s.presets,
+            &s.harness_probes,
+            config_default,
+        ) {
+            s.onboarding.preset_id = picked;
+        }
+    }
+    maybe_auto_discover_onboarding_models(s);
 }
 
 pub fn fetch_harnesses(s: &mut State, refresh: bool) {
@@ -109,7 +127,8 @@ pub fn fetch_harnesses(s: &mut State, refresh: bool) {
                 }
                 Err(err) => {
                     if refresh {
-                        toast_error(s, error_text(&err));
+                        let msg = localized_error_text(s, &err);
+                        toast_error(s, msg);
                     }
                 }
             }
@@ -139,7 +158,8 @@ pub fn probe_harnesses(s: &mut State, profile_ids: Option<Vec<String>>, live_aut
                     maybe_smart_select_onboarding(s);
                 }
                 Err(err) => {
-                    toast_error(s, error_text(&err));
+                    let msg = localized_error_text(s, &err);
+                    toast_error(s, msg);
                 }
             }
         });
@@ -178,7 +198,8 @@ pub fn discover_harness_models(
                     s.harness_models.insert(id, resp);
                 }
                 Err(err) => {
-                    toast_error(s, error_text(&err));
+                    let msg = localized_error_text(s, &err);
+                    toast_error(s, msg);
                 }
             }
         });
@@ -229,7 +250,7 @@ pub fn test_harness(s: &mut State, profile_id: &str, use_form_draft: bool, onboa
                     }
                 }
                 Err(err) => {
-                    let message = error_text(&err);
+                    let message = localized_error_text(s, &err);
                     let synthetic = crate::model::HarnessTestResult {
                         ok: false,
                         latency_ms: 0,
@@ -298,13 +319,45 @@ pub fn save_harness_profile(s: &mut State) {
                     if let Some(profile) = s.presets.iter().find(|p| p.id == saved_id).cloned() {
                         s.harness_form.load_profile(&profile);
                     }
-                    let message = s.t("harnessSaved");
+                    let reloaded_count = val
+                        .get("reloadedAccounts")
+                        .and_then(serde_json::Value::as_array)
+                        .map_or(0, Vec::len);
+                    let failed_count = val
+                        .get("reloadFailedAccounts")
+                        .and_then(serde_json::Value::as_array)
+                        .map_or(0, Vec::len);
+                    let message = if failed_count > 0 && reloaded_count > 0 {
+                        s.tf(
+                            "harnessSavedReloadPartial",
+                            &[
+                                ("reloaded", &reloaded_count.to_string()),
+                                ("failed", &failed_count.to_string()),
+                            ],
+                        )
+                    } else if failed_count > 0 {
+                        s.tf(
+                            "harnessSavedReloadFailed",
+                            &[("failed", &failed_count.to_string())],
+                        )
+                    } else if reloaded_count > 0 {
+                        s.tf(
+                            "harnessSavedReloaded",
+                            &[("count", &reloaded_count.to_string())],
+                        )
+                    } else {
+                        s.t("harnessSaved")
+                    };
                     s.harness_form.notice = message.clone();
-                    toast_info(s, message);
+                    if failed_count > 0 {
+                        toast_error(s, message);
+                    } else {
+                        toast_info(s, message);
+                    }
                     refresh_core_now(s);
                 }
                 Err(err) => {
-                    let message = error_text(&err);
+                    let message = localized_error_text(s, &err);
                     s.harness_form.error = message.clone();
                     toast_error(s, message);
                 }
@@ -357,9 +410,9 @@ pub fn reset_harness_profile(s: &mut State, profile_id: &str) {
                     refresh_core_now(s);
                 }
                 Err(err) => {
-                    let message = error_text(&err);
-                    s.harness_form.error = message.clone();
-                    toast_error(s, message);
+                    s.harness_form.error = localized_error_text(s, &err);
+                    let msg = s.harness_form.error.clone();
+                    toast_error(s, msg);
                 }
             }
         });
@@ -418,7 +471,7 @@ pub fn delete_custom_profile(s: &mut State, profile_id: &str) {
                     refresh_core_now(s);
                 }
                 Err(err) => {
-                    let message = error_text(&err);
+                    let message = localized_error_text(s, &err);
                     s.harness_form.error = message.clone();
                     toast_error(s, message);
                 }

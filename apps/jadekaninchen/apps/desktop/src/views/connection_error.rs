@@ -2,7 +2,7 @@
 
 use crate::actions;
 use crate::logic::harness as harness_logic;
-use crate::model::HumanError;
+use crate::model::{HarnessProbeReport, HumanError};
 use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_SM, SPACE_2};
 use crate::ui::{self, ButtonSize, ButtonVariant};
@@ -96,6 +96,31 @@ pub(crate) fn localize_human_error(s: &State, human: &HumanError) -> HumanError 
     }
 }
 
+/// Translates a probe's `auth_status` / `auth_detail` into localized UI copy without
+/// leaking raw English CLI paths or sentences.
+pub(crate) fn localize_probe_auth(s: &State, probe: &HarnessProbeReport) -> String {
+    const KNOWN_ENV_VARS: [&str; 6] = [
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "GEMINI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "OLLAMA_HOST",
+    ];
+    match probe.auth_status.as_str() {
+        "authenticated" => {
+            if let Some(detail) = probe.auth_detail.as_deref() {
+                if let Some(var) = KNOWN_ENV_VARS.iter().find(|var| detail.contains(**var)) {
+                    return s.tf("harnessAuthDetectedEnv", &[("var", var)]);
+                }
+            }
+            s.t("harnessAuthDetectedLocal")
+        }
+        "unauthenticated" => s.t("harnessAuthMissing"),
+        _ => s.t("harnessAuthUnknown"),
+    }
+}
+
 /// Shared remediation strip for harness errors: copyable fix command + jump to engine settings.
 pub(crate) fn remediation_actions(
     s: &State,
@@ -117,6 +142,7 @@ pub(crate) fn remediation_actions(
     };
     let cmd =
         harness_logic::remediation_command(human.remediation.as_ref(), meta, availability, brand);
+    let docs_url = harness_logic::remediation_docs_url(human.remediation.as_ref(), meta, brand);
     let target_profile = if !profile_id.trim().is_empty() {
         profile_id.to_string()
     } else {
@@ -161,25 +187,37 @@ pub(crate) fn remediation_actions(
                 )),
         );
     }
-    if !target_profile.is_empty() {
-        wrap = wrap.child(
-            row()
-                .key("jump-row")
-                .w_full()
-                .gap(SPACE_2)
-                .child(ui::button(
-                    p,
-                    &format!("{key_prefix}-open-harness"),
-                    &s.t("harnessOpenSettings"),
-                    ButtonVariant::Secondary,
-                    ButtonSize::Sm,
-                    true,
-                    move |s: &mut State, _tx: &mut Tx| {
-                        s.connection_open = false;
-                        actions::open_harness_workbench(s, &target_profile);
-                    },
-                )),
-        );
+    if !target_profile.is_empty() || docs_url.is_some() {
+        let mut jump_row = row().key("jump-row").w_full().gap(SPACE_2).flex_wrap();
+        if !target_profile.is_empty() {
+            jump_row = jump_row.child(ui::button(
+                p,
+                &format!("{key_prefix}-open-harness"),
+                &s.t("harnessOpenSettings"),
+                ButtonVariant::Secondary,
+                ButtonSize::Sm,
+                true,
+                move |s: &mut State, _tx: &mut Tx| {
+                    s.connection_open = false;
+                    actions::open_harness_workbench(s, &target_profile);
+                },
+            ));
+        }
+        if let Some(url) = docs_url {
+            let url_owned = url.to_string();
+            jump_row = jump_row.child(ui::button(
+                p,
+                &format!("{key_prefix}-open-docs"),
+                &s.t("harnessOpenDocs"),
+                ButtonVariant::Ghost,
+                ButtonSize::Sm,
+                true,
+                move |s: &mut State, tx: &mut Tx| {
+                    actions::open_external_url(s, tx, &url_owned);
+                },
+            ));
+        }
+        wrap = wrap.child(jump_row);
     }
     Some(wrap)
 }

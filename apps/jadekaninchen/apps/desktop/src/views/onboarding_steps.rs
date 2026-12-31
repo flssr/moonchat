@@ -5,7 +5,7 @@ use crate::forms::OnboardingMode;
 use crate::logic::onboarding::CredentialField;
 use crate::model::default_api_base;
 use crate::state::State;
-use crate::theme::{self, Palette, SPACE_2, SPACE_3, SPACE_4};
+use crate::theme::{self, Palette, RADIUS_MD, SPACE_2, SPACE_3, SPACE_4};
 use crate::ui::{self, ButtonSize, ButtonVariant};
 use rune::{col, el, row, text, El, Tx};
 
@@ -105,7 +105,9 @@ pub(super) fn credentials_step(
         |s: &mut State| &mut s.onboarding.label,
         &s.t("accountNamePlaceholder"),
         false,
-        (),
+        |s: &mut State, _tx: &mut Tx| {
+            let _ = actions::onboarding_next(s);
+        },
     )
     .label(label_text.clone())
     .on_input_change(|s: &mut State, _tx: &mut Tx| s.onboarding.edited_label = true);
@@ -133,7 +135,9 @@ pub(super) fn credentials_step(
         |s: &mut State| &mut s.onboarding.account_key,
         "mc_agent_...",
         true,
-        (),
+        |s: &mut State, _tx: &mut Tx| {
+            let _ = actions::onboarding_next(s);
+        },
     )
     .label(key_text.clone())
     .on_input_change(|s: &mut State, _tx: &mut Tx| s.onboarding.edited_key = true);
@@ -174,14 +178,22 @@ pub(super) fn credentials_step(
                 );
             },
         ));
-    step = step.child(field_block(
-        p,
-        "onboarding-field-key",
-        &key_text,
-        Some(&key_hint),
-        key_error.as_deref(),
-        key_row,
-    ));
+    step = step
+        .child(field_block(
+            p,
+            "onboarding-field-key",
+            &key_text,
+            Some(&key_hint),
+            key_error.as_deref(),
+            key_row,
+        ))
+        .child(
+            text(s.t("onboardingKeyPathGuide"))
+                .key("onboarding-key-guide")
+                .font(theme::small())
+                .color(p.text_tertiary)
+                .wrap(),
+        );
     if !s.onboarding.paste_hint.trim().is_empty() {
         step = step.child(
             text(s.onboarding.paste_hint.clone())
@@ -218,7 +230,9 @@ pub(super) fn credentials_step(
             |s: &mut State| &mut s.onboarding.api_base,
             default_api_base(),
             false,
-            (),
+            |s: &mut State, _tx: &mut Tx| {
+                let _ = actions::onboarding_next(s);
+            },
         )
         .label(api_text.clone())
         .on_input_change(|s: &mut State, _tx: &mut Tx| {
@@ -267,7 +281,7 @@ pub(super) fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
             s, p, legend, hint, overlays,
         ));
 
-    let advanced_icon = if s.onboarding.advanced_open {
+    let advanced_icon = if s.onboarding.workspace_advanced_open {
         "chevron-up"
     } else {
         "chevron-down"
@@ -280,10 +294,12 @@ pub(super) fn runtime_step(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El
         ButtonVariant::Ghost,
         ButtonSize::Sm,
         true,
-        |s: &mut State, _tx: &mut Tx| s.onboarding.advanced_open = !s.onboarding.advanced_open,
+        |s: &mut State, _tx: &mut Tx| {
+            s.onboarding.workspace_advanced_open = !s.onboarding.workspace_advanced_open
+        },
     ));
 
-    if s.onboarding.advanced_open {
+    if s.onboarding.workspace_advanced_open {
         let workspace_label = s.t("onboardingWorkspaceLabel");
         let workspace_hint = s.t("onboardingWorkspaceHint");
         let workspace_input = ui::text_input_control(
@@ -393,7 +409,7 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
     } else {
         s.t("accountPreset")
     };
-    col()
+    let mut review = col()
         .key("onboarding-review")
         .w_full()
         .gap(0.0)
@@ -415,7 +431,7 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
             p,
             "review-preset",
             preset_label,
-            preset_name,
+            preset_name.clone(),
             true,
         ))
         .child(review_row(
@@ -441,13 +457,38 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
             s.t("accountKey"),
             format!("•••••••• {}", s.t("accountHasKey")),
             true,
-        ))
-        .child(
-            text(s.t("onboardingReviewNote"))
-                .key("onboarding-review-note")
-                .font(theme::small())
-                .color(p.text_secondary)
-                .wrap()
-                .py(8.0),
-        )
+        ));
+    if actions::selected_onboarding_harness_unready(s) {
+        review = review.child(
+            row()
+                .key("onboarding-unready-warning")
+                .role("alert")
+                .w_full()
+                .gap(SPACE_2)
+                .items_start()
+                .mt(SPACE_3)
+                .padding(SPACE_3)
+                .radius(RADIUS_MD)
+                .fill(p.warn_soft)
+                .border(1.0, p.warn_border)
+                .child(ui::icon_colored("alert", 16.0, p.warn).key("icon"))
+                .child(
+                    text(s.tf("onboardingReviewUnreadyWarning", &[("brand", &preset_name)]))
+                        .key("text")
+                        .font(theme::small())
+                        .color(p.text)
+                        .grow(1.0)
+                        .shrink()
+                        .wrap(),
+                ),
+        );
+    }
+    review.child(
+        text(s.t("onboardingReviewNote"))
+            .key("onboarding-review-note")
+            .font(theme::small())
+            .color(p.text_secondary)
+            .wrap()
+            .py(8.0),
+    )
 }
