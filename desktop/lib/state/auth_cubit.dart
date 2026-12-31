@@ -28,6 +28,8 @@ class AuthState extends Equatable {
     this.account,
     this.accounts = const <Account>[],
     this.credential,
+    this.logoutReason,
+    this.restoreError,
   });
 
   static const Object _unset = Object();
@@ -52,6 +54,12 @@ class AuthState extends Equatable {
   /// REST keeps using [loginToken].
   final DispatchCredential? credential;
 
+  /// Explains why the user was returned to the login page (401, renewal, switch).
+  final String? logoutReason;
+
+  /// Transient failure when restoring a remembered session (card stays visible).
+  final String? restoreError;
+
   AuthState copyWith({
     AuthPhase? phase,
     bool? switching,
@@ -61,6 +69,8 @@ class AuthState extends Equatable {
     Object? account = _unset,
     List<Account>? accounts,
     Object? credential = _unset,
+    Object? logoutReason = _unset,
+    Object? restoreError = _unset,
   }) => AuthState(
     phase: phase ?? this.phase,
     switching: switching ?? this.switching,
@@ -78,6 +88,12 @@ class AuthState extends Equatable {
     credential: identical(credential, _unset)
         ? this.credential
         : credential as DispatchCredential?,
+    logoutReason: identical(logoutReason, _unset)
+        ? this.logoutReason
+        : logoutReason as String?,
+    restoreError: identical(restoreError, _unset)
+        ? this.restoreError
+        : restoreError as String?,
   );
 
   @override
@@ -90,6 +106,8 @@ class AuthState extends Equatable {
     account,
     accounts,
     credential,
+    logoutReason,
+    restoreError,
   ];
 }
 
@@ -164,6 +182,18 @@ class AuthCubit extends Cubit<AuthState> {
 
   bool get isReady => state.phase == AuthPhase.ready;
 
+  String? get logoutReason => state.logoutReason;
+
+  String? get restoreError => state.restoreError;
+
+  void clearLogoutReason() {
+    if (state.logoutReason == null && state.restoreError == null) {
+      return;
+    }
+    _emitNext(state.copyWith(logoutReason: null, restoreError: null));
+    _notify();
+  }
+
   void setPhase(AuthPhase value) => _emitNext(state.copyWith(phase: value));
 
   void setSwitching(bool value) => _emitNext(state.copyWith(switching: value));
@@ -194,7 +224,13 @@ class AuthCubit extends Cubit<AuthState> {
     required String password,
     bool remember = true,
   }) async {
-    _emitNext(state.copyWith(phase: AuthPhase.busy));
+    _emitNext(
+      state.copyWith(
+        phase: AuthPhase.busy,
+        logoutReason: null,
+        restoreError: null,
+      ),
+    );
     _notify();
     try {
       final LoginResult result = await _api.login(
@@ -216,23 +252,16 @@ class AuthCubit extends Cubit<AuthState> {
       _persistSession();
       _startPolling();
     } catch (e) {
-      // The session may be half-built (token, read channel, push
-      // subscriptions): clean everything before returning to the login page.
-      logout();
+      // Preserve any previously remembered session when a manual login fails.
+      logout(clearSession: false);
       rethrow;
     } finally {
       _notify();
     }
   }
 
-  /// Restores the session from the remembered local login: the login page's
-  /// "remember me" card calls this.
-  ///
-  /// Only brings the session back to `ready`; the login page plays the
-  /// transition before handing over (two entrances, one exit). An invalid
-  /// token logs out centrally via `ApiClient.onUnauthenticated` and clears
-  /// the local copy; a network failure also returns to the login page so no
-  /// half session is left on screen.
+  /// Restores the remembered session; only 401 wipes the stored token while
+  /// transient network/5xx errors keep the remembered card ready for retry.
   Future<void> restore() async {
     final StoredSession? saved = _session.load();
     if (saved == null || state.phase != AuthPhase.loggedOut) {
@@ -243,6 +272,8 @@ class AuthCubit extends Cubit<AuthState> {
         identityToken: saved.token,
         loginToken: saved.token,
         phase: AuthPhase.busy,
+        logoutReason: null,
+        restoreError: null,
       ),
     );
     _notify();
@@ -253,8 +284,14 @@ class AuthCubit extends Cubit<AuthState> {
       _rememberSession = true;
       _persistSession();
       _startPolling();
+    } on ApiException catch (e) {
+      if (e.isUnauthenticated) {
+        logout(reason: '登录状态已过期，请重新登录');
+      } else {
+        logout(clearSession: false, restoreError: e.displayText);
+      }
     } catch (_) {
-      logout();
+      logout(clearSession: false, restoreError: '操作失败，请重试');
     } finally {
       _notify();
     }
@@ -337,8 +374,12 @@ class AuthCubit extends Cubit<AuthState> {
     _scheduleCredentialRenewal();
   }
 
-  /// Clears the credentials and returns to the login page.
-  void logout() {
+  /// Clears runtime credentials and returns to the login page.
+  void logout({
+    String? reason,
+    bool clearSession = true,
+    String? restoreError,
+  }) {
     _flushCache();
     _timers.cancel(_loginRenewTimerKey);
     _timers.cancel(_credentialTimerKey);
@@ -352,7 +393,9 @@ class AuthCubit extends Cubit<AuthState> {
     _sync.stop();
     _sync.clearTyping();
     _stopPolling();
-    _session.clear();
+    if (clearSession) {
+      _session.clear();
+    }
     unawaited(_sync.disconnect());
     _sync.markRealtimeDown();
     _emitNext(
@@ -364,6 +407,8 @@ class AuthCubit extends Cubit<AuthState> {
         credential: null,
         accounts: const <Account>[],
         phase: AuthPhase.loggedOut,
+        logoutReason: reason,
+        restoreError: restoreError,
       ),
     );
     _stickers.reset(clearStore: true);
@@ -401,9 +446,8 @@ class AuthCubit extends Cubit<AuthState> {
       _emitNext(state.copyWith(phase: AuthPhase.ready));
       _persistSession();
     } catch (e) {
-      // A failed switch pulls the session back to the login page instead of
-      // leaving the UI stuck in switching.
-      logout();
+      // Surface the failure on the login screen instead of silently dropping the user.
+      logout(reason: e is ApiException ? e.displayText : '切换账号失败，请重新登录');
       rethrow;
     } finally {
       _emitNext(state.copyWith(switching: false));
@@ -495,7 +539,7 @@ class AuthCubit extends Cubit<AuthState> {
         _persistSession();
         _scheduleLoginRenewal();
       } catch (_) {
-        logout();
+        logout(reason: '登录状态已过期，请重新登录');
       }
     });
   }

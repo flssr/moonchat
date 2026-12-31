@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../api/models.dart';
 import '../../i18n/context_tr.dart';
@@ -21,6 +22,7 @@ class MessageComposer extends StatelessWidget {
     required this.sending,
     required this.sendError,
     required this.mentionQuery,
+    this.mentionIndex = 0,
     required this.replyTo,
     required this.replyMention,
     required this.onChanged,
@@ -40,6 +42,7 @@ class MessageComposer extends StatelessWidget {
   final bool sending;
   final String? sendError;
   final String? mentionQuery;
+  final int mentionIndex;
   final ChatMessage? replyTo;
   final bool replyMention;
   final ValueChanged<String> onChanged;
@@ -50,9 +53,18 @@ class MessageComposer extends StatelessWidget {
   final Future<void> Function(String) onSendSticker;
   final VoidCallback onSend;
 
+  static const int maxBodyLength = 500;
+  static const int counterWarnThreshold = 400;
+
+  int get _replyMentionPrefixLength =>
+      replyTo != null && conversation.isRoom && replyMention
+      ? '@${state.senderNameFor(conversation, replyTo!)} '.length
+      : 0;
+
   @override
   Widget build(BuildContext context) {
     final MoonPalette p = context.moon;
+    final int prefixLen = _replyMentionPrefixLength;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -71,6 +83,7 @@ class MessageComposer extends StatelessWidget {
             state: state,
             conversation: conversation,
             query: mentionQuery!,
+            selectedIndex: mentionIndex,
             onPick: onPickMention,
           ),
         if (replyTo != null)
@@ -172,17 +185,34 @@ class MessageComposer extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: p.line),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller,
+                  builder:
+                      (
+                        BuildContext context,
+                        TextEditingValue value,
+                        Widget? child,
+                      ) {
+                        final int trimmedLen = value.text.trim().length;
+                        final int effectiveLen = trimmedLen == 0
+                            ? value.text.length
+                            : prefixLen + trimmedLen;
+                        final bool overLimit = effectiveLen > maxBodyLength;
+                        return Container(
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: overLimit ? p.accent : p.line,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: child,
+                        );
+                      },
                   child: Focus(
-                    // 只借它接按键冒泡，本身不要抢焦点、不进 Tab 顺序。
                     canRequestFocus: false,
                     skipTraversal: true,
                     onKeyEvent: onKeyEvent,
@@ -192,7 +222,8 @@ class MessageComposer extends StatelessWidget {
                       onChanged: onChanged,
                       minLines: 1,
                       maxLines: 4,
-                      maxLength: 500,
+                      maxLength: maxBodyLength,
+                      maxLengthEnforcement: MaxLengthEnforcement.none,
                       style: TextStyle(fontSize: 13.5, color: p.ink),
                       decoration: InputDecoration(
                         isDense: true,
@@ -206,16 +237,42 @@ class MessageComposer extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              // 只让发送按钮跟着输入内容重建，别整屏（含消息列表）跟着每个按键重建。
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: controller,
                 builder:
-                    (BuildContext context, TextEditingValue value, Widget? _) =>
-                        MoonButton(
-                          label: context.tr('发送'),
-                          busy: sending,
-                          onPressed: value.text.trim().isEmpty ? null : onSend,
-                        ),
+                    (BuildContext context, TextEditingValue value, Widget? _) {
+                      final int trimmedLen = value.text.trim().length;
+                      final int effectiveLen = trimmedLen == 0
+                          ? value.text.length
+                          : prefixLen + trimmedLen;
+                      final bool overLimit = effectiveLen > maxBodyLength;
+                      final bool showCounter =
+                          effectiveLen >= counterWarnThreshold;
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: <Widget>[
+                          if (showCounter) ...<Widget>[
+                            Text(
+                              '$effectiveLen / $maxBodyLength',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: overLimit ? p.accent : p.ink3,
+                                fontFamilyFallback: kMonoFallback,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          MoonButton(
+                            label: context.tr('发送'),
+                            busy: sending,
+                            onPressed: trimmedLen == 0 || overLimit
+                                ? null
+                                : onSend,
+                          ),
+                        ],
+                      );
+                    },
               ),
             ],
           ),

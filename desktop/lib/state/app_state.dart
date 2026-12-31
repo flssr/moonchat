@@ -159,11 +159,8 @@ class AppState extends ChangeNotifier {
       stopPolling: _stopPolling,
       onLoudState: notifyListeners,
     );
-    // 401 一律回登录页（`docs/truth/frontend/README.md`）：凭据没了就别再让界面假装还在线。
-    this.api.onUnauthenticated = logout;
-    // 头像/表情图片走同一个 Biz 基地址；token 用闭包读当前值，切号与续期不用再同步。
-    // 登录页的「记住我」卡片还没换到账号会话：本地图片缓存未命中时用记住的登录 JWT 现拉
-    // 头像（媒体接口只校验已认证），否则只能退回首字头像。
+    this.api.onUnauthenticated = () => logout(reason: '登录状态已过期，请重新登录');
+    // Bind media downloads to the current token or remembered login JWT.
     MediaSource.bind(
       this.api.baseUrl,
       () => loginToken ?? _session.load()?.token,
@@ -201,24 +198,20 @@ class AppState extends ChangeNotifier {
   void setDraft(String key, String text) => _conversations.setDraft(key, text);
 
   final SettingsStore _store;
-
-  /// 本机记住的登录态：刷新页面后用它恢复会话（issue #24）。
   final SessionStore _session;
 
-  /// 上次登录用的邮箱（本机偏好）：登录页预填，不跟“记住我”绑定。
   String? get lastEmail => _store.loadLastEmail();
-
   void rememberEmail(String email) => _store.saveLastEmail(email);
 
-  /// Local avatar cache facade backed by [ProfileCubit].
   Map<int, String> get avatars => _profile.state.avatars;
   set avatars(Map<int, String> value) => _profile.replaceAvatars(value);
 
-  /// Dispatch 通道是否已 READY；历史/收发都走 REST，不再以它为前置。
   bool get realtimeUp => _sync.realtimeUp;
-
-  /// READY 后正在等快照/归并缓冲；测试与窄屏提示可用，不作为界面开关。
   bool get isSyncing => _sync.syncing;
+  void reconnectNow() => _sync.reconnectNow();
+  String? get logoutReason => _auth.logoutReason;
+  String? get restoreError => _auth.restoreError;
+  void clearLogoutReason() => _auth.clearLogoutReason();
 
   // Session identity facade backed by `AuthCubit`; the doc for every field
   // lives on `AuthState`.
@@ -300,7 +293,12 @@ class AppState extends ChangeNotifier {
     _scheduleCacheSave();
   }
 
-  void showView(String v) => _navigation.showView(v);
+  void showView(String v) {
+    _navigation.showView(v);
+    if (v == 'messages') {
+      _conversations.promptActiveRead(requireMessagesView: true);
+    }
+  }
 
   void selectConversation(String? key) {
     final bool navChanged = _navigation.selectConversation(key, notify: false);
@@ -357,7 +355,7 @@ class AppState extends ChangeNotifier {
     windowFocused = value;
     final String? key = activeConversationKey;
     if (value && key != null) {
-      _conversations.promptRead(key);
+      _conversations.promptActiveRead(requireMessagesView: true);
       if (key.startsWith('dm:')) {
         final int? peerId = int.tryParse(key.substring('dm:'.length));
         if (peerId != null && peerOnlineOf(peerId) != null) {
@@ -462,6 +460,8 @@ class AppState extends ChangeNotifier {
   }
 
   int? roomMemberCountOf(int roomId) => _rooms.memberCountOf(roomId);
+  int pendingJoinRequestsOf(int roomId) => _rooms.pendingJoinRequestsOf(roomId);
+  int get totalPendingJoinRequests => _rooms.totalPendingJoinRequests;
   bool? peerOnlineOf(int accountId) => _contacts.peerOnlineOf(accountId);
   Profile? profileOf(int accountId) => _profile.profileOf(accountId);
   RoomDetail? roomOf(int roomId) => _rooms.roomOf(roomId);
@@ -491,8 +491,8 @@ class AppState extends ChangeNotifier {
     return api.sendEmailCode(email: email, captchaVerifyParam: verifyParam);
   }
 
-  /// 取消进行中的注册人机验证。
   void cancelCaptcha() => _captcha.cancel();
+  Future<void> reopenCaptcha() => _captcha.reopen();
 
   /// 注册成功后不自动登录（#1 不签发 JWT），调用方自己再调 [login]。
   Future<void> register({
@@ -665,15 +665,18 @@ class AppState extends ChangeNotifier {
 
   bool isHistoryLoading(String key) => _messages.isHistoryLoading(key);
   bool isHistoryDone(String key) => _messages.isHistoryDone(key);
+  bool isHistoryFailed(String key) => _messages.isHistoryFailed(key);
 
   Future<void> loadHistory(Conversation conv, {bool open = false}) =>
       _messages.loadHistory(conv, open: open);
 
-  /// Clears the credentials and returns to the login page.
-  void logout() => _auth.logout();
+  Future<void> retryHistory(Conversation conv) {
+    _messages.clearHistoryFailure(conv.key);
+    return _messages.loadHistory(conv, open: true);
+  }
 
-  /// 注销真人账号：密码确认成功后清掉本机会话、消息缓存与该账号头像，再统一回登录页。
-  /// 服务端消息历史保留；本机不留下已注销账号的缓存。
+  void logout({String? reason}) => _auth.logout(reason: reason);
+
   Future<void> deleteAccount({required String password}) async {
     final Account? current = account;
     final String? token = loginToken;
@@ -684,18 +687,14 @@ class AppState extends ChangeNotifier {
       throw ApiException(code: 'forbidden', message: 'agent 账号不能注销');
     }
     await api.deleteAccount(token: token, password: password);
-    // logout 会先把当前缓存落一次盘，所以清缓存必须放在它之后。
+    // Clear caches after logout because logout flushes the current account cache.
     logout();
     _cache.clear(current.accountId);
     _syncAvatars(<(int, String?)>[(current.accountId, null)]);
-    // 注销是明确的一次性动作，等图片缓存真正删完再返回，避免刚提示成功就被关进程留下残留。
     await MediaImageStore.clearAll();
   }
 
-  /// 当前本地图片磁盘缓存占用字节数（设置页展示用）。
   Future<int> imageCacheBytes() => MediaImageStore.totalBytes();
-
-  /// 清空本地图片磁盘缓存与解码内存缓存（设置页「清理缓存」入口）。
   Future<void> clearImageCache() => MediaImageStore.clearAll();
 
   // —— 账号 ——
@@ -895,23 +894,18 @@ class AppState extends ChangeNotifier {
       token: loginToken!,
       displayName: displayName,
     );
-    // 密钥只在创建响应里出现一次；列表刷新失败不能把这次响应一起吞掉，否则密钥永久丢失。
+    // Preserve the one-time key even if refreshing accounts fails.
     try {
       accounts = await api.mine(identityToken ?? loginToken!);
-      // 新 agent 的默认头像由服务端在创建时分配，跟着 `mine` 回显进本机缓存。
       _syncAvatars(accounts.map((Account a) => (a.accountId, a.avatar)));
     } catch (_) {
-      // 账号列表下次 refreshAll 会补回来；这里保住 created 才是第一优先级。
+      // Next refreshAll reconciles accounts; returning created takes precedence.
     }
-    // 后端在建 agent 的同一事务里把归属者与 agent 设成 accepted 好友：立刻重拉关系，
-    // 不等 15 秒轮询，创建完就能在好友列表里看到它。
     await refreshRelations();
     notifyListeners();
     return created;
   }
 
-  /// 归属者删除名下 agent：先本地移除再重拉关系，刷新失败不回滚删除结果。
-  /// 服务端硬删账号与关联数据，消息历史保留。
   Future<void> deleteAgent(int accountId) async {
     final Account? current = account;
     final String? token = identityToken ?? loginToken;
@@ -1060,6 +1054,9 @@ class AppState extends ChangeNotifier {
 
   Future<Paged<RoomMember>> loadMembers(int roomId, {bool force = false}) =>
       _rooms.loadMembers(roomId, force: force);
+
+  Future<Paged<RoomMember>> loadMoreMembers(int roomId) =>
+      _rooms.loadMoreMembers(roomId);
 
   // —— 发言 ——
 

@@ -26,6 +26,7 @@ import im.mondchat.biz.service.friendship.FriendshipService;
 import im.mondchat.biz.service.limiter.AccountRateLimiter;
 import im.mondchat.biz.service.room.RoomService;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -93,7 +94,6 @@ public class RoomServiceImpl implements RoomService {
                 room.getId(), room.getName(), room.getDescription(), owner.getId(), now.toInstant());
     }
 
-    /** 我加入的群只读 `account_room`。 */
     @Override
     public RoomResponses.ListResponse mine(CurrentAccount me) {
         List<AccountRoom> links = accountRoomMapper.selectList(new LambdaQueryWrapper<AccountRoom>()
@@ -103,21 +103,29 @@ public class RoomServiceImpl implements RoomService {
         if (links.isEmpty()) {
             return new RoomResponses.ListResponse(List.of());
         }
-
-        Map<Long, RoomInfo> rooms = roomInfoMapper
-                .selectList(new LambdaQueryWrapper<RoomInfo>()
-                        .in(
-                                RoomInfo::getId,
-                                links.stream().map(AccountRoom::getRoomId).toList()))
+        List<Long> roomIds = links.stream().map(AccountRoom::getRoomId).toList();
+        Map<Long, RoomInfo> rooms =
+                roomInfoMapper.selectList(new LambdaQueryWrapper<RoomInfo>().in(RoomInfo::getId, roomIds)).stream()
+                        .collect(Collectors.toMap(RoomInfo::getId, Function.identity()));
+        Map<Long, RoomMember> myMembers = roomMemberMapper
+                .selectList(new LambdaQueryWrapper<RoomMember>()
+                        .eq(RoomMember::getAccountId, me.accountId())
+                        .in(RoomMember::getRoomId, roomIds)
+                        .isNull(RoomMember::getDeletedAt))
                 .stream()
-                .collect(Collectors.toMap(RoomInfo::getId, Function.identity()));
+                .collect(Collectors.toMap(RoomMember::getRoomId, Function.identity()));
+        Map<Long, Long> pendingCounts = pendingCountsByRoom(me, rooms, myMembers);
         List<RoomResponses.Item> items = links.stream()
                 .map(link -> {
-                    RoomInfo room = rooms.get(link.getRoomId());
+                    long roomId = link.getRoomId();
+                    RoomInfo room = rooms.get(roomId);
+                    String myRole = roleOf(room, myMembers.get(roomId));
                     return new RoomResponses.Item(
-                            link.getRoomId(),
+                            roomId,
                             room.getName(),
                             room.getOwnerAccountId(),
+                            myRole,
+                            pendingCounts.getOrDefault(roomId, 0L),
                             link.getJoinedAt().toInstant());
                 })
                 .toList();
@@ -622,6 +630,52 @@ public class RoomServiceImpl implements RoomService {
             return ROLE_MEMBER.equals(inviterRole);
         }
         return false;
+    }
+
+    // Batch pending-request counts for reviewer rooms in GET /api/rooms so clients can show cross-room badges.
+    private Map<Long, Long> pendingCountsByRoom(
+            CurrentAccount me, Map<Long, RoomInfo> rooms, Map<Long, RoomMember> myMembers) {
+        if (me.source() == CurrentAccount.Source.AGENT) {
+            return Map.of();
+        }
+        List<Long> reviewableIds = myMembers.entrySet().stream()
+                .filter(e -> {
+                    RoomInfo room = rooms.get(e.getKey());
+                    String role = room == null ? null : roleOf(room, e.getValue());
+                    return ROLE_OWNER.equals(role) || ROLE_ADMIN.equals(role);
+                })
+                .map(Map.Entry::getKey)
+                .toList();
+        if (reviewableIds.isEmpty()) {
+            return Map.of();
+        }
+        List<RoomJoinRequest> pending = roomJoinRequestMapper.selectList(new LambdaQueryWrapper<RoomJoinRequest>()
+                .in(RoomJoinRequest::getRoomId, reviewableIds)
+                .eq(RoomJoinRequest::getStatus, PENDING));
+        if (pending.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> pendingRooms =
+                pending.stream().map(RoomJoinRequest::getRoomId).distinct().toList();
+        List<Long> inviterIds = pending.stream()
+                .map(RoomJoinRequest::getInviterAccountId)
+                .distinct()
+                .toList();
+        Map<String, RoomMember> inviters = roomMemberMapper
+                .selectList(new LambdaQueryWrapper<RoomMember>()
+                        .in(RoomMember::getRoomId, pendingRooms)
+                        .in(RoomMember::getAccountId, inviterIds))
+                .stream()
+                .collect(Collectors.toMap(m -> m.getRoomId() + ":" + m.getAccountId(), Function.identity()));
+        Map<Long, Long> counts = new HashMap<>();
+        for (RoomJoinRequest req : pending) {
+            RoomInfo room = rooms.get(req.getRoomId());
+            RoomMember inviter = inviters.get(req.getRoomId() + ":" + req.getInviterAccountId());
+            if (room != null && canReview(room, myMembers.get(req.getRoomId()), inviter)) {
+                counts.merge(req.getRoomId(), 1L, Long::sum);
+            }
+        }
+        return counts;
     }
 
     private long pendingJoinRequestCount(RoomInfo room, RoomMember member, CurrentAccount me) {

@@ -26,6 +26,9 @@ class _Heard implements MessageNotifier {
 
   @override
   void setSound(String style) => calls.add('set $style');
+
+  @override
+  void setSoundVolume(int volume) => calls.add('vol $volume');
 }
 
 void main() {
@@ -158,7 +161,7 @@ void main() {
         settings: const MoonSettings(messageSound: 'bubble'),
       ),
     );
-    expect(heard.calls, <String>['set bubble']);
+    expect(heard.calls, <String>['set bubble', 'vol 100']);
     await tester.pumpWidget(const SizedBox());
     state.dispose();
   });

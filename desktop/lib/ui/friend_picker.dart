@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../account_id.dart';
 import '../api/models.dart';
@@ -8,17 +7,23 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
-/// 只从好友里选人（建群/拉群共用）。搜索框只认好友短号，找不到就是「无此好友」。
+/// Local friend picker for creating rooms and inviting members; filters by
+/// display name, short ID, or full account ID.
 Future<List<int>?> showFriendPicker(
   BuildContext context, {
   required AppState state,
   Set<int> exclude = const <int>{},
+  Set<int> initialSelected = const <int>{},
   bool multi = false,
 }) {
   return showDialog<List<int>>(
     context: context,
-    builder: (BuildContext context) =>
-        _FriendPicker(state: state, exclude: exclude, multi: multi),
+    builder: (BuildContext context) => _FriendPicker(
+      state: state,
+      exclude: exclude,
+      initialSelected: initialSelected,
+      multi: multi,
+    ),
   );
 }
 
@@ -26,11 +31,13 @@ class _FriendPicker extends StatefulWidget {
   const _FriendPicker({
     required this.state,
     required this.exclude,
+    required this.initialSelected,
     required this.multi,
   });
 
   final AppState state;
   final Set<int> exclude;
+  final Set<int> initialSelected;
   final bool multi;
 
   @override
@@ -39,7 +46,7 @@ class _FriendPicker extends StatefulWidget {
 
 class _FriendPickerState extends State<_FriendPicker> {
   final TextEditingController _search = TextEditingController();
-  final Set<int> _selected = <int>{};
+  late final Set<int> _selected = <int>{...widget.initialSelected};
 
   @override
   void dispose() {
@@ -56,12 +63,20 @@ class _FriendPickerState extends State<_FriendPicker> {
     if (raw.isEmpty) {
       return _all;
     }
-    final int? id = accountIdFromInput(raw);
-    if (id == null) {
-      return const <Friendship>[];
-    }
+    final String needle = raw.toLowerCase();
+    final String bare = needle.startsWith('#')
+        ? needle.substring(1).trim()
+        : needle;
+    final int? exactId = accountIdFromInput(raw);
     return _all
-        .where((Friendship f) => f.peerAccountId == id)
+        .where(
+          (Friendship f) =>
+              f.displayName.toLowerCase().contains(needle) ||
+              (exactId != null && f.peerAccountId == exactId) ||
+              (bare.isNotEmpty &&
+                  (shortAccountId(f.peerAccountId).contains(bare) ||
+                      '${f.peerAccountId}'.contains(bare))),
+        )
         .toList(growable: false);
   }
 
@@ -110,15 +125,11 @@ class _FriendPickerState extends State<_FriendPicker> {
                   Expanded(
                     child: TextField(
                       controller: _search,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: <TextInputFormatter>[
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
                       style: TextStyle(fontSize: 12.5, color: p.ink),
                       decoration: InputDecoration(
                         isDense: true,
                         border: InputBorder.none,
-                        hintText: context.tr('搜索好友短号'),
+                        hintText: context.tr('搜索好友昵称或短号'),
                         hintStyle: TextStyle(fontSize: 12.5, color: p.ink3),
                       ),
                       onChanged: (_) => setState(() {}),

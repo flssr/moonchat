@@ -132,6 +132,68 @@ class RoomJoinRequestApiTest extends ApiTestSupport {
     }
 
     @Test
+    void 群列表返回我的角色与可处理的待审批数() throws Exception {
+        Caller owner = newCaller("群主");
+        Caller admin = newCaller("群管理");
+        Caller member = newCaller("群成员");
+        Caller adminInvitee = newCaller("管理员邀请");
+        Caller memberInvitee = newCaller("成员邀请");
+        Agent agent = newAgent(owner, "机器人");
+        long roomId = createRoom(owner, "列表审批群");
+        long quietRoomId = createRoom(owner, "安静群");
+        makeFriends(owner, admin);
+        makeFriends(owner, member);
+        makeFriends(admin, adminInvitee);
+        makeFriends(member, memberInvitee);
+        addMemberDirect(owner, roomId, admin.accountId());
+        addMemberDirect(owner, roomId, member.accountId());
+        addMemberDirect(owner, roomId, agent.accountId());
+        addMemberDirect(owner, quietRoomId, admin.accountId());
+        mockMvc.perform(put("/api/rooms/" + roomId + "/admins/" + admin.accountId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+                .andExpect(status().isNoContent());
+
+        invitePending(admin, roomId, adminInvitee.accountId());
+        invitePending(member, roomId, memberInvitee.accountId());
+
+        mockMvc.perform(get("/api/rooms").header(HttpHeaders.AUTHORIZATION, bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].my_role".formatted(roomId))
+                        .value("owner"))
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].pending_join_request_count".formatted(roomId))
+                        .value(2))
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].my_role".formatted(quietRoomId))
+                        .value("owner"))
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].pending_join_request_count".formatted(quietRoomId))
+                        .value(0));
+
+        mockMvc.perform(get("/api/rooms").header(HttpHeaders.AUTHORIZATION, bearer(admin.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].my_role".formatted(roomId))
+                        .value("admin"))
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].pending_join_request_count".formatted(roomId))
+                        .value(1))
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].my_role".formatted(quietRoomId))
+                        .value("member"))
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].pending_join_request_count".formatted(quietRoomId))
+                        .value(0));
+
+        mockMvc.perform(get("/api/rooms").header(HttpHeaders.AUTHORIZATION, bearer(member.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].my_role".formatted(roomId))
+                        .value("member"))
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].pending_join_request_count".formatted(roomId))
+                        .value(0));
+
+        mockMvc.perform(get("/api/rooms").header(HttpHeaders.AUTHORIZATION, bearer(agent.accountKey())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].my_role".formatted(roomId))
+                        .value("member"))
+                .andExpect(jsonPath("$.items[?(@.room_id == %d)].pending_join_request_count".formatted(roomId))
+                        .value(0));
+    }
+
+    @Test
     void 审批列表对代理被邀请人返回agent类型() throws Exception {
         Caller owner = newCaller();
         Caller member = newCaller();

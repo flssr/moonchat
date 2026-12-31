@@ -111,6 +111,37 @@ class RoomsCubit extends Cubit<RoomsState> {
   int? memberCountOf(int roomId) =>
       state.memberCounts[roomId] ?? state.members[roomId]?.total;
 
+  int pendingJoinRequestsOf(int roomId) {
+    final List<RoomJoinRequest>? loaded = state.joinRequests[roomId];
+    if (loaded != null) {
+      return loaded.length;
+    }
+    final RoomDetail? detail = state.details[roomId];
+    if (detail != null && detail.myRole != null) {
+      return detail.pendingJoinRequests;
+    }
+    for (final Room r in state.rooms) {
+      if (r.roomId == roomId) {
+        return r.pendingJoinRequests;
+      }
+    }
+    return 0;
+  }
+
+  int get totalPendingJoinRequests => state.rooms.fold<int>(
+    0,
+    (int sum, Room r) => sum + pendingJoinRequestsOf(r.roomId),
+  );
+
+  List<Room> _syncRoomPending(int roomId, int pendingCount, {RoomRole? role}) =>
+      List<Room>.unmodifiable(<Room>[
+        for (final Room r in state.rooms)
+          if (r.roomId == roomId)
+            r.copyWith(myRole: role, pendingJoinRequests: pendingCount)
+          else
+            r,
+      ]);
+
   void replaceRooms(List<Room> rooms, {bool silent = true}) {
     final RoomsState next = state.copyWith(
       rooms: List<Room>.unmodifiable(rooms),
@@ -187,6 +218,11 @@ class RoomsCubit extends Cubit<RoomsState> {
       ..[roomId] = detail.memberCount;
     _emitLoud(
       state.copyWith(
+        rooms: _syncRoomPending(
+          roomId,
+          detail.pendingJoinRequests,
+          role: detail.myRole,
+        ),
         details: Map<int, RoomDetail>.unmodifiable(nextDetails),
         memberCounts: Map<int, int>.unmodifiable(nextCounts),
         loading: false,
@@ -237,6 +273,11 @@ class RoomsCubit extends Cubit<RoomsState> {
           old?.pendingJoinRequests != next.pendingJoinRequests) {
         _emitLoud(
           state.copyWith(
+            rooms: _syncRoomPending(
+              roomId,
+              next.pendingJoinRequests,
+              role: next.myRole,
+            ),
             details: Map<int, RoomDetail>.unmodifiable(<int, RoomDetail>{
               ...state.details,
               roomId: next,
@@ -269,12 +310,14 @@ class RoomsCubit extends Cubit<RoomsState> {
     }
     String ids(List<RoomJoinRequest> items) =>
         items.map((RoomJoinRequest r) => r.requestId).join(',');
-    if (ids(next) == ids(joinRequestsOf(roomId))) {
+    if (ids(next) == ids(joinRequestsOf(roomId)) &&
+        state.joinRequests.containsKey(roomId)) {
       return;
     }
     _onAvatars?.call(next.map((RoomJoinRequest r) => (r.accountId, r.avatar)));
     _emitLoud(
       state.copyWith(
+        rooms: _syncRoomPending(roomId, next.length),
         joinRequests: Map<int, List<RoomJoinRequest>>.unmodifiable(
           <int, List<RoomJoinRequest>>{...state.joinRequests, roomId: next},
         ),
@@ -360,6 +403,51 @@ class RoomsCubit extends Cubit<RoomsState> {
     return page;
   }
 
+  /// Appends the next page of room members for rooms larger than the initial page size.
+  Future<Paged<RoomMember>> loadMoreMembers(int roomId) async {
+    final Paged<RoomMember>? current = state.members[roomId];
+    if (current == null || current.items.length >= current.total) {
+      return loadMembers(roomId, force: current == null);
+    }
+    final (String token, int? meId) = _requireSession();
+    final Paged<RoomMember> next = await _api.members(
+      token: token,
+      roomId: roomId,
+      page: current.page + 1,
+      size: current.size,
+    );
+    if (_isStale(token, meId)) {
+      return next;
+    }
+    final Set<int> seen = current.items
+        .map((RoomMember m) => m.accountId)
+        .toSet();
+    final List<RoomMember> merged = <RoomMember>[
+      ...current.items,
+      for (final RoomMember m in next.items)
+        if (seen.add(m.accountId)) m,
+    ];
+    final Paged<RoomMember> combined = Paged<RoomMember>(
+      items: List<RoomMember>.unmodifiable(merged),
+      page: next.page,
+      size: next.size,
+      total: next.total,
+    );
+    _onAvatars?.call(next.items.map((RoomMember m) => (m.accountId, m.avatar)));
+    _emitLoud(
+      state.copyWith(
+        members: Map<int, Paged<RoomMember>>.unmodifiable(
+          <int, Paged<RoomMember>>{...state.members, roomId: combined},
+        ),
+        memberCounts: Map<int, int>.unmodifiable(<int, int>{
+          ...state.memberCounts,
+          roomId: next.total,
+        }),
+      ),
+    );
+    return combined;
+  }
+
   Future<Room> createRoom(String name, {String? description}) async {
     final (String token, int? _) = _requireSession();
     return _api.createRoom(token: token, name: name, description: description);
@@ -406,7 +494,9 @@ class RoomsCubit extends Cubit<RoomsState> {
     for (int i = 0; i < a.length; i++) {
       if (a[i].roomId != b[i].roomId ||
           a[i].name != b[i].name ||
-          a[i].ownerAccountId != b[i].ownerAccountId) {
+          a[i].ownerAccountId != b[i].ownerAccountId ||
+          a[i].myRole != b[i].myRole ||
+          a[i].pendingJoinRequests != b[i].pendingJoinRequests) {
         return false;
       }
     }

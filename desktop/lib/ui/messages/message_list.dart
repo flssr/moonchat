@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../api/api_client.dart';
+import '../../api/models.dart';
 import '../../i18n/context_tr.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
@@ -41,20 +43,52 @@ class _MessageListState extends State<MessageList> {
       <String, GlobalKey<SelectableRegionState>>{};
   final Map<String, FocusNode> _bubbleFocus = <String, FocusNode>{};
 
-  /// 当前选中的正文所属消息与内容：右键「复制」优先复制它，没选中才复制点中的那条消息。
   String? _selectedId;
   String? _selectedText;
+  bool _awayFromBottom = false;
+  int _unseenBelow = 0;
+  int _seenCount = 0;
+  String? _seenLastId;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_maybeLoadOlder);
+    final List<ChatMessage> initial = widget.state.messagesOf(
+      widget.conversation.key,
+    );
+    _seenCount = initial.length;
+    _seenLastId = initial.isEmpty ? null : initial.last.localId;
+    _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(covariant MessageList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final List<ChatMessage> messages = widget.state.messagesOf(
+      widget.conversation.key,
+    );
+    final String? lastId = messages.isEmpty ? null : messages.last.localId;
+    if (oldWidget.conversation.key != widget.conversation.key) {
+      _awayFromBottom = false;
+      _unseenBelow = 0;
+      _seenCount = messages.length;
+      _seenLastId = lastId;
+      return;
+    }
+    // Count newly appended tail messages while scrolled up; ignore prepended older pages.
+    if (lastId != _seenLastId && messages.length > _seenCount) {
+      if (_awayFromBottom) {
+        _unseenBelow += messages.length - _seenCount;
+      }
+    }
+    _seenCount = messages.length;
+    _seenLastId = lastId;
   }
 
   @override
   void dispose() {
     _scroll
-      ..removeListener(_maybeLoadOlder)
+      ..removeListener(_onScroll)
       ..dispose();
     for (final FocusNode node in _bubbleFocus.values) {
       node.dispose();
@@ -62,8 +96,7 @@ class _MessageListState extends State<MessageList> {
     super.dispose();
   }
 
-  /// 列表是 reverse 的：滚到 maxScrollExtent 就是最早一条，继续往前翻。
-  void _maybeLoadOlder() {
+  void _onScroll() {
     if (!_scroll.hasClients) {
       return;
     }
@@ -71,6 +104,29 @@ class _MessageListState extends State<MessageList> {
     if (pos.pixels >= pos.maxScrollExtent - 120) {
       widget.state.loadHistory(widget.conversation);
     }
+    final bool away = pos.pixels > 240;
+    if (away != _awayFromBottom || (!away && _unseenBelow > 0)) {
+      setState(() {
+        _awayFromBottom = away;
+        if (!away) {
+          _unseenBelow = 0;
+        }
+      });
+    }
+  }
+
+  void _jumpToBottom() {
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    setState(() {
+      _awayFromBottom = false;
+      _unseenBelow = 0;
+    });
   }
 
   /// 右键菜单：没选中正文时，气泡上给全选 / 复制 / 转发 / 回复，空白处什么都不弹；
@@ -174,100 +230,284 @@ class _MessageListState extends State<MessageList> {
   }
 
   Future<void> _forward(BuildContext context, ChatMessage m) async {
+    final Set<int> friendIds = widget.state.friends
+        .map((Friendship f) => f.peerAccountId)
+        .toSet();
+    final List<Conversation> targets = widget.state.conversations
+        .where((Conversation c) => c.isRoom || friendIds.contains(c.targetId))
+        .toList(growable: false);
     final Conversation? target = await showDialog<Conversation>(
       context: context,
-      builder: (BuildContext context) => AlertDialog(
-        backgroundColor: context.moon.surface,
-        title: Text(context.tr('转发到'), style: const TextStyle(fontSize: 14)),
-        content: SizedBox(
-          width: 320,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 360),
-            child: ListView(
-              shrinkWrap: true,
-              children: <Widget>[
-                for (final Conversation c in widget.state.conversations)
-                  ListTile(
-                    dense: true,
-                    title: Text(
-                      c.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13),
+      builder: (BuildContext context) {
+        final MoonPalette p = context.moon;
+        return AlertDialog(
+          backgroundColor: p.surface,
+          title: Text(context.tr('转发到'), style: const TextStyle(fontSize: 14)),
+          content: SizedBox(
+            width: 340,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: ListView(
+                shrinkWrap: true,
+                children: <Widget>[
+                  for (final Conversation c in targets)
+                    ListTile(
+                      dense: true,
+                      leading: MoonAvatar(
+                        name: c.title,
+                        seed: c.targetId,
+                        avatar: c.isRoom
+                            ? null
+                            : widget.state.avatarOf(c.targetId),
+                        size: 28,
+                      ),
+                      title: Text(
+                        c.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: p.ink),
+                      ),
+                      subtitle: Text(
+                        context.tr(c.isRoom ? '群聊' : '私聊'),
+                        style: TextStyle(fontSize: 11, color: p.ink3),
+                      ),
+                      onTap: () => Navigator.of(context).pop(c),
                     ),
-                    onTap: () => Navigator.of(context).pop(c),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.tr('取消')),
-          ),
-        ],
-      ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(context.tr('取消')),
+            ),
+          ],
+        );
+      },
     );
-    if (target != null) {
+    if (target == null || !context.mounted) {
+      return;
+    }
+    try {
       await widget.state.sendMessage(target, m.text);
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            trArgs(context, '已转发给 {name}', <String, String>{
+              'name': target.title,
+            }),
+            style: TextStyle(color: context.moon.ink),
+          ),
+          backgroundColor: context.moon.surface,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            trArgs(context, '转发失败：{reason}', <String, String>{
+              'reason': e.displayTextIn(context),
+            }),
+            style: TextStyle(color: context.moon.accent),
+          ),
+          backgroundColor: context.moon.surface,
+        ),
+      );
+    } catch (_) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            trArgs(context, '转发失败：{reason}', <String, String>{
+              'reason': context.tr('操作失败，请重试'),
+            }),
+            style: TextStyle(color: context.moon.accent),
+          ),
+          backgroundColor: context.moon.surface,
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<ChatMessage> messages = widget.state.messagesOf(
-      widget.conversation.key,
-    );
+    final MoonPalette p = context.moon;
+    final String key = widget.conversation.key;
+    final List<ChatMessage> messages = widget.state.messagesOf(key);
+    final bool loadingOlder = widget.state.isHistoryLoading(key);
+    final bool historyFailed = widget.state.isHistoryFailed(key);
     if (messages.isEmpty) {
-      return const SizedBox.shrink();
+      if (loadingOlder) {
+        return const Center(
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 1.5),
+          ),
+        );
+      }
+      if (historyFailed) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                context.tr('历史消息加载失败'),
+                style: TextStyle(fontSize: 13, color: p.ink2),
+              ),
+              const SizedBox(height: 10),
+              MoonButton(
+                label: context.tr('重试'),
+                kind: MoonButtonKind.secondary,
+                small: true,
+                onPressed: () => widget.state.retryHistory(widget.conversation),
+              ),
+            ],
+          ),
+        );
+      }
+      return MoonEmpty(
+        title: context.tr('还没有消息'),
+        hint: context.tr('关系已经成立，发第一句话吧'),
+      );
     }
-    final bool loadingOlder = widget.state.isHistoryLoading(
-      widget.conversation.key,
-    );
     final List<Object> rows = _rows(messages);
-    // 每条气泡自己框选：选中与「全选」只落在这一条消息里。
-    // 右键用原始指针事件接：Listener 不进手势竞技场，气泡上只会有这一份菜单。
-    return Listener(
-      onPointerDown: (PointerDownEvent event) {
-        if (event.kind != PointerDeviceKind.mouse ||
-            event.buttons != kSecondaryButton) {
-          return;
-        }
-        _menu(context, _messageAt(event.position), event.position);
-      },
-      child: ListView.builder(
-        controller: _scroll,
-        reverse: true,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        itemCount: rows.length + (loadingOlder ? 1 : 0),
-        itemBuilder: (BuildContext context, int i) {
-          if (loadingOlder && i == rows.length) {
-            return const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Center(
-                child: SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 1.5),
+    final bool showTopStatus = loadingOlder || historyFailed;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double maxBubbleWidth = (constraints.maxWidth * 0.72).clamp(
+          160.0,
+          560.0,
+        );
+        return Stack(
+          children: <Widget>[
+            Listener(
+              onPointerDown: (PointerDownEvent event) {
+                if (event.kind != PointerDeviceKind.mouse ||
+                    event.buttons != kSecondaryButton) {
+                  return;
+                }
+                _menu(context, _messageAt(event.position), event.position);
+              },
+              child: ListView.builder(
+                controller: _scroll,
+                reverse: true,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                itemCount: rows.length + (showTopStatus ? 1 : 0),
+                itemBuilder: (BuildContext context, int i) {
+                  if (showTopStatus && i == rows.length) {
+                    if (loadingOlder) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Center(
+                          child: SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 1.5),
+                          ),
+                        ),
+                      );
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              context.tr('历史消息加载失败'),
+                              style: TextStyle(fontSize: 12, color: p.ink3),
+                            ),
+                            const SizedBox(width: 8),
+                            MoonButton(
+                              label: context.tr('重试'),
+                              kind: MoonButtonKind.text,
+                              small: true,
+                              onPressed: () => widget.state.retryHistory(
+                                widget.conversation,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+                  final Object row = rows[rows.length - 1 - i];
+                  if (row is DateTime) {
+                    return _DayDivider(day: row);
+                  }
+                  return _MessageGroup(
+                    group: row as List<ChatMessage>,
+                    state: widget.state,
+                    conversation: widget.conversation,
+                    maxBubbleWidth: maxBubbleWidth,
+                    onRetry: widget.onRetry,
+                    onReply: widget.onReply,
+                    selectable: _selectableBubble,
+                  );
+                },
+              ),
+            ),
+            if (_awayFromBottom)
+              Positioned(
+                right: 16,
+                bottom: 16,
+                child: Tooltip(
+                  message: context.tr('回到底部'),
+                  child: Material(
+                    color: p.surface,
+                    elevation: 4,
+                    shape: StadiumBorder(side: BorderSide(color: p.lineStrong)),
+                    child: InkWell(
+                      customBorder: const StadiumBorder(),
+                      onTap: _jumpToBottom,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(
+                              Icons.arrow_downward_rounded,
+                              size: 14,
+                              color: _unseenBelow > 0 ? p.accent : p.ink2,
+                            ),
+                            if (_unseenBelow > 0) ...<Widget>[
+                              const SizedBox(width: 4),
+                              Text(
+                                trArgs(context, '{n} 条新消息', <String, String>{
+                                  'n': '$_unseenBelow',
+                                }),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.accent,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            );
-          }
-          final Object row = rows[rows.length - 1 - i];
-          if (row is DateTime) {
-            return _DayDivider(day: row);
-          }
-          return _MessageGroup(
-            group: row as List<ChatMessage>,
-            state: widget.state,
-            conversation: widget.conversation,
-            onRetry: widget.onRetry,
-            onReply: widget.onReply,
-            selectable: _selectableBubble,
-          );
-        },
-      ),
+          ],
+        );
+      },
     );
   }
 
@@ -391,6 +631,7 @@ class _MessageGroup extends StatelessWidget {
     required this.group,
     required this.state,
     required this.conversation,
+    required this.maxBubbleWidth,
     required this.onRetry,
     required this.onReply,
     required this.selectable,
@@ -399,6 +640,7 @@ class _MessageGroup extends StatelessWidget {
   final List<ChatMessage> group;
   final AppState state;
   final Conversation conversation;
+  final double maxBubbleWidth;
   final ValueChanged<ChatMessage> onRetry;
   final ValueChanged<ChatMessage> onReply;
 
@@ -476,6 +718,7 @@ class _MessageGroup extends StatelessWidget {
 
   Widget _bubble(BuildContext context, ChatMessage m, bool isLast) {
     final MoonPalette p = context.moon;
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
     final bool failed = m.state == MessageState.failed;
     final Color base = m.mine ? p.bubbleMe : p.bubbleThem;
     final BorderRadius radius = BorderRadius.only(
@@ -484,7 +727,6 @@ class _MessageGroup extends StatelessWidget {
       bottomLeft: Radius.circular(m.mine ? 14 : (isLast ? 4 : 14)),
       bottomRight: Radius.circular(m.mine ? (isLast ? 4 : 14) : 14),
     );
-    // 悬停区只取正文那块，四周留边：贴着两条气泡的边线走不会两边同时亮。
     return HoverBubble(
       text: m.text,
       reply: m.replyTo,
@@ -492,11 +734,16 @@ class _MessageGroup extends StatelessWidget {
           ? ''
           : state.senderNameForId(conversation, m.replyTo!.senderId),
       color: base,
-      hoverColor: Color.alphaBlend(Colors.black.withValues(alpha: 0.05), base),
+      hoverColor: Color.alphaBlend(
+        dark
+            ? Colors.white.withValues(alpha: 0.06)
+            : Colors.black.withValues(alpha: 0.05),
+        base,
+      ),
       radius: radius,
       borderColor: failed ? p.accent : p.line,
       textColor: p.ink,
-      maxWidth: MediaQuery.sizeOf(context).width * 0.66,
+      maxWidth: maxBubbleWidth,
     );
   }
 

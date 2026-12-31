@@ -61,6 +61,9 @@ class _InstantCaptcha implements CaptchaChallenge {
 
   @override
   void cancel() {}
+
+  @override
+  Future<void> reopen() async {}
 }
 
 class _RecordingSettingsStore implements SettingsStore {

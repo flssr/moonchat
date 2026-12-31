@@ -12,6 +12,7 @@ import '../image_processor.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'avatar_cropper.dart';
+import 'avatar_option.dart';
 import 'constellation.dart';
 import 'widgets.dart';
 
@@ -187,35 +188,45 @@ class _ProfileEditorState extends State<_ProfileEditor> {
     });
   }
 
-  Future<void> _uploadPending() async {
+  Future<bool> _commitPendingAvatar() async {
     final Uint8List? bytes = _pendingBytes;
     final String? type = _pendingType;
-    if (bytes == null || type == null || _busy) {
+    if (bytes == null || type == null) {
+      return true;
+    }
+    setState(() => _stage = '申请上传凭证');
+    final String saved = await widget.state.uploadAvatar(
+      bytes: bytes,
+      contentType: type,
+      alreadyPrepared: true,
+      onStage: (String stage) {
+        if (mounted) {
+          setState(() => _stage = stage);
+        }
+      },
+    );
+    if (!mounted) {
+      return false;
+    }
+    setState(() {
+      _avatar = saved;
+      _pendingBytes = null;
+      _pendingType = null;
+      _stage = null;
+    });
+    return true;
+  }
+
+  Future<void> _uploadPending() async {
+    if (_pendingBytes == null || _pendingType == null || _busy) {
       return;
     }
     setState(() {
       _busy = true;
       _error = null;
-      _stage = '申请上传凭证';
     });
     try {
-      final String saved = await widget.state.uploadAvatar(
-        bytes: bytes,
-        contentType: type,
-        alreadyPrepared: true,
-        onStage: (String stage) {
-          if (mounted) {
-            setState(() => _stage = stage);
-          }
-        },
-      );
-      if (mounted) {
-        setState(() {
-          _avatar = saved;
-          _pendingBytes = null;
-          _pendingType = null;
-        });
-      }
+      await _commitPendingAvatar();
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _error = e.displayText);
@@ -316,7 +327,10 @@ class _ProfileEditorState extends State<_ProfileEditor> {
       _nameError = null;
     });
     try {
-      // `PUT` 是全量提交：三个字段都发，生日为 null 就是清空。
+      // Upload pending cropped avatar first so Save never silently discards it.
+      if (!await _commitPendingAvatar()) {
+        return;
+      }
       await widget.state.updateProfile(
         displayName: name,
         gender: _gender,
@@ -330,14 +344,20 @@ class _ProfileEditorState extends State<_ProfileEditor> {
         return;
       }
       if (e.isUnauthenticated) {
-        // AppState 已经把界面切回登录页，收掉这个资料弹窗。
         Navigator.of(context).pop();
         return;
       }
       setState(() => _error = e.displayText);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = '操作失败，请重试');
+      }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _stage = null;
+        });
       }
     }
   }
@@ -487,14 +507,6 @@ class _ProfileEditorState extends State<_ProfileEditor> {
                 ],
               ),
             ),
-            if (_account.type != 'agent' && _pendingBytes == null)
-              MoonButton(
-                label: context.tr('更换头像'),
-                icon: Icons.upload_outlined,
-                kind: MoonButtonKind.secondary,
-                small: true,
-                onPressed: _busy ? null : _pickUpload,
-              ),
           ],
         ),
         const SizedBox(height: 20),
@@ -504,7 +516,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
           spacing: 10,
           runSpacing: 10,
           children: <Widget>[
-            _AvatarOption(
+            AvatarOptionTile(
               label: context.tr('默认'),
               name: _account.displayName,
               seed: _account.accountId,
@@ -512,7 +524,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
               onTap: _busy ? null : () => _pickAvatar(null),
             ),
             for (final (int i, String key) in avatarsFor(_account.type).indexed)
-              _AvatarOption(
+              AvatarOptionTile(
                 label: '${context.tr('头像')} ${i + 1}',
                 name: _account.displayName,
                 seed: _account.accountId,
@@ -710,90 +722,5 @@ class _ProfileEditorState extends State<_ProfileEditor> {
       default:
         return '${d.year}年${d.month}月${d.day}日';
     }
-  }
-}
-
-/// 头像候选：52px 格子、选中描边 + 对勾；InkWell 自带 hover / focus 与键盘激活，
-/// 读屏从 `Semantics` 读出「头像 N」与选中状态。
-class _AvatarOption extends StatelessWidget {
-  const _AvatarOption({
-    required this.label,
-    required this.name,
-    required this.seed,
-    required this.selected,
-    required this.onTap,
-    this.avatar,
-  });
-
-  final String label;
-  final String name;
-  final int seed;
-  final String? avatar;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final MoonPalette p = context.moon;
-    final bool enabled = onTap != null;
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      selected: selected,
-      label: label,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: Tooltip(
-        message: label,
-        child: InkWell(
-          onTap: onTap,
-          focusColor: p.ink.withValues(alpha: 0.08),
-          hoverColor: p.ink.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            width: 52,
-            height: 52,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                width: selected ? 2 : 1,
-                color: selected
-                    ? p.ink
-                    : (enabled ? p.line : p.line.withValues(alpha: 0.5)),
-              ),
-            ),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: <Widget>[
-                Center(
-                  child: MoonAvatar(
-                    name: name,
-                    seed: seed,
-                    avatar: avatar,
-                    size: 42,
-                  ),
-                ),
-                if (selected)
-                  Positioned(
-                    right: -5,
-                    bottom: -5,
-                    child: Container(
-                      width: 16,
-                      height: 16,
-                      decoration: BoxDecoration(
-                        color: p.ink,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: p.surface, width: 1.5),
-                      ),
-                      child: Icon(Icons.check, size: 10, color: p.surface),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

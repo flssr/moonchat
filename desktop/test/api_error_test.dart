@@ -33,6 +33,8 @@ void main() {
       'limit_exceeded',
       'upstream_unavailable',
       'captcha_unavailable',
+      'captcha_cancelled',
+      'captcha_timeout',
       'captcha_failed',
       'mail_send_failed',
       'invalid_email_code',

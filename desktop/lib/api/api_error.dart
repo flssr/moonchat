@@ -30,7 +30,7 @@ class ApiException implements Exception {
       case 'invalid_password':
         return '密码不正确';
       case 'owner_cannot_delete_account':
-        return '群主不能注销账号（V1 没有转让或解散）';
+        return '群主暂不能注销账号（当前暂不支持群主转让或解散群）';
       case 'forbidden':
         return '这个动作当前账号没有权限';
       case 'method_not_allowed':
@@ -61,7 +61,7 @@ class ApiException implements Exception {
       case 'conflict':
         return '状态已经变了，刷新后再试';
       case 'owner_cannot_leave':
-        return '群主不能退群（V1 没有转让）';
+        return '当前暂不支持群主转让或解散群';
       case 'rate_limited':
         return '发得太快了，稍后再试';
       case 'file_too_large':
@@ -80,6 +80,10 @@ class ApiException implements Exception {
         return '服务暂时不可用，请重试';
       case 'captcha_unavailable':
         return '人机验证服务暂不可用，请稍后再试';
+      case 'captcha_cancelled':
+        return '已取消人机验证';
+      case 'captcha_timeout':
+        return '人机验证超时，请重新获取验证码';
       case 'captcha_failed':
         return '人机验证未通过，请重试';
       case 'mail_send_failed':

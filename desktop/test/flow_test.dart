@@ -38,6 +38,9 @@ class _StubCaptcha implements CaptchaChallenge {
 
   @override
   void cancel() {}
+
+  @override
+  Future<void> reopen() async {}
 }
 
 /// 实时通道在测试里不连 WebSocket：只喂事件、看状态归并。
@@ -1153,7 +1156,7 @@ void main() {
     expect(state.isReady, isTrue);
   });
 
-  testWidgets('三个主视图靠状态切换，切走时清掉当前会话', (WidgetTester tester) async {
+  testWidgets('三个主视图靠状态切换，切走时保留当前会话，切回自动恢复', (WidgetTester tester) async {
     final AppState state = await _loggedIn();
     await tester.pumpWidget(_shell(state));
     await tester.pumpAndSettle();
@@ -1172,7 +1175,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('联系人'));
     await tester.pumpAndSettle();
-    expect(state.activeConversationKey, isNull);
+    expect(state.activeConversationKey, 'dm:2');
+    await tester.tap(find.byTooltip('消息'));
+    await tester.pumpAndSettle();
+    expect(state.view, 'messages');
+    expect(state.activeConversationKey, 'dm:2');
     state.dispose();
   });
 
@@ -2329,7 +2336,7 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '3');
     await tester.tap(find.text('查找'));
     await tester.pumpAndSettle();
-    expect(find.text('未搜索到此好友'), findsOneWidget);
+    expect(find.text('未搜索到此好友'), findsWidgets);
     state.dispose();
   });
 
@@ -2428,7 +2435,7 @@ void main() {
     second.dispose();
   });
 
-  testWidgets('再点一次「消息」页签：收起当前会话，回到问候页', (WidgetTester tester) async {
+  testWidgets('再点一次「消息」页签：保持当前会话打开', (WidgetTester tester) async {
     final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
     final AppState state = await _loggedIn();
     await tester.pumpWidget(_shell(state));
@@ -2438,12 +2445,11 @@ void main() {
     expect(state.activeConversationKey, 'dm:2');
     expect(find.text(greeting), findsNothing, reason: '打开会话后不该是问候页');
 
-    // 同一页签再点一次：会话退出，中间回到「问候，用户名」。
     await tester.tap(find.byTooltip('消息'));
     await tester.pumpAndSettle();
-    expect(state.activeConversationKey, isNull);
+    expect(state.activeConversationKey, 'dm:2');
     expect(state.view, 'messages');
-    expect(find.text(greeting), findsOneWidget);
+    expect(find.text(greeting), findsNothing);
     state.dispose();
   });
 
@@ -2480,7 +2486,7 @@ void main() {
     state.dispose();
   });
 
-  testWidgets('再点一次当前会话行：收起会话，回到问候页', (WidgetTester tester) async {
+  testWidgets('再点一次当前会话行：保持会话打开不折叠', (WidgetTester tester) async {
     final String greeting = '${greetingKeyFor(DateTime.now())}，阿月';
     final AppState state = await _loggedIn();
     await tester.pumpWidget(_shell(state));
@@ -2489,17 +2495,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(greeting), findsNothing);
 
-    // 会话行标题在列表和标题栏各有一份，点列表里的那一份。
-    await tester.tap(find.text('小助手').first);
-    await tester.pumpAndSettle();
-    expect(state.activeConversationKey, isNull);
-    expect(state.view, 'messages');
-    expect(find.text(greeting), findsOneWidget);
-
-    // 再点一次又打开，不是单向的开关。
     await tester.tap(find.text('小助手').first);
     await tester.pumpAndSettle();
     expect(state.activeConversationKey, 'dm:2');
+    expect(state.view, 'messages');
+    expect(find.text(greeting), findsNothing);
     state.dispose();
   });
 

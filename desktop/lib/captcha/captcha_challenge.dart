@@ -15,9 +15,16 @@ abstract interface class CaptchaChallenge {
     required String languageCode,
   });
 
-  /// 取消当前进行中的本地验证会话（如用户离开注册页）。
+  /// Cancels the active local verification session.
   void cancel();
+
+  /// Reopens the active browser verification page if a challenge is still in flight.
+  Future<void> reopen();
 }
+
+/// Opens an external http/https URI in the system browser.
+Future<void> openExternalUrl(Uri url) =>
+    BrowserCaptchaChallenge._defaultLaunchUrl(url);
 
 /// 唤起外部浏览器的回调，便于单测接管而不真的拉起系统浏览器。
 typedef BrowserLauncher = Future<void> Function(Uri url);
@@ -39,20 +46,30 @@ class BrowserCaptchaChallenge implements CaptchaChallenge {
 
   HttpServer? _activeServer;
   Completer<String>? _activeCompleter;
+  Uri? _activePageUri;
 
   @override
   void cancel() {
+    _activePageUri = null;
     final Completer<String>? pending = _activeCompleter;
     _activeCompleter = null;
     if (pending != null && !pending.isCompleted) {
       pending.completeError(
-        ApiException(code: 'captcha_failed', message: '人机验证已取消'),
+        ApiException(code: 'captcha_cancelled', message: '人机验证已取消'),
       );
     }
     final HttpServer? server = _activeServer;
     _activeServer = null;
     if (server != null) {
       unawaited(server.close(force: true));
+    }
+  }
+
+  @override
+  Future<void> reopen() async {
+    final Uri? uri = _activePageUri;
+    if (uri != null) {
+      await _launchUrl(uri);
     }
   }
 
@@ -90,12 +107,13 @@ class BrowserCaptchaChallenge implements CaptchaChallenge {
       queryParameters: <String, String>{'nonce': nonce},
     );
 
+    _activePageUri = pageUri;
     try {
       await _launchUrl(pageUri);
       return await completer.future.timeout(
         timeout,
         onTimeout: () =>
-            throw ApiException(code: 'captcha_failed', message: '人机验证已超时，请重试'),
+            throw ApiException(code: 'captcha_timeout', message: '人机验证已超时，请重试'),
       );
     } finally {
       if (identical(_activeServer, server)) {
@@ -103,6 +121,9 @@ class BrowserCaptchaChallenge implements CaptchaChallenge {
       }
       if (identical(_activeCompleter, completer)) {
         _activeCompleter = null;
+      }
+      if (identical(_activePageUri, pageUri)) {
+        _activePageUri = null;
       }
       await server.close(force: true);
     }
@@ -170,19 +191,47 @@ class BrowserCaptchaChallenge implements CaptchaChallenge {
     required String nonce,
     required String languageCode,
   }) {
-    final String sdkLang = languageCode == 'zh' ? 'cn' : 'en';
-    final String title = languageCode == 'zh'
-        ? 'MondChat 安全验证'
-        : 'MondChat Verification';
-    final String subtitle = languageCode == 'zh'
-        ? '点击下方完成人机验证后，页面将自动把结果回传给 MondChat 客户端。'
-        : 'Complete the verification below to return to MondChat.';
-    final String doneText = languageCode == 'zh'
-        ? '验证已完成，请返回 MondChat 客户端查收邮箱验证码。'
-        : 'Verified. You may close this tab and return to MondChat.';
-    final String loadErrorText = languageCode == 'zh'
-        ? '验证码脚本加载失败，请检查网络后重新在客户端点击「获取验证码」。'
-        : 'Failed to load verification script. Please retry from MondChat.';
+    final String sdkLang = switch (languageCode) {
+      'zh' => 'cn',
+      'ja' => 'ja',
+      _ => 'en',
+    };
+    final (
+      String htmlLang,
+      String title,
+      String subtitle,
+      String doneText,
+      String loadErrorText,
+    ) = switch (languageCode) {
+      'zh' => (
+        'zh-CN',
+        'MondChat 安全验证',
+        '点击下方完成人机验证后，页面将自动把结果回传给 MondChat 客户端。',
+        '验证已完成，请返回 MondChat 客户端查收邮箱验证码。',
+        '验证码脚本加载失败，请检查网络后重新在客户端点击「获取验证码」。',
+      ),
+      'ja' => (
+        'ja',
+        'MondChat セキュリティ確認',
+        '下の認証を完了すると、結果が自動的に MondChat クライアントへ送信されます。',
+        '認証が完了しました。このタブを閉じて MondChat に戻ってください。',
+        '認証スクリプトを読み込めませんでした。クライアントから再試行してください。',
+      ),
+      'de' => (
+        'de',
+        'MondChat Sicherheitsprüfung',
+        'Schließe die Prüfung unten ab, um automatisch zu MondChat zurückzukehren.',
+        'Bestätigt. Du kannst diesen Tab schließen und zu MondChat zurückkehren.',
+        'Prüfskript konnte nicht geladen werden. Bitte im Client erneut versuchen.',
+      ),
+      _ => (
+        'en',
+        'MondChat Verification',
+        'Complete the verification below to return to MondChat.',
+        'Verified. You may close this tab and return to MondChat.',
+        'Failed to load verification script. Please retry from MondChat.',
+      ),
+    };
 
     final String jsRegion = jsonEncode(config.region);
     final String jsPrefix = jsonEncode(config.prefix);
@@ -193,7 +242,7 @@ class BrowserCaptchaChallenge implements CaptchaChallenge {
     final String jsLoadError = jsonEncode(loadErrorText);
 
     return '''<!DOCTYPE html>
-<html lang="${languageCode == 'zh' ? 'zh-CN' : 'en'}">
+<html lang="$htmlLang">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />

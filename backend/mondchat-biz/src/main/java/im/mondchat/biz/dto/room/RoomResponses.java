@@ -16,7 +16,13 @@ public final class RoomResponses {
             long roomId, String name, String description, long ownerAccountId, Instant createdAt) {}
 
     @Schema(name = "RoomItem")
-    public record Item(long roomId, String name, long ownerAccountId, Instant joinedAt) {}
+    public record Item(
+            long roomId,
+            String name,
+            long ownerAccountId,
+            String myRole,
+            long pendingJoinRequestCount,
+            Instant joinedAt) {}
 
     @Schema(name = "RoomListResponse")
     public record ListResponse(List<Item> items) {}

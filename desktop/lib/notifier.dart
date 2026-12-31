@@ -21,4 +21,7 @@ class DesktopNotifier implements MessageNotifier {
 
   @override
   void setSound(String style) => _sound.style = style;
+
+  @override
+  void setSoundVolume(int volume) => _sound.volume = volume;
 }

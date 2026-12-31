@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'agent_key_dialog.dart';
 import 'widgets.dart';
 
 /// S7 账号：我的真人账号与 agent、创建 agent、一次性密钥、切进账号。
@@ -23,7 +24,6 @@ class AccountView extends StatefulWidget {
 
 class _AccountViewState extends State<AccountView> {
   final TextEditingController _name = TextEditingController();
-  CreatedAgent? _created;
   String? _error;
   bool _busy = false;
   int? _shownAccountId;
@@ -50,7 +50,8 @@ class _AccountViewState extends State<AccountView> {
         return;
       }
       _name.clear();
-      setState(() => _created = created);
+      setState(() => _busy = false);
+      await showAgentKeyDialog(context, created: created);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _error = e.displayText);
@@ -128,10 +129,8 @@ class _AccountViewState extends State<AccountView> {
     final MoonPalette p = context.moon;
     final Account? me = widget.state.account;
     final bool isHuman = me != null && !me.isAgent;
-    // 切账号后这个 State 不会重建：上一次的一次性密钥不能留在新账号页上。
     if (_shownAccountId != me?.accountId) {
       _shownAccountId = me?.accountId;
-      _created = null;
       _error = null;
     }
 
@@ -320,10 +319,36 @@ class _AccountViewState extends State<AccountView> {
                             color: p.ink,
                           ),
                         ),
-                        MonoText(
-                          me == null ? '' : '#${shortAccountId(me.accountId)}',
-                          selectable: true,
-                        ),
+                        if (me != null)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              MonoText(
+                                '#${shortAccountId(me.accountId)}',
+                                selectable: true,
+                              ),
+                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: context.tr('复制短号'),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 24,
+                                  minHeight: 24,
+                                ),
+                                onPressed: () => copyText(
+                                  context,
+                                  shortAccountId(me.accountId),
+                                  context.tr('短号已复制'),
+                                ),
+                                icon: Icon(
+                                  Icons.copy_outlined,
+                                  size: 13,
+                                  color: p.ink3,
+                                ),
+                              ),
+                            ],
+                          ),
                       ],
                     ),
                   ],
@@ -351,6 +376,11 @@ class _AccountViewState extends State<AccountView> {
                           label: context.tr('名字'),
                           controller: _name,
                           hint: context.tr('1–20 字'),
+                          onSubmitted: (_) {
+                            if (!_busy && !agentLimitReached) {
+                              _createAgent();
+                            }
+                          },
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -391,73 +421,6 @@ class _AccountViewState extends State<AccountView> {
                   Text(
                     context.tr(_error!),
                     style: TextStyle(fontSize: 11.5, color: p.accent),
-                  ),
-                ],
-                if (_created != null) ...<Widget>[
-                  const SizedBox(height: 24),
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: p.surface,
-                      border: Border.all(color: p.lineStrong),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          context.tr('账号密钥（只显示一次）'),
-                          style: TextStyle(
-                            fontSize: 11,
-                            letterSpacing: 1,
-                            color: p.accent,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SelectableText(
-                          _created!.accountKey,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.5,
-                            color: p.ink,
-                            fontFamilyFallback: kMonoFallback,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: <Widget>[
-                            MoonButton(
-                              label: context.tr('复制密钥'),
-                              kind: MoonButtonKind.secondary,
-                              small: true,
-                              onPressed: () => copyText(
-                                context,
-                                _created!.accountKey,
-                                context.tr('密钥已复制'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            MoonButton(
-                              label: context.tr('我知道了'),
-                              kind: MoonButtonKind.text,
-                              small: true,
-                              onPressed: () => setState(() => _created = null),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          context.tr(
-                            '离开这一页就不再显示。agent 端点用它换 Dispatch 凭据（POST /api/sessions）。',
-                          ),
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.5,
-                            color: p.ink3,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ],
               ],

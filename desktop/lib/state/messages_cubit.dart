@@ -119,6 +119,8 @@ class MessagesCubit extends Cubit<MessagesState> {
 
   bool isHistoryDone(String key) => state.historyDone.contains(key);
 
+  bool isHistoryFailed(String key) => state.historyFailed.contains(key);
+
   /// Single definition of "the session this call started for is gone": the
   /// cubit closed or the account moved on. A login-JWT renewal rotates the
   /// token for the SAME account and is NOT a session replacement — pages

@@ -14,6 +14,8 @@ void main() {
     expect(accountIdFromInput('0'), 100000000);
     expect(accountIdFromInput('1'), 100000001);
     expect(accountIdFromInput(' 2 '), 100000002);
+    expect(accountIdFromInput('#10001'), 100010001);
+    expect(accountIdFromInput(' #0 '), 100000000);
     expect(accountIdFromInput('100000001'), 100000001);
     expect(accountIdFromInput('-1'), isNull);
     expect(accountIdFromInput('abc'), isNull);

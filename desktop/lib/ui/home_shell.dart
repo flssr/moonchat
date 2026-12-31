@@ -8,6 +8,8 @@ import '../theme.dart';
 import '../update_channel.dart';
 import 'account_view.dart';
 import 'blocklist_dialog.dart';
+import 'confirm_dialog.dart';
+import 'connection_banner.dart';
 import 'contacts_view.dart';
 import 'delete_account_dialog.dart';
 import 'guide.dart';
@@ -34,6 +36,8 @@ class HomeShell extends StatefulWidget {
     this.onNotifyChanged,
     this.messageSound = 'bounce',
     this.onMessageSoundChanged,
+    this.messageSoundVolume = 100,
+    this.onMessageSoundVolumeChanged,
     this.update,
     this.startGuide = false,
     this.onGuideClosed,
@@ -51,6 +55,8 @@ class HomeShell extends StatefulWidget {
   final ValueChanged<bool>? onNotifyChanged;
   final String messageSound;
   final ValueChanged<String>? onMessageSoundChanged;
+  final int messageSoundVolume;
+  final ValueChanged<int>? onMessageSoundVolumeChanged;
 
   /// 仅桌面壳提供；Web 为 null，设置里不显示版本与更新。
   final AppUpdate? update;
@@ -74,6 +80,18 @@ class _HomeShellState extends State<HomeShell> {
   void _closeGuide() {
     setState(() => _guideOpen = false);
     widget.onGuideClosed?.call();
+  }
+
+  Future<void> _confirmLogout(BuildContext context, AppState state) async {
+    final bool confirmed = await confirmMoonAction(
+      context,
+      title: context.tr('退出登录'),
+      body: context.tr('确认退出当前账号？'),
+      confirmLabel: context.tr('退出登录'),
+    );
+    if (confirmed && mounted) {
+      state.logout();
+    }
   }
 
   @override
@@ -156,6 +174,9 @@ class _HomeShellState extends State<HomeShell> {
                           onNotifyChanged: widget.onNotifyChanged,
                           messageSound: widget.messageSound,
                           onMessageSoundChanged: widget.onMessageSoundChanged,
+                          messageSoundVolume: widget.messageSoundVolume,
+                          onMessageSoundVolumeChanged:
+                              widget.onMessageSoundVolumeChanged,
                           callSounds: CallSoundsFile.ofBuild(),
                           onOpenBlocklist: () =>
                               showBlocklistDialog(context, state),
@@ -169,12 +190,20 @@ class _HomeShellState extends State<HomeShell> {
                         ),
                         onSelect: state.showView,
                         pendingCount: state.pending.length,
-                        unreadCount: state.totalUnread,
+                        unreadCount:
+                            state.totalUnread + state.totalPendingJoinRequests,
                         brightness: widget.brightness,
                         onToggleTheme: widget.onToggleTheme,
-                        onLogout: state.logout,
+                        onLogout: () => _confirmLogout(context, state),
                       ),
-                      Expanded(child: body),
+                      Expanded(
+                        child: Column(
+                          children: <Widget>[
+                            ConnectionBanner(state: state),
+                            Expanded(child: body),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),

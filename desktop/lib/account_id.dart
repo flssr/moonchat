@@ -14,7 +14,11 @@ String shortAccountId(int accountId) => accountId >= kAccountIdBase
 
 /// 输入框：短号（0 → 100000000）或完整账号 id 都接受；非法输入返回 null。
 int? accountIdFromInput(String raw) {
-  final int? value = int.tryParse(raw.trim());
+  String trimmed = raw.trim();
+  if (trimmed.startsWith('#')) {
+    trimmed = trimmed.substring(1).trim();
+  }
+  final int? value = int.tryParse(trimmed);
   if (value == null || value < 0) {
     return null;
   }

@@ -58,6 +58,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   late Locale _locale;
   late bool _notify;
   late String _messageSound;
+  late int _messageSoundVolume;
   String? _guideEmail;
 
   /// 登录成功后，登录页要把登舱过渡播完再交棒；这里等它的回调。
@@ -79,8 +80,11 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
     _notify = _initial.notifyOnMessage;
     _state.setNotifyOnMessage(_notify);
     _messageSound = _initial.messageSound;
+    _messageSoundVolume = _initial.messageSoundVolume;
     _guideEmail = _initial.guideEmail;
-    _state.notifier.setSound(_messageSound);
+    _state.notifier
+      ..setSound(_messageSound)
+      ..setSoundVolume(_messageSoundVolume);
     _state.setLanguageCode(_locale.languageCode);
     // 本机记住的账号由登录页的“记住我”卡片显示，点登录再恢复；不再自动跳过登录页。
   }
@@ -108,6 +112,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
         themeMode: _mode,
         notifyOnMessage: _notify,
         messageSound: _messageSound,
+        messageSoundVolume: _messageSoundVolume,
         guideEmail: _guideEmail,
       ),
     );
@@ -135,6 +140,12 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   void _setMessageSound(String style) {
     setState(() => _messageSound = style);
     _state.notifier.setSound(style);
+    _persist();
+  }
+
+  void _setMessageSoundVolume(int volume) {
+    setState(() => _messageSoundVolume = volume);
+    _state.notifier.setSoundVolume(volume);
     _persist();
   }
 
@@ -187,6 +198,7 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
   Locale? _gateLocale;
   bool? _gateNotify;
   String? _gateMessageSound;
+  int? _gateMessageSoundVolume;
 
   @override
   Widget build(BuildContext context) {
@@ -243,13 +255,15 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
               _textScale != _gateTextScale ||
               _locale != _gateLocale ||
               _notify != _gateNotify ||
-              _messageSound != _gateMessageSound) {
+              _messageSound != _gateMessageSound ||
+              _messageSoundVolume != _gateMessageSoundVolume) {
             _gateHome = showHome;
             _gateBrightness = brightness;
             _gateTextScale = _textScale;
             _gateLocale = _locale;
             _gateNotify = _notify;
             _gateMessageSound = _messageSound;
+            _gateMessageSoundVolume = _messageSoundVolume;
             _gate = showHome
                 ? HomeShell(
                     state: _state,
@@ -264,6 +278,8 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
                     onNotifyChanged: _setNotify,
                     messageSound: _messageSound,
                     onMessageSoundChanged: _setMessageSound,
+                    messageSoundVolume: _messageSoundVolume,
+                    onMessageSoundVolumeChanged: _setMessageSoundVolume,
                     update: widget.update,
                     startGuide: _guideDue,
                     onGuideClosed: _onGuideClosed,
@@ -275,6 +291,8 @@ class _MondChatAppState extends State<MondChatApp> with WidgetsBindingObserver {
                     edgeToEdge: widget.edgeToEdge,
                     languageCode: _locale.languageCode,
                     onLanguageChanged: _setLanguage,
+                    brightness: brightness,
+                    onToggleTheme: _toggleTheme,
                   );
           }
           final bool reduceMotion =

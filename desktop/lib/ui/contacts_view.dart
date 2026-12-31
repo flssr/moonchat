@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../account_id.dart';
 import '../api/api_client.dart';
@@ -47,19 +46,52 @@ class _ContactsViewState extends State<ContactsView> {
     super.dispose();
   }
 
+  List<Friendship> _filterFriends(List<Friendship> all) {
+    final String raw = _lookup.text.trim();
+    if (raw.isEmpty) {
+      return all;
+    }
+    final String needle = raw.toLowerCase();
+    final String bare = needle.startsWith('#')
+        ? needle.substring(1).trim()
+        : needle;
+    final int? exactId = accountIdFromInput(raw);
+    return all
+        .where(
+          (Friendship f) =>
+              f.displayName.toLowerCase().contains(needle) ||
+              (exactId != null && f.peerAccountId == exactId) ||
+              (bare.isNotEmpty &&
+                  (shortAccountId(f.peerAccountId).contains(bare) ||
+                      '${f.peerAccountId}'.contains(bare))),
+        )
+        .toList(growable: false);
+  }
+
   Future<void> _find() async {
     if (_busy) {
       return;
     }
-    final int? id = accountIdFromInput(_lookup.text);
-    if (id == null) {
-      setState(() => _lookupError = '需要短号或完整账号 ID');
+    final String raw = _lookup.text.trim();
+    if (raw.isEmpty) {
+      setState(() {
+        _lookupError = null;
+        _lookupMissing = false;
+      });
       return;
     }
-    final bool isFriend = widget.state.friends.any(
-      (Friendship f) => f.peerAccountId == id,
-    );
-    if (!isFriend) {
+    final int? exactId = accountIdFromInput(raw);
+    final List<Friendship> matches = _filterFriends(widget.state.friends);
+    int? targetId;
+    if (exactId != null &&
+        widget.state.friends.any(
+          (Friendship f) => f.peerAccountId == exactId,
+        )) {
+      targetId = exactId;
+    } else if (matches.isNotEmpty) {
+      targetId = matches.first.peerAccountId;
+    }
+    if (targetId == null) {
       setState(() {
         _lookupError = null;
         _lookupMissing = true;
@@ -73,9 +105,9 @@ class _ContactsViewState extends State<ContactsView> {
       _busy = true;
     });
     try {
-      await widget.state.loadProfile(id);
+      await widget.state.loadProfile(targetId);
       setState(() => _lookupAttempt++);
-      widget.state.setSelectedContact(id);
+      widget.state.setSelectedContact(targetId);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -125,7 +157,7 @@ class _ContactsViewState extends State<ContactsView> {
                 setDialogState(() => found = profile);
               } on ApiException catch (e) {
                 setDialogState(
-                  () => error = e.isNotFound ? '未搜索到此好友' : e.displayText,
+                  () => error = e.isNotFound ? '未找到该账号' : e.displayText,
                 );
               } finally {
                 if (context.mounted) {
@@ -147,6 +179,15 @@ class _ContactsViewState extends State<ContactsView> {
                 await widget.state.requestFriend(profile.accountId);
                 if (context.mounted) {
                   Navigator.of(context).pop();
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        context.tr('好友申请已发送'),
+                        style: TextStyle(color: context.moon.ink),
+                      ),
+                      backgroundColor: context.moon.surface,
+                    ),
+                  );
                 }
               } on ApiException catch (e) {
                 if (context.mounted) {
@@ -181,14 +222,11 @@ class _ContactsViewState extends State<ContactsView> {
                         Expanded(
                           child: TextField(
                             controller: input,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: <TextInputFormatter>[
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
                             style: TextStyle(fontSize: 13, color: p.ink),
                             decoration: InputDecoration(
                               isDense: true,
                               labelText: context.tr('短号或账号 ID'),
+                              hintText: context.tr('输入好友短号或账号 ID（如 10001）'),
                             ),
                             onSubmitted: (_) => search(),
                           ),
@@ -330,16 +368,46 @@ class _ContactsViewState extends State<ContactsView> {
                   value,
                   description: intro,
                 );
+                final Map<int, String> names = <int, String>{
+                  for (final Friendship f in widget.state.friends)
+                    f.peerAccountId: f.displayName,
+                };
+                final List<(String, String?)> failed = <(String, String?)>[];
                 for (final int id in selected) {
                   try {
                     await widget.state.addMember(room.roomId, id);
+                  } on ApiException catch (e) {
+                    final String who = names[id] ?? '#${shortAccountId(id)}';
+                    failed.add((who, e.displayText));
                   } catch (_) {
-                    // 群已经建好，单个邀请失败不回头。
+                    final String who = names[id] ?? '#${shortAccountId(id)}';
+                    failed.add((who, null));
                   }
                 }
                 if (context.mounted) {
                   Navigator.of(context).pop();
+                  widget.state.setFilter('room');
                   widget.state.selectConversation('room:${room.roomId}');
+                  if (failed.isNotEmpty) {
+                    final String detail = failed
+                        .map(
+                          ((String, String?) item) => item.$2 == null
+                              ? item.$1
+                              : '${item.$1}（${context.tr(item.$2!)}）',
+                        )
+                        .join('、');
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          trArgs(context, '部分好友邀请失败：{detail}', <String, String>{
+                            'detail': detail,
+                          }),
+                          style: TextStyle(color: context.moon.accent),
+                        ),
+                        backgroundColor: context.moon.surface,
+                      ),
+                    );
+                  }
                 }
               } on ApiException catch (e) {
                 if (context.mounted) {
@@ -409,6 +477,7 @@ class _ContactsViewState extends State<ContactsView> {
                             final List<int>? picked = await showFriendPicker(
                               context,
                               state: widget.state,
+                              initialSelected: selected,
                               multi: true,
                             );
                             if (picked != null) {
@@ -560,17 +629,17 @@ class _ContactsViewState extends State<ContactsView> {
                     Expanded(
                       child: TextField(
                         controller: _lookup,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: <TextInputFormatter>[
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
                         style: TextStyle(fontSize: 12.5, color: p.ink),
                         decoration: InputDecoration(
                           isDense: true,
                           border: InputBorder.none,
-                          hintText: context.tr('搜索'),
+                          hintText: context.tr('搜索好友昵称或短号'),
                           hintStyle: TextStyle(fontSize: 12.5, color: p.ink3),
                         ),
+                        onChanged: (_) => setState(() {
+                          _lookupError = null;
+                          _lookupMissing = false;
+                        }),
                         onSubmitted: (_) => _find(),
                       ),
                     ),
@@ -634,19 +703,21 @@ class _ContactsViewState extends State<ContactsView> {
         ),
       ),
     ];
-    // 窄屏整段可滚：固定头 + 表单 + 列表一起滚，键盘压缩高度时不会把 Column 撑爆。
+    final List<Friendship> filteredFriends = _filterFriends(friends);
     final Widget entries = _tab == 'friends'
         ? (friends.isEmpty
               ? MoonEmpty(
                   title: context.tr('还没有好友'),
                   hint: context.tr('加好友需要对方的短号或账号 ID。'),
                 )
+              : filteredFriends.isEmpty
+              ? MoonEmpty(title: context.tr('未搜索到此好友'))
               : ListView.builder(
                   shrinkWrap: narrow,
                   physics: narrow ? const NeverScrollableScrollPhysics() : null,
-                  itemCount: friends.length,
+                  itemCount: filteredFriends.length,
                   itemBuilder: (BuildContext context, int i) {
-                    final Friendship f = friends[i];
+                    final Friendship f = filteredFriends[i];
                     return InkWell(
                       onTap: () => _selectFriend(f.peerAccountId),
                       child: Container(

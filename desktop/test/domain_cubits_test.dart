@@ -132,7 +132,7 @@ final String _uploadedKey =
 void main() {
   group('NavigationCubit', () {
     blocTest<NavigationCubit, NavigationState>(
-      'handles view collapse, selection, pin/hide, and profile drawer',
+      'preserves active conversation across view switches, selection, pin/hide, and profile drawer',
       build: NavigationCubit.new,
       act: (NavigationCubit cubit) {
         cubit
@@ -151,23 +151,29 @@ void main() {
       },
       expect: () => <Object>[
         const NavigationState(view: 'messages', activeConversationKey: 'dm:2'),
-        const NavigationState(view: 'messages'),
         const NavigationState(view: 'messages', activeConversationKey: 'dm:3'),
-        const NavigationState(view: 'contacts'),
-        const NavigationState(view: 'contacts', contactsTab: 'pending'),
+        const NavigationState(view: 'contacts', activeConversationKey: 'dm:3'),
         const NavigationState(
           view: 'contacts',
+          activeConversationKey: 'dm:3',
+          contactsTab: 'pending',
+        ),
+        const NavigationState(
+          view: 'contacts',
+          activeConversationKey: 'dm:3',
           contactsTab: 'pending',
           selectedContactId: 9,
         ),
         const NavigationState(
           view: 'contacts',
+          activeConversationKey: 'dm:3',
           contactsTab: 'pending',
           selectedContactId: 9,
           filter: 'room',
         ),
         const NavigationState(
           view: 'contacts',
+          activeConversationKey: 'dm:3',
           contactsTab: 'pending',
           selectedContactId: 9,
           filter: 'room',
@@ -175,12 +181,14 @@ void main() {
         ),
         const NavigationState(
           view: 'contacts',
+          activeConversationKey: 'dm:3',
           contactsTab: 'pending',
           selectedContactId: 9,
           filter: 'room',
         ),
         const NavigationState(
           view: 'contacts',
+          activeConversationKey: 'dm:3',
           contactsTab: 'pending',
           selectedContactId: 9,
           filter: 'room',
