@@ -790,6 +790,106 @@ describe("L4 ACP Runtime Security Guardrails", () => {
     );
   });
 
+  it("exposes mondchat_summarize when memory tools are enabled and allows it through ACP permissions", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-acp-summary-"));
+    const workspaceDir = path.join(tmpDir, "workspaces", "dm_200");
+    const auditFile = path.join(tmpDir, "audit.json");
+    let summarizeCalls = 0;
+    const adapter = new AcpAgentAdapter({
+      preset: {
+        id: "mock-acp-summary",
+        name: "Mock ACP Summary",
+        brand: "custom",
+        builtin: false,
+        command: process.execPath,
+        args: [MOCK_AGENT_PATH],
+        env: { MOCK_ACP_MODE: "normal", MOCK_ACP_AUDIT_FILE: auditFile },
+        idleTimeoutMs: 10_000,
+        totalTimeoutMs: 20_000,
+      },
+    });
+    try {
+      await adapter.runTurn({
+        accountId: "acc1",
+        conversationKey: "dm:200",
+        workspaceDir,
+        context: makeContext("帮我触发一次摘要"),
+        tools: {
+          getUnread: async () => ({
+            conversationKey: "dm:200",
+            conversationType: "dm",
+            conversationRef: "200",
+            messages: [
+              {
+                messageId: "m100",
+                convSeq: "10",
+                senderId: "200",
+                text: "帮我触发一次摘要",
+                sentAt: "2026-12-11T00:00:00Z",
+                replyTo: null,
+              },
+            ],
+          }),
+          sendMessage: async () => ({ sentCount: 1, messageIds: ["out-1"] }),
+          recall: async () => [],
+          remember: async () => {},
+          summarize: async () => {
+            summarizeCalls += 1;
+            return {
+              ok: true,
+              compacted: true,
+              status: "compacted",
+              messagesCompacted: 3,
+              throughSeq: 12,
+              factsAdded: 1,
+              remainingUncompacted: 0,
+              summary: "滚动摘要",
+            };
+          },
+        },
+      });
+      assert.equal(summarizeCalls, 1);
+      const audit = JSON.parse(fs.readFileSync(auditFile, "utf8")) as {
+        mcpToolsList: string[];
+        mcpSummarizeResult: { content?: Array<{ text: string }> } | null;
+      };
+      assert.deepEqual(audit.mcpToolsList, [
+        "mondchat_unread",
+        "mondchat_send",
+        "mondchat_recall",
+        "mondchat_remember",
+        "mondchat_summarize",
+      ]);
+      assert.match(
+        audit.mcpSummarizeResult?.content?.[0]?.text ?? "",
+        /"status":"compacted"/,
+      );
+      assert.equal(
+        isAllowedMcpToolPermission({
+          toolCall: {
+            kind: "other",
+            serverName: "mondchat",
+            name: "mondchat_summarize",
+          },
+        }),
+        true,
+      );
+      const agentsMd = fs.readFileSync(
+        path.join(workspaceDir, "AGENTS.md"),
+        "utf8",
+      );
+      assert.match(agentsMd, /mondchat_summarize/);
+    } finally {
+      await adapter.shutdown();
+      fs.rmSync(tmpDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 6,
+        retryDelay: 120,
+      });
+    }
+  });
+
   it("B times out cleanly on unresponsive initialize handshake and kills child process without hanging", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-acp-hs-"));
     const adapter = new AcpAgentAdapter({

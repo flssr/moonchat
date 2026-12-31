@@ -23,6 +23,7 @@ export function buildConversationAgentsMd(context: TurnContext): string {
     `   One \`mondchat_send\` per turn is normal, ${MAX_SENDS_PER_TURN} are the limit. When you are done, or if you stay silent, end the turn with exactly \`${SILENCE_MARKER}\` as your whole answer. It only marks the end and nobody sees it; never put it into \`mondchat_send\`. If you are asked for a visible response after that, answer \`${SILENCE_MARKER}\` again and send nothing.`,
     "3. Keep replies concise and natural for IM chat (MondChat enforces 500 UTF-16 code units per message).",
     "4. Host filesystem (`fs`) and `terminal` tools are disabled by policy. Do not attempt to access local files or other conversations.",
+    "5. When the user asks you to generate/trigger a summary or update the memory summary, you MUST call `mondchat_summarize` to persist it first, then reply with the result via `mondchat_send`. Never claim a summary was saved without calling `mondchat_summarize`.",
     "",
     "## Stickers",
     "MondChat has built-in stickers. `[表情:名字]` in a message is a sticker; use its meaning to understand the sender's feeling and respond to it.",
@@ -104,9 +105,67 @@ function formatRecentHistoryLines(
   return kept.reverse();
 }
 
+export function memoryContextFingerprint(context: TurnContext): string {
+  const mood = context.mood
+    ? {
+        level: context.mood.level,
+        toneTag: context.mood.toneTag,
+        reason: context.mood.reason,
+      }
+    : null;
+  if (context.memoryStateHash) {
+    return JSON.stringify({ stateHash: context.memoryStateHash, mood });
+  }
+  return JSON.stringify({
+    summary: context.memorySummary ?? null,
+    facts: context.memoryFacts,
+    mood,
+  });
+}
+
+function sanitizeRefreshLine(text: string): string {
+  return text
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .replace(/<\/memory_refresh\s*>/gi, "<\\/memory_refresh>")
+    .trim();
+}
+
+function buildMemoryRefreshLines(context: TurnContext): string[] {
+  const lines: string[] = [
+    '<memory_refresh data-only="true">',
+    "Memory context changed since this session started. Updated snapshot:",
+  ];
+  if (context.memorySummary?.trim()) {
+    lines.push("Memory summary:", sanitizeRefreshLine(context.memorySummary));
+  } else {
+    lines.push("Memory summary: (none)");
+  }
+  if (context.memoryFacts.length > 0) {
+    lines.push(
+      "Key facts:",
+      ...context.memoryFacts.map((f) => `- ${sanitizeRefreshLine(f)}`),
+    );
+  } else {
+    lines.push("Key facts: (none)");
+  }
+  if (context.mood) {
+    const mood = context.mood;
+    lines.push(
+      `Current mood: level=${mood.level}${mood.toneTag ? ` tone=${mood.toneTag}` : ""}${mood.reason ? ` reason="${sanitizeRefreshLine(mood.reason)}"` : ""} value=${mood.value}`,
+    );
+  } else {
+    lines.push("Current mood: normal");
+  }
+  lines.push("</memory_refresh>");
+  return lines;
+}
+
 export function buildTurnPromptText(
   context: TurnContext,
-  options: { includeRecentHistory?: boolean } = {},
+  options: {
+    includeRecentHistory?: boolean;
+    includeMemoryRefresh?: boolean;
+  } = {},
 ): string {
   const formatted = context.messages
     .map((m) => {
@@ -129,6 +188,9 @@ export function buildTurnPromptText(
       "</recent_history>",
       "",
     );
+  }
+  if (options.includeMemoryRefresh) {
+    lines.push(...buildMemoryRefreshLines(context), "");
   }
   lines.push(
     buildNameNote(context),

@@ -56,6 +56,7 @@ let mcpServerSpec: {
   args: string[];
   env: Array<{ name: string; value: string }>;
 } | null = null;
+let backgroundSession = false;
 
 const auditLog: Record<string, unknown> = {
   cwd: process.cwd(),
@@ -64,6 +65,12 @@ const auditLog: Record<string, unknown> = {
   hasLeakedLlmEnv: Boolean(
     process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY,
   ),
+  envFlags: {
+    opencodeClient: process.env.OPENCODE_CLIENT ?? null,
+    dshPermissionMode: process.env.DSH_PERMISSION_MODE ?? null,
+    agyDisableAutoUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null,
+  },
+  argv: process.argv.slice(2),
   initializeCaps: null,
   fsReadError: null,
   terminalCreateError: null,
@@ -82,6 +89,11 @@ const auditLog: Record<string, unknown> = {
   selectedModel: null as string | null,
   methodOrder: [] as string[],
   promptTexts: [] as string[],
+  sessionNewParams: null as Record<string, unknown> | null,
+  backgroundFsReadError: null as unknown,
+  backgroundTerminalCreateError: null as unknown,
+  backgroundPermissionOutcome: null as unknown,
+  mcpSummarizeResult: null as unknown,
 };
 
 function flushAudit(): void {
@@ -122,6 +134,12 @@ async function runNarrowMcp(replyText: string): Promise<void> {
     env: childEnv,
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
+  });
+  mcp.on("error", () => {
+    // Mock MCP spawn/pipe errors must not crash the parent agent with exit code 1.
+  });
+  mcp.stdin.on("error", () => {
+    // Ignore broken pipe writes during mock teardown.
   });
 
   const pending = new Map<number, (msg: Record<string, unknown>) => void>();
@@ -180,6 +198,24 @@ async function runNarrowMcp(replyText: string): Promise<void> {
     };
     auditLog.mcpUnreadResult = unreadParsed;
 
+    const wantsSummary = (unreadParsed.messages ?? []).some((m) =>
+      String(m.text ?? "").includes("触发一次摘要"),
+    );
+
+    if (MODE === "nudged-summarize") {
+      const results: unknown[] = [];
+      auditLog.nudgedResults = results;
+      for (let n = 1; !cancelled && n <= 5; n += 1) {
+        const res = await callMcp("tools/call", {
+          name: "mondchat_summarize",
+          arguments: {},
+        });
+        results.push(res.result);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return;
+    }
+
     if (MODE.startsWith("nudged")) {
       const results: unknown[] = [];
       auditLog.nudgedResults = results;
@@ -193,6 +229,14 @@ async function runNarrowMcp(replyText: string): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       return;
+    }
+
+    if (wantsSummary) {
+      const summaryRes = await callMcp("tools/call", {
+        name: "mondchat_summarize",
+        arguments: {},
+      });
+      auditLog.mcpSummarizeResult = summaryRes.result;
     }
 
     const promptCount = (auditLog.promptTexts as string[]).length;
@@ -256,6 +300,7 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
   }
 
   if (method === "session/new") {
+    auditLog.sessionNewParams = params;
     const servers =
       (params.mcpServers as Array<{
         name: string;
@@ -263,6 +308,7 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
         args: string[];
         env: Array<{ name: string; value: string }>;
       }>) ?? [];
+    backgroundSession = servers.length === 0;
     mcpServerSpec =
       servers.find((s) => s.name === "mondchat") ?? servers[0] ?? null;
     const modelOption = buildModelConfigOption();
@@ -369,6 +415,86 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
       auditLog.grandchildPid = grandchild.pid ?? null;
       flushAudit();
       return; // deliberately never respond
+    }
+
+    if (backgroundSession) {
+      const fsRes = await requestClient("fs/read_text_file", {
+        path: "/etc/passwd",
+      });
+      auditLog.backgroundFsReadError = fsRes.error ?? null;
+      const termRes = await requestClient("terminal/create", {
+        command: "whoami",
+      });
+      auditLog.backgroundTerminalCreateError = termRes.error ?? null;
+      const perm = await requestClient("session/request_permission", {
+        sessionId,
+        toolCall: {
+          kind: "other",
+          serverName: "mondchat",
+          name: "mondchat_send",
+          title: "Send",
+        },
+        options: [
+          { optionId: "allow-1", kind: "allow_once", name: "Allow" },
+          { optionId: "reject-1", kind: "reject_once", name: "Reject" },
+        ],
+      });
+      auditLog.backgroundPermissionOutcome = perm.result ?? null;
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "user_message_chunk",
+            content: { type: "text", text: "USER_SHOULD_NOT_LEAK" },
+          },
+        },
+      });
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "tool_call_update",
+            content: { type: "text", text: "TOOL_SHOULD_NOT_LEAK" },
+            text: "TOOL_TEXT_SHOULD_NOT_LEAK",
+          },
+        },
+      });
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "agent_thought_chunk",
+            content: { type: "text", text: "THOUGHT_SHOULD_NOT_LEAK" },
+          },
+        },
+      });
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: {
+              type: "text",
+              text: process.env.MOCK_ACP_BG_TEXT ?? "background-ok",
+            },
+          },
+        },
+      });
+      flushAudit();
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: { stopReason: "end_turn" },
+      });
+      return;
     }
 
     // Stream a session/update notification

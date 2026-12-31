@@ -15,6 +15,7 @@ export interface GroupGateDecision {
 interface RoomCircuitState {
   consecutiveAutoReplies: number;
   cooldownUntil: number;
+  cooldownByPeerAi: boolean;
 }
 
 export interface GroupGateOptions {
@@ -27,10 +28,12 @@ export interface GroupGateOptions {
 
 /**
  * Group chat gate & anti-bot-loop circuit breaker:
- * - Enforces optional room whitelist and `ignoreSenderIds` (+ own managed account IDs)
+ * - Enforces optional room whitelist and `ignoreSenderIds`, plus self-echo filtering
+ * - Sibling managed AI accounts may converse in rooms and are identified via `ownAccountIds`
  * - By default (`requireMentionOrReply: true`), responds ONLY when @mentioned or replying to self
  * - Circuit breaker: after `maxConsecutiveAutoReplies` (default 3) consecutive bot replies in a
  *   room with no non-triggered human chat intervening, enters silent cooldown (`cooldownMs`).
+ *   Peer-AI messages never reset the streak; a human mention/reply can unlock an AI-triggered cooldown.
  */
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -77,7 +80,11 @@ export class GroupGate {
   private getCircuit(roomId: string): RoomCircuitState {
     let state = this.circuits.get(roomId);
     if (!state) {
-      state = { consecutiveAutoReplies: 0, cooldownUntil: 0 };
+      state = {
+        consecutiveAutoReplies: 0,
+        cooldownUntil: 0,
+        cooldownByPeerAi: false,
+      };
       this.circuits.set(roomId, state);
     }
     return state;
@@ -115,15 +122,17 @@ export class GroupGate {
       return { allow: false, reason: "blocked_not_in_whitelist" };
     }
 
-    // 2. Ignore own managed accounts and explicitly ignored sender IDs.
+    // 2. Ignore self echoes and explicitly configured ignore sender IDs; sibling managed AI is allowed.
     const ignored = new Set(this.policy.ignoreSenderIds ?? []);
     if (
       message.senderId === this.selfAccountId ||
-      this.ownAccountIds.has(message.senderId) ||
       ignored.has(message.senderId)
     ) {
       return { allow: false, reason: "blocked_ignored_sender" };
     }
+    const isPeerAgent =
+      message.senderId !== this.selfAccountId &&
+      this.ownAccountIds.has(message.senderId);
 
     const circuit = this.getCircuit(roomId);
     const currentMs = this.now();
@@ -131,6 +140,7 @@ export class GroupGate {
     // Expire cooldown if window elapsed.
     if (circuit.cooldownUntil > 0 && currentMs >= circuit.cooldownUntil) {
       circuit.cooldownUntil = 0;
+      circuit.cooldownByPeerAi = false;
       circuit.consecutiveAutoReplies = 0;
     }
 
@@ -138,12 +148,24 @@ export class GroupGate {
     const repliedToSelf = this.isReplyToSelf(message);
     const triggered = mentioned || repliedToSelf;
 
-    // Non-trigger normal human message in the group resets consecutive auto-reply streak.
+    // Human direct triggers can unlock a cooldown that was caused by AI-to-AI chatter.
+    if (
+      triggered &&
+      !isPeerAgent &&
+      circuit.cooldownUntil > currentMs &&
+      circuit.cooldownByPeerAi
+    ) {
+      circuit.cooldownUntil = 0;
+      circuit.cooldownByPeerAi = false;
+      circuit.consecutiveAutoReplies = 0;
+    }
+
+    // Only non-triggered human messages reset the streak; peer-AI messages never do.
     if (!triggered) {
+      if (!isPeerAgent && circuit.cooldownUntil === 0) {
+        circuit.consecutiveAutoReplies = 0;
+      }
       if (this.policy.requireMentionOrReply) {
-        if (circuit.cooldownUntil === 0) {
-          circuit.consecutiveAutoReplies = 0;
-        }
         return { allow: false, reason: "blocked_not_mentioned_or_reply" };
       }
     }
@@ -162,7 +184,10 @@ export class GroupGate {
    * Call whenever the bot actually sends a reply in a group room.
    * Trips silent cooldown once `consecutiveAutoReplies >= maxConsecutiveAutoReplies` (default 3).
    */
-  recordBotReply(roomId: string): {
+  recordBotReply(
+    roomId: string,
+    options: { peerAi?: boolean } = {},
+  ): {
     tripped: boolean;
     consecutiveAutoReplies: number;
   } {
@@ -172,6 +197,7 @@ export class GroupGate {
     circuit.consecutiveAutoReplies += 1;
     if (circuit.consecutiveAutoReplies >= maxReplies) {
       circuit.cooldownUntil = this.now() + cooldownMs;
+      circuit.cooldownByPeerAi = Boolean(options.peerAi);
       return {
         tripped: true,
         consecutiveAutoReplies: circuit.consecutiveAutoReplies,
@@ -190,6 +216,7 @@ export class GroupGate {
     const circuit = this.getCircuit(roomId);
     circuit.consecutiveAutoReplies = 0;
     circuit.cooldownUntil = 0;
+    circuit.cooldownByPeerAi = false;
   }
 
   getRoomState(roomId: string): {

@@ -18,6 +18,7 @@ import {
   type HarnessBrandAdapter,
   type HarnessDiscoverOptions,
   type HarnessProbeContext,
+  type BackgroundCompletionParams,
 } from "../../harness-adapter.js";
 import { readEnvValue, resolveUserHomeDir } from "../../probe/path-search.js";
 import {
@@ -26,6 +27,7 @@ import {
   probeCliVersion,
 } from "../../probe/version-probe.js";
 import { AcpAgentAdapter } from "../../transport/acp/acp-adapter.js";
+import { runDisposableAcpCompletion } from "../../transport/acp/acp-background-completion.js";
 import { runDisposableAcpSessionProbe } from "../../transport/acp/acp-session-probe.js";
 import {
   collapseAntigravityModelFamilies,
@@ -305,6 +307,19 @@ export class AntigravityHarnessAdapter implements HarnessBrandAdapter {
           wireModel !== requested,
       },
       onLog: params.onLog,
+    });
+  }
+
+  runBackgroundCompletion(params: BackgroundCompletionParams) {
+    return runDisposableAcpCompletion({
+      ...params,
+      extraEnv: ANTIGRAVITY_EXTRA_ENV,
+      dialect: {
+        resolveWireModel: (requested, effort, entries) =>
+          resolveAntigravityWireModel(requested, effort, entries),
+        effortEmbeddedInModel: (requested, wireModel) =>
+          wireModel !== requested,
+      },
     });
   }
 

@@ -85,6 +85,16 @@ async function runTurns(
               return { sentCount: 5, messageIds: ["a", "b", "c", "d", "e"] };
             },
             recall: async () => [],
+            summarize: async () => ({
+              ok: true,
+              compacted: true,
+              status: "compacted" as const,
+              messagesCompacted: 1,
+              throughSeq: 1,
+              factsAdded: 0,
+              remainingUncompacted: 0,
+              summary: "ok",
+            }),
           },
         }),
       );
@@ -141,6 +151,17 @@ describe("Limits of one turn", () => {
     assert.deepEqual(r.sent, [[]]);
     assert.equal(r.results[0].silent, true);
     assert.match(r.warnings[0], /limit of 20 tool calls/);
+  });
+
+  it("allows at most one mondchat_summarize call per turn", async () => {
+    const r = await runTurns("nudged-summarize", 1);
+    assert.deepEqual(r.sent, [[]]);
+    assert.equal(r.results[0].silent, true);
+    const results = r.audit.nudgedResults ?? [];
+    assert.ok(results.length >= 1);
+    assert.equal(results[0].isError, undefined);
+    assert.equal(results[1].isError, true);
+    assert.match(r.warnings[0], /limit of 1 mondchat_summarize calls/);
   });
 });
 

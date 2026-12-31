@@ -18,6 +18,22 @@
 
 新条目在上，旧条目保留。
 
+## 玉兔双路审查阻断项修复：超时层级、握手中止、持久记忆指纹与护栏边界
+
+2027-01-01 07:09 CST   [2026-12-31 23:09 UTC]
+
+决策：(1) `McpTurnBridge` 暴露在途工具计数与活动观察回调，前景 ACP/Codex 空闲计时在窄 MCP 工具调用期间暂停并在归零后重启，180s 总时限不变；后台 ACP 把 deadline/abort promise 前置到任何 `await` 之前并 `race` 全部握手阶段与 `session/prompt`，握手超时立即拒绝待决请求，临时目录准备与 `AGENTS.md` 写入纳入 `try/finally`，后台仅采集 `agent_message_chunk`；(2) `CompanionService.buildContext` 输出基于 `summary.md` + 完整 `MEMORY.md` + topics 的 `memoryStateHash`，`memoryContextFingerprint` 优先用持久化状态哈希且心情指纹仅含 `level`/`toneTag`/`reason`；(3) backlog 消息不自动触发压缩，批次包含任意 backlog 消息时抑制心情/提醒写入（仍写摘要/事实并推进 `throughSeq`）；`failedResult.remainingUncompacted` 反映真实积压；`loopAt` 严格 ISO 校验并单行化元数据，顶层 JSON 数组直接拒绝并支持多 `{` 平衡提取；手动摘要异常映射为 `failed_llm` 并记日志；(4) `AiToAiGuard.resetConversation` 仅清连续计数与冷却并保留日配额；`OwnSentRing` 增加失败回收，仅非 backlog 自身私聊触发手动接管重置；同机 AI 防抖在 in-flight 后补调度路径统一取 `max(debounceMs, minReplyDelayMs)`；daemon 后台 profile 解析拒绝停用账号与缺失 preset 并回落 `failed_unavailable`；`BackgroundLlmCoordinator.drain` 防止同步抛错泄漏槽位；`AccountManager.startAccount` 失败清理先快照平台账号 ID。
+
+原因：双路独立对抗审查发现前景 45s 空闲超时会误杀等待长摘要的工具调用、后台 ACP 握手阶段忽略 AbortSignal 与总超时、`memory_refresh` 指纹受当轮 Top-8 与衰减心情值影响而重复或漏注入，以及 backlog 压缩污染心情、手动接管清零日配额、Markdown 注入与若干边界缺陷，需一次性修复并补齐回归测试。
+
+## 玉兔后台记忆摘要全局统一走 ACP 并纠正同机 AI 互聊过滤
+
+2027-01-01 06:30 CST   [2026-12-31 22:30 UTC]
+
+决策：(1) 玉兔所有后台 LLM 调用统一经 `BackgroundLlmCoordinator` 走 ACP/Codex 一次性无工具会话（`opencode`/`dsh`/`antigravity`/`custom` 走 `runDisposableAcpCompletion`，`codex` 走原生 `codex app-server` 临时只读线程），全局并发 2、单账号并发 1、手动优先，daemon `stop()` 立即中止并等待进程树退出；彻底删除 `heuristicExtract()`，后台摘要失败不写任何记忆文件，自动触发按 `5m → 15m → 30m → 60m` 退避，`force` 跳过退避并纳入最新 12 条原话；(2) 新增窄 MCP `mondchat_summarize`（单回合最多 1 次）、控制面 `POST /api/accounts/:id/memory/:convKey/summarize` 与 `memory-route.ts` 拆出，所有 memory 路由先校验账号存在；`CompanionService.recordInbound` 不再吞掉压缩异常并记录每次结果；长会话在摘要/事实/心情指纹变化时当轮追加 `<memory_refresh data-only="true">`；顺手修 backlog 污染心情、群聊提醒门控与 ACP stdin EPIPE；(3) 彻底纠正「同机其他 AI 被当 echo 过滤」：L2 仅过滤 `senderId === selfId` 真自回声，同机受管 AI 账号允许私聊/群聊互聊，新增纯状态 `AiToAiGuard`（默认 DM 8 轮、10 分钟冷却、日上限 60、最小防抖 5 秒）并在手动接管（非本进程发出的自身消息）时重置，`GroupGate` 禁止同机 AI 非触发消息清零连击计数并支持人类 `@` 解除 AI 冷却，停止账号清理 `ownPlatformAccountIds`。
+
+原因：既有实现删掉 Direct-LLM 后未接线 `backgroundLlmProvider` 且后台压缩永远退化为启发式，导致摘要截断污染、手动触发摘要三层缺失、LLM 提醒与心情不可达；同时把同机 AI 账号当作 echo 静默丢弃违背「AI 与 AI 互聊」产品定位，需以严格真回声过滤配合 AI-to-AI 预算与群聊熔断替代一刀切黑名单。
+
 ## 玉兔守护进程单实例校验失败时拒绝启动
 
 2027-01-01 03:06 CST   [2026-12-31 19:06 UTC]

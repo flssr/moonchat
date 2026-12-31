@@ -24,6 +24,8 @@ export class McpTurnBridge {
   private server: http.Server | null = null;
   private baseUrl = "";
   private activeTurn: ActiveTurnTools | null = null;
+  private inFlightToolCalls = 0;
+  private activityObserver: ((inFlight: number) => void) | null = null;
 
   constructor(conversationKey: ConversationKey) {
     this.conversationKey = conversationKey;
@@ -32,6 +34,14 @@ export class McpTurnBridge {
 
   get url(): string {
     return this.baseUrl;
+  }
+
+  get inFlightTools(): number {
+    return this.inFlightToolCalls;
+  }
+
+  setActivityObserver(observer: ((inFlight: number) => void) | null): void {
+    this.activityObserver = observer;
   }
 
   setActiveTurn(
@@ -168,7 +178,9 @@ export class McpTurnBridge {
       return;
     }
 
+    this.inFlightToolCalls += 1;
     try {
+      this.activityObserver?.(this.inFlightToolCalls);
       if (tool === "mondchat_unread") {
         const result = await this.activeTurn.handlers.getUnread();
         sendJson(200, { ok: true, result });
@@ -234,6 +246,12 @@ export class McpTurnBridge {
         return;
       }
 
+      if (tool === "mondchat_summarize" && this.activeTurn.handlers.summarize) {
+        const result = await this.activeTurn.handlers.summarize();
+        sendJson(200, { ok: true, result });
+        return;
+      }
+
       sendJson(403, {
         ok: false,
         error: `Tool not permitted in narrow MCP: ${tool}`,
@@ -243,6 +261,9 @@ export class McpTurnBridge {
         ok: false,
         error: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      this.inFlightToolCalls = Math.max(0, this.inFlightToolCalls - 1);
+      this.activityObserver?.(this.inFlightToolCalls);
     }
   }
 }

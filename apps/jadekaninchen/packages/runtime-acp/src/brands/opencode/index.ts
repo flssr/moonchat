@@ -20,6 +20,7 @@ import {
   type HarnessBrandAdapter,
   type HarnessDiscoverOptions,
   type HarnessProbeContext,
+  type BackgroundCompletionParams,
 } from "../../harness-adapter.js";
 import { readEnvValue, resolveUserHomeDir } from "../../probe/path-search.js";
 import {
@@ -30,6 +31,7 @@ import {
   runShortCliCommand,
 } from "../../probe/version-probe.js";
 import { AcpAgentAdapter } from "../../transport/acp/acp-adapter.js";
+import { runDisposableAcpCompletion } from "../../transport/acp/acp-background-completion.js";
 import { runDisposableAcpSessionProbe } from "../../transport/acp/acp-session-probe.js";
 import { parseOpenCodeModelListing } from "./model-listing.js";
 
@@ -314,6 +316,13 @@ export class OpenCodeHarnessAdapter implements HarnessBrandAdapter {
       preset: params.profile,
       dialect: { extraEnv: OPENCODE_EXTRA_ENV },
       onLog: params.onLog,
+    });
+  }
+
+  runBackgroundCompletion(params: BackgroundCompletionParams) {
+    return runDisposableAcpCompletion({
+      ...params,
+      extraEnv: OPENCODE_EXTRA_ENV,
     });
   }
 

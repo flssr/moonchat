@@ -14,6 +14,7 @@ export const ALLOWED_MCP_TOOL_NAMES = new Set([
   "mondchat_send",
   "mondchat_recall",
   "mondchat_remember",
+  "mondchat_summarize",
 ]);
 
 export const ALLOWED_MCP_SERVER_NAME = "mondchat";

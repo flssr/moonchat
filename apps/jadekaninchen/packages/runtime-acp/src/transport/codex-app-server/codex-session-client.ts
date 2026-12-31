@@ -14,6 +14,7 @@ import {
 import {
   buildConversationAgentsMd,
   buildTurnPromptText,
+  memoryContextFingerprint,
   UNSENT_REPLY_REMINDER,
 } from "../../conversation-prompt.js";
 import { McpTurnBridge } from "../../mcp-bridge.js";
@@ -139,6 +140,7 @@ export class CodexAppServerSessionClient {
   private threadId: string | null = null;
   private activeWatch: ActiveTurnWatch | null = null;
   private lastNotificationError: string | null = null;
+  private lastMemoryFingerprint: string | null = null;
 
   readonly audit: CodexGuardrailAudit = {
     threadStartParams: null,
@@ -274,11 +276,16 @@ export class CodexAppServerSessionClient {
     const startedAt = Date.now();
     const isNewSession = await this.ensureStarted(
       context,
-      Boolean(tools.recall || tools.remember),
+      Boolean(tools.recall || tools.remember || tools.summarize),
     );
     if (!this.rpc || !this.threadId || !this.bridge) {
       throw new Error("Codex app-server session failed to initialize");
     }
+    const fingerprint = memoryContextFingerprint(context);
+    const includeMemoryRefresh =
+      !isNewSession &&
+      this.lastMemoryFingerprint !== null &&
+      this.lastMemoryFingerprint !== fingerprint;
 
     const idleTimeoutMs = this.profile.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
     const totalTimeoutMs =
@@ -306,6 +313,7 @@ export class CodexAppServerSessionClient {
       cancelTotalTimer?.();
       cancelTotalTimer = null;
       this.activeWatch = null;
+      bridge.setActivityObserver(null);
     };
 
     const runSinglePrompt = async (promptText: string): Promise<string> => {
@@ -376,6 +384,8 @@ export class CodexAppServerSessionClient {
 
     const armIdleTimer = () => {
       cancelIdleTimer?.();
+      cancelIdleTimer = null;
+      if (settled || bridge.inFlightTools > 0) return;
       cancelIdleTimer = scheduleUnrefTimeout(idleTimeoutMs, () =>
         triggerTimeout(
           `Codex turn idle timeout (${idleTimeoutMs}ms without updates)`,
@@ -399,6 +409,16 @@ export class CodexAppServerSessionClient {
       });
     };
 
+    bridge.setActivityObserver((inFlight) => {
+      if (settled) return;
+      if (inFlight > 0) {
+        cancelIdleTimer?.();
+        cancelIdleTimer = null;
+        return;
+      }
+      armIdleTimer();
+    });
+
     armIdleTimer();
     cancelTotalTimer = scheduleUnrefTimeout(totalTimeoutMs, () =>
       triggerTimeout(`Codex turn total timeout (${totalTimeoutMs}ms)`),
@@ -406,8 +426,13 @@ export class CodexAppServerSessionClient {
 
     const promptWithReminder = async () => {
       const status = await runSinglePrompt(
-        buildTurnPromptText(context, { includeRecentHistory: isNewSession }),
+        buildTurnPromptText(context, {
+          includeRecentHistory: isNewSession,
+          includeMemoryRefresh,
+        }),
       );
+      // The session saw the current memory block once the turn prompt was accepted.
+      this.lastMemoryFingerprint = fingerprint;
       const hasUnsentReply =
         !bridge.getActiveTurnStats().sendAttempted &&
         Boolean(stripSilenceMarker(streamedTextChunks.join("")));
@@ -498,6 +523,7 @@ export class CodexAppServerSessionClient {
   async terminate(): Promise<void> {
     this.activeWatch = null;
     this.threadId = null;
+    this.lastMemoryFingerprint = null;
     const rpc = this.rpc;
     this.rpc = null;
     if (rpc) {

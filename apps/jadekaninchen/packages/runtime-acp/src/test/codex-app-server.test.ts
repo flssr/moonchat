@@ -219,6 +219,92 @@ describe("Native Codex App-Server transport & guardrails", () => {
     }
   });
 
+  it("exposes mondchat_summarize to Codex sessions and allows it through MCP approval checks", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-codex-sum-"));
+    const workspaceDir = path.join(tmpDir, "ws");
+    const auditFile = path.join(tmpDir, "audit.json");
+    let summarizeCalls = 0;
+    const adapter = new CodexAppServerAdapter({
+      profile: {
+        id: "codex",
+        brand: "codex",
+        builtin: true,
+        name: "Codex",
+        command: process.execPath,
+        args: [MOCK_CODEX_PATH],
+        env: { MOCK_CODEX_MODE: "normal", MOCK_CODEX_AUDIT_FILE: auditFile },
+        idleTimeoutMs: 10_000,
+        totalTimeoutMs: 20_000,
+      },
+    });
+    try {
+      const ctx = makeContext("帮我触发一次摘要");
+      await adapter.runTurn({
+        accountId: "acc-codex",
+        conversationKey: "dm:777",
+        workspaceDir,
+        context: ctx,
+        tools: {
+          getUnread: async () => ({
+            conversationKey: "dm:777",
+            conversationType: "dm",
+            conversationRef: "777",
+            messages: ctx.messages.map((m) => ({
+              messageId: m.messageId,
+              convSeq: m.convSeq,
+              senderId: m.senderId,
+              text: m.text,
+              sentAt: m.sentAt,
+              replyTo: m.replyTo,
+            })),
+          }),
+          sendMessage: async () => ({ sentCount: 1, messageIds: ["c-out"] }),
+          recall: async () => [],
+          remember: async () => {},
+          summarize: async () => {
+            summarizeCalls += 1;
+            return {
+              ok: true,
+              compacted: true,
+              status: "compacted",
+              messagesCompacted: 2,
+              throughSeq: 9,
+              factsAdded: 0,
+              remainingUncompacted: 0,
+              summary: "codex摘要",
+            };
+          },
+        },
+      });
+      assert.equal(summarizeCalls, 1);
+      const audit = JSON.parse(fs.readFileSync(auditFile, "utf8")) as {
+        mcpToolsList: string[];
+        mcpSummarizeResult: { content?: Array<{ text: string }> } | null;
+      };
+      assert.ok(audit.mcpToolsList.includes("mondchat_summarize"));
+      assert.match(
+        audit.mcpSummarizeResult?.content?.[0]?.text ?? "",
+        /"status":"compacted"/,
+      );
+      assert.equal(
+        isAllowedCodexMcpApproval("mcpServer/elicitation/request", {
+          serverName: "mondchat",
+          toolName: "mondchat_summarize",
+          _meta: { codex_approval_kind: "mcp_tool_call" },
+        }).allowed,
+        true,
+      );
+    } finally {
+      await adapter.shutdown();
+      fs.rmSync(tmpDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 6,
+        retryDelay: 100,
+      });
+    }
+  });
+
   it("paginates model/list with supportedReasoningEfforts, reads config.toml hints, and classifies account/read", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-codex-probe-"));
     try {

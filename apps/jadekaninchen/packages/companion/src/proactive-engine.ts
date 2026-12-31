@@ -238,6 +238,19 @@ export class ProactiveEngine {
     this.save(accountId, state);
   }
 
+  /** Defers proactive triggers for a conversation without resetting its backlog state. */
+  deferConversation(
+    accountId: string,
+    convKey: ConversationKey,
+    untilMs: number,
+  ): void {
+    const nowMs = this.now();
+    const state = this.load(accountId);
+    const c = this.ensureConv(state, convKey, nowMs);
+    c.backoffUntil = Math.max(c.backoffUntil, untilMs);
+    this.save(accountId, state);
+  }
+
   addReminder(
     accountId: string,
     convKey: ConversationKey,
@@ -370,22 +383,14 @@ export class ProactiveEngine {
       if (c.hourlyLog.length >= cfg.maxPerHourPerConv) continue;
       if (c.dailyCount >= cfg.maxPerDayPerConv) continue;
 
-      // N13: Enforce group proactive policy BEFORE due reminders so group reminders never bypass room gating!
-      if (
-        type === "room" &&
-        !cfg.allowGroupProactive &&
-        !cfg.allowGroupSilence
-      ) {
-        continue;
-      }
-
-      // 1. Check due reminders (P1 priority, fires within 30 min ahead of dueAt)
+      // 1. Check due reminders (P1 priority, fires within 30 min ahead of dueAt).
+      // N13: group reminders strictly require allowGroupProactive, independent of allowGroupSilence.
       const dueReminder = c.reminders.find((r) => {
         if (r.firedAt) return false;
         const dueMs = Date.parse(r.dueAt);
         return Number.isFinite(dueMs) && dueMs - nowMs <= 30 * 60_000;
       });
-      if (dueReminder) {
+      if (dueReminder && !(type === "room" && !cfg.allowGroupProactive)) {
         triggers.push({
           accountId,
           conversationKey: convKey,

@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { CompanionService } from "@jadekaninchen/companion";
@@ -15,8 +15,16 @@ import {
   AccountUpdateController,
   effectivePersonaId,
 } from "./account-update-controller.js";
+import {
+  ALLOWED_LOOPBACK_HOSTS,
+  isAllowedLoopbackOrigin,
+  parseHostHeaderHostname,
+  safeTokenEquals,
+  STATE_CHANGING_METHODS,
+} from "./control-http-guards.js";
 import { humanizeError } from "./error-humanizer.js";
 import { HarnessRouteController } from "./harness-route.js";
+import { handleMemoryRoute } from "./memory-route.js";
 import { handlePersonaCoverRoute } from "./persona-cover-route.js";
 
 export interface ControlHttpServerOptions {
@@ -30,48 +38,6 @@ export interface ControlHttpServerOptions {
   companion?: CompanionService | null;
   startedAtMs?: number;
   onShutdownRequested?: () => Promise<void>;
-}
-
-const ALLOWED_LOOPBACK_HOSTS = new Set([
-  "127.0.0.1",
-  "localhost",
-  "::1",
-  "[::1]",
-]);
-const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
-
-function parseHostHeaderHostname(
-  hostHeader: string | undefined,
-): string | null {
-  if (!hostHeader || !hostHeader.trim()) return null;
-  try {
-    const parsed = new URL(`http://${hostHeader.trim()}`);
-    return parsed.hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-}
-
-function isAllowedLoopbackOrigin(
-  originOrReferer: string,
-  expectedPort: number,
-): boolean {
-  try {
-    const u = new URL(originOrReferer);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
-    if (!ALLOWED_LOOPBACK_HOSTS.has(u.hostname.toLowerCase())) return false;
-    const port = u.port ? Number(u.port) : u.protocol === "https:" ? 443 : 80;
-    return port === expectedPort;
-  } catch {
-    return false;
-  }
-}
-
-function safeTokenEquals(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, "utf8");
-  const bufB = Buffer.from(b, "utf8");
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
 }
 
 export class ControlHttpServer {
@@ -723,54 +689,19 @@ export class ControlHttpServer {
         }
       }
 
-      const memListMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/memory$/);
-      if (memListMatch && method === "GET" && this.companion) {
-        const id = decodeURIComponent(memListMatch[1]);
-        json(200, {
-          conversations: this.companion.memory.listConversations(id),
-        });
-        return;
-      }
-
-      const memConvMatch = pathname.match(
-        /^\/api\/accounts\/([^/]+)\/memory\/([^/]+)$/,
-      );
-      if (memConvMatch && this.companion) {
-        const id = decodeURIComponent(memConvMatch[1]);
-        const convKey = decodeURIComponent(memConvMatch[2]) as ConversationKey;
-        if (method === "GET") {
-          json(200, this.companion.memory.readEditableFiles(id, convKey));
-          return;
-        }
-        if (method === "PUT") {
-          const body = await readJsonBody(req);
-          this.companion.memory.writeEditableFiles(id, convKey, {
-            memoryMd:
-              typeof body.memoryMd === "string" ? body.memoryMd : undefined,
-            summaryMd:
-              typeof body.summaryMd === "string" ? body.summaryMd : undefined,
-          });
-          json(200, {
-            ok: true,
-            ...this.companion.memory.readEditableFiles(id, convKey),
-          });
-          return;
-        }
-      }
-
-      const memRecallMatch = pathname.match(
-        /^\/api\/accounts\/([^/]+)\/memory\/([^/]+)\/recall$/,
-      );
-      if (memRecallMatch && method === "GET" && this.companion) {
-        const id = decodeURIComponent(memRecallMatch[1]);
-        const convKey = decodeURIComponent(
-          memRecallMatch[2],
-        ) as ConversationKey;
-        const q = url.searchParams.get("q") ?? "";
-        const limit = Number(url.searchParams.get("limit") ?? 6);
-        json(200, {
-          snippets: this.companion.memory.recall(id, convKey, q, limit),
-        });
+      if (
+        this.companion &&
+        (await handleMemoryRoute({
+          req,
+          method,
+          pathname,
+          url,
+          store: this.store,
+          companion: this.companion,
+          readJsonBody,
+          json,
+        }))
+      ) {
         return;
       }
 

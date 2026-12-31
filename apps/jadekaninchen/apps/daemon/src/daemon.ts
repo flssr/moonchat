@@ -10,13 +10,18 @@ import {
   writeJsonAtomic,
   type AccountConfig,
   type AgentPresetConfig,
+  type AiToAiPolicyConfig,
+  type BackgroundLlmPort,
   type CompanionPort,
   type ConversationRuntime,
+  type HarnessProfileConfig,
   type LogEntry,
   type RuntimeFactory,
   type TransportFactory,
 } from "@jadekaninchen/core";
 import {
+  BackgroundLlmCoordinator,
+  createAccountBackgroundLlm,
   defaultHarnessRegistry,
   type HarnessRegistry,
 } from "@jadekaninchen/runtime-acp";
@@ -39,6 +44,9 @@ export interface DaemonOptions {
   harnessRegistry?: HarnessRegistry;
   transportFactory?: TransportFactory;
   runtimeFactory?: RuntimeFactory;
+  /** Test override; production defaults to the ACP/Codex background coordinator. */
+  backgroundLlmProvider?: (accountId: string) => BackgroundLlmPort | null;
+  aiToAiPolicy?: Partial<AiToAiPolicyConfig>;
   onLog?: (entry: LogEntry) => void;
 }
 
@@ -109,6 +117,7 @@ export class JadekaninchenDaemon {
   readonly companion: CompanionService | null;
   readonly accountManager: AccountManager;
   readonly controlServer: ControlHttpServer;
+  readonly backgroundLlmCoordinator: BackgroundLlmCoordinator;
   private readonly writePidFile: boolean;
   private readonly omitTokenFromPidFile: boolean;
   private readonly autoStartAccounts: boolean;
@@ -127,12 +136,37 @@ export class JadekaninchenDaemon {
     this.autoStartAccounts = options.autoStartAccounts ?? true;
     this.proactiveTickMs = options.proactiveTickMs ?? 60_000;
 
+    this.backgroundLlmCoordinator = new BackgroundLlmCoordinator({
+      registry: this.harnessRegistry,
+    });
+    let accountManagerRef: AccountManager | null = null;
+    const backgroundLlmProvider =
+      options.backgroundLlmProvider ??
+      ((accountId: string) => {
+        const account = this.store.getAccount(accountId);
+        if (!account || !account.enabled) return null;
+        if (!this.store.getPreset(account.presetId)) return null;
+        return createAccountBackgroundLlm(
+          accountId,
+          (id) => this.resolveBackgroundLlmProfile(id),
+          {
+            coordinator: this.backgroundLlmCoordinator,
+            onLog: (entry) => accountManagerRef?.log({ ...entry, accountId }),
+          },
+        );
+      });
+
     const companionEnabled = options.companionEnabled ?? true;
     const companionService = companionEnabled
       ? new CompanionService({
           homeDir: this.store.homeDir,
+          backgroundLlmProvider,
           personaIdProvider: (accountId) =>
             this.store.getAccount(accountId)?.persona || "default",
+          selfDisplayNameProvider: (accountId) =>
+            accountManagerRef?.getAccountStatus(accountId)?.displayName ??
+            undefined,
+          onLog: (entry) => accountManagerRef?.log(entry),
         })
       : null;
     this.companion = companionService;
@@ -140,9 +174,10 @@ export class JadekaninchenDaemon {
     const companionPort: CompanionPort =
       companionService ?? new NoopCompanionService(this.store.homeDir);
 
-    this.accountManager = new AccountManager({
+    const accountManager = new AccountManager({
       store: this.store,
       companion: companionPort,
+      aiToAiPolicy: options.aiToAiPolicy,
       transportFactory: options.transportFactory,
       runtimeFactory:
         options.runtimeFactory ??
@@ -166,6 +201,8 @@ export class JadekaninchenDaemon {
         options.onLog?.(entry);
       },
     });
+    accountManagerRef = accountManager;
+    this.accountManager = accountManager;
 
     this.controlServer = new ControlHttpServer({
       host: options.host ?? cfg.controlHost,
@@ -295,6 +332,14 @@ export class JadekaninchenDaemon {
     return addr;
   }
 
+  private resolveBackgroundLlmProfile(
+    accountId: string,
+  ): HarnessProfileConfig | null {
+    const account = this.store.getAccount(accountId);
+    if (!account || !account.enabled) return null;
+    return this.store.getPreset(account.presetId) ?? null;
+  }
+
   async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
@@ -302,6 +347,8 @@ export class JadekaninchenDaemon {
       clearInterval(this.proactiveTimer);
       this.proactiveTimer = null;
     }
+    // Abort in-flight background completions first so child trees are gone before exit.
+    await this.backgroundLlmCoordinator.shutdown();
     await this.accountManager.stopAll();
     this.companion?.shutdown();
     await this.controlServer.stop();

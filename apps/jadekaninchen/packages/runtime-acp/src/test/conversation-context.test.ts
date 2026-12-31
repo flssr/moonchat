@@ -298,6 +298,91 @@ describe("ACP conversation context", () => {
     }
   });
 
+  it("injects updated memory in an existing session only when summary/facts/mood change", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-acp-refresh-"));
+    const auditFile = path.join(tmpDir, "audit.json");
+    const adapter = new AcpAgentAdapter({
+      preset: {
+        id: "mock-acp",
+        name: "Mock ACP",
+        brand: "custom",
+        builtin: false,
+        command: process.execPath,
+        args: [MOCK_AGENT_PATH],
+        env: {
+          MOCK_ACP_MODE: "normal",
+          MOCK_ACP_AUDIT_FILE: auditFile,
+          MOCK_ACP_REPLY_TEXT: "收到",
+        },
+        idleTimeoutMs: 10_000,
+        totalTimeoutMs: 20_000,
+      },
+    });
+    const tools = {
+      getUnread: async () => ({
+        conversationKey: "dm:200" as const,
+        conversationType: "dm" as const,
+        conversationRef: "200",
+        messages: [],
+      }),
+      sendMessage: async () => ({ sentCount: 1, messageIds: ["out-1"] }),
+    };
+    const workspaceDir = path.join(tmpDir, "ws");
+    try {
+      await adapter.runTurn({
+        accountId: "acc1",
+        conversationKey: "dm:200",
+        workspaceDir,
+        context: makeContext("第一轮", []),
+        tools,
+      });
+      const updated: TurnContext = {
+        ...makeContext("第二轮", []),
+        memorySummary: "新摘要ALPHA",
+        memoryFacts: ["新事实BETA"],
+        mood: {
+          value: 82,
+          level: "bright",
+          toneTag: "playful",
+          reason: "心情很好",
+          updatedAt: "2026-12-30T00:00:00.000Z",
+        },
+      };
+      await adapter.runTurn({
+        accountId: "acc1",
+        conversationKey: "dm:200",
+        workspaceDir,
+        context: updated,
+        tools,
+      });
+      await adapter.runTurn({
+        accountId: "acc1",
+        conversationKey: "dm:200",
+        workspaceDir,
+        context: updated,
+        tools,
+      });
+      const audit = JSON.parse(fs.readFileSync(auditFile, "utf8")) as {
+        promptTexts: string[];
+      };
+      assert.equal(audit.promptTexts.length, 3);
+      assert.doesNotMatch(audit.promptTexts[0], /<memory_refresh/);
+      assert.match(audit.promptTexts[1], /<memory_refresh data-only="true">/);
+      assert.match(audit.promptTexts[1], /新摘要ALPHA/);
+      assert.match(audit.promptTexts[1], /新事实BETA/);
+      assert.match(audit.promptTexts[1], /level=bright/);
+      assert.doesNotMatch(audit.promptTexts[2], /<memory_refresh/);
+    } finally {
+      await adapter.shutdown();
+      fs.rmSync(tmpDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 6,
+        retryDelay: 120,
+      });
+    }
+  });
+
   it("keeps recent history out of the prompt when disabled, omitted, or empty", () => {
     const disabled = buildTurnPromptText(
       makeContext("新消息", ["[200] 上一条"]),

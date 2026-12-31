@@ -16,6 +16,7 @@ import {
   type HarnessBrandAdapter,
   type HarnessDiscoverOptions,
   type HarnessProbeContext,
+  type BackgroundCompletionParams,
 } from "../../harness-adapter.js";
 import {
   hasNonEmptyEnvVar,
@@ -23,6 +24,7 @@ import {
   probeCliVersion,
 } from "../../probe/version-probe.js";
 import { CodexAppServerAdapter } from "../../transport/codex-app-server/codex-adapter.js";
+import { runDisposableCodexCompletion } from "../../transport/codex-app-server/codex-background-completion.js";
 import {
   readCodexConfigTomlHints,
   resolveCodexHomeDir,
@@ -274,6 +276,10 @@ export class CodexHarnessAdapter implements HarnessBrandAdapter {
       profile: params.profile,
       onLog: params.onLog,
     });
+  }
+
+  runBackgroundCompletion(params: BackgroundCompletionParams) {
+    return runDisposableCodexCompletion(params);
   }
 
   classifyError(rawMessage: string): HarnessHumanError | null {

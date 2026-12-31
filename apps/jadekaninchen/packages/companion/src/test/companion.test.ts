@@ -121,7 +121,7 @@ describe("Phase 1: MemoryService (4-tier text + FTS5 + strict isolation + CostGu
       );
 
       // 5. Compaction after 35 raw messages (keeps 12 tail uncompressed -> 23 eligible >= 20):
-      // First compaction uses BackgroundLlmPort; second compaction hits CostGuard cap and degrades to heuristic!
+      // First compaction uses BackgroundLlmPort; second compaction hits CostGuard cap atomically!
       for (let i = 1; i <= 35; i += 1) {
         memory.appendInbound(
           "acc1",
@@ -146,12 +146,12 @@ describe("Phase 1: MemoryService (4-tier text + FTS5 + strict isolation + CostGu
 
       const c1 = await memory.maybeCompact("acc1", "dm:alice", mockLlm);
       assert.equal(c1.compacted, true);
-      assert.equal(c1.mode, "llm");
+      assert.equal(c1.status, "compacted");
       assert.equal(c1.throughSeq, 23); // 35 - 12 tail kept!
       assert.equal(remindersCaptured.length, 1);
       assert.equal(costGuard.getDailyUsage("acc1").calls, 1);
 
-      // Push 25 more messages -> CostGuard dailyCallCap=1 exhausted -> auto heuristic fallback!
+      // Push 25 more messages -> CostGuard dailyCallCap=1 exhausted -> failed_budget, no writes!
       for (let i = 36; i <= 60; i += 1) {
         memory.appendInbound(
           "acc1",
@@ -160,12 +160,16 @@ describe("Phase 1: MemoryService (4-tier text + FTS5 + strict isolation + CostGu
         );
       }
       const c2 = await memory.maybeCompact("acc1", "dm:alice", mockLlm);
-      assert.equal(c2.compacted, true);
-      assert.equal(
-        c2.mode,
-        "heuristic",
-        "Expected CostGuard cap to degrade compaction to heuristic",
+      assert.equal(c2.compacted, false);
+      assert.equal(c2.status, "failed_budget");
+      assert.equal(c2.throughSeq, 23);
+      const filesAfterBudget = memory.readEditableFiles("acc1", "dm:alice");
+      assert.ok(
+        filesAfterBudget.summaryMd.includes(
+          "和 Alice 约好了周六晚上一起看电影",
+        ),
       );
+      assert.equal(filesAfterBudget.memoryMd.includes("抹茶拿铁"), false);
     } finally {
       memory.closeAll();
       fs.rmSync(tmp, {
@@ -540,6 +544,473 @@ describe("Phase 1 Medium Hardening: CostGuard reservations/validation/local-day 
       );
     } finally {
       idx.close();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+});
+
+describe("CompanionService hardening: backlog mood, compaction logs, proactive group switches", () => {
+  it("does not let backlog replay mutate current mood (P1-6)", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-backlog-mood-"));
+    const companion = new CompanionService({ homeDir: tmp });
+    try {
+      const before = await companion.getMood("acc1");
+      await companion.recordInbound("acc1", "dm:alice", {
+        ...makeMsg(1, "真讨厌你，滚开，烦死了"),
+        isBacklog: true,
+      });
+      const afterBacklog = await companion.getMood("acc1");
+      assert.equal(afterBacklog.value, before.value);
+      await companion.recordInbound("acc1", "dm:alice", {
+        ...makeMsg(2, "真讨厌你，滚开，烦死了"),
+      });
+      const afterFresh = await companion.getMood("acc1");
+      assert.ok(afterFresh.value < before.value);
+    } finally {
+      companion.shutdown();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+
+  it("logs every summarize result and never swallows background compaction errors", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-compact-log-"));
+    const logs: Array<{ level: string; scope: string; message: string }> = [];
+    let mode: "fail" | "ok" = "fail";
+    const companion = new CompanionService({
+      homeDir: tmp,
+      compactThresholdMessages: 2,
+      backgroundLlmProvider: () => ({
+        async complete() {
+          if (mode === "fail") throw new Error("provider down");
+          return {
+            text: JSON.stringify({
+              summary: "日志测试摘要",
+              facts: [],
+              reminders: [],
+            }),
+          };
+        },
+      }),
+      onLog: (entry) => {
+        logs.push({
+          level: entry.level,
+          scope: entry.scope,
+          message: entry.message,
+        });
+      },
+    });
+    try {
+      for (let i = 1; i <= 15; i += 1) {
+        companion.memory.appendInbound(
+          "acc1",
+          "dm:alice",
+          makeMsg(i, `日志消息${i}`),
+        );
+      }
+      const failed = await companion.summarize("acc1", "dm:alice", {
+        force: true,
+      });
+      assert.equal(failed.status, "failed_llm");
+      assert.ok(
+        logs.some(
+          (l) =>
+            l.scope === "memory" &&
+            l.level === "error" &&
+            l.message.includes("failed_llm"),
+        ),
+      );
+
+      mode = "ok";
+      const ok = await companion.summarize("acc1", "dm:alice", {
+        force: true,
+      });
+      assert.equal(ok.status, "compacted");
+      assert.ok(
+        logs.some(
+          (l) =>
+            l.scope === "memory" &&
+            l.level === "info" &&
+            l.message.includes("compacted"),
+        ),
+      );
+
+      // Background auto failure through recordInbound must also be logged.
+      companion.memory.appendInbound("acc1", "dm:bob", {
+        ...makeMsg(1, "新会话"),
+        conversationRef: "bob",
+      });
+      companion.memory.appendInbound("acc1", "dm:bob", {
+        ...makeMsg(2, "新会话2"),
+        conversationRef: "bob",
+      });
+      mode = "fail";
+      for (let i = 3; i <= 17; i += 1) {
+        companion.memory.appendInbound("acc1", "dm:bob", {
+          ...makeMsg(i, `bob消息${i}`),
+          conversationRef: "bob",
+        });
+      }
+      await companion.recordInbound("acc1", "dm:bob", {
+        ...makeMsg(18, "bob最后"),
+        conversationRef: "bob",
+      });
+      const deadline = Date.now() + 2000;
+      while (
+        !logs.some(
+          (l) =>
+            l.scope === "memory" &&
+            l.level === "error" &&
+            l.message.includes("failed_llm") &&
+            l.message.includes("dm:bob"),
+        ) &&
+        Date.now() < deadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.ok(
+        logs.some(
+          (l) =>
+            l.scope === "memory" &&
+            l.message.includes("failed_llm") &&
+            l.message.includes("dm:bob"),
+        ),
+      );
+    } finally {
+      companion.shutdown();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+
+  it("gates room reminders by allowGroupProactive and room silence by allowGroupSilence across all 4 combinations (P1-3)", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-group-switches-"));
+    try {
+      for (const allowGroupProactive of [false, true]) {
+        for (const allowGroupSilence of [false, true]) {
+          const accId = `acc-${allowGroupProactive}-${allowGroupSilence}`;
+          let nowMs = Date.parse("2026-12-11T10:00:00+08:00");
+          const engine = new ProactiveEngine({
+            homeDir: tmp,
+            config: {
+              quietHours: "23:00-08:00",
+              idleMinutes: 60,
+              allowGroupProactive,
+              allowGroupSilence,
+              utcOffsetHours: 8,
+            },
+            now: () => nowMs,
+          });
+          engine.recordUserActivity(accId, "room:88");
+          engine.addReminder(accId, "room:88", {
+            text: "群提醒",
+            dueAt: new Date(nowMs + 5 * 60_000).toISOString(),
+          });
+          nowMs += 65 * 60_000;
+          const reminderTriggers = engine
+            .evaluateAccount(accId, true)
+            .filter((t) => t.conversationKey === "room:88");
+          assert.equal(
+            reminderTriggers.some((t) => t.kind === "reminder"),
+            allowGroupProactive,
+            `reminder for proactive=${allowGroupProactive} silence=${allowGroupSilence}`,
+          );
+          if (!allowGroupProactive) {
+            assert.equal(
+              reminderTriggers.some((t) => t.kind === "silence"),
+              allowGroupSilence,
+              `silence for proactive=${allowGroupProactive} silence=${allowGroupSilence}`,
+            );
+          }
+
+          // Silence-only check on a fresh conversation/engine state.
+          const silAcc = `sil-${allowGroupProactive}-${allowGroupSilence}`;
+          nowMs = Date.parse("2026-12-11T10:00:00+08:00");
+          engine.recordUserActivity(silAcc, "room:99");
+          nowMs += 65 * 60_000;
+          const silTriggers = engine
+            .evaluateAccount(silAcc, true)
+            .filter((t) => t.conversationKey === "room:99");
+          assert.equal(
+            silTriggers.some((t) => t.kind === "silence"),
+            allowGroupSilence,
+            `silence-only for proactive=${allowGroupProactive} silence=${allowGroupSilence}`,
+          );
+          assert.equal(
+            silTriggers.some((t) => t.kind === "reminder"),
+            false,
+          );
+        }
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("never auto-compacts backlog replay and suppresses mood/reminders on manual forced backlog compaction", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-backlog-compact-"));
+    let llmCalls = 0;
+    const companion = new CompanionService({
+      homeDir: tmp,
+      compactThresholdMessages: 1,
+      backgroundLlmProvider: () => ({
+        async complete() {
+          llmCalls += 1;
+          return {
+            text: JSON.stringify({
+              summary: "backlog摘要内容",
+              facts: [{ text: "历史 backlog 事实", importance: 0.8 }],
+              reminders: [
+                {
+                  text: "过期的历史提醒",
+                  dueAt: new Date(Date.now() + 3_600_000).toISOString(),
+                },
+              ],
+              moodDelta: {
+                delta: -15,
+                confidence: 0.9,
+                reason: "history backlog",
+                toneTag: "hurt",
+              },
+            }),
+          };
+        },
+      }),
+    });
+    try {
+      const beforeMood = await companion.getMood("acc1");
+      for (let i = 1; i <= 15; i += 1) {
+        await companion.recordInbound("acc1", "dm:alice", {
+          ...makeMsg(i, `历史消息${i}`),
+          isBacklog: true,
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(
+        llmCalls,
+        0,
+        "backlog replay must not auto-trigger compaction",
+      );
+      assert.equal(
+        companion.memory.readEditableFiles("acc1", "dm:alice").summaryMd,
+        "",
+      );
+
+      const forced = await companion.summarize("acc1", "dm:alice", {
+        force: true,
+      });
+      assert.equal(forced.status, "compacted");
+      assert.equal(llmCalls, 1);
+      const files = companion.memory.readEditableFiles("acc1", "dm:alice");
+      assert.match(files.summaryMd, /backlog摘要内容/);
+      assert.match(files.memoryMd, /历史 backlog 事实/);
+      const afterMood = await companion.getMood("acc1");
+      assert.equal(afterMood.value, beforeMood.value);
+      assert.equal(afterMood.level, beforeMood.level);
+      assert.equal(afterMood.toneTag, beforeMood.toneTag);
+      assert.equal(afterMood.reason, beforeMood.reason);
+      const proactiveState = companion.proactive.getStateSnapshot("acc1");
+      assert.equal(
+        proactiveState.conversations["dm:alice"]?.reminders.length ?? 0,
+        0,
+      );
+    } finally {
+      companion.shutdown();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+
+  it("suppresses mood/reminders on manual forced mixed backlog + live batch", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-mixed-force-"));
+    const companion = new CompanionService({
+      homeDir: tmp,
+      compactThresholdMessages: 1,
+      backgroundLlmProvider: () => ({
+        async complete() {
+          return {
+            text: JSON.stringify({
+              summary: "混合批次摘要",
+              facts: [{ text: "混合批次事实", importance: 0.8 }],
+              reminders: [
+                {
+                  text: "混合批次提醒",
+                  dueAt: new Date(Date.now() + 3_600_000).toISOString(),
+                },
+              ],
+              moodDelta: {
+                delta: -15,
+                confidence: 0.9,
+                reason: "mixed backlog",
+                toneTag: "hurt",
+              },
+            }),
+          };
+        },
+      }),
+    });
+    try {
+      const beforeMood = await companion.getMood("acc1");
+      for (let i = 1; i <= 5; i += 1) {
+        await companion.recordInbound("acc1", "dm:alice", {
+          ...makeMsg(i, `历史消息${i}`),
+          isBacklog: true,
+        });
+      }
+      await companion.recordInbound("acc1", "dm:alice", makeMsg(6, "日常记录"));
+      const forced = await companion.summarize("acc1", "dm:alice", {
+        force: true,
+      });
+      assert.equal(forced.status, "compacted");
+      const files = companion.memory.readEditableFiles("acc1", "dm:alice");
+      assert.match(files.summaryMd, /混合批次摘要/);
+      assert.match(files.memoryMd, /混合批次事实/);
+      const afterMood = await companion.getMood("acc1");
+      assert.equal(afterMood.value, beforeMood.value);
+      assert.equal(afterMood.level, beforeMood.level);
+      assert.equal(afterMood.toneTag, beforeMood.toneTag);
+      assert.equal(afterMood.reason, beforeMood.reason);
+      const proactiveState = companion.proactive.getStateSnapshot("acc1");
+      assert.equal(
+        proactiveState.conversations["dm:alice"]?.reminders.length ?? 0,
+        0,
+      );
+    } finally {
+      companion.shutdown();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+
+  it("suppresses mood/reminders on auto compacted mixed backlog + live batch", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-mixed-auto-"));
+    let llmCalls = 0;
+    const companion = new CompanionService({
+      homeDir: tmp,
+      compactThresholdMessages: 4,
+      backgroundLlmProvider: () => ({
+        async complete() {
+          llmCalls += 1;
+          return {
+            text: JSON.stringify({
+              summary: "自动混合批次摘要",
+              facts: [],
+              reminders: [
+                {
+                  text: "自动混合批次提醒",
+                  dueAt: new Date(Date.now() + 3_600_000).toISOString(),
+                },
+              ],
+              moodDelta: {
+                delta: -15,
+                confidence: 0.9,
+                reason: "mixed backlog auto",
+                toneTag: "hurt",
+              },
+            }),
+          };
+        },
+      }),
+    });
+    try {
+      const beforeMood = await companion.getMood("acc1");
+      for (let i = 1; i <= 3; i += 1) {
+        await companion.recordInbound("acc1", "dm:alice", {
+          ...makeMsg(i, `历史消息${i}`),
+          isBacklog: true,
+        });
+      }
+      for (let i = 4; i <= 16; i += 1) {
+        await companion.recordInbound("acc1", "dm:alice", {
+          ...makeMsg(i, `日常记录${i}`),
+        });
+      }
+      const deadline = Date.now() + 2000;
+      while (
+        companion.memory.readEditableFiles("acc1", "dm:alice").summaryMd ===
+          "" &&
+        Date.now() < deadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(llmCalls, 1);
+      const files = companion.memory.readEditableFiles("acc1", "dm:alice");
+      assert.match(files.summaryMd, /自动混合批次摘要/);
+      const afterMood = await companion.getMood("acc1");
+      assert.equal(afterMood.value, beforeMood.value);
+      assert.equal(afterMood.level, beforeMood.level);
+      assert.equal(afterMood.toneTag, beforeMood.toneTag);
+      assert.equal(afterMood.reason, beforeMood.reason);
+      const proactiveState = companion.proactive.getStateSnapshot("acc1");
+      assert.equal(
+        proactiveState.conversations["dm:alice"]?.reminders.length ?? 0,
+        0,
+      );
+    } finally {
+      companion.shutdown();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+
+  it("maps unexpected summarize I/O failures to failed_llm with error logging", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-summarize-crash-"));
+    const logs: Array<{ level: string; scope: string; message: string }> = [];
+    const companion = new CompanionService({
+      homeDir: tmp,
+      onLog: (entry) => {
+        logs.push({
+          level: entry.level,
+          scope: entry.scope,
+          message: entry.message,
+        });
+      },
+    });
+    try {
+      companion.memory.maybeCompact = async () => {
+        throw new Error("disk full");
+      };
+      const result = await companion.summarize("acc1", "dm:alice", {
+        force: true,
+      });
+      assert.equal(result.status, "failed_llm");
+      assert.equal(result.compacted, false);
+      assert.match(result.error ?? "", /disk full/);
+      assert.ok(
+        logs.some(
+          (l) =>
+            l.scope === "memory" &&
+            l.level === "error" &&
+            l.message.includes("failed_llm"),
+        ),
+      );
+    } finally {
+      companion.shutdown();
       fs.rmSync(tmp, {
         recursive: true,
         force: true,

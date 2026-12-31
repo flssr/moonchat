@@ -13,7 +13,7 @@ import { readEnvValue, resolveUserHomeDir } from "../../probe/path-search.js";
 import { sanitizeChildEnv } from "../../process-tree.js";
 import { CodexAppServerRpcClient } from "./codex-rpc-client.js";
 
-const SHORT_LIVED_PROBE_PREFIX_ARGS = [
+export const SHORT_LIVED_PROBE_PREFIX_ARGS = [
   "-c",
   "approval_policy=never",
   "-c",

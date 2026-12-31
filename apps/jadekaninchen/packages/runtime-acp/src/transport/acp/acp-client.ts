@@ -16,6 +16,7 @@ import {
 import {
   buildConversationAgentsMd,
   buildTurnPromptText,
+  memoryContextFingerprint,
   UNSENT_REPLY_REMINDER,
 } from "../../conversation-prompt.js";
 import { McpTurnBridge } from "../../mcp-bridge.js";
@@ -70,6 +71,7 @@ export class AcpSessionClient {
   private pending = new Map<number, PendingRpc>();
   private closed = false;
   private terminatingPromise: Promise<void> | null = null;
+  private lastMemoryFingerprint: string | null = null;
   private activeUpdateListener:
     | ((update: Record<string, unknown>) => void)
     | null = null;
@@ -160,6 +162,19 @@ export class AcpSessionClient {
     this.child = child;
     this.stderrBuf = attachStderrDrainer(child, 100);
 
+    child.stdin?.on("error", (err) => {
+      if (this.child !== child) return;
+      this.closed = true;
+      const error = new Error(`ACP stdin error: ${err.message}`);
+      for (const [, p] of this.pending) p.reject(error);
+      this.pending.clear();
+      this.onLog?.({
+        level: "warn",
+        scope: "acp",
+        message: error.message,
+      });
+    });
+
     const spawnError = new Promise<never>((_resolve, reject) => {
       child.once("error", (err) => {
         reject(
@@ -169,6 +184,7 @@ export class AcpSessionClient {
     });
 
     child.once("exit", (code, signal) => {
+      if (this.child !== child) return;
       this.closed = true;
       const err = new Error(
         `ACP process exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "null"})`,
@@ -182,7 +198,10 @@ export class AcpSessionClient {
         input: child.stdout,
         crlfDelay: Infinity,
       });
-      rl.on("line", (line) => this.handleStdoutLine(line));
+      rl.on("line", (line) => {
+        if (this.child !== child) return;
+        this.handleStdoutLine(line);
+      });
     }
 
     const initCapabilities = {
@@ -269,11 +288,16 @@ export class AcpSessionClient {
     const startedAt = Date.now();
     const isNewSession = await this.ensureStarted(
       context,
-      Boolean(tools.recall || tools.remember),
+      Boolean(tools.recall || tools.remember || tools.summarize),
     );
     if (!this.sessionId || !this.bridge) {
       throw new Error("ACP session failed to initialize");
     }
+    const fingerprint = memoryContextFingerprint(context);
+    const includeMemoryRefresh =
+      !isNewSession &&
+      this.lastMemoryFingerprint !== null &&
+      this.lastMemoryFingerprint !== fingerprint;
 
     const idleTimeoutMs =
       this.preset.idleTimeoutMs ?? DEFAULT_ACP_IDLE_TIMEOUT_MS;
@@ -302,6 +326,7 @@ export class AcpSessionClient {
       cancelTotalTimer?.();
       cancelTotalTimer = null;
       this.activeUpdateListener = null;
+      bridge.setActivityObserver(null);
     };
 
     const prompt = (text: string) =>
@@ -314,8 +339,13 @@ export class AcpSessionClient {
       Boolean(stripSilenceMarker(streamedTextChunks.join("")));
     const promptWithReminder = async () => {
       const response = await prompt(
-        buildTurnPromptText(context, { includeRecentHistory: isNewSession }),
+        buildTurnPromptText(context, {
+          includeRecentHistory: isNewSession,
+          includeMemoryRefresh,
+        }),
       );
+      // The session saw the current memory block once the prompt round-tripped.
+      this.lastMemoryFingerprint = fingerprint;
       if (
         settled ||
         allowInBand ||
@@ -347,6 +377,8 @@ export class AcpSessionClient {
 
         const armIdleTimer = () => {
           cancelIdleTimer?.();
+          cancelIdleTimer = null;
+          if (settled || bridge.inFlightTools > 0) return;
           cancelIdleTimer = scheduleUnrefTimeout(idleTimeoutMs, () =>
             triggerTimeout(
               `ACP session/prompt idle timeout (${idleTimeoutMs}ms without session/update)`,
@@ -359,6 +391,16 @@ export class AcpSessionClient {
           const text = extractUpdateText(update);
           if (text) streamedTextChunks.push(text);
         };
+
+        bridge.setActivityObserver((inFlight) => {
+          if (settled) return;
+          if (inFlight > 0) {
+            cancelIdleTimer?.();
+            cancelIdleTimer = null;
+            return;
+          }
+          armIdleTimer();
+        });
 
         armIdleTimer();
         cancelTotalTimer = scheduleUnrefTimeout(totalTimeoutMs, () =>
@@ -452,6 +494,7 @@ export class AcpSessionClient {
 
   private async doTerminate(): Promise<void> {
     this.closed = true;
+    this.lastMemoryFingerprint = null;
     const child = this.child;
     const pid = child?.pid;
     this.child = null;
@@ -486,14 +529,26 @@ export class AcpSessionClient {
     if (!this.child?.stdin || this.child.stdin.destroyed) {
       throw new Error("ACP stdin is not writable");
     }
-    this.child.stdin.write(`${JSON.stringify(payload)}\n`);
+    try {
+      this.child.stdin.write(`${JSON.stringify(payload)}\n`);
+    } catch (err) {
+      throw err instanceof Error ? err : new Error(String(err));
+    }
   }
 
   private sendNotification(
     method: string,
     params: Record<string, unknown>,
   ): void {
-    this.sendRaw({ jsonrpc: "2.0", method, params });
+    try {
+      this.sendRaw({ jsonrpc: "2.0", method, params });
+    } catch (err) {
+      this.onLog?.({
+        level: "warn",
+        scope: "acp",
+        message: `ACP notification ${method} failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   }
 
   private request(
@@ -578,7 +633,17 @@ export class AcpSessionClient {
       method,
       reqParams: params,
       audit: this.audit,
-      sendRaw: (payload) => this.sendRaw(payload),
+      sendRaw: (payload) => {
+        try {
+          this.sendRaw(payload);
+        } catch (err) {
+          this.onLog?.({
+            level: "warn",
+            scope: "acp",
+            message: `Failed to answer ACP server request: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      },
       onLog: this.onLog,
     });
   }
@@ -600,8 +665,8 @@ function waitChildExitOrTimeout(
 
 function extractUpdateText(params: Record<string, unknown>): string {
   const update = (params.update ?? params) as Record<string, unknown>;
-  // Thought chunks carry text too, but private reasoning is never a reply.
-  if (update.sessionUpdate === "agent_thought_chunk") return "";
+  // Only formal agent replies count; thoughts, user echoes and tool updates never reach the chat.
+  if (update.sessionUpdate !== "agent_message_chunk") return "";
   const content = update.content as Record<string, unknown> | undefined;
   if (content && content.type === "text" && typeof content.text === "string") {
     return content.text;
