@@ -150,6 +150,13 @@ void main() {
     expect(isUploadedAvatar('avatars/100000001/$sha.gif'), isFalse);
     expect(isStoredAvatar(_human1), isTrue);
     expect(isStoredAvatar('avatars/100000001/$sha.webp'), isTrue);
+    // Agent accounts use the same account-id key namespace as humans.
+    expect(isUploadedAvatar('avatars/100000003/$sha.webp'), isTrue);
+    expect(isStoredAvatar('avatars/100000003/$sha.webp'), isTrue);
+    expect(
+      normalizeAvatarKey('avatars/100000003/$sha.webp'),
+      'avatars/100000003/$sha.webp',
+    );
   });
 
   test('新建 agent 的默认头像跟着 mine 回显进本机缓存', () async {
@@ -290,92 +297,102 @@ void main() {
     expect(store.avatars[1], _human2);
   });
 
-  test('上传头像：本地压缩为 WebP + SHA-256 凭证 → 直传 → 落库，同图二次上传命中去重跳过 PUT', () async {
-    final Uint8List rawPng = _samplePng();
-    final PreparedImage expected = prepareAvatar(
-      rawPng,
-      contentType: 'image/png',
-    );
-    final String key = 'avatars/1/${expected.sha256}.webp';
-    final _MemoryStore store = _MemoryStore();
-    final List<String> requests = <String>[];
-    bool uploadedOnce = false;
-    final Account account = Account(
-      accountId: 1,
-      type: 'human',
-      displayName: '阿月',
-    );
-    final AppState state =
-        AppState(
-            api: ApiClient(
-              baseUrl: 'http://mock.local',
-              client: MockClient((http.Request req) async {
-                requests.add('${req.method} ${req.url.path}');
-                if (req.method == 'POST' &&
-                    req.url.path == '/api/accounts/me/avatar/upload-ticket') {
-                  final Map<String, dynamic> body =
-                      jsonDecode(req.body) as Map<String, dynamic>;
-                  expect(body['content_type'], 'image/webp');
-                  expect(body['content_sha256'], expected.sha256);
-                  expect(body['size_bytes'], expected.bytes.length);
-                  return _ok(
-                    jsonEncode(<String, Object?>{
-                      'upload_url': uploadedOnce
-                          ? null
-                          : 'http://mock.local/oss/$key',
-                      'object_key': key,
-                      'expires_at': uploadedOnce
-                          ? null
-                          : '2026-12-09T00:00:00Z',
-                      'already_exists': uploadedOnce,
-                    }),
-                  );
-                }
-                if (req.method == 'PUT' && req.url.path == '/oss/$key') {
-                  uploadedOnce = true;
-                  expect(req.headers['Content-Type'], 'image/webp');
-                  expect(req.bodyBytes, orderedEquals(expected.bytes));
-                  return http.Response('', 200);
-                }
-                if (req.method == 'PUT' &&
-                    req.url.path == '/api/accounts/me/avatar') {
-                  final Map<String, dynamic> body =
-                      jsonDecode(req.body) as Map<String, dynamic>;
-                  expect(body['avatar'], key);
-                  expect(body['content_sha256'], expected.sha256);
-                  expect(body['content_type'], 'image/webp');
-                  expect(body['size_bytes'], expected.bytes.length);
-                  return _ok('{"avatar":"$key"}');
-                }
-                return http.Response('{}', 404);
-              }),
-            ),
-            store: store,
-          )
-          ..loginToken = 'login-jwt'
-          ..identityToken = 'login-jwt'
-          ..phase = AuthPhase.ready
-          ..account = account
-          ..accounts = <Account>[account];
-    addTearDown(state.dispose);
+  for (final (String accountType, int accountId, String displayName)
+      in <(String, int, String)>[
+        ('human', 1, '阿月'),
+        ('agent', 100000003, '小帮手'),
+      ]) {
+    test(
+      '上传头像（$accountType）：本地压缩为 WebP + SHA-256 凭证 → 直传 → 落库，同图二次上传命中去重跳过 PUT',
+      () async {
+        final Uint8List rawPng = _samplePng();
+        final PreparedImage expected = prepareAvatar(
+          rawPng,
+          contentType: 'image/png',
+        );
+        final String key = 'avatars/$accountId/${expected.sha256}.webp';
+        final _MemoryStore store = _MemoryStore();
+        final List<String> requests = <String>[];
+        bool uploadedOnce = false;
+        final Account account = Account(
+          accountId: accountId,
+          type: accountType,
+          displayName: displayName,
+        );
+        final AppState state =
+            AppState(
+                api: ApiClient(
+                  baseUrl: 'http://mock.local',
+                  client: MockClient((http.Request req) async {
+                    requests.add('${req.method} ${req.url.path}');
+                    if (req.method == 'POST' &&
+                        req.url.path ==
+                            '/api/accounts/me/avatar/upload-ticket') {
+                      final Map<String, dynamic> body =
+                          jsonDecode(req.body) as Map<String, dynamic>;
+                      expect(body['content_type'], 'image/webp');
+                      expect(body['content_sha256'], expected.sha256);
+                      expect(body['size_bytes'], expected.bytes.length);
+                      return _ok(
+                        jsonEncode(<String, Object?>{
+                          'upload_url': uploadedOnce
+                              ? null
+                              : 'http://mock.local/oss/$key',
+                          'object_key': key,
+                          'expires_at': uploadedOnce
+                              ? null
+                              : '2026-12-09T00:00:00Z',
+                          'already_exists': uploadedOnce,
+                        }),
+                      );
+                    }
+                    if (req.method == 'PUT' && req.url.path == '/oss/$key') {
+                      uploadedOnce = true;
+                      expect(req.headers['Content-Type'], 'image/webp');
+                      expect(req.bodyBytes, orderedEquals(expected.bytes));
+                      return http.Response('', 200);
+                    }
+                    if (req.method == 'PUT' &&
+                        req.url.path == '/api/accounts/me/avatar') {
+                      final Map<String, dynamic> body =
+                          jsonDecode(req.body) as Map<String, dynamic>;
+                      expect(body['avatar'], key);
+                      expect(body['content_sha256'], expected.sha256);
+                      expect(body['content_type'], 'image/webp');
+                      expect(body['size_bytes'], expected.bytes.length);
+                      return _ok('{"avatar":"$key"}');
+                    }
+                    return http.Response('{}', 404);
+                  }),
+                ),
+                store: store,
+              )
+              ..loginToken = 'login-jwt'
+              ..identityToken = 'login-jwt'
+              ..phase = AuthPhase.ready
+              ..account = account
+              ..accounts = <Account>[account];
+        addTearDown(state.dispose);
 
-    final String first = await state.uploadAvatar(
-      bytes: rawPng,
-      contentType: 'image/png',
-    );
-    expect(first, key);
-    expect(requests.where((String r) => r == 'PUT /oss/$key').length, 1);
-    expect(state.avatarOf(1), key);
-    expect(store.avatars[1], key);
+        final String first = await state.uploadAvatar(
+          bytes: rawPng,
+          contentType: 'image/png',
+        );
+        expect(first, key);
+        expect(requests.where((String r) => r == 'PUT /oss/$key').length, 1);
+        expect(state.avatarOf(accountId), key);
+        expect(store.avatars[accountId], key);
 
-    // 同一张图再上传：命中 already_exists，不再发第二次 PUT 到 OSS。
-    final String second = await state.uploadAvatar(
-      bytes: rawPng,
-      contentType: 'image/png',
+        // 同一张图再上传：命中 already_exists，不再发第二次 PUT 到 OSS。
+        final String second = await state.uploadAvatar(
+          bytes: rawPng,
+          contentType: 'image/png',
+        );
+        expect(second, key);
+        expect(requests.where((String r) => r == 'PUT /oss/$key').length, 1);
+      },
     );
-    expect(second, key);
-    expect(requests.where((String r) => r == 'PUT /oss/$key').length, 1);
-  });
+  }
 
   testWidgets('登录页用记住的登录 JWT 拉上传头像，不靠本地图片缓存', (WidgetTester tester) async {
     final String key = 'avatars/1/${'a' * 64}.webp';

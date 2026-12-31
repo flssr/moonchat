@@ -535,53 +535,46 @@ class _ProfileEditorState extends State<_ProfileEditor> {
           ],
         ),
         const SizedBox(height: 20),
-        if (_account.type == 'agent')
-          Text(
-            context.tr('agent 账号只使用内置头像。'),
-            style: TextStyle(fontSize: 11, height: 1.6, color: p.ink3),
-          )
-        else ...<Widget>[
-          Text(context.tr('上传图片'), style: _labelStyle(p)),
-          const SizedBox(height: 8),
-          Row(
-            children: <Widget>[
-              MoonButton(
-                label: context.tr(_pendingBytes == null ? '选择图片' : '重新选择'),
-                kind: MoonButtonKind.secondary,
-                small: true,
-                onPressed: _busy ? null : _pickUpload,
-              ),
-              if (_pendingBytes != null) ...<Widget>[
-                const SizedBox(width: 8),
-                MoonButton(
-                  label: context.tr(_error == null ? '应用头像' : '重试上传'),
-                  small: true,
-                  busy: _busy,
-                  onPressed: _busy ? null : _uploadPending,
-                ),
-                const SizedBox(width: 8),
-                MoonButton(
-                  label: context.tr('取消'),
-                  kind: MoonButtonKind.text,
-                  small: true,
-                  onPressed: _busy ? null : _cancelPending,
-                ),
-              ],
-            ],
-          ),
-          if (_stage != null) ...<Widget>[
-            const SizedBox(height: 6),
-            Text(
-              context.tr(_stage!),
-              style: TextStyle(fontSize: 10.5, color: p.ink3),
+        Text(context.tr('上传图片'), style: _labelStyle(p)),
+        const SizedBox(height: 8),
+        Row(
+          children: <Widget>[
+            MoonButton(
+              label: context.tr(_pendingBytes == null ? '选择图片' : '重新选择'),
+              kind: MoonButtonKind.secondary,
+              small: true,
+              onPressed: _busy ? null : _pickUpload,
             ),
+            if (_pendingBytes != null) ...<Widget>[
+              const SizedBox(width: 8),
+              MoonButton(
+                label: context.tr(_error == null ? '应用头像' : '重试上传'),
+                small: true,
+                busy: _busy,
+                onPressed: _busy ? null : _uploadPending,
+              ),
+              const SizedBox(width: 8),
+              MoonButton(
+                label: context.tr('取消'),
+                kind: MoonButtonKind.text,
+                small: true,
+                onPressed: _busy ? null : _cancelPending,
+              ),
+            ],
           ],
-          const SizedBox(height: 4),
+        ),
+        if (_stage != null) ...<Widget>[
+          const SizedBox(height: 6),
           Text(
-            context.tr('JPG、PNG、WebP，最大 2MB'),
+            context.tr(_stage!),
             style: TextStyle(fontSize: 10.5, color: p.ink3),
           ),
         ],
+        const SizedBox(height: 4),
+        Text(
+          context.tr('JPG、PNG、WebP，最大 2MB'),
+          style: TextStyle(fontSize: 10.5, color: p.ink3),
+        ),
         const SizedBox(height: 24),
         MoonField(
           label: context.tr('昵称'),

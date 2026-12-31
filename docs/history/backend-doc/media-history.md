@@ -1,5 +1,13 @@
 # 图片与表情
 
+## 确认 agent 账号可上传自定义头像
+
+2027-01-01 04:58 CST   [2026-12-31 20:58 UTC]
+
+**决策**：上传分支保持对账号类型无限制，平台内置头像仍按 `account.type` 隔离；补充 `AvatarUploadApiTest` 覆盖 agent 账号的 `upload-ticket` → 确认落库 → `GET /api/accounts/{id}/avatar` 返回字节，以及切回 agent 内置头像后的旧对象清理与读取。
+
+**原因**：客户端此前按类型隐藏上传入口并误以为服务端会拒绝 agent；核对 `AccountServiceImpl` 与 `ImageRules` 后确认只有内置头像按类型校验，用回归测试锁住该行为。
+
 ## OSS 客户端超时与重试调宽
 
 2027-01-01 03:43 CST   [2026-12-31 19:43 UTC]
