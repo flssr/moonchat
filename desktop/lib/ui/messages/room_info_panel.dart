@@ -61,7 +61,7 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
       await action();
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() => _memberError = e.displayText);
+        setState(() => _memberError = e.displayTextIn(context));
       }
     } finally {
       if (mounted) {
@@ -303,7 +303,7 @@ class _RoomInfoPanelState extends State<RoomInfoPanel> {
         ],
         if (_memberError != null) ...<Widget>[
           Text(
-            context.tr(_memberError!),
+            _memberError!,
             style: TextStyle(fontSize: 11.5, color: p.accent),
           ),
           const SizedBox(height: 8),

@@ -50,7 +50,6 @@ class _AccountViewState extends State<AccountView> {
         return;
       }
       _name.clear();
-      setState(() => _busy = false);
       await showAgentKeyDialog(context, created: created);
     } on ApiException catch (e) {
       if (mounted) {

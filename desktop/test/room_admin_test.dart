@@ -20,6 +20,7 @@ class _Server {
   final bool roles;
   final Set<int> admins = <int>{2};
   final Set<int> members = <int>{1, 2, 3, 4};
+  final Set<int> failingInvites = <int>{};
   final List<int> requests = <int>[];
   final List<String> writes = <String>[];
   int memberLimit = 200;
@@ -91,8 +92,17 @@ class _Server {
           'status': 'pending',
         }, 202);
       }
-      members.add(5);
-      return _json(<String, Object?>{'room_id': 7, 'account_id': 5}, 201);
+      final Map<String, Object?> body =
+          jsonDecode(req.body) as Map<String, Object?>;
+      final int accountId = (body['account_id'] as num).toInt();
+      if (failingInvites.contains(accountId)) {
+        return _json(<String, Object?>{'code': 'room_full'}, 409);
+      }
+      members.add(accountId);
+      return _json(<String, Object?>{
+        'room_id': 7,
+        'account_id': accountId,
+      }, 201);
     }
     if (path == '/api/rooms/7/join-requests') {
       if (!roles || role(me) == 'member') {
@@ -133,7 +143,11 @@ class _Server {
   }
 }
 
-Future<AppState> _open(WidgetTester tester, _Server server) async {
+Future<AppState> _open(
+  WidgetTester tester,
+  _Server server, {
+  String languageCode = 'zh',
+}) async {
   tester.view.physicalSize = const Size(1200, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -160,6 +174,11 @@ Future<AppState> _open(WidgetTester tester, _Server server) async {
             'display_name': '戊好友',
             'status': 'accepted',
           }),
+          Friendship.fromJson(const <String, Object?>{
+            'peer_account_id': 6,
+            'display_name': '己申请',
+            'status': 'accepted',
+          }),
         ]
         ..rooms = <Room>[
           const Room(roomId: 7, name: '测试群', ownerAccountId: 1, joinedAt: null),
@@ -169,8 +188,10 @@ Future<AppState> _open(WidgetTester tester, _Server server) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: buildMoonTheme(Brightness.light),
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const <Locale>[Locale('zh', 'CN')],
+      locale: languageCode == 'en'
+          ? const Locale('en')
+          : const Locale('zh', 'CN'),
+      supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: ListenableBuilder(
         listenable: state,
@@ -341,6 +362,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('待审批'), findsNothing);
     expect(find.byTooltip('成员操作'), findsNothing);
+  });
+
+  testWidgets('英文界面下部分邀请失败只翻译一次且正确渲染', (WidgetTester tester) async {
+    final _Server server = _Server(me: 1)..failingInvites.add(6);
+    await _open(tester, server, languageCode: 'en');
+
+    await tester.tap(find.text('Invite'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('戊好友'));
+    await tester.pump();
+    await tester.tap(find.text('己申请'));
+    await tester.pump();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.widgetWithText(MoonButton, 'Invite (2)'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Some invites failed:'), findsWidgets);
+    expect(find.textContaining('Group is full'), findsWidgets);
+    expect(find.text('Added 1 friend(s) to the group.'), findsOneWidget);
   });
 
   testWidgets('旧后端没有角色字段时保持原界面', (WidgetTester tester) async {

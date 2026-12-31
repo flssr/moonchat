@@ -16,6 +16,7 @@ import 'package:mondchat/dispatch/client.dart';
 import 'package:mondchat/session/session_store.dart';
 import 'package:mondchat/settings/settings.dart';
 import 'package:mondchat/state/app_state.dart';
+import 'package:mondchat/state/rooms_cubit.dart';
 import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/agent_key_dialog.dart';
 import 'package:mondchat/ui/connection_banner.dart';
@@ -399,6 +400,166 @@ void main() {
     await tester.tap(find.widgetWithText(MoonButton, '取消'));
     await tester.pumpAndSettle();
     expect(state.isReady, isTrue);
+  });
+
+  test('待审批计数以 rooms 列表为准，replaceRooms 后不读旧 joinRequests 缓存', () async {
+    final RoomsCubit cubit = RoomsCubit(
+      api: ApiClient(
+        baseUrl: 'http://mock.local',
+        client: MockClient((http.Request req) async {
+          if (req.url.path == '/api/rooms/7') {
+            return _json(<String, Object?>{
+              'name': '测试群',
+              'owner_account_id': 1,
+              'member_count': 3,
+              'member_limit': 200,
+              'my_role': 'owner',
+              'pending_join_request_count': 1,
+            });
+          }
+          if (req.url.path == '/api/rooms/7/join-requests') {
+            return _json(<String, Object?>{
+              'items': <Object?>[
+                <String, Object?>{
+                  'request_id': 11,
+                  'account_id': 6,
+                  'display_name': '己申请',
+                  'inviter_display_name': '丙成员',
+                },
+              ],
+            });
+          }
+          return _json(<String, Object?>{'items': <Object?>[]});
+        }),
+      ),
+      currentToken: () => 'jwt',
+      currentAccountId: () => 1,
+    );
+    addTearDown(cubit.close);
+    cubit.replaceRooms(const <Room>[
+      Room(
+        roomId: 7,
+        name: '测试群',
+        ownerAccountId: 1,
+        joinedAt: null,
+        myRole: RoomRole.owner,
+        pendingJoinRequests: 1,
+      ),
+    ]);
+    await cubit.loadRoom(7);
+    await cubit.loadJoinRequests(7);
+    expect(cubit.joinRequestsOf(7), hasLength(1));
+    expect(cubit.pendingJoinRequestsOf(7), 1);
+
+    cubit.replaceRooms(const <Room>[
+      Room(
+        roomId: 7,
+        name: '测试群',
+        ownerAccountId: 1,
+        joinedAt: null,
+        myRole: RoomRole.owner,
+        pendingJoinRequests: 2,
+      ),
+    ]);
+    expect(cubit.pendingJoinRequestsOf(7), 2);
+    expect(cubit.totalPendingJoinRequests, 2);
+
+    cubit.replaceRooms(const <Room>[
+      Room(
+        roomId: 7,
+        name: '测试群',
+        ownerAccountId: 1,
+        joinedAt: null,
+        myRole: RoomRole.owner,
+        pendingJoinRequests: 0,
+      ),
+    ]);
+    expect(cubit.pendingJoinRequestsOf(7), 0);
+    expect(cubit.totalPendingJoinRequests, 0);
+  });
+
+  testWidgets('切换群聊会清空上一个群的 @ 候选，Enter 正常发送而非插入成员', (
+    WidgetTester tester,
+  ) async {
+    final List<String> sentTexts = <String>[];
+    final AppState state = _readyState(
+      rooms: const <Room>[
+        Room(roomId: 7, name: '群甲', ownerAccountId: 1, joinedAt: null),
+        Room(roomId: 8, name: '群乙', ownerAccountId: 1, joinedAt: null),
+      ],
+      client: MockClient((http.Request req) async {
+        if (req.url.path == '/api/rooms/7/members' ||
+            req.url.path == '/api/rooms/8/members') {
+          return _json(<String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{
+                'account_id': 2,
+                'display_name': '小星',
+                'is_friend': true,
+              },
+              <String, Object?>{
+                'account_id': 3,
+                'display_name': '大月',
+                'is_friend': true,
+              },
+            ],
+            'page': 1,
+            'size': 50,
+            'total': 2,
+          });
+        }
+        if (req.method == 'POST' &&
+            req.url.path == '/api/conversations/room/8/messages') {
+          final Map<String, Object?> body =
+              jsonDecode(req.body) as Map<String, Object?>;
+          final String text = body['text']! as String;
+          sentTexts.add(text);
+          return _json(<String, Object?>{
+            'message_id': 'm-1',
+            'conversation_id': 'c-room-8',
+            'conv_seq': '1',
+            'sender_id': '1',
+            'text': text,
+            'sent_at': '2026-01-01T00:00:00Z',
+            'conversation_type': 'room',
+            'conversation_ref': '8',
+            'client_message_id': body['client_message_id'],
+          });
+        }
+        return _json(<String, Object?>{'items': <Object?>[]});
+      }),
+    )..selectConversation('room:7');
+    addTearDown(state.dispose);
+
+    await tester.pumpWidget(
+      _wrap(
+        ListenableBuilder(
+          listenable: state,
+          builder: (BuildContext context, Widget? _) =>
+              MessagesView(state: state, showList: false, showInfo: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '@');
+    await tester.pump();
+    expect(find.text('小星'), findsOneWidget);
+
+    state.setDraft('room:8', '你好');
+    state.selectConversation('room:8');
+    await tester.pumpAndSettle();
+    expect(find.text('小星'), findsNothing);
+    expect(find.text('大月'), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sentTexts, <String>['你好']);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
   });
 
   testWidgets('AI 账号一次性密钥弹窗防误关、去技术黑话并支持官网下载外链', (WidgetTester tester) async {

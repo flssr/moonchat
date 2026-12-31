@@ -116,6 +116,10 @@ class _MessagesViewState extends State<MessagesView> {
     final bool switched = key != _loadedKey;
     if (switched) {
       _loadedKey = key;
+      // A stale mention popup from the previous conversation must not hijack
+      // Enter/Tab in the newly opened room.
+      _mentionQuery = null;
+      _mentionIndex = 0;
       _loadActive();
     }
     // 资料浮层是全屏遮罩：用户在浮层里点「发消息」或点遮罩关掉后，

@@ -112,6 +112,13 @@ class RoomsCubit extends Cubit<RoomsState> {
       state.memberCounts[roomId] ?? state.members[roomId]?.total;
 
   int pendingJoinRequestsOf(int roomId) {
+    // The rooms list is refreshed by polling and kept in sync by local actions,
+    // so it is the authoritative count; caches only cover rooms not listed.
+    for (final Room r in state.rooms) {
+      if (r.roomId == roomId) {
+        return r.pendingJoinRequests;
+      }
+    }
     final List<RoomJoinRequest>? loaded = state.joinRequests[roomId];
     if (loaded != null) {
       return loaded.length;
@@ -119,11 +126,6 @@ class RoomsCubit extends Cubit<RoomsState> {
     final RoomDetail? detail = state.details[roomId];
     if (detail != null && detail.myRole != null) {
       return detail.pendingJoinRequests;
-    }
-    for (final Room r in state.rooms) {
-      if (r.roomId == roomId) {
-        return r.pendingJoinRequests;
-      }
     }
     return 0;
   }
