@@ -23,8 +23,10 @@ pub struct OnboardingForm {
     pub submitting: bool,
     pub submit_error: String,
     pub advanced_open: bool,
+    pub workspace_advanced_open: bool,
     pub paste_hint: String,
     pub confirm_close: bool,
+    pub confirm_unready_harness: bool,
 }
 
 impl OnboardingForm {
@@ -56,8 +58,10 @@ impl OnboardingForm {
             submitting: false,
             submit_error: String::new(),
             advanced_open: false,
+            workspace_advanced_open: false,
             paste_hint: String::new(),
             confirm_close: false,
+            confirm_unready_harness: false,
         }
     }
 

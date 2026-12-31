@@ -152,3 +152,28 @@ fn only_the_first_account_starts_the_guide() {
     rt.frame(0.0);
     assert_has(&rt, &["guide-overlay", "guide-card-0"]);
 }
+
+#[test]
+fn first_account_with_start_error_defers_guide_overlay() {
+    let created_err = AccountCreatedResponse {
+        account: CreatedAccountId {
+            id: "acc-rabbit".into(),
+        },
+        start_error: Some(crate::model::HumanError {
+            category: "auth".into(),
+            code: Some("auth".into()),
+            title: "Auth failed".into(),
+            ..Default::default()
+        }),
+    };
+    let status = overview_state().status.clone();
+    let mut rt = runtime(without_accounts(overview_state()));
+    rt.update(move |s, _| actions::account_created(s, created_err, true));
+    rt.frame(0.0);
+    rt.update(move |s, _| s.status = status);
+    rt.frame(0.0);
+    assert!(
+        !has(&rt, "guide-overlay"),
+        "guide must be deferred when account creation returned start_error"
+    );
+}

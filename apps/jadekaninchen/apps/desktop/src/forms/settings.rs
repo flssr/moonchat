@@ -22,6 +22,7 @@ pub struct UpdateProgressState {
     pub received_bytes: u64,
     pub total_bytes: Option<u64>,
     pub error_message: Option<String>,
+    pub error_raw: Option<String>,
     pub can_cancel: bool,
     pub can_retry: bool,
     pub cancel_flag: Option<Arc<AtomicBool>>,
@@ -73,6 +74,7 @@ pub struct SettingsForm {
     pub update_channel: String,
     pub update_result: Option<UpdateCheckResult>,
     pub update_progress: UpdateProgressState,
+    pub update_error_details_open: bool,
     pub loaded_signature: String,
 }
 
@@ -104,6 +106,7 @@ impl Default for SettingsForm {
             update_channel: "stable".into(),
             update_result: None,
             update_progress: UpdateProgressState::default(),
+            update_error_details_open: false,
             loaded_signature: String::new(),
         }
     }

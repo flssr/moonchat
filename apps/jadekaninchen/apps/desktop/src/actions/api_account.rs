@@ -50,7 +50,7 @@ pub fn start_connection_action(s: &mut State, account_id: &str, action: &str) {
                     refresh_all_with(s, Some(client.clone()));
                 }
                 Err(err) => {
-                    let message = error_text(&err);
+                    let message = localized_error_text(s, &err);
                     s.connection_error = message.clone();
                     if s.active_account_id() == id_for_update {
                         s.created_start_error =
@@ -179,13 +179,34 @@ pub fn save_mood(s: &mut State, value: i32, reason: &str) {
                     s.mood = previous;
                     s.mood_form.value = previous_value;
                     s.mood_form.value_text.replace_text(previous_text);
-                    let message = s.tf("moodUpdateFailed", &[("message", &error_text(&err))]);
+                    let message = s.tf(
+                        "moodUpdateFailed",
+                        &[("message", &localized_error_text(s, &err))],
+                    );
                     s.mood_form.error = message.clone();
                     toast_error(s, message);
                 }
             }
         });
     });
+}
+
+pub fn selected_onboarding_preset_id(s: &State) -> String {
+    let default_preset_id = s
+        .config
+        .as_ref()
+        .map(|c| c.default_preset_id.as_str())
+        .filter(|id| !id.trim().is_empty())
+        .unwrap_or(crate::logic::harness::DEFAULT_HARNESS_ID);
+    onboarding_logic::effective_preset_id(&s.presets, &s.onboarding.preset_id, default_preset_id)
+        .unwrap_or_else(|| default_preset_id.to_string())
+}
+
+pub fn selected_onboarding_harness_unready(s: &State) -> bool {
+    let selected = selected_onboarding_preset_id(s);
+    s.harness_probes
+        .get(&selected)
+        .is_some_and(|probe| probe.availability != "ready")
 }
 
 pub fn onboarding_next(s: &mut State) -> bool {
@@ -207,8 +228,13 @@ pub fn onboarding_next(s: &mut State) -> bool {
         s.onboarding.edited_key = false;
         s.onboarding.edited_api_base = false;
         s.onboarding.submit_error.clear();
-        if s.onboarding.step == 2 && !s.harness_probed_once && !s.harness_probing {
-            probe_harnesses(s, None, false);
+        s.onboarding.confirm_unready_harness = false;
+        if s.onboarding.step == 2 {
+            if !s.harness_probed_once && !s.harness_probing {
+                probe_harnesses(s, None, false);
+            } else {
+                maybe_auto_discover_onboarding_models(s);
+            }
         }
     }
     true
@@ -222,7 +248,13 @@ pub fn onboarding_back(s: &mut State) {
         s.onboarding.step -= 1;
         s.onboarding.touched = false;
         s.onboarding.submit_error.clear();
+        s.onboarding.confirm_unready_harness = false;
     }
+}
+
+pub fn onboarding_submit_confirmed(s: &mut State) {
+    s.onboarding.confirm_unready_harness = true;
+    onboarding_submit(s);
 }
 
 pub fn onboarding_submit(s: &mut State) {
@@ -235,6 +267,11 @@ pub fn onboarding_submit(s: &mut State) {
         s.onboarding.submit_error = s.t(errors[0].message_key);
         return;
     }
+    if selected_onboarding_harness_unready(s) && !s.onboarding.confirm_unready_harness {
+        s.onboarding.confirm_unready_harness = true;
+        return;
+    }
+    s.onboarding.confirm_unready_harness = false;
     let Some(client) = client(s) else {
         s.onboarding.submit_error = s.t("daemonDisconnected");
         return;
@@ -303,10 +340,9 @@ pub fn onboarding_submit(s: &mut State) {
                 body.insert("defaultPresetId".into(), config_preset_id.into());
             }
             if let Err(err) = client.update_config(&serde_json::Value::Object(body)) {
-                let message = error_text(&err);
                 handle.update(move |s, _| {
                     s.onboarding.submitting = false;
-                    s.onboarding.submit_error = message;
+                    s.onboarding.submit_error = localized_error_text(s, &err);
                 });
                 return;
             }
@@ -330,7 +366,7 @@ pub fn onboarding_submit(s: &mut State) {
                     refresh_all_with(s, Some(client.clone()));
                 }
                 Err(err) => {
-                    s.onboarding.submit_error = error_text(&err);
+                    s.onboarding.submit_error = localized_error_text(s, &err);
                 }
             }
         });
@@ -343,6 +379,7 @@ pub(crate) fn account_created(
     first_account: bool,
 ) {
     let account_id = created.account.id;
+    let has_start_error = created.start_error.is_some();
     close_quick_add(s);
     s.created_start_error = created.start_error.map(|err| (account_id.clone(), err));
     // The dialog can open over unsaved edits; never drop them on success.
@@ -353,7 +390,8 @@ pub(crate) fn account_created(
         s.reset_account_scoped_state();
         s.poll_shared.set_account(&account_id);
     }
-    if first_account {
+    // Defer the full-screen tour when initial start failed so the user sees the error and checklist.
+    if first_account && !has_start_error {
         start_first_guide(s);
     }
     let message = s.t("accountCreatedConnecting");
@@ -401,18 +439,17 @@ pub fn save_account_detail(s: &mut State) {
         .as_deref()
         .is_some_and(|next| next != account.preset_id);
     spawn("save account detail", move || {
-        let mut failures: Vec<String> = Vec::new();
+        let mut failures: Vec<ControlError> = Vec::new();
         let mut update_response = crate::model::AccountUpdateResponse::default();
         if !patch.is_empty() {
             match client.update_account(&account_id, &patch) {
                 Ok(resp) => update_response = resp,
-                Err(err) => failures.push(error_text(&err)),
+                Err(err) => failures.push(err),
             }
         }
         if let Some(proactive) = &proactive_patch {
             if let Err(err) = client.update_proactive(&account_id, proactive) {
-                let msg = error_text(&err);
-                failures.push(msg);
+                failures.push(err);
             }
         }
         handle.update(move |s, _| {
@@ -421,7 +458,11 @@ pub fn save_account_detail(s: &mut State) {
             }
             s.detail.saving = false;
             if !failures.is_empty() {
-                let message = failures.join(" ");
+                let message = failures
+                    .iter()
+                    .map(|err| localized_error_text(s, err))
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 s.detail.error = message.clone();
                 toast_error(s, message);
                 return;
@@ -496,7 +537,7 @@ pub fn remove_account(s: &mut State) {
                     refresh_all_with(s, Some(client.clone()));
                 }
                 Err(err) => {
-                    s.detail.remove_error = error_text(&err);
+                    s.detail.remove_error = localized_error_text(s, &err);
                 }
             }
         });

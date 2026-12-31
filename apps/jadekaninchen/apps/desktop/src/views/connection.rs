@@ -505,6 +505,7 @@ pub fn connection_drawer(s: &State, p: &Palette) -> Option<El> {
         p,
         "connection-drawer",
         &title,
+        &s.t("closeDrawer"),
         |s: &mut State, _tx: &mut Tx| actions::close_connection_drawer(s),
         380.0,
         body,

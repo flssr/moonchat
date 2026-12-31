@@ -325,11 +325,47 @@ fn effective_preset_prefers_current_then_default_then_first() {
     );
 }
 
+fn ready_probe() -> HarnessProbeReport {
+    HarnessProbeReport {
+        brand: "opencode".into(),
+        profile_id: "opencode".into(),
+        availability: "ready".into(),
+        ..Default::default()
+    }
+}
+
 #[test]
 fn checklist_marks_missing_key_as_failed() {
     let account = make_account(AccountRuntimeStatus::default(), false);
-    let items = derive_activation_checklist(&account, 0, None);
+    let items = derive_activation_checklist(&account, 0, None, None);
+    assert_eq!(items[0].id, ActivationItemId::Key);
     assert_eq!(items[0].state, ActivationState::Failed);
+}
+
+#[test]
+fn checklist_harness_follows_probe_and_harness_error() {
+    let account = account_with(AccountRuntimeStatus::default());
+    assert_eq!(
+        derive_activation_checklist(&account, 0, None, None)[1].state,
+        ActivationState::Pending
+    );
+    assert_eq!(
+        derive_activation_checklist(&account, 0, None, Some(&ready_probe()))[1].state,
+        ActivationState::Done
+    );
+    let unready = HarnessProbeReport {
+        brand: "dsh".into(),
+        profile_id: "dsh".into(),
+        availability: "not_installed".into(),
+        ..Default::default()
+    };
+    let items = derive_activation_checklist(&account, 0, None, Some(&unready));
+    assert_eq!(items[1].id, ActivationItemId::Harness);
+    assert_eq!(items[1].state, ActivationState::Failed);
+    assert_eq!(
+        items[1].harness_availability.as_deref(),
+        Some("not_installed")
+    );
 }
 
 #[test]
@@ -339,8 +375,9 @@ fn checklist_connection_follows_sync_state_and_errors() {
             sync_state: sync_state.into(),
             ..Default::default()
         });
-        let items = derive_activation_checklist(&account, 0, None);
-        assert_eq!(items[1].state, ActivationState::Done);
+        let items = derive_activation_checklist(&account, 0, None, Some(&ready_probe()));
+        assert_eq!(items[2].id, ActivationItemId::Connection);
+        assert_eq!(items[2].state, ActivationState::Done);
     }
 
     let connecting = derive_activation_checklist(
@@ -351,8 +388,9 @@ fn checklist_connection_follows_sync_state_and_errors() {
         }),
         0,
         None,
+        Some(&ready_probe()),
     );
-    assert_eq!(connecting[1].state, ActivationState::Pending);
+    assert_eq!(connecting[2].state, ActivationState::Pending);
 
     let failed = derive_activation_checklist(
         &account_with(AccountRuntimeStatus {
@@ -369,11 +407,12 @@ fn checklist_connection_follows_sync_state_and_errors() {
         }),
         0,
         None,
+        Some(&ready_probe()),
     );
-    assert_eq!(failed[1].state, ActivationState::Failed);
-    assert_eq!(failed[1].error_title.as_deref(), Some("鉴权失败"));
+    assert_eq!(failed[2].state, ActivationState::Failed);
+    assert_eq!(failed[2].error_title.as_deref(), Some("鉴权失败"));
     assert_eq!(
-        failed[1].error_raw.as_deref(),
+        failed[2].error_raw.as_deref(),
         Some("HTTP 401 invalid account_key")
     );
 
@@ -384,10 +423,11 @@ fn checklist_connection_follows_sync_state_and_errors() {
         }),
         0,
         None,
+        Some(&ready_probe()),
     );
-    assert_eq!(legacy[1].state, ActivationState::Failed);
+    assert_eq!(legacy[2].state, ActivationState::Failed);
     assert_eq!(
-        legacy[1].error_title.as_deref(),
+        legacy[2].error_title.as_deref(),
         Some("connect ECONNREFUSED")
     );
 }
@@ -400,10 +440,11 @@ fn create_time_start_error_fails_until_connected() {
         raw: "fetch failed".into(),
         ..Default::default()
     };
-    let with_error = derive_activation_checklist(&account, 0, Some(&fallback));
-    assert_eq!(with_error[1].state, ActivationState::Failed);
+    let with_error =
+        derive_activation_checklist(&account, 0, Some(&fallback), Some(&ready_probe()));
+    assert_eq!(with_error[2].state, ActivationState::Failed);
     assert_eq!(
-        with_error[1].error_title.as_deref(),
+        with_error[2].error_title.as_deref(),
         Some("无法连接 MondChat")
     );
 
@@ -416,24 +457,25 @@ fn create_time_start_error_fails_until_connected() {
         ..Default::default()
     };
     assert_eq!(
-        derive_activation_checklist(&connected, 0, Some(&stale))[1].state,
+        derive_activation_checklist(&connected, 0, Some(&stale), Some(&ready_probe()))[2].state,
         ActivationState::Done
     );
 }
 
 #[test]
-fn checklist_message_row_completes_on_conversations_or_stats() {
+fn checklist_message_row_requires_outbound_reply_to_complete() {
     let account = account_with(AccountRuntimeStatus::default());
     assert_eq!(
-        derive_activation_checklist(&account, 0, None)[2].state,
+        derive_activation_checklist(&account, 0, None, Some(&ready_probe()))[3].state,
         ActivationState::Pending
     );
+    // Conversations or inbound-only messages do not mark first-chat activation done.
     assert_eq!(
-        derive_activation_checklist(&account, 2, None)[2].state,
-        ActivationState::Done
+        derive_activation_checklist(&account, 2, None, Some(&ready_probe()))[3].state,
+        ActivationState::Pending
     );
 
-    let with_stats = derive_activation_checklist(
+    let inbound_only = derive_activation_checklist(
         &account_with(AccountRuntimeStatus {
             stats: Some(CoordinatorStats {
                 inbound_received: 1,
@@ -442,24 +484,78 @@ fn checklist_message_row_completes_on_conversations_or_stats() {
             }),
             ..Default::default()
         }),
-        0,
+        1,
         None,
+        Some(&ready_probe()),
     );
-    assert_eq!(with_stats[2].state, ActivationState::Done);
-    assert_eq!(with_stats[2].message_count, Some(1));
+    assert_eq!(inbound_only[3].state, ActivationState::Pending);
+    assert_eq!(inbound_only[3].inbound_count, Some(1));
+    assert_eq!(inbound_only[3].outbound_count, Some(0));
+
+    let inbound_failed = derive_activation_checklist(
+        &account_with(AccountRuntimeStatus {
+            stats: Some(CoordinatorStats {
+                inbound_received: 1,
+                turns_failed: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        1,
+        None,
+        Some(&ready_probe()),
+    );
+    assert_eq!(inbound_failed[3].state, ActivationState::Failed);
+
+    let replied = derive_activation_checklist(
+        &account_with(AccountRuntimeStatus {
+            stats: Some(CoordinatorStats {
+                inbound_received: 1,
+                outbound_sent: 1,
+                turns_executed: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        1,
+        None,
+        Some(&ready_probe()),
+    );
+    assert_eq!(replied[3].state, ActivationState::Done);
+    assert_eq!(replied[3].message_count, Some(2));
 }
 
 #[test]
 fn activation_complete_requires_every_row_done() {
-    let ready = account_with(AccountRuntimeStatus {
+    let replied = account_with(AccountRuntimeStatus {
         sync_state: "LIVE".into(),
+        stats: Some(CoordinatorStats {
+            inbound_received: 1,
+            outbound_sent: 1,
+            ..Default::default()
+        }),
         ..Default::default()
     });
     assert!(activation_complete(&derive_activation_checklist(
-        &ready, 1, None
+        &replied,
+        1,
+        None,
+        Some(&ready_probe())
     )));
+    let no_reply = account_with(AccountRuntimeStatus {
+        sync_state: "LIVE".into(),
+        stats: Some(CoordinatorStats {
+            inbound_received: 1,
+            outbound_sent: 0,
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
     assert!(!activation_complete(&derive_activation_checklist(
-        &ready, 0, None
+        &no_reply,
+        1,
+        None,
+        Some(&ready_probe())
     )));
     assert!(!activation_complete(&[]));
 }

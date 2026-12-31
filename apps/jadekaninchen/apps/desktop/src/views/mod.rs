@@ -220,6 +220,7 @@ fn leave_confirm_modal(s: &State, p: &theme::Palette) -> El {
         "leave-confirm-modal",
         true,
         &s.t("settingsUnsaved"),
+        &s.t("closeDrawer"),
         |s: &mut State, _tx: &mut rune::Tx| actions::resolve_pending(s, false),
         text(s.t(message))
             .key("leave-confirm-message")
@@ -275,6 +276,7 @@ fn close_confirm_modal(s: &State, p: &theme::Palette) -> El {
         "close-confirm-modal",
         true,
         &s.t("closeConfirmTitle"),
+        &s.t("closeDrawer"),
         |s: &mut State, _tx: &mut rune::Tx| {
             s.close_confirm = false;
         },

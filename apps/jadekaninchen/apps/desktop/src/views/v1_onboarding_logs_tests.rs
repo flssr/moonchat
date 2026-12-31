@@ -70,15 +70,18 @@ fn onboarding_steps_validation_and_modes() {
     rt.click("onboarding-preset-option-antigravity");
     rt.frame(0.0);
     assert_eq!(rt.state.onboarding.preset_id, "antigravity");
-    // Step 1 already toggled onboarding.advanced_open on, so the workspace controls are visible.
+    // Step 1's advanced_open is independent of Step 2's workspace_advanced_open.
+    assert!(!rt.state.onboarding.workspace_advanced_open);
     assert_has(
         &rt,
-        &[
-            "onboarding-remediation",
-            "onboarding-workspace",
-            "onboarding-workspace-pick",
-        ],
+        &["onboarding-remediation", "onboarding-remediation-docs"],
     );
+    assert!(!has(&rt, "onboarding-workspace"));
+    reveal_in(&mut rt, "onboarding", "onboarding-advanced-toggle");
+    rt.click("onboarding-advanced-toggle");
+    rt.frame(0.0);
+    assert!(rt.state.onboarding.workspace_advanced_open);
+    assert_has(&rt, &["onboarding-workspace", "onboarding-workspace-pick"]);
 
     reveal_in(&mut rt, "onboarding", "onboarding-primary");
     rt.click("onboarding-primary");
@@ -91,13 +94,20 @@ fn onboarding_steps_validation_and_modes() {
             "review-label",
             "review-api-base",
             "review-preset",
+            "onboarding-unready-warning",
         ],
     );
     let review_tree = rt.a11y_json();
     assert!(review_tree.contains("Default AI harness"));
     assert!(!review_tree.contains("Default ACP preset"));
+    // Unready harness requires explicit secondary confirmation before submitting.
     reveal_in(&mut rt, "onboarding", "onboarding-primary");
     rt.click("onboarding-primary");
+    rt.frame(0.0);
+    assert!(rt.state.onboarding.confirm_unready_harness);
+    assert_has(&rt, &["inline-confirm", "inline-confirm-yes"]);
+    reveal_in(&mut rt, "onboarding", "inline-confirm-yes");
+    rt.click("inline-confirm-yes");
     rt.frame(0.0);
     assert!(!rt.state.onboarding.submit_error.is_empty());
     assert_has(&rt, &["onboarding-submit-error"]);

@@ -37,6 +37,7 @@ export interface ConversationCoordinatorOptions {
   sleep?: (ms: number) => Promise<void>;
   onLog?: (entry: Omit<LogEntry, "ts">) => void;
   onTurnError?: (convKey: ConversationKey, error: Error) => void;
+  onTurnSuccess?: (convKey: ConversationKey) => void;
 }
 
 interface ConvQueueState {
@@ -87,6 +88,7 @@ export class ConversationCoordinator {
     convKey: ConversationKey,
     error: Error,
   ) => void;
+  private readonly onTurnSuccess?: (convKey: ConversationKey) => void;
 
   private groupGate: GroupGate;
   private readonly queues = new Map<ConversationKey, ConvQueueState>();
@@ -121,6 +123,7 @@ export class ConversationCoordinator {
     this.sleep = options.sleep ?? sleep;
     this.onLog = options.onLog;
     this.onTurnError = options.onTurnError;
+    this.onTurnSuccess = options.onTurnSuccess;
 
     this.groupGate = new GroupGate({
       policy: options.groupPolicy,
@@ -479,6 +482,7 @@ export class ConversationCoordinator {
           );
         }
       }
+      this.onTurnSuccess?.(convKey);
     } catch (err) {
       this.stats.turnsFailed += 1;
       const error = err instanceof Error ? err : new Error(String(err));
@@ -598,6 +602,7 @@ export class ConversationCoordinator {
         });
         sentInTurn += res.sentCount;
       }
+      this.onTurnSuccess?.(params.convKey);
       return { sentCount: sentInTurn, skippedBusy: false };
     } finally {
       queue.inFlight = false;

@@ -210,16 +210,59 @@ pub(super) fn recent_row(s: &State, p: &Palette, item: &ConversationItem) -> El 
             )],
         )
     });
+    let display_title = item
+        .display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let primary_text = display_title.unwrap_or(&item.conversation_key);
     let open_label = s.t("recentOpen");
     let mut label_parts = vec![
         type_label.clone(),
-        item.conversation_key.clone(),
+        primary_text.to_string(),
         relative.clone(),
     ];
+    if item.in_flight {
+        label_parts.push(s.t("convInFlightShort"));
+    }
+    if item.is_backlog {
+        label_parts.push(s.t("convBacklogShort"));
+    }
     if let Some(unread) = &unread_text {
         label_parts.push(unread.clone());
     }
     label_parts.push(open_label.clone());
+    let mut title_slot = row()
+        .key("recent-title")
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(6.0)
+        .center_y()
+        .child(
+            text(primary_text.to_string())
+                .key("recent-key")
+                .font(if display_title.is_some() {
+                    theme::label()
+                } else {
+                    theme::mono_small()
+                })
+                .color(p.text)
+                .shrink()
+                .truncate()
+                .a11y_hidden(),
+        );
+    if display_title.is_some() {
+        title_slot = title_slot.child(
+            text(item.conversation_key.clone())
+                .key("recent-raw-key")
+                .font(theme::mono_small())
+                .color(p.text_tertiary)
+                .shrink()
+                .truncate()
+                .a11y_hidden(),
+        );
+    }
     let mut row_el = row()
         .key(format!("recent-row-{}", slug(&item.conversation_key)))
         .role("button")
@@ -254,16 +297,7 @@ pub(super) fn recent_row(s: &State, p: &Palette, item: &ConversationItem) -> El 
             )
             .key("recent-type"),
         )
-        .child(
-            text(item.conversation_key.clone())
-                .key("recent-key")
-                .font(theme::mono_small())
-                .color(p.text)
-                .grow(1.0)
-                .shrink()
-                .truncate()
-                .a11y_hidden(),
-        )
+        .child(title_slot)
         .child(
             text(relative)
                 .key("recent-time")
@@ -271,6 +305,15 @@ pub(super) fn recent_row(s: &State, p: &Palette, item: &ConversationItem) -> El 
                 .color(p.text_tertiary)
                 .a11y_hidden(),
         );
+    if item.in_flight {
+        row_el = row_el.child(
+            ui::badge(p, &s.t("convInFlightShort"), BadgeTone::Success).key("recent-in-flight"),
+        );
+    }
+    if item.is_backlog {
+        row_el = row_el
+            .child(ui::badge(p, &s.t("convBacklogShort"), BadgeTone::Warn).key("recent-backlog"));
+    }
     if let Some(unread) = &unread_text {
         row_el = row_el.child(ui::badge(p, unread, BadgeTone::Accent).key("recent-unread"));
     }

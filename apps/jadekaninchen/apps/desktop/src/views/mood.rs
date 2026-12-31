@@ -325,7 +325,7 @@ pub fn mood_popover(s: &State, p: &Palette) -> El {
         "mood-value",
         &s.mood_form.value_text,
         |s: &mut State| &mut s.mood_form.value_text,
-        "0-100",
+        "5–100",
         false,
         (),
     )

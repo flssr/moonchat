@@ -51,6 +51,7 @@ fn modal_fulfills_dialog_semantics_and_closes_once() {
                 "confirm-dialog",
                 s.open,
                 "Delete preset?",
+                "Close",
                 |s: &mut State, _: &mut Tx| {
                     s.open = false;
                     s.closes += 1;
@@ -154,6 +155,7 @@ fn drawer_renders_right_aligned_and_dismisses() {
                 &p,
                 "logs-drawer",
                 "Logs",
+                "Close",
                 |s: &mut State, _: &mut Tx| s.open = false,
                 380.0,
                 body,

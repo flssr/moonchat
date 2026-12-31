@@ -308,15 +308,18 @@ pub fn presets_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         .child(workbench_header(s, p))
         .child(body);
 
-    col()
-        .key("presets-view")
-        .role("region")
-        .label(s.t("navPresets"))
-        .w_full()
-        .h_full()
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .items_center()
-        .child(content)
+    ui::scroll_bar_y(
+        p,
+        col()
+            .key("presets-view")
+            .role("region")
+            .label(s.t("navPresets"))
+            .w_full()
+            .h_full()
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .items_center()
+            .child(content),
+    )
 }

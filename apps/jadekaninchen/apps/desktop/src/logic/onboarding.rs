@@ -1,7 +1,7 @@
 //! First-run wizard state machine and overview activation checklist.
 
 use crate::logic::is_http_url;
-use crate::model::{AccountItem, HumanError};
+use crate::model::{AccountItem, HarnessProbeReport, HumanError};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,6 +298,7 @@ pub enum ActivationState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivationItemId {
     Key,
+    Harness,
     Connection,
     Message,
 }
@@ -307,10 +308,13 @@ pub struct ActivationItem {
     pub id: ActivationItemId,
     pub state: ActivationState,
     pub sync_state: Option<String>,
+    pub harness_availability: Option<String>,
     pub error_title: Option<String>,
     pub error_raw: Option<String>,
     pub conversation_count: Option<usize>,
     pub message_count: Option<u64>,
+    pub inbound_count: Option<u64>,
+    pub outbound_count: Option<u64>,
 }
 
 fn connected_sync_state(sync_state: &str) -> bool {
@@ -325,14 +329,47 @@ pub fn derive_activation_checklist(
     account: &AccountItem,
     conversation_count: usize,
     fallback_error: Option<&HumanError>,
+    harness_probe: Option<&HarnessProbeReport>,
 ) -> Vec<ActivationItem> {
     let runtime = &account.runtime;
-    let message_count = runtime
+    let inbound_received = runtime
         .stats
         .as_ref()
-        .map(|stats| stats.inbound_received + stats.outbound_sent)
+        .map(|stats| stats.inbound_received)
         .unwrap_or(0);
+    let outbound_sent = runtime
+        .stats
+        .as_ref()
+        .map(|stats| stats.outbound_sent)
+        .unwrap_or(0);
+    let turns_failed = runtime
+        .stats
+        .as_ref()
+        .map(|stats| stats.turns_failed)
+        .unwrap_or(0);
+    let message_count = inbound_received + outbound_sent;
     let connected = connected_sync_state(&runtime.sync_state);
+
+    let has_harness_error = runtime
+        .human_error
+        .as_ref()
+        .or(if connected { None } else { fallback_error })
+        .is_some_and(|e| e.category == "harness" || e.brand.is_some());
+
+    let harness_availability = harness_probe.map(|p| p.availability.clone());
+    let harness_state = if has_harness_error {
+        ActivationState::Failed
+    } else if let Some(probe) = harness_probe {
+        if probe.availability == "ready" {
+            ActivationState::Done
+        } else {
+            ActivationState::Failed
+        }
+    } else if outbound_sent > 0 {
+        ActivationState::Done
+    } else {
+        ActivationState::Pending
+    };
 
     let error_title = non_empty(runtime.human_error.as_ref().map(|e| e.title.as_str()))
         .or_else(|| {
@@ -372,6 +409,15 @@ pub fn derive_activation_checklist(
         ActivationState::Pending
     };
 
+    // First-chat activation requires at least one outbound reply, not merely receiving an inbound message.
+    let message_state = if outbound_sent > 0 {
+        ActivationState::Done
+    } else if inbound_received > 0 && (turns_failed > 0 || has_harness_error) {
+        ActivationState::Failed
+    } else {
+        ActivationState::Pending
+    };
+
     vec![
         ActivationItem {
             id: ActivationItemId::Key,
@@ -381,32 +427,57 @@ pub fn derive_activation_checklist(
                 ActivationState::Failed
             },
             sync_state: None,
+            harness_availability: None,
             error_title: None,
             error_raw: None,
             conversation_count: None,
             message_count: None,
+            inbound_count: None,
+            outbound_count: None,
+        },
+        ActivationItem {
+            id: ActivationItemId::Harness,
+            state: harness_state,
+            sync_state: None,
+            harness_availability,
+            error_title: if has_harness_error && !error_title.is_empty() {
+                Some(error_title.clone())
+            } else {
+                None
+            },
+            error_raw: if has_harness_error && !error_raw.is_empty() {
+                Some(error_raw.clone())
+            } else {
+                None
+            },
+            conversation_count: None,
+            message_count: None,
+            inbound_count: None,
+            outbound_count: None,
         },
         ActivationItem {
             id: ActivationItemId::Connection,
             state: connection_state,
             sync_state: Some(runtime.sync_state.clone()),
+            harness_availability: None,
             error_title: (!error_title.is_empty()).then_some(error_title),
             error_raw: (!error_raw.is_empty()).then_some(error_raw),
             conversation_count: None,
             message_count: None,
+            inbound_count: None,
+            outbound_count: None,
         },
         ActivationItem {
             id: ActivationItemId::Message,
-            state: if message_count > 0 || conversation_count > 0 {
-                ActivationState::Done
-            } else {
-                ActivationState::Pending
-            },
+            state: message_state,
             sync_state: None,
+            harness_availability: None,
             error_title: None,
             error_raw: None,
             conversation_count: Some(conversation_count),
             message_count: Some(message_count),
+            inbound_count: Some(inbound_received),
+            outbound_count: Some(outbound_sent),
         },
     ]
 }

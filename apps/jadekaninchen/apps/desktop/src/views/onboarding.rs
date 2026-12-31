@@ -152,7 +152,44 @@ fn submit_error(s: &State, p: &Palette) -> Option<El> {
     )
 }
 
+fn unready_harness_confirm(s: &State, p: &Palette) -> El {
+    let selected_id = actions::selected_onboarding_preset_id(s);
+    let brand_name = s
+        .presets
+        .iter()
+        .find(|p| p.id == selected_id)
+        .map(|p| {
+            if !p.name.trim().is_empty() {
+                p.name.clone()
+            } else {
+                crate::logic::harness::brand_display_name(&crate::logic::harness::normalize_brand(
+                    p,
+                ))
+                .to_string()
+            }
+        })
+        .unwrap_or(selected_id);
+    ui::inline_confirm(
+        p,
+        &s.tf("onboardingUnreadyConfirm", &[("brand", &brand_name)]),
+        &s.t("onboardingUnreadyProceed"),
+        &s.t("onboardingUnreadyFix"),
+        false,
+        s.onboarding.submitting,
+        |s: &mut State, _tx: &mut Tx| actions::onboarding_submit_confirmed(s),
+        |s: &mut State, _tx: &mut Tx| {
+            s.onboarding.confirm_unready_harness = false;
+            if s.onboarding.is_review() {
+                actions::onboarding_back(s);
+            }
+        },
+    )
+}
+
 fn wizard_footer(s: &State, p: &Palette) -> El {
+    if s.onboarding.confirm_unready_harness && s.onboarding.is_submit_step() {
+        return unready_harness_confirm(s, p);
+    }
     let submitting = s.onboarding.submitting;
     let is_submit = s.onboarding.is_submit_step();
     let back = if s.quick_add_open && s.onboarding.step == 1 {
@@ -271,7 +308,7 @@ pub fn quick_add_dialog(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
     let footer = if s.onboarding.confirm_close {
         ui::inline_confirm(
             p,
-            &s.t("presetDiscardConfirm"),
+            &s.t("quickAddDiscardConfirm"),
             &s.t("presetDiscardLeave"),
             &s.t("presetDiscardStay"),
             false,
@@ -286,6 +323,7 @@ pub fn quick_add_dialog(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         p,
         "quick-add",
         &s.t("quickAddTitle"),
+        &s.t("closeDrawer"),
         560.0,
         |s: &mut State, _tx: &mut Tx| actions::request_close_quick_add(s),
         body,
@@ -372,7 +410,7 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
         ))
         .child(main);
 
-    col()
+    let page = col()
         .key("onboarding")
         .w_full()
         .h_full()
@@ -388,5 +426,6 @@ pub fn onboarding_view(s: &State, p: &Palette, overlays: &mut Vec<El>) -> El {
             actions::onboarding_back(s);
             true
         })
-        .child(card)
+        .child(card);
+    ui::scroll_bar_y(p, page)
 }

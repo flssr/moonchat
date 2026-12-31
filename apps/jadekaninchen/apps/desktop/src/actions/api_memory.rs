@@ -75,7 +75,7 @@ pub fn load_memory_files(s: &mut State, key: &str) {
                     // Mark this key as attempted so the 2s poller does not retry a broken
                     // load in a loop; the retry button calls load explicitly.
                     s.workbench.loaded_key = key_owned.clone();
-                    s.workbench.load_error = error_text(&err);
+                    s.workbench.load_error = localized_error_text(s, &err);
                 }
             }
         });
@@ -217,7 +217,7 @@ pub fn save_memory_files(s: &mut State) {
                     refresh_account_now(s);
                 }
                 Err(err) => {
-                    let message = error_text(&err);
+                    let message = localized_error_text(s, &err);
                     s.workbench.save_error = message.clone();
                     let label = s.t("errorLogs");
                     s.push_toast(
@@ -297,7 +297,7 @@ pub fn run_recall(s: &mut State, raw_query: Option<&str>) {
                 }
                 Err(err) => {
                     s.workbench.recall_results = Some(Vec::new());
-                    s.workbench.recall_error = error_text(&err);
+                    s.workbench.recall_error = localized_error_text(s, &err);
                 }
             }
         });
@@ -330,7 +330,7 @@ pub fn refresh_memory_conversations(s: &mut State) {
                     sync_workbench(s);
                 }
                 Err(err) => {
-                    let msg = error_text(&err);
+                    let msg = localized_error_text(s, &err);
                     s.workbench.load_error = msg;
                 }
             }
@@ -360,7 +360,7 @@ pub fn refresh_conversations(s: &mut State) {
                     sync_workbench(s);
                 }
                 Err(err) => {
-                    let msg = error_text(&err);
+                    let msg = localized_error_text(s, &err);
                     toast_error(s, msg);
                 }
             }

@@ -10,6 +10,7 @@ use crate::theme::{
 
 use super::buttons::{button, button_children, icon_button, ButtonSize, ButtonVariant};
 use super::feedback::spinner_colored;
+use super::scroll::scroll_bar_y;
 
 type OverlayTxCallback<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 type BoxedOverlayTxCallback<S> = Box<dyn Fn(&mut S, &mut Tx)>;
@@ -40,6 +41,7 @@ pub fn modal<S: 'static>(
     key: &str,
     open: bool,
     title: &str,
+    close_label: &str,
     on_close: impl Fn(&mut S, &mut Tx) + 'static,
     body: El,
     footer: Option<El>,
@@ -49,6 +51,7 @@ pub fn modal<S: 'static>(
         key,
         open,
         title,
+        close_label,
         MODAL_WIDTH,
         Some(Box::new(on_close)),
         body,
@@ -63,22 +66,27 @@ pub fn form_modal<S: 'static>(
     p: &Palette,
     key: &str,
     title: &str,
+    close_label: &str,
     width: f32,
     on_close: impl Fn(&mut S, &mut Tx) + 'static,
     body: El,
     footer: El,
 ) -> El {
-    let body = col()
-        .key(format!("{key}-scroll"))
-        .w_full()
-        .max_h(FORM_MODAL_BODY_MAX_HEIGHT)
-        .scroll(ScrollSpec::default())
-        .child(body);
+    let body = scroll_bar_y(
+        p,
+        col()
+            .key(format!("{key}-scroll"))
+            .w_full()
+            .max_h(FORM_MODAL_BODY_MAX_HEIGHT)
+            .scroll(ScrollSpec::default())
+            .child(body),
+    );
     modal_inner(
         p,
         key,
         true,
         title,
+        close_label,
         width,
         Some(Box::new(on_close)),
         body,
@@ -96,7 +104,7 @@ pub fn modal_blocking<S: 'static>(
     body: El,
     footer: Option<El>,
 ) -> El {
-    modal_inner::<S>(p, key, open, title, MODAL_WIDTH, None, body, footer)
+    modal_inner::<S>(p, key, open, title, "", MODAL_WIDTH, None, body, footer)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -105,6 +113,7 @@ fn modal_inner<S: 'static>(
     key: &str,
     open: bool,
     title: &str,
+    close_label: &str,
     width: f32,
     on_close: Option<BoxedOverlayTxCallback<S>>,
     body: El,
@@ -129,7 +138,7 @@ fn modal_inner<S: 'static>(
             p,
             &format!("{key}-close"),
             "close",
-            "Close",
+            close_label,
             true,
             move |s: &mut S, tx: &mut Tx| close_button(s, tx),
         ));
@@ -205,6 +214,7 @@ pub fn drawer<S: 'static>(
     p: &Palette,
     key: &str,
     title: &str,
+    close_label: &str,
     on_close: impl Fn(&mut S, &mut Tx) + 'static,
     width: f32,
     body: El,
@@ -226,7 +236,7 @@ pub fn drawer<S: 'static>(
         p,
         &format!("{key}-close"),
         "close",
-        "Close",
+        close_label,
         true,
         move |s: &mut S, tx: &mut Tx| close_button(s, tx),
     );
@@ -256,7 +266,8 @@ pub fn drawer<S: 'static>(
         .border_sides([0.0, 0.0, 0.0, 1.0], p.border_strong)
         .shadow(-12.0, 40.0, p.shadow_strong)
         .child(header)
-        .child(
+        .child(scroll_bar_y(
+            p,
             col()
                 .key("body")
                 .w_full()
@@ -267,7 +278,7 @@ pub fn drawer<S: 'static>(
                 })
                 .padding(SPACE_5)
                 .child(body),
-        );
+        ));
     if let Some(footer) = footer {
         panel = panel.child(
             row()
