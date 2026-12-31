@@ -19,6 +19,7 @@ import {
   appendArchive,
   buildExtractionMessages,
   CompactionBackoff,
+  computeMemoryStateHash,
   DEFAULT_COMPACT_THRESHOLD_CHARS,
   DEFAULT_COMPACT_THRESHOLD_MESSAGES,
   formatSummaryMarkdown,
@@ -426,7 +427,12 @@ export class MemoryService {
     convKey: ConversationKey,
     latestMessageText: string,
     currentMessageIds: readonly string[] = [],
-  ): { summary: string | null; facts: string[]; recentRawLines: string[] } {
+  ): {
+    summary: string | null;
+    facts: string[];
+    recentRawLines: string[];
+    stateHash: string;
+  } {
     this.syncIndexForConversation(accountId, convKey);
     const p = this.getConvPaths(accountId, convKey);
 
@@ -438,9 +444,15 @@ export class MemoryService {
       ? parsedSummary.body.slice(0, MAX_SUMMARY_CHARS)
       : null;
 
-    const allFacts = fs.existsSync(p.memoryFile)
-      ? parseMemoryMarkdown(fs.readFileSync(p.memoryFile, "utf8"))
-      : [];
+    const memoryRaw = fs.existsSync(p.memoryFile)
+      ? fs.readFileSync(p.memoryFile, "utf8")
+      : "";
+    const allFacts = memoryRaw ? parseMemoryMarkdown(memoryRaw) : [];
+    const stateHash = computeMemoryStateHash(
+      summaryRaw,
+      memoryRaw,
+      p.topicsDir,
+    );
 
     const relevantHits = latestMessageText.trim()
       ? this.searchWithAutoHeal(accountId, convKey, latestMessageText, 4)
@@ -477,7 +489,7 @@ export class MemoryService {
       .slice(-TAIL_RAW_KEEP)
       .map(rawLog.formatRecentRawLine);
 
-    return { summary, facts: selectedFacts, recentRawLines };
+    return { summary, facts: selectedFacts, recentRawLines, stateHash };
   }
 
   private skippedResult(
@@ -511,6 +523,7 @@ export class MemoryService {
     status: CompactionStatus,
     error: string,
     throughSeq: number,
+    rawLines: rawLog.RawMessageLine[],
   ): CompactionResult {
     return {
       compacted: false,
@@ -519,7 +532,9 @@ export class MemoryService {
       messagesCompacted: 0,
       throughSeq,
       previousThroughSeq: throughSeq,
-      remainingUncompacted: 0,
+      remainingUncompacted: rawLines.filter(
+        (m) => (Number(m.convSeq) || 0) > throughSeq,
+      ).length,
       error,
     };
   }
@@ -656,6 +671,7 @@ export class MemoryService {
         "failed_unavailable",
         "No background LLM channel is configured for this account",
         prevThrough,
+        rawLines,
       );
     }
 
@@ -667,6 +683,7 @@ export class MemoryService {
         "failed_budget",
         "Daily background model budget exhausted",
         prevThrough,
+        rawLines,
       );
     }
 
@@ -706,6 +723,7 @@ export class MemoryService {
         "failed_llm",
         err instanceof Error ? err.message : String(err),
         prevThrough,
+        rawLines,
       );
     }
 
@@ -722,7 +740,12 @@ export class MemoryService {
         reservation,
       );
       this.compactionBackoff.recordFailure(lockKey, this.now());
-      return this.failedResult("failed_parse", parsed.error, prevThrough);
+      return this.failedResult(
+        "failed_parse",
+        parsed.error,
+        prevThrough,
+        rawLines,
+      );
     }
 
     this.costGuard?.recordUsage(
@@ -766,11 +789,17 @@ export class MemoryService {
     if (newFactLines.length > 0) {
       mergeFactsIntoFiles(p, newFactLines, completedAt);
     }
-    for (const rem of extracted.reminders) {
-      this.onReminderExtracted?.(accountId, convKey, rem);
-    }
-    if (extracted.moodDelta && typeof extracted.moodDelta.delta === "number") {
-      this.onMoodExtracted?.(accountId, extracted.moodDelta);
+    const backlogOnly = batch.every((m) => m.isBacklog === true);
+    if (!backlogOnly) {
+      for (const rem of extracted.reminders) {
+        this.onReminderExtracted?.(accountId, convKey, rem);
+      }
+      if (
+        extracted.moodDelta &&
+        typeof extracted.moodDelta.delta === "number"
+      ) {
+        this.onMoodExtracted?.(accountId, extracted.moodDelta);
+      }
     }
 
     this.syncIndexForConversation(accountId, convKey);

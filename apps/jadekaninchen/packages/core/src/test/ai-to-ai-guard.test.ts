@@ -11,6 +11,7 @@ import {
   GroupGate,
   NoopCompanionService,
   OutboundRateLimiter,
+  OwnSentRing,
   type ChatMessage,
   type CompanionPort,
   type ConversationRuntime,
@@ -170,7 +171,53 @@ describe("AiToAiGuard pure state", () => {
 
     guard.recordReply("dm:101", nextDay);
     guard.resetConversation("dm:101");
-    assert.equal(guard.getConversationState("dm:101", nextDay).turnsToday, 0);
+    assert.equal(guard.getConversationState("dm:101", nextDay).turnsToday, 1);
+  });
+
+  it("manual takeover reset clears cooldown and streak but preserves the 60-turn daily cap", () => {
+    const dayStart = new Date(2026, 11, 11, 10, 0, 0).getTime();
+    const guard = new AiToAiGuard({
+      dmMaxConsecutiveTurns: 2,
+      dmCooldownMs: 60_000,
+      dmMaxTurnsPerDay: 3,
+    });
+    guard.recordReply("dm:101", dayStart);
+    guard.recordReply("dm:101", dayStart);
+    const cooled = guard.evaluate("dm:101", dayStart);
+    assert.equal(cooled.allow, false);
+    assert.equal(cooled.reason, "max_consecutive_turns");
+
+    guard.resetConversation("dm:101");
+    const afterReset = guard.getConversationState("dm:101", dayStart);
+    assert.equal(afterReset.turnsToday, 2);
+    assert.equal(afterReset.consecutiveTurns, 0);
+    assert.equal(afterReset.cooldownUntil, 0);
+    assert.equal(guard.evaluate("dm:101", dayStart).allow, true);
+
+    guard.recordReply("dm:101", dayStart);
+    const capped = guard.evaluate("dm:101", dayStart);
+    assert.equal(capped.allow, false);
+    assert.equal(capped.reason, "daily_cap");
+    assert.equal(capped.turnsToday, 3);
+
+    guard.resetConversation("dm:101");
+    assert.equal(
+      guard.getConversationState("dm:101", dayStart).turnsToday,
+      3,
+      "manual takeover must never reset the daily quota",
+    );
+    assert.equal(guard.evaluate("dm:101", dayStart).reason, "daily_cap");
+  });
+});
+
+describe("OwnSentRing pre-record rollback", () => {
+  it("forgetClientId removes a failed send pre-record so echoes cannot linger", () => {
+    const ring = new OwnSentRing();
+    ring.remember(null, "client-1");
+    assert.equal(ring.wasSentByUs("", "client-1"), true);
+    ring.forgetClientId("client-1");
+    assert.equal(ring.wasSentByUs("", "client-1"), false);
+    ring.forgetClientId(null);
   });
 });
 

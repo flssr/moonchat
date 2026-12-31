@@ -78,14 +78,13 @@ export async function runDisposableCodexCompletion(
   text: string;
   usage?: { promptTokens?: number; completionTokens?: number };
 }> {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-bg-codex-"));
   const { systemText, prompt } = buildBackgroundContent(options.messages);
-  fs.writeFileSync(path.join(tempDir, "AGENTS.md"), systemText, "utf8");
   const handshakeTimeoutMs =
     options.profile.handshakeTimeoutMs ?? DEFAULT_BG_HANDSHAKE_TIMEOUT_MS;
   const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_BG_IDLE_TIMEOUT_MS;
   const totalTimeoutMs = options.timeoutMs ?? DEFAULT_BG_TOTAL_TIMEOUT_MS;
 
+  let tempDir: string | null = null;
   let rpc: CodexAppServerRpcClient | null = null;
   let threadId: string | null = null;
   let turnId: string | null = null;
@@ -146,6 +145,10 @@ export async function runDisposableCodexCompletion(
 
   try {
     options.signal?.throwIfAborted();
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-bg-codex-"));
+    tempDir = workDir;
+    fs.writeFileSync(path.join(workDir, "AGENTS.md"), systemText, "utf8");
     const command = resolveEffectiveCommand(options.profile);
     const args = buildCodexBackgroundArgs(options.profile);
     const codexHome = resolveCodexHomeDir(options.profile);
@@ -157,7 +160,7 @@ export async function runDisposableCodexCompletion(
     const client = new CodexAppServerRpcClient({
       command,
       args,
-      cwd: tempDir,
+      cwd: workDir,
       env: childEnv,
       handshakeTimeoutMs,
       onNotification: (method, params) => {
@@ -236,7 +239,6 @@ export async function runDisposableCodexCompletion(
       },
     });
     rpc = client;
-    options.signal?.addEventListener("abort", onAbort, { once: true });
     totalCancel = scheduleUnrefTimeout(totalTimeoutMs, () =>
       triggerDeadline(
         `Codex background completion total timeout (${totalTimeoutMs}ms)`,
@@ -246,7 +248,7 @@ export async function runDisposableCodexCompletion(
     await Promise.race([client.start(), deadlinePromise]);
 
     const threadStartParams: Record<string, unknown> = {
-      cwd: tempDir,
+      cwd: workDir,
       threadSource: "user",
       ephemeral: true,
       approvalPolicy: "on-request",
@@ -317,15 +319,17 @@ export async function runDisposableCodexCompletion(
     if (rpc) {
       await rpc.terminate();
     }
-    try {
-      fs.rmSync(tempDir, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 80,
-      });
-    } catch {
-      // Windows may briefly lock the just-killed child's working directory.
+    if (tempDir) {
+      try {
+        fs.rmSync(tempDir, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 80,
+        });
+      } catch {
+        // Windows may briefly lock the just-killed child's working directory.
+      }
     }
   }
 }

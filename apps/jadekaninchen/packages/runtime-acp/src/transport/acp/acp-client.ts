@@ -163,6 +163,7 @@ export class AcpSessionClient {
     this.stderrBuf = attachStderrDrainer(child, 100);
 
     child.stdin?.on("error", (err) => {
+      if (this.child !== child) return;
       this.closed = true;
       const error = new Error(`ACP stdin error: ${err.message}`);
       for (const [, p] of this.pending) p.reject(error);
@@ -183,6 +184,7 @@ export class AcpSessionClient {
     });
 
     child.once("exit", (code, signal) => {
+      if (this.child !== child) return;
       this.closed = true;
       const err = new Error(
         `ACP process exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "null"})`,
@@ -321,6 +323,7 @@ export class AcpSessionClient {
       cancelTotalTimer?.();
       cancelTotalTimer = null;
       this.activeUpdateListener = null;
+      bridge.setActivityObserver(null);
     };
 
     const prompt = (text: string) =>
@@ -371,6 +374,8 @@ export class AcpSessionClient {
 
         const armIdleTimer = () => {
           cancelIdleTimer?.();
+          cancelIdleTimer = null;
+          if (settled || bridge.inFlightTools > 0) return;
           cancelIdleTimer = scheduleUnrefTimeout(idleTimeoutMs, () =>
             triggerTimeout(
               `ACP session/prompt idle timeout (${idleTimeoutMs}ms without session/update)`,
@@ -383,6 +388,16 @@ export class AcpSessionClient {
           const text = extractUpdateText(update);
           if (text) streamedTextChunks.push(text);
         };
+
+        bridge.setActivityObserver((inFlight) => {
+          if (settled) return;
+          if (inFlight > 0) {
+            cancelIdleTimer?.();
+            cancelIdleTimer = null;
+            return;
+          }
+          armIdleTimer();
+        });
 
         armIdleTimer();
         cancelTotalTimer = scheduleUnrefTimeout(totalTimeoutMs, () =>
@@ -647,8 +662,8 @@ function waitChildExitOrTimeout(
 
 function extractUpdateText(params: Record<string, unknown>): string {
   const update = (params.update ?? params) as Record<string, unknown>;
-  // Thought chunks carry text too, but private reasoning is never a reply.
-  if (update.sessionUpdate === "agent_thought_chunk") return "";
+  // Only formal agent replies count; thoughts, user echoes and tool updates never reach the chat.
+  if (update.sessionUpdate !== "agent_message_chunk") return "";
   const content = update.content as Record<string, unknown> | undefined;
   if (content && content.type === "text" && typeof content.text === "string") {
     return content.text;

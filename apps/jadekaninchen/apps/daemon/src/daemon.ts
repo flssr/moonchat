@@ -142,15 +142,19 @@ export class JadekaninchenDaemon {
     let accountManagerRef: AccountManager | null = null;
     const backgroundLlmProvider =
       options.backgroundLlmProvider ??
-      ((accountId: string) =>
-        createAccountBackgroundLlm(
+      ((accountId: string) => {
+        const account = this.store.getAccount(accountId);
+        if (!account || !account.enabled) return null;
+        if (!this.store.getPreset(account.presetId)) return null;
+        return createAccountBackgroundLlm(
           accountId,
           (id) => this.resolveBackgroundLlmProfile(id),
           {
             coordinator: this.backgroundLlmCoordinator,
             onLog: (entry) => accountManagerRef?.log({ ...entry, accountId }),
           },
-        ));
+        );
+      });
 
     const companionEnabled = options.companionEnabled ?? true;
     const companionService = companionEnabled
@@ -332,7 +336,7 @@ export class JadekaninchenDaemon {
     accountId: string,
   ): HarnessProfileConfig | null {
     const account = this.store.getAccount(accountId);
-    if (!account) return null;
+    if (!account || !account.enabled) return null;
     return this.store.getPreset(account.presetId) ?? null;
   }
 

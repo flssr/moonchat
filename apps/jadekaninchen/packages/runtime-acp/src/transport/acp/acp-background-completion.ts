@@ -52,7 +52,7 @@ interface PendingRpc {
 
 function extractUpdateText(params: Record<string, unknown>): string {
   const update = (params.update ?? params) as Record<string, unknown>;
-  if (update.sessionUpdate === "agent_thought_chunk") return "";
+  if (update.sessionUpdate !== "agent_message_chunk") return "";
   const content = update.content as Record<string, unknown> | undefined;
   if (content && content.type === "text" && typeof content.text === "string") {
     return content.text;
@@ -93,15 +93,13 @@ export async function runDisposableAcpCompletion(
   text: string;
   usage?: { promptTokens?: number; completionTokens?: number };
 }> {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-bg-acp-"));
   const { systemText, prompt } = buildBackgroundPrompt(options.messages);
-  fs.writeFileSync(path.join(tempDir, "AGENTS.md"), systemText, "utf8");
-  const prepared = options.prepareTempDir?.(tempDir);
   const handshakeTimeoutMs =
     options.profile.handshakeTimeoutMs ?? DEFAULT_BG_HANDSHAKE_TIMEOUT_MS;
   const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_BG_IDLE_TIMEOUT_MS;
   const totalTimeoutMs = options.timeoutMs ?? DEFAULT_BG_TOTAL_TIMEOUT_MS;
 
+  let tempDir: string | null = null;
   let child: ChildProcess | null = null;
   let closed = false;
   let nextRpcId = 1;
@@ -112,8 +110,15 @@ export async function runDisposableAcpCompletion(
   let totalCancel: (() => void) | null = null;
   let graceCancel: (() => void) | null = null;
   let settled = false;
+  let promptInFlight = false;
   let deadlineError: Error | null = null;
   let rejectDeadline: (err: Error) => void = () => {};
+  const deadlinePromise = new Promise<never>((_resolve, reject) => {
+    rejectDeadline = reject;
+  });
+  void deadlinePromise.catch(() => {
+    // The rejection may settle before or after a raced stage attaches its handler.
+  });
 
   const clearTimers = () => {
     idleCancel?.();
@@ -135,7 +140,7 @@ export async function runDisposableAcpCompletion(
     }
   };
   const sendRaw = (payload: Record<string, unknown>): void => {
-    if (!child?.stdin || child.stdin.destroyed) {
+    if (closed || !child?.stdin || child.stdin.destroyed) {
       throw new Error("ACP background stdin is not writable");
     }
     try {
@@ -149,6 +154,10 @@ export async function runDisposableAcpCompletion(
     params: Record<string, unknown>,
     timeoutMs?: number,
   ): Promise<unknown> => {
+    if (closed) {
+      return Promise.reject(new Error("ACP background session is closed"));
+    }
+    if (deadlineError) return Promise.reject(deadlineError);
     const id = nextRpcId++;
     return new Promise((resolve, reject) => {
       let cancelTimer: (() => void) | null = null;
@@ -243,22 +252,33 @@ export async function runDisposableAcpCompletion(
     settled = true;
     deadlineError = new Error(reason);
     clearTimers();
-    if (sessionId && child && !closed) {
+    if (promptInFlight && sessionId && child && !closed) {
       safeSend({
         jsonrpc: "2.0",
         method: "session/cancel",
         params: { sessionId },
       });
+      graceCancel = scheduleUnrefTimeout(CANCEL_GRACE_MS, () => {
+        graceCancel = null;
+        if (deadlineError) {
+          failAllPending(deadlineError);
+          rejectDeadline(deadlineError);
+        }
+      });
+      return;
     }
-    graceCancel = scheduleUnrefTimeout(CANCEL_GRACE_MS, () => {
-      graceCancel = null;
-      if (deadlineError) rejectDeadline(deadlineError);
-    });
+    failAllPending(deadlineError);
+    rejectDeadline(deadlineError);
   };
   const onAbort = () => triggerDeadline("ACP background completion aborted");
 
   try {
     options.signal?.throwIfAborted();
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-bg-acp-"));
+    tempDir = workDir;
+    fs.writeFileSync(path.join(workDir, "AGENTS.md"), systemText, "utf8");
+    const prepared = options.prepareTempDir?.(workDir);
     const command = resolveEffectiveCommand(options.profile);
     const args = [
       ...resolveEffectiveArgs(options.profile),
@@ -281,11 +301,11 @@ export async function runDisposableAcpCompletion(
       }
     }
     const spawnSpec = resolveSpawnSpec(command, args, {
-      cwd: tempDir,
+      cwd: workDir,
       env: childEnv,
     });
     child = spawn(spawnSpec.command, spawnSpec.args, {
-      cwd: tempDir,
+      cwd: workDir,
       env: childEnv,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
@@ -294,7 +314,6 @@ export async function runDisposableAcpCompletion(
     });
     const spawnedChild = child;
     const stderrBuf = attachStderrDrainer(spawnedChild, 100);
-    options.signal?.addEventListener("abort", onAbort, { once: true });
 
     spawnedChild.stdin?.on("error", (err) => {
       closed = true;
@@ -366,46 +385,65 @@ export async function runDisposableAcpCompletion(
       ),
     );
 
-    await request(
-      "initialize",
-      {
-        protocolVersion: 1,
-        clientCapabilities: {
-          fs: { readTextFile: false, writeTextFile: false },
-          terminal: false,
+    await Promise.race([
+      request(
+        "initialize",
+        {
+          protocolVersion: 1,
+          clientCapabilities: {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
+          clientInfo: { name: "jadekaninchen-background", version: "0.1.0" },
         },
-        clientInfo: { name: "jadekaninchen-background", version: "0.1.0" },
-      },
-      handshakeTimeoutMs,
-    );
-    const newSessionRes = (await request(
-      "session/new",
-      { cwd: tempDir, mcpServers: [] },
-      handshakeTimeoutMs,
-    )) as Record<string, unknown>;
+        handshakeTimeoutMs,
+      ),
+      deadlinePromise,
+    ]);
+    if (deadlineError) throw deadlineError;
+    if (closed) {
+      throw new Error("ACP background session closed during handshake");
+    }
+
+    const newSessionRes = (await Promise.race([
+      request(
+        "session/new",
+        { cwd: workDir, mcpServers: [] },
+        handshakeTimeoutMs,
+      ),
+      deadlinePromise,
+    ])) as Record<string, unknown>;
+    if (deadlineError) throw deadlineError;
+    if (closed) {
+      throw new Error("ACP background session closed during handshake");
+    }
     const sid = String(
       newSessionRes?.sessionId ?? newSessionRes?.session_id ?? "",
     );
     if (!sid) throw new Error("ACP background session/new missing sessionId");
     sessionId = sid;
-    await applyAcpModelAndEffortSelection({
-      sessionId: sid,
-      presetName: options.profile.name,
-      newSessionRes,
-      requestedModel: options.profile.model,
-      requestedEffort: options.profile.effort,
-      timeoutMs: handshakeTimeoutMs,
-      dialect: options.dialect,
-      request: (method, rpcParams, ms) => request(method, rpcParams, ms),
-      onWarn: (message) =>
-        options.onLog?.({ level: "warn", scope: "acp", message }),
-    });
+    await Promise.race([
+      applyAcpModelAndEffortSelection({
+        sessionId: sid,
+        presetName: options.profile.name,
+        newSessionRes,
+        requestedModel: options.profile.model,
+        requestedEffort: options.profile.effort,
+        timeoutMs: handshakeTimeoutMs,
+        dialect: options.dialect,
+        request: (method, rpcParams, ms) => request(method, rpcParams, ms),
+        onWarn: (message) =>
+          options.onLog?.({ level: "warn", scope: "acp", message }),
+      }),
+      deadlinePromise,
+    ]);
+    if (deadlineError) throw deadlineError;
+    if (closed) {
+      throw new Error("ACP background session closed before prompt");
+    }
 
-    options.signal?.throwIfAborted();
-    const deadlinePromise = new Promise<never>((_resolve, reject) => {
-      rejectDeadline = reject;
-    });
     armIdleTimer();
+    promptInFlight = true;
     const promptPromise = request("session/prompt", {
       sessionId: sid,
       prompt: [{ type: "text", text: prompt }],
@@ -438,15 +476,17 @@ export async function runDisposableAcpCompletion(
         });
       });
     }
-    try {
-      fs.rmSync(tempDir, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 80,
-      });
-    } catch {
-      // Windows may briefly lock the just-killed child's working directory.
+    if (tempDir) {
+      try {
+        fs.rmSync(tempDir, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 80,
+        });
+      } catch {
+        // Windows may briefly lock the just-killed child's working directory.
+      }
     }
   }
 }

@@ -759,6 +759,126 @@ describe("CompanionService hardening: backlog mood, compaction logs, proactive g
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("never auto-compacts backlog replay and suppresses mood/reminders on manual forced backlog compaction", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-backlog-compact-"));
+    let llmCalls = 0;
+    const companion = new CompanionService({
+      homeDir: tmp,
+      compactThresholdMessages: 1,
+      backgroundLlmProvider: () => ({
+        async complete() {
+          llmCalls += 1;
+          return {
+            text: JSON.stringify({
+              summary: "backlog摘要内容",
+              facts: [{ text: "历史 backlog 事实", importance: 0.8 }],
+              reminders: [
+                {
+                  text: "过期的历史提醒",
+                  dueAt: new Date(Date.now() + 3_600_000).toISOString(),
+                },
+              ],
+              moodDelta: {
+                delta: -15,
+                confidence: 0.9,
+                reason: "history backlog",
+                toneTag: "hurt",
+              },
+            }),
+          };
+        },
+      }),
+    });
+    try {
+      const beforeMood = await companion.getMood("acc1");
+      for (let i = 1; i <= 15; i += 1) {
+        await companion.recordInbound("acc1", "dm:alice", {
+          ...makeMsg(i, `历史消息${i}`),
+          isBacklog: true,
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(
+        llmCalls,
+        0,
+        "backlog replay must not auto-trigger compaction",
+      );
+      assert.equal(
+        companion.memory.readEditableFiles("acc1", "dm:alice").summaryMd,
+        "",
+      );
+
+      const forced = await companion.summarize("acc1", "dm:alice", {
+        force: true,
+      });
+      assert.equal(forced.status, "compacted");
+      assert.equal(llmCalls, 1);
+      const files = companion.memory.readEditableFiles("acc1", "dm:alice");
+      assert.match(files.summaryMd, /backlog摘要内容/);
+      assert.match(files.memoryMd, /历史 backlog 事实/);
+      const afterMood = await companion.getMood("acc1");
+      assert.equal(afterMood.value, beforeMood.value);
+      assert.equal(afterMood.level, beforeMood.level);
+      assert.equal(afterMood.toneTag, beforeMood.toneTag);
+      assert.equal(afterMood.reason, beforeMood.reason);
+      const proactiveState = companion.proactive.getStateSnapshot("acc1");
+      assert.equal(
+        proactiveState.conversations["dm:alice"]?.reminders.length ?? 0,
+        0,
+      );
+    } finally {
+      companion.shutdown();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+
+  it("maps unexpected summarize I/O failures to failed_llm with error logging", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jk-summarize-crash-"));
+    const logs: Array<{ level: string; scope: string; message: string }> = [];
+    const companion = new CompanionService({
+      homeDir: tmp,
+      onLog: (entry) => {
+        logs.push({
+          level: entry.level,
+          scope: entry.scope,
+          message: entry.message,
+        });
+      },
+    });
+    try {
+      companion.memory.maybeCompact = async () => {
+        throw new Error("disk full");
+      };
+      const result = await companion.summarize("acc1", "dm:alice", {
+        force: true,
+      });
+      assert.equal(result.status, "failed_llm");
+      assert.equal(result.compacted, false);
+      assert.match(result.error ?? "", /disk full/);
+      assert.ok(
+        logs.some(
+          (l) =>
+            l.scope === "memory" &&
+            l.level === "error" &&
+            l.message.includes("failed_llm"),
+        ),
+      );
+    } finally {
+      companion.shutdown();
+      fs.rmSync(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
 });
 
 describe("CompanionService.buildContext", () => {

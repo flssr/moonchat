@@ -142,7 +142,10 @@ export class AiToAiGuard {
   }
 
   resetConversation(convKey: string): void {
-    this.states.delete(convKey);
+    const state = this.states.get(convKey);
+    if (!state) return;
+    state.consecutiveTurns = 0;
+    state.cooldownUntil = 0;
   }
 
   getConversationState(

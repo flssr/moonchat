@@ -130,11 +130,17 @@ export async function sendOutboundMessage(
     }
 
     deps.ownSentRing.remember(null, clientMessageId);
-    const sent = await deps.transport.sendMessage(type, ref, {
-      text: chunks[i],
-      clientMessageId,
-      replyToMessageId: i === 0 ? options.replyToMessageId : undefined,
-    });
+    let sent: Awaited<ReturnType<typeof deps.transport.sendMessage>>;
+    try {
+      sent = await deps.transport.sendMessage(type, ref, {
+        text: chunks[i],
+        clientMessageId,
+        replyToMessageId: i === 0 ? options.replyToMessageId : undefined,
+      });
+    } catch (err) {
+      deps.ownSentRing.forgetClientId(clientMessageId);
+      throw err;
+    }
 
     options.sentInTurnKeys?.set(clientMessageId, sent.messageId);
     deps.ownSentRing.remember(

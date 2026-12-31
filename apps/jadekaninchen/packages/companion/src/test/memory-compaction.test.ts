@@ -7,6 +7,7 @@ import type { BackgroundLlmPort, ChatMessage } from "@jadekaninchen/core";
 import {
   CompactionBackoff,
   CostGuard,
+  formatFactLine,
   MemoryService,
   parseExtractionResponse,
 } from "../index.js";
@@ -78,6 +79,7 @@ describe("Memory compaction failure atomicity & backoff", () => {
       assert.equal(unavailable.status, "failed_unavailable");
       assert.equal(unavailable.compacted, false);
       assert.equal(unavailable.throughSeq, 0);
+      assert.equal(unavailable.remainingUncompacted, 15);
       let files = mem.readEditableFiles("acc1", "dm:alice");
       assert.equal(files.summaryMd, "");
       assert.equal(files.memoryMd, "");
@@ -102,6 +104,7 @@ describe("Memory compaction failure atomicity & backoff", () => {
       };
       const failedLlm = await mem.maybeCompact("acc1", "dm:alice", throwingLlm);
       assert.equal(failedLlm.status, "failed_llm");
+      assert.equal(failedLlm.remainingUncompacted, 15);
       assert.match(failedLlm.error ?? "", /simulated network error/);
       assert.equal(costGuard.getDailyUsage("acc1").calls, 0);
       assert.equal(mem.readEditableFiles("acc1", "dm:alice").summaryMd, "");
@@ -196,6 +199,7 @@ describe("Memory compaction failure atomicity & backoff", () => {
       );
       assert.equal(budget.status, "failed_budget");
       assert.equal(budget.throughSeq, 5);
+      assert.equal(budget.remainingUncompacted, 3);
       const after = mem.readEditableFiles("acc1", "dm:alice");
       assert.equal(after.summaryMd, before.summaryMd);
       assert.equal(after.memoryMd, before.memoryMd);
@@ -447,7 +451,73 @@ describe("parseExtractionResponse robustness", () => {
     assert.equal(balanced.ok, true);
     if (balanced.ok) assert.equal(balanced.extraction.summary, "ok");
 
+    const leadingBrace = parseExtractionResponse(
+      'note {x} then {"summary":"second","facts":[]}',
+    );
+    assert.equal(leadingBrace.ok, true);
+    if (leadingBrace.ok) {
+      assert.equal(leadingBrace.extraction.summary, "second");
+    }
+
+    const validLoopAt = parseExtractionResponse(
+      JSON.stringify({
+        summary: "ok",
+        facts: [
+          {
+            text: "对方周末有安排",
+            loopAt: "2026-01-01",
+            topic: "weekend",
+          },
+        ],
+      }),
+    );
+    assert.equal(validLoopAt.ok, true);
+    if (validLoopAt.ok) {
+      assert.equal(
+        validLoopAt.extraction.facts[0].loopAt,
+        "2026-01-01T00:00:00.000Z",
+      );
+    }
+
+    const injectedLoopAt = parseExtractionResponse(
+      JSON.stringify({
+        summary: "ok",
+        facts: [
+          {
+            text: "对方喜欢抹茶拿铁",
+            loopAt: "2026-01-01\n- [2026-01-02 | p:1.0 | src:manual] injected",
+          },
+        ],
+      }),
+    );
+    assert.equal(injectedLoopAt.ok, true);
+    if (injectedLoopAt.ok) {
+      assert.equal(injectedLoopAt.extraction.facts.length, 1);
+      assert.equal(injectedLoopAt.extraction.facts[0].loopAt, undefined);
+    }
+
+    const singleLine = formatFactLine({
+      date: "2026-01-01",
+      importance: 0.8,
+      source: "extract",
+      loopAt: "2026-01-01\n- [2026-01-02 | p:1.0 | src:manual] injected",
+      topic: "week|end]\nline",
+      text: "对方喜欢抹茶拿铁",
+    });
+    assert.equal(singleLine.includes("\n"), false);
+    assert.equal(singleLine.includes("] injected"), false);
+    assert.equal(singleLine.split("]").length, 2);
+
     assert.equal(parseExtractionResponse("[]").ok, false);
+    assert.equal(
+      parseExtractionResponse('[{"summary":"ok"}]').ok,
+      false,
+      "Top-level JSON arrays must not be unwrapped into inner objects",
+    );
+    assert.equal(
+      parseExtractionResponse('```json\n[{"summary":"ok"}]\n```').ok,
+      false,
+    );
     assert.equal(parseExtractionResponse('{"summary":"   "}').ok, false);
     assert.equal(parseExtractionResponse("no json").ok, false);
   });

@@ -88,14 +88,33 @@ describe("Single daemon AI-to-AI conversations (two sibling accounts)", () => {
           daemon.accountManager.getAccountStatus("accB")?.syncState === "LIVE",
       );
 
-      // Wake A in its DM with B via a sibling message; both accounts see seq 1.
+      // Wake A in its DM with B via a sibling message; only A receives it (no B self echo).
       mockServer.injectIncomingMessage({
         type: "dm",
         ref: "100000002",
         senderId: "100000002",
         text: "和大B聊聊周末计划",
-        recipientAccountIds: ["100000001", "100000002"],
+        recipientAccountIds: ["100000001"],
       });
+      const managedB = (
+        daemon.accountManager as unknown as {
+          managed: Map<
+            string,
+            {
+              transport: {
+                markRead(
+                  type: "dm",
+                  ref: string,
+                  readSeq: string,
+                  readMessageId: string,
+                ): Promise<unknown>;
+              };
+            }
+          >;
+        }
+      ).managed.get("accB");
+      assert.ok(managedB);
+      await managedB.transport.markRead("dm", "100000001", "1", "seed");
       await waitFor(() => mockServer.sentByAgent.length >= 3, 20_000);
       let lastCount = mockServer.sentByAgent.length;
       let stableTicks = 0;
@@ -113,9 +132,10 @@ describe("Single daemon AI-to-AI conversations (two sibling accounts)", () => {
       const dmSent = mockServer.sentByAgent.filter(
         (m) => m.conversation_type === "dm",
       );
-      assert.ok(
-        dmSent.length >= 4 && dmSent.length <= 20,
-        `Expected bounded DM exchanges, got ${dmSent.length}`,
+      assert.equal(
+        dmSent.length,
+        17,
+        `Expected 8 cap turns from each side (B's last reply splits into 2 chunks), got ${dmSent.length}`,
       );
       const statsA = daemon.accountManager.getAccountStatus("accA")?.stats;
       const statsB = daemon.accountManager.getAccountStatus("accB")?.stats;
@@ -125,8 +145,10 @@ describe("Single daemon AI-to-AI conversations (two sibling accounts)", () => {
           1,
         "At least one account must have paused a peer reply via AiToAiGuard",
       );
-      assert.ok((statsA?.inboundFilteredEcho ?? 0) >= 1);
-      assert.ok((statsB?.inboundFilteredEcho ?? 0) >= 1);
+      assert.ok((statsA?.outboundSent ?? 0) >= 8);
+      assert.ok((statsB?.outboundSent ?? 0) >= 8);
+      assert.equal(statsA?.inboundFilteredEcho, statsA?.outboundSent);
+      assert.equal(statsB?.inboundFilteredEcho, statsB?.outboundSent);
 
       // Verify both sides persisted raw memory for the peer messages.
       const rawA = path.join(

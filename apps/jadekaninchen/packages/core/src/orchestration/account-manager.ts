@@ -284,6 +284,7 @@ export class AccountManager {
       message: `Starting account ${account.label} (preset=${preset.id})`,
     });
 
+    let observedPlatformAccountId: string | null = null;
     try {
       await transport.start({
         onStateChange: (state, detail) => {
@@ -297,6 +298,7 @@ export class AccountManager {
             void this.refreshDisplayNames(accountId);
           }
           if (transport.accountId) {
+            observedPlatformAccountId = transport.accountId;
             this.ownPlatformAccountIds.add(transport.accountId);
             coordinator.syncIdentity(
               transport.accountId,
@@ -342,6 +344,7 @@ export class AccountManager {
       });
 
       if (transport.accountId) {
+        observedPlatformAccountId = transport.accountId;
         this.ownPlatformAccountIds.add(transport.accountId);
         coordinator.syncIdentity(
           transport.accountId,
@@ -356,8 +359,10 @@ export class AccountManager {
       this.managed.delete(accountId);
       coordinator.stop();
       await runtime.shutdown().catch(() => {});
+      observedPlatformAccountId =
+        transport.accountId ?? observedPlatformAccountId;
       await transport.stop().catch(() => {});
-      this.releaseOwnPlatformAccountId(transport.accountId);
+      this.releaseOwnPlatformAccountId(observedPlatformAccountId);
       throw error;
     }
 

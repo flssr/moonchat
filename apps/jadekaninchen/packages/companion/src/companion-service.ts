@@ -12,6 +12,7 @@ import type {
   TurnContext,
 } from "@jadekaninchen/core";
 import { CostGuard, type CostGuardConfig } from "./cost-guard.js";
+import { parseSummaryMarkdown } from "./memory-compactor.js";
 import { MemoryService } from "./memory-service.js";
 import { MoodService } from "./mood-service.js";
 import { PersonaService } from "./persona-service.js";
@@ -147,6 +148,8 @@ export class CompanionService implements CompanionPort {
       );
     }
 
+    if (message.isBacklog) return;
+
     // Trigger non-blocking background compaction when threshold reached.
     const llm = this.backgroundLlmProvider?.(accountId) ?? null;
     void this.memory
@@ -169,14 +172,40 @@ export class CompanionService implements CompanionPort {
     convKey: ConversationKey,
     options: { force?: boolean } = {},
   ): Promise<MemoryCompactionResult> {
-    const llm = this.backgroundLlmProvider?.(accountId) ?? null;
-    const result = await this.memory.maybeCompact(accountId, convKey, llm, {
-      force: options.force ?? true,
-      includeTail: true,
-      priority: options.force === false ? "auto" : "manual",
-    });
-    this.logCompactionResult(accountId, convKey, result, "manual");
-    return result;
+    try {
+      const llm = this.backgroundLlmProvider?.(accountId) ?? null;
+      const result = await this.memory.maybeCompact(accountId, convKey, llm, {
+        force: options.force ?? true,
+        includeTail: true,
+        priority: options.force === false ? "auto" : "manual",
+      });
+      this.logCompactionResult(accountId, convKey, result, "manual");
+      return result;
+    } catch (err) {
+      let throughSeq = 0;
+      let remainingUncompacted = 0;
+      try {
+        const files = this.memory.readEditableFiles(accountId, convKey);
+        throughSeq = parseSummaryMarkdown(files.summaryMd).throughSeq;
+        remainingUncompacted = this.memory
+          .readRawLines(accountId, convKey)
+          .filter((m) => (Number(m.convSeq) || 0) > throughSeq).length;
+      } catch {
+        // Best-effort progress snapshot when the failure itself is an I/O error.
+      }
+      const result: MemoryCompactionResult = {
+        compacted: false,
+        status: "failed_llm",
+        factsAdded: 0,
+        messagesCompacted: 0,
+        throughSeq,
+        previousThroughSeq: throughSeq,
+        remainingUncompacted,
+        error: err instanceof Error ? err.message : String(err),
+      };
+      this.logCompactionResult(accountId, convKey, result, "manual");
+      return result;
+    }
   }
 
   async recordOutbound(
@@ -217,6 +246,7 @@ export class CompanionService implements CompanionPort {
       mood,
       memorySummary: mem.summary,
       memoryFacts: mem.facts,
+      memoryStateHash: mem.stateHash,
       recentRawLines: mem.recentRawLines,
       isProactive: false,
     };

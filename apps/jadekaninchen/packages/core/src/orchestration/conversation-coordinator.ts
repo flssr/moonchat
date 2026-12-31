@@ -252,13 +252,15 @@ export class ConversationCoordinator {
           message.clientMessageId,
         )
       ) {
-        // A self message outside our own send ring means the human manually took over the account.
-        this.aiToAiGuard.resetConversation(convKey);
-        this.log(
-          "info",
-          "orchestrator",
-          `Detected manual self message (${convKey}); reset AI-to-AI guard`,
-        );
+        // Backlog replay or room echoes are not manual takeovers of a DM guard state.
+        if (message.isBacklog !== true && message.conversationType === "dm") {
+          this.aiToAiGuard.resetConversation(convKey);
+          this.log(
+            "info",
+            "orchestrator",
+            `Detected manual self message (${convKey}); reset AI-to-AI guard`,
+          );
+        }
       }
       this.stats.inboundFilteredEcho += 1;
       return;
@@ -344,10 +346,7 @@ export class ConversationCoordinator {
       return;
     }
 
-    const delayMs = isPeerAgent
-      ? Math.max(this.debounceMs, this.aiToAiPolicy.minReplyDelayMs)
-      : this.debounceMs;
-    this.scheduleDebounce(convKey, queue, delayMs);
+    this.scheduleDebounce(convKey, queue);
   }
 
   private getQueue(convKey: ConversationKey): ConvQueueState {
@@ -369,12 +368,14 @@ export class ConversationCoordinator {
   private scheduleDebounce(
     convKey: ConversationKey,
     queue: ConvQueueState,
-    delayMs = this.debounceMs,
   ): void {
     if (queue.debounceTimer) {
       clearTimeout(queue.debounceTimer);
       queue.debounceTimer = null;
     }
+    const delayMs = queue.pending.some((m) => m.fromPeerAgent)
+      ? Math.max(this.debounceMs, this.aiToAiPolicy.minReplyDelayMs)
+      : this.debounceMs;
     if (delayMs <= 0) {
       void this.drainConversation(convKey);
       return;

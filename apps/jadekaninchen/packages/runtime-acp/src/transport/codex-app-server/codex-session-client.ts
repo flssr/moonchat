@@ -313,6 +313,7 @@ export class CodexAppServerSessionClient {
       cancelTotalTimer?.();
       cancelTotalTimer = null;
       this.activeWatch = null;
+      bridge.setActivityObserver(null);
     };
 
     const runSinglePrompt = async (promptText: string): Promise<string> => {
@@ -383,6 +384,8 @@ export class CodexAppServerSessionClient {
 
     const armIdleTimer = () => {
       cancelIdleTimer?.();
+      cancelIdleTimer = null;
+      if (settled || bridge.inFlightTools > 0) return;
       cancelIdleTimer = scheduleUnrefTimeout(idleTimeoutMs, () =>
         triggerTimeout(
           `Codex turn idle timeout (${idleTimeoutMs}ms without updates)`,
@@ -405,6 +408,16 @@ export class CodexAppServerSessionClient {
         rejectTimeout(timeoutState.error!);
       });
     };
+
+    bridge.setActivityObserver((inFlight) => {
+      if (settled) return;
+      if (inFlight > 0) {
+        cancelIdleTimer?.();
+        cancelIdleTimer = null;
+        return;
+      }
+      armIdleTimer();
+    });
 
     armIdleTimer();
     cancelTotalTimer = scheduleUnrefTimeout(totalTimeoutMs, () =>

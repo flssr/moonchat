@@ -250,6 +250,8 @@ export interface TurnContext {
   mood: MoodSnapshot | null;
   memorySummary: string | null;
   memoryFacts: string[];
+  /** Deterministic hash of persistent memory files, independent of per-turn Top-8 selection. */
+  memoryStateHash?: string;
   recentRawLines: string[];
   /** True for proactive wakes (Phase 1); false for reactive user messages. */
   isProactive: boolean;

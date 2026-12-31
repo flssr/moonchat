@@ -91,6 +91,12 @@ async function runNarrowMcp(): Promise<void> {
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
   });
+  mcp.on("error", () => {
+    // Mock MCP spawn/pipe errors must not crash the parent server with exit code 1.
+  });
+  mcp.stdin.on("error", () => {
+    // Ignore broken pipe writes during mock teardown.
+  });
 
   const pending = new Map<number, (msg: Record<string, unknown>) => void>();
   let idSeq = 1;

@@ -106,17 +106,20 @@ function formatRecentHistoryLines(
 }
 
 export function memoryContextFingerprint(context: TurnContext): string {
+  const mood = context.mood
+    ? {
+        level: context.mood.level,
+        toneTag: context.mood.toneTag,
+        reason: context.mood.reason,
+      }
+    : null;
+  if (context.memoryStateHash) {
+    return JSON.stringify({ stateHash: context.memoryStateHash, mood });
+  }
   return JSON.stringify({
     summary: context.memorySummary ?? null,
     facts: context.memoryFacts,
-    mood: context.mood
-      ? {
-          value: context.mood.value,
-          level: context.mood.level,
-          toneTag: context.mood.toneTag,
-          reason: context.mood.reason,
-        }
-      : null,
+    mood,
   });
 }
 

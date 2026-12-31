@@ -15,5 +15,6 @@ export * from "./orchestration/stickers.js";
 export * from "./orchestration/rate-limiter.js";
 export * from "./orchestration/group-gate.js";
 export * from "./orchestration/ai-to-ai-guard.js";
+export * from "./orchestration/own-sent-ring.js";
 export * from "./orchestration/conversation-coordinator.js";
 export * from "./orchestration/account-manager.js";

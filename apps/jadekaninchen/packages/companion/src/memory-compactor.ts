@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -52,8 +53,44 @@ export interface MemoryFilesPaths {
   topicsDir: string;
 }
 
+export function computeMemoryStateHash(
+  summaryRaw: string,
+  memoryRaw: string,
+  topicsDir: string,
+): string {
+  const topicDigests: Array<[string, string]> = [];
+  if (fs.existsSync(topicsDir)) {
+    for (const file of fs.readdirSync(topicsDir).sort()) {
+      if (!file.endsWith(".md")) continue;
+      const topicPath = path.join(topicsDir, file);
+      if (!fs.statSync(topicPath).isFile()) continue;
+      topicDigests.push([
+        file,
+        fs.readFileSync(topicPath, "utf8").replace(/\r\n/g, "\n").trimEnd(),
+      ]);
+    }
+  }
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        summary: summaryRaw.replace(/\r\n/g, "\n").trimEnd(),
+        memory: memoryRaw.replace(/\r\n/g, "\n").trimEnd(),
+        topics: topicDigests,
+      }),
+    )
+    .digest("hex");
+}
+
 const FACT_LINE_RE =
   /^-\s*\[(\d{4}-\d{2}-\d{2})(?:\s*\|\s*p:([0-9.]+))?(?:\s*\|\s*src:(extract|agent|manual))?(?:\s*\|\s*loop:([^\|\]]+))?(?:\s*\|\s*topic:([^\|\]]+))?\]\s*(.+)$/;
+
+function sanitizeFactMeta(value: string): string {
+  return value
+    .replace(/[\r\n\u2028\u2029\u0000-\u001F\u007F]+/g, " ")
+    .replace(/[|\[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 export function formatFactLine(fact: MemoryFactLine): string {
   const parts = [
@@ -61,8 +98,10 @@ export function formatFactLine(fact: MemoryFactLine): string {
     `p:${fact.importance.toFixed(1)}`,
     `src:${fact.source}`,
   ];
-  if (fact.loopAt) parts.push(`loop:${fact.loopAt}`);
-  if (fact.topic) parts.push(`topic:${fact.topic}`);
+  const loopAt = fact.loopAt ? sanitizeFactMeta(fact.loopAt) : "";
+  if (loopAt) parts.push(`loop:${loopAt}`);
+  const topic = fact.topic ? sanitizeFactMeta(fact.topic) : "";
+  if (topic) parts.push(`topic:${topic}`);
   return `- [${parts.join(" | ")}] ${fact.text.replace(/\s+/g, " ").trim()}`;
 }
 
@@ -247,9 +286,7 @@ function tryParseObject(candidate: string): Record<string, unknown> | null {
   return null;
 }
 
-function extractBalancedJsonObject(text: string): string | null {
-  const start = text.indexOf("{");
-  if (start < 0) return null;
+function extractBalancedFrom(text: string, start: number): string | null {
   let depth = 0;
   let inString = false;
   let escaped = false;
@@ -277,16 +314,34 @@ function extractBalancedJsonObject(text: string): string | null {
   return null;
 }
 
+function extractBalancedJsonObject(
+  text: string,
+): Record<string, unknown> | null {
+  let start = text.indexOf("{");
+  while (start >= 0) {
+    const candidate = extractBalancedFrom(text, start);
+    if (candidate) {
+      const parsed = tryParseObject(candidate);
+      if (parsed) return parsed;
+    }
+    start = text.indexOf("{", start + 1);
+  }
+  return null;
+}
+
 function extractJsonObject(text: string): Record<string, unknown> | null {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenced) {
-    const parsed = tryParseObject(fenced[1]);
+    const fencedBody = fenced[1].trim();
+    if (fencedBody.startsWith("[")) return null;
+    const parsed = tryParseObject(fencedBody);
     if (parsed) return parsed;
   }
-  const whole = tryParseObject(text);
+  if (trimmed.startsWith("[")) return null;
+  const whole = tryParseObject(trimmed);
   if (whole) return whole;
-  const balanced = extractBalancedJsonObject(text);
-  return balanced ? tryParseObject(balanced) : null;
+  return extractBalancedJsonObject(trimmed);
 }
 
 function clampImportance(value: unknown): number {
@@ -328,10 +383,13 @@ export function parseExtractionResponse(
         typeof rec.topic === "string" && rec.topic.trim()
           ? slugifyTopic(rec.topic)
           : undefined;
-      const loopAt =
-        typeof rec.loopAt === "string" && rec.loopAt.trim()
-          ? rec.loopAt.trim()
-          : undefined;
+      let loopAt: string | undefined;
+      if (typeof rec.loopAt === "string" && rec.loopAt.trim()) {
+        const loopAtMs = Date.parse(rec.loopAt.trim());
+        if (Number.isFinite(loopAtMs)) {
+          loopAt = new Date(loopAtMs).toISOString();
+        }
+      }
       facts.push({
         text: clean,
         importance: clampImportance(rec.importance),

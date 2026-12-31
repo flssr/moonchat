@@ -92,6 +92,8 @@ describe("Background ACP completion (tool-free ephemeral session)", () => {
         ],
       });
       assert.equal(result.text, "background result text");
+      assert.equal(result.text.includes("TOOL_SHOULD_NOT_LEAK"), false);
+      assert.equal(result.text.includes("USER_SHOULD_NOT_LEAK"), false);
       const audit = readAudit(auditFile);
       assert.deepEqual(audit.initializeCaps, {
         fs: { readTextFile: false, writeTextFile: false },
@@ -137,8 +139,8 @@ describe("Background ACP completion (tool-free ephemeral session)", () => {
               MOCK_ACP_AUDIT_FILE: auditFile,
             }),
             messages: [{ role: "user", content: "hang" }],
-            timeoutMs: 500,
-            idleTimeoutMs: 500,
+            timeoutMs: 20_000,
+            idleTimeoutMs: 1_500,
           }),
         /timeout/i,
       );
@@ -146,9 +148,12 @@ describe("Background ACP completion (tool-free ephemeral session)", () => {
       const audit = readAudit(auditFile);
       const cwd = String(audit.cwd);
       assert.equal(
-        audit.grandchildPid && isProcessAlive(Number(audit.grandchildPid)),
+        Boolean(
+          audit.grandchildPid && isProcessAlive(Number(audit.grandchildPid)),
+        ),
         false,
       );
+      assert.equal(typeof audit.grandchildPid, "number");
       assert.equal(fs.existsSync(cwd), false);
 
       const controller = new AbortController();
@@ -167,14 +172,65 @@ describe("Background ACP completion (tool-free ephemeral session)", () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       const abortData = readAudit(abortAudit);
       assert.equal(
-        abortData.grandchildPid &&
-          isProcessAlive(Number(abortData.grandchildPid)),
+        Boolean(
+          abortData.grandchildPid &&
+            isProcessAlive(Number(abortData.grandchildPid)),
+        ),
         false,
       );
       assert.equal(fs.existsSync(String(abortData.cwd)), false);
     } finally {
       cleanupDir(tmpDir);
     }
+  });
+
+  it("aborts or times out during ACP handshake promptly and cleans temp directories", async () => {
+    let abortTempDir = "";
+    const controller = new AbortController();
+    const abortStart = Date.now();
+    const abortPromise = runDisposableAcpCompletion({
+      profile: {
+        ...acpProfile("custom", { MOCK_ACP_MODE: "handshake-hang" }),
+        handshakeTimeoutMs: 30_000,
+      },
+      messages: [{ role: "user", content: "handshake abort" }],
+      signal: controller.signal,
+      prepareTempDir: (dir) => {
+        abortTempDir = dir;
+        return undefined;
+      },
+    });
+    setTimeout(() => controller.abort(), 100);
+    await assert.rejects(() => abortPromise, /aborted/i);
+    assert.ok(
+      Date.now() - abortStart < 2_000,
+      "abort must not wait for handshake timeout",
+    );
+    assert.equal(fs.existsSync(abortTempDir), false);
+
+    let timeoutTempDir = "";
+    const timeoutStart = Date.now();
+    await assert.rejects(
+      () =>
+        runDisposableAcpCompletion({
+          profile: {
+            ...acpProfile("custom", { MOCK_ACP_MODE: "handshake-hang" }),
+            handshakeTimeoutMs: 30_000,
+          },
+          messages: [{ role: "user", content: "handshake timeout" }],
+          timeoutMs: 200,
+          prepareTempDir: (dir) => {
+            timeoutTempDir = dir;
+            return undefined;
+          },
+        }),
+      /total timeout/i,
+    );
+    assert.ok(
+      Date.now() - timeoutStart < 2_000,
+      "total timeout must cover handshake",
+    );
+    assert.equal(fs.existsSync(timeoutTempDir), false);
   });
 });
 
@@ -248,8 +304,8 @@ describe("Background Codex completion (ephemeral read-only thread)", () => {
         MOCK_CODEX_AUDIT_FILE: auditFile,
       },
       handshakeTimeoutMs: 10_000,
-      idleTimeoutMs: 500,
-      totalTimeoutMs: 500,
+      idleTimeoutMs: 4_000,
+      totalTimeoutMs: 4_000,
     };
     try {
       await assert.rejects(
@@ -257,17 +313,20 @@ describe("Background Codex completion (ephemeral read-only thread)", () => {
           runDisposableCodexCompletion({
             profile,
             messages: [{ role: "user", content: "hang" }],
-            timeoutMs: 500,
-            idleTimeoutMs: 500,
+            timeoutMs: 4_000,
+            idleTimeoutMs: 4_000,
           }),
         /timeout/i,
       );
       await new Promise((resolve) => setTimeout(resolve, 250));
       const audit = readAudit(auditFile);
       assert.equal(
-        audit.grandchildPid && isProcessAlive(Number(audit.grandchildPid)),
+        Boolean(
+          audit.grandchildPid && isProcessAlive(Number(audit.grandchildPid)),
+        ),
         false,
       );
+      assert.equal(typeof audit.grandchildPid, "number");
       assert.equal(fs.existsSync(String(audit.cwd)), false);
     } finally {
       cleanupDir(tmpDir);
@@ -439,6 +498,71 @@ describe("BackgroundLlmCoordinator (concurrency, priority, shutdown)", () => {
     assert.deepEqual(fake.aborted, ["one"]);
   });
 
+  it("releases concurrency slots when the registry throws synchronously", async () => {
+    const started: string[] = [];
+    let release!: (result: BackgroundCompletionResult) => void;
+    const adapter = {
+      brand: "custom" as const,
+      meta: { brand: "custom" },
+      async probe() {
+        throw new Error("not used");
+      },
+      async discoverModels() {
+        throw new Error("not used");
+      },
+      async testConnection() {
+        throw new Error("not used");
+      },
+      createRuntime() {
+        throw new Error("not used");
+      },
+      classifyError() {
+        return null;
+      },
+      runBackgroundCompletion(params: BackgroundCompletionParams) {
+        const id = params.messages[0]?.content ?? "unknown";
+        started.push(id);
+        if (id === "sync-boom-1" || id === "sync-boom-2") {
+          throw new Error(`sync ${id}`);
+        }
+        return new Promise<BackgroundCompletionResult>((resolve) => {
+          release = resolve;
+        });
+      },
+    } as unknown as HarnessBrandAdapter;
+    const coordinator = new BackgroundLlmCoordinator({
+      maxConcurrency: 1,
+      registry: new HarnessRegistry([adapter]),
+    });
+    await assert.rejects(
+      () =>
+        coordinator.run({
+          accountId: "A",
+          profile,
+          messages: [{ role: "user", content: "sync-boom-1" }],
+        }),
+      /sync sync-boom-1/,
+    );
+    await assert.rejects(
+      () =>
+        coordinator.run({
+          accountId: "A",
+          profile,
+          messages: [{ role: "user", content: "sync-boom-2" }],
+        }),
+      /sync sync-boom-2/,
+    );
+    const ok = coordinator.run({
+      accountId: "A",
+      profile,
+      messages: [{ role: "user", content: "ok" }],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(started, ["sync-boom-1", "sync-boom-2", "ok"]);
+    release({ text: "done:ok" });
+    assert.equal((await ok).text, "done:ok");
+  });
+
   it("resolves the latest profile dynamically on each completion", async () => {
     const fake = fakeRegistry();
     const coordinator = new BackgroundLlmCoordinator({
@@ -459,12 +583,14 @@ describe("BackgroundLlmCoordinator (concurrency, priority, shutdown)", () => {
       ...acpProfile("custom", { MOCK_ACP_BG_TEXT: "second" }),
       id: "second-profile",
     };
+    await new Promise((resolve) => setTimeout(resolve, 10));
     fake.release("first call");
     const firstResult = await first;
     assert.equal(firstResult.text, "done:first call");
     const second = port.complete({
       messages: [{ role: "user", content: "second call" }],
     });
+    await new Promise((resolve) => setTimeout(resolve, 10));
     fake.release("second call");
     const secondResult = await second;
     assert.equal(secondResult.text, "done:second call");

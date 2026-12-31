@@ -105,11 +105,13 @@ export class BackgroundLlmCoordinator {
         accountId: _accountId,
         ...completion
       } = job.params;
-      this.registry
-        .runBackgroundCompletion({
-          ...(completion as BackgroundCompletionParams),
-          signal: this.shutdownAbort.signal,
-        })
+      Promise.resolve()
+        .then(() =>
+          this.registry.runBackgroundCompletion({
+            ...(completion as BackgroundCompletionParams),
+            signal: this.shutdownAbort.signal,
+          }),
+        )
         .then(
           (result) => job.resolve(result),
           (err) =>

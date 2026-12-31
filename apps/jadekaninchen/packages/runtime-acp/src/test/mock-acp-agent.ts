@@ -135,6 +135,12 @@ async function runNarrowMcp(replyText: string): Promise<void> {
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
   });
+  mcp.on("error", () => {
+    // Mock MCP spawn/pipe errors must not crash the parent agent with exit code 1.
+  });
+  mcp.stdin.on("error", () => {
+    // Ignore broken pipe writes during mock teardown.
+  });
 
   const pending = new Map<number, (msg: Record<string, unknown>) => void>();
   let mcpId = 1;
@@ -434,6 +440,29 @@ async function handleIncoming(msg: Record<string, unknown>): Promise<void> {
         ],
       });
       auditLog.backgroundPermissionOutcome = perm.result ?? null;
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "user_message_chunk",
+            content: { type: "text", text: "USER_SHOULD_NOT_LEAK" },
+          },
+        },
+      });
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "tool_call_update",
+            content: { type: "text", text: "TOOL_SHOULD_NOT_LEAK" },
+            text: "TOOL_TEXT_SHOULD_NOT_LEAK",
+          },
+        },
+      });
       send({
         jsonrpc: "2.0",
         method: "session/update",
