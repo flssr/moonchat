@@ -41,7 +41,7 @@ apps/desktop/
    ├─ shell/                  # ControlClient、daemon launcher、诊断、更新、生命周期
    ├─ theme.rs / ui/          # Headless UI 风格主题令牌与可组合无障碍组件
    ├─ actions/                # 导航守卫、后台 API 动作与轮询
-   ├─ views/                  # 壳布局、概览、引导、账号详情、会话记忆、预设、设置、日志等
+   ├─ views/                  # 壳布局、概览、引导、账号详情、会话记忆、双栏引擎工作台、设置、日志等
    └─ demo.rs                 # headless 场景演示数据
 ```
 
@@ -85,6 +85,6 @@ cargo run --manifest-path Cargo.toml --bin jadekaninchen -- \
   --scene overview --tree target/overview.json
 ```
 
-可用场景：`default`、`onboarding`、`overview`、`detail`、`conversations`、`presets`、`settings`、`logs`、`palette`、`connection`、`recovery`、`dark`、`light`。
+可用场景：`default`、`onboarding`、`overview`、`detail`、`conversations`、`presets`（别名 `harnesses`）、`settings`、`logs`、`palette`、`connection`、`recovery`、`dark`、`light`。
 
 如需临时附着到手工启动的固定端口调试守护进程（例如 `127.0.0.1:17890`），可设置 `JK_CONTROL_PORT=17890` 后启动桌面壳；日常使用无需设置此变量。环境变量 `JADEKANINCHEN_HOME` 可覆盖数据目录，`JK_UPDATE_FEED_URL` 可覆盖更新清单地址。

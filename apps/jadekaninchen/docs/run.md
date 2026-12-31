@@ -15,7 +15,7 @@ Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用：桌面壳与�
 首次运行（还没有账号）时主界面显示 3 步引导：
 
 1. **连接账号**：给 Agent 起个名字，粘贴在 MondChat「账号 → 创建 agent」获取的一次性 `account_key`（仅写入本机 `0600 secrets.json`，界面永不回显）；API Base 收在「高级设置」里，默认使用全局配置。
-2. **选择默认 ACP**：从可用 ACP 预设中选择默认项（同时保存为全局 `defaultPresetId`，之后可在「设置」中修改）；工作区目录收在「高级设置」里，不默认展开。
+2. **选择 AI 引擎**：自动扫描本机已安装的 Harness 厂牌，按「本机已就绪」与「需要配置 / 未安装」分组展示，预选首个就绪厂牌（无则回退 `opencode`，同时保存为全局 `defaultPresetId`）；选中未就绪厂牌时内联给出登录/安装命令一键复制与重新检测，底部内嵌模型快速选择与「测试连接」；工作区目录收在「高级设置」里，不默认展开。
 3. **确认并启动**：核对配置后点「创建并连接」。创建后直接进入该账号的概览页，顶部出现三行**激活清单**：密钥已保存 / 已连接 / 等待第一条消息；每行可展开查看详情，连接失败时清单内就地显示原因，并提供「重试连接」「查看日志」「修改配置」，全部完成后可收起清单（收起状态按账号持久化）。
 
 连接状态在顶栏状态徽标与「连接详情」抽屉里流转 `CONNECTING → READY → SYNCING → LIVE`，到达 `LIVE` 后即可在 MondChat 自动收发消息。若连接健康但账户数据（会话/成本/心情等）后台轮询失败，会弹出一次 toast 并在「连接详情」抽屉里显示「账户数据无法刷新」警告框；轮询恢复成功后警告自动消失。
@@ -29,23 +29,22 @@ Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用：桌面壳与�
 - **设置与日志入口**：左栏「设置」进入四分页（常规 / 桌面 / 运行 / 成本）；常规与运行页的改动由底部 56px 吸底条统一保存或放弃，存在未保存改动时切换页签或视图会先弹窗确认。左栏「日志」或 `Ctrl+J` 呼出底部日志抽屉（非模态，可筛选级别/账号/关键词、跟随、导出 `.log`、展开复制单行并自动脱敏凭据）；守护进程 PID、数据目录、运行时长与版本收在「运行 → 运行与调试信息」。
 - **开机自启与更新检查**：在「设置 → 桌面」页签可一键开关**开机自动启动**（系统登录项，macOS/Windows），也可点击**检查更新**查询 GitHub Releases `latest.json`（仅检查并提示下载链接，不做静默自动升级）。
 - **切换与添加账号**：点左栏的账号直接打开它的编辑页；顶栏下拉只切换账号、不离开当前页面。「添加账号」以弹窗打开，不影响正在看的页面。
-- **命令面板**：`Ctrl+K`（macOS `⌘K`）搜索账号切换、视图导航（`Ctrl+1..4`）、添加账号、刷新、打开日志与语言切换；`Ctrl+B` 折叠/展开左栏。
+- **命令面板**：`Ctrl+K`（macOS `⌘K`）搜索账号切换、视图导航（`Ctrl+1..5`）、添加账号、刷新、打开日志与语言切换；`Ctrl+B` 折叠/展开左栏。
 - **人格切换即时生效**：切换当前生效人格后，应用会立即重置该账号已跟踪会话的运行时上下文（下一次对话直接按新人格加载），并异步在已知私聊会话中主动发送一条新人格的简短问候；仅在开启群主动开关时才会一并问候群聊。编辑当前人格内容也会重置会话并在下一回合生效，不会额外发送切换问候；编辑非当前人格、创建账号或普通保存不会触发主动消息。
 
-## 2. 内置预设说明
+## 2. 内置 Harness 厂牌说明
 
-应用首次初始化会自动写入内置预设到 `$JADEKANINCHEN_HOME/presets.json`：
+应用启动时幂等对齐 4 大内置厂牌到 `$JADEKANINCHEN_HOME/presets.json`（内置厂牌不可删除，支持在双栏「引擎」工作台恢复默认或复制为自定义配置）：
 
-- `opencode-acp`：`opencode acp`（开源原生 ACP，支持 DeepSeek / OpenAI / Anthropic / Gemini / Ollama BYOK）
-- `antigravity-acp`：`agy acp`（Google Antigravity CLI；先运行 `agy login` 登录）
-- `codex-acp`：`codex-acp`（OpenAI Codex 的 ACP 适配器；需安装 `@agentclientprotocol/codex-acp`，先运行 `codex login` 登录）
-- `dsh-acp`：`dsh --profile acp`（DeepSeek Harness 的 ACP profile）
+- `opencode`：**OpenCode**（`opencode acp`，支持 DeepSeek / OpenAI / Anthropic / Gemini / Ollama BYOK，提供常用 Provider Key 透传芯片与 CLI/会话混合模型发现）
+- `dsh`：**DeepSeek Harness**（`dsh --profile acp`，内置 JSON 元组模型 ID 双向映射、`DSH_HOME`/Profile 配置与 `dsh web` 登录引导）
+- `codex`：**Codex**（原生 `codex app-server` JSON-RPC 驱动，**无需安装第三方 `codex-acp` 适配器**，原生支持 `account/read`、`model/list` 与推理强度 Effort 档位，支持 `CODEX_HOME` 与 `codex login` 引导）
+- `antigravity`：**Antigravity**（`agy acp`，使用本机 Google 登录态 `agy login`，自动注入 `AGY_CLI_DISABLE_AUTO_UPDATE=true` 防后台弹窗，并自动折叠模型家族与 Effort 档位）
+- `custom`：**自定义 ACP**（兜底类型，允许配置任意第三方 ACP 兼容 CLI 命令、参数与环境变量）
 
-> 安全提示：为防止宿主环境变量中的第三方密钥泄漏，ACP 子进程采用环境变量白名单，对应 CLI 所需的变量名需在预设的 `passEnv` 或 `env` 中显式声明。
+> 安全提示：为防止宿主环境变量中的第三方密钥泄漏，子进程采用环境变量白名单，对应 CLI 所需的变量名需在配置的 `passEnv` 或 `env` 中显式声明。
 
-> 命令探测：预设命令先在 `PATH` 中查找；未找到时会按已知 Agent 的常见安装目录与 Windows 开始菜单快捷方式尽力探测（例如 `%LOCALAPPDATA%\agy\bin\agy.cmd/.exe`、npm/pnpm 全局的 `codex-acp`、`opencode` 桌面资源目录、由 DeepSeek Harness 快捷方式推导的 `dsh` 启动器），探测到的 npm `.cmd` 垫片可借助内置 Node 运行。便携版或自定义安装路径未命中时，仍请将命令加入 `PATH` 或在预设中填写绝对路径。
-
-ACP 预设可在预设编辑器填写可选的「ACP 模型」：留空时使用 Agent 自身默认模型；填写模型 ID 后，Jadekaninchen 会在 `session/new` 之后通过 ACP `session/set_config_option`（`configId: "model"`）选择该模型，若 Agent 返回可选模型列表但不包含该模型、拒绝选择或不支持该方法，会给出明确错误。
+> 命令探测与热切换：各厂牌先查 `PATH`，未命中再按常见安装目录与 Windows 开始菜单 `.lnk` 尽力探测（仅接受本机盘符目标，拒绝 UNC/设备路径）；在双栏「引擎」工作台可一键扫描状态、刷新可用模型列表、设置推理强度（Effort）与执行端到端连接测试。运行中账号在账号详情页切换绑定的 Harness 时，守护进程会在保持 MondChat 连接不断线的前提下热切换底层 Runtime 并重置活跃会话（历史与记忆保留）。
 
 ## 3. 数据目录与崩溃诊断（`$JADEKANINCHEN_HOME`）
 
@@ -84,7 +83,7 @@ $JADEKANINCHEN_HOME/
 - `connection`：无法连接 MondChat API 或 Dispatch WS（后台自动指数退避重连）。
 - `auth`：`account_key` 无效、凭据过期或账号已被冻结（`401` / `403 account_frozen`，不盲目重连）。
 - `rate_limit`：触发 Biz `429` 限流（按 `Retry-After` 退避，并冻结低优出站）。
-- `acp`：ACP 进程找不到可执行文件、异常退出或超过 45s 空闲 / 180s 总时长（已杀整棵进程树，**严格不自动重试**）。
+- `harness`（及兼容 `acp`）：对应厂牌 CLI 未安装（`harness_not_installed`）、未登录或缺少 API Key（`harness_auth_required`）、版本过旧（`harness_outdated`）、模型不可用（`harness_model_unavailable`）、上游限流/配额不足（`harness_quota_or_rate_limit`）或超过 45s 空闲 / 180s 总时长超时（`harness_turn_timeout`，已杀整棵进程树，**严格不自动重试**）。界面按厂牌给出精确修复命令与跳转入口。
 
 ---
 
@@ -133,7 +132,7 @@ cargo run --manifest-path Cargo.toml --bin jadekaninchen -- --scene overview --s
 cargo run --manifest-path Cargo.toml --bin jadekaninchen -- --scene detail --tree target/detail.json
 ```
 
-可用场景：`default`、`onboarding`、`overview`、`detail`、`conversations`、`presets`、`settings`、`logs`、`palette`、`connection`、`recovery`、`dark`、`light`。
+可用场景：`default`、`onboarding`、`overview`、`detail`、`conversations`、`presets`（别名 `harnesses`）、`settings`、`logs`、`palette`、`connection`、`recovery`、`dark`、`light`。
 
 ### Headless CLI
 
@@ -144,7 +143,7 @@ cargo run --manifest-path Cargo.toml --bin jadekaninchen -- --scene detail --tre
 pnpm run jk -- start
 
 # 添加账号 / 查看状态 / 查看日志 / 停止
-pnpm run jk -- account add --label "小兔助手" --key "<account_key>" --preset opencode-acp
+pnpm run jk -- account add --label "小兔助手" --key "<account_key>" --preset opencode
 pnpm run jk -- status
 pnpm run jk -- logs --limit 50
 pnpm run jk -- stop
@@ -156,6 +155,6 @@ pnpm run jk -- stop
 
 ```bash
 export JADEKANINCHEN_HOME=/tmp/jk-smoke
-pnpm run jk -- account add --label "SmokeBot" --key "$MONDCHAT_ACCOUNT_KEY" --preset opencode-acp --api-base "https://api.example.com"
+pnpm run jk -- account add --label "SmokeBot" --key "$MONDCHAT_ACCOUNT_KEY" --preset opencode --api-base "https://api.example.com"
 pnpm run jk -- start
 ```

@@ -11,7 +11,7 @@ fn onboarding_steps_validation_and_modes() {
         OnboardingMode::Onboarding,
         crate::model::default_api_base(),
         "",
-        "opencode-acp",
+        "opencode",
     );
     state.locale = crate::i18n::Locale::En;
     let mut rt = runtime(state);
@@ -61,16 +61,24 @@ fn onboarding_steps_validation_and_modes() {
         &rt,
         &[
             "onboarding-presets",
-            "onboarding-preset-option-opencode-acp",
-            "onboarding-preset-option-antigravity-acp",
+            "onboarding-preset-option-opencode",
+            "onboarding-preset-option-antigravity",
             "onboarding-advanced-toggle",
+            "onboarding-quick-check",
         ],
     );
-    rt.click("onboarding-preset-option-antigravity-acp");
+    rt.click("onboarding-preset-option-antigravity");
     rt.frame(0.0);
-    assert_eq!(rt.state.onboarding.preset_id, "antigravity-acp");
+    assert_eq!(rt.state.onboarding.preset_id, "antigravity");
     // Step 1 already toggled onboarding.advanced_open on, so the workspace controls are visible.
-    assert_has(&rt, &["onboarding-workspace", "onboarding-workspace-pick"]);
+    assert_has(
+        &rt,
+        &[
+            "onboarding-remediation",
+            "onboarding-workspace",
+            "onboarding-workspace-pick",
+        ],
+    );
 
     reveal_in(&mut rt, "onboarding", "onboarding-primary");
     rt.click("onboarding-primary");
@@ -86,8 +94,8 @@ fn onboarding_steps_validation_and_modes() {
         ],
     );
     let review_tree = rt.a11y_json();
-    assert!(review_tree.contains("Default ACP preset"));
-    assert!(!review_tree.contains("Agent preset"));
+    assert!(review_tree.contains("Default AI harness"));
+    assert!(!review_tree.contains("Default ACP preset"));
     reveal_in(&mut rt, "onboarding", "onboarding-primary");
     rt.click("onboarding-primary");
     rt.frame(0.0);
@@ -270,7 +278,7 @@ fn review_step_uses_mode_specific_preset_label() {
         let mut state = without_accounts(overview_state());
         state.locale = crate::i18n::Locale::En;
         state.onboarding =
-            OnboardingForm::new(mode, crate::model::default_api_base(), "", "opencode-acp");
+            OnboardingForm::new(mode, crate::model::default_api_base(), "", "opencode");
         let mut rt = Runtime::new(
             state,
             |s, _cx| {
@@ -285,10 +293,10 @@ fn review_step_uses_mode_specific_preset_label() {
     };
 
     let onboarding = render_a11y(OnboardingMode::Onboarding);
-    assert!(onboarding.contains("Default ACP preset"));
-    assert!(!onboarding.contains("Agent preset"));
+    assert!(onboarding.contains("Default AI harness"));
+    assert!(!onboarding.contains("Default ACP preset"));
 
     let quick_add = render_a11y(OnboardingMode::QuickAdd);
-    assert!(quick_add.contains("Agent preset"));
-    assert!(!quick_add.contains("Default ACP preset"));
+    assert!(quick_add.contains("AI harness"));
+    assert!(!quick_add.contains("Default AI harness"));
 }

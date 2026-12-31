@@ -311,24 +311,150 @@ export interface CompanionPort {
 }
 
 // ============================================================================
-// Layer 4 Agent Runtime Port
+// Layer 4 Agent Harness & Runtime Port
 // ============================================================================
 
-export type RuntimeType = "acp";
+export type BuiltinHarnessBrand = "opencode" | "dsh" | "codex" | "antigravity";
 
-export interface AcpPresetConfig {
-  id: string;
-  name: string;
-  type: "acp";
+export type HarnessBrand = BuiltinHarnessBrand | "custom";
+
+export type HarnessTransportKind = "acp" | "codex-app-server";
+
+export type RuntimeType = HarnessTransportKind;
+
+export type HarnessAvailability =
+  "ready" | "needs_auth" | "not_installed" | "outdated" | "error";
+
+export type HarnessAuthStatus = "authenticated" | "unauthenticated" | "unknown";
+
+export type HarnessAuthMode = "cli_login" | "api_key" | "local_config";
+
+export interface HarnessCapabilities {
+  modelDiscovery: "cli" | "session" | "hybrid" | "none";
+  supportsEffort: boolean;
+  effortLevels?: readonly string[];
+  supportsProfile: boolean;
+  supportsCustomCwd: boolean;
+  authModes: readonly HarnessAuthMode[];
+}
+
+export interface HarnessEffortOption {
+  value: string;
+  label: string;
   description?: string;
-  command: string;
-  args: string[];
-  /** Optional ACP model id selected via session/set_config_option after session/new; blank uses the agent default. */
+}
+
+export interface HarnessModelOption {
+  id: string;
+  displayName: string;
+  provider?: string;
+  description?: string;
+  isDefault?: boolean;
+  efforts?: readonly HarnessEffortOption[];
+  defaultEffort?: string;
+}
+
+export interface HarnessRemediation {
+  summaryKey: string;
+  installCommand?: string;
+  loginCommand?: string;
+  docsUrl?: string;
+}
+
+export type HarnessErrorCategory =
+  "connection" | "auth" | "rate_limit" | "harness" | "unknown";
+
+export type HarnessErrorCode =
+  | "rate_limit"
+  | "harness_not_installed"
+  | "harness_auth_required"
+  | "harness_outdated"
+  | "harness_model_unavailable"
+  | "harness_quota_or_rate_limit"
+  | "harness_turn_timeout"
+  | "harness_failed"
+  | "auth"
+  | "connection"
+  | "unknown";
+
+export interface HarnessHumanError {
+  category: HarnessErrorCategory;
+  code: HarnessErrorCode;
+  brand?: HarnessBrand;
+  title: string;
+  suggestion: string;
+  remediation?: HarnessRemediation;
+  raw: string;
+}
+
+export interface HarnessBrandMeta {
+  brand: HarnessBrand;
+  displayName: string;
+  description: string;
+  transport: HarnessTransportKind;
+  defaultCommand: string;
+  defaultArgs: string[];
+  defaultPassEnv: string[];
+  modelPlaceholder: string;
+  minVersion?: string;
+  installCommand?: string;
+  loginCommand?: string;
+  docsUrl?: string;
+  capabilities: HarnessCapabilities;
+}
+
+export interface HarnessProbeReport {
+  brand: HarnessBrand;
+  profileId: string;
+  availability: HarnessAvailability;
+  resolvedCommand: string | null;
+  commandSource: "override" | "path" | "probe" | "none";
+  version: string | null;
+  minVersion?: string;
+  authStatus: HarnessAuthStatus;
+  authDetail?: string;
+  remediation?: HarnessRemediation;
+  checkedAt: string;
+}
+
+export interface HarnessModelDiscoveryResult {
+  models: HarnessModelOption[];
+  source: "cli" | "session" | "config" | "none";
+  defaultModel?: string;
+  warning?: string;
+  cachedAt: string;
+}
+
+export interface HarnessTestResult {
+  ok: boolean;
+  latencyMs: number;
+  resolvedCommand: string | null;
+  version: string | null;
+  resolvedModel?: string;
+  error?: HarnessHumanError;
+}
+
+export interface HarnessProfileConfig {
+  id: string;
+  brand: HarnessBrand;
+  builtin: boolean;
+  name: string;
+  description?: string;
+  /** Effective command for custom profiles or serialized display; built-ins fall back to brand default. */
+  command?: string;
+  args?: string[];
+  commandOverride?: string;
+  argsOverride?: string[];
+  /** Optional model id; blank uses the harness default. */
   model?: string;
-  /** Optional working directory override for ACP subprocess; defaults to isolated per-conversation workspace. */
+  /** Optional reasoning effort / variant level supported by the brand. */
+  effort?: string;
+  /** Brand-specific options (e.g. `{ profile: "acp", dshHome }` or `{ codexHome }`). */
+  brandOptions?: Record<string, unknown>;
+  /** Optional working directory override for subprocess; defaults to isolated per-conversation workspace. */
   cwd?: string;
   env?: Record<string, string>;
-  /** Explicit host env var names allowed to pass through to this ACP preset (e.g. ["GEMINI_API_KEY"]). */
+  /** Explicit host env var names allowed to pass through to this harness subprocess. */
   passEnv?: string[];
   handshakeTimeoutMs?: number;
   idleTimeoutMs?: number;
@@ -336,7 +462,7 @@ export interface AcpPresetConfig {
   allowInBandFallback?: boolean;
 }
 
-export type AgentPresetConfig = AcpPresetConfig;
+export type AgentPresetConfig = HarnessProfileConfig;
 
 export interface RuntimeToolHandlers {
   getUnread: () => Promise<{
@@ -384,6 +510,7 @@ export interface RuntimeTurnResult {
 
 export interface ConversationRuntime {
   readonly type: RuntimeType;
+  readonly brand?: HarnessBrand;
   runTurn(input: RuntimeTurnInput): Promise<RuntimeTurnResult>;
   resetConversation(
     accountId: string,
@@ -432,6 +559,7 @@ export interface AccountConfig {
 /** Public view of an account; NEVER exposes secrets. */
 export interface AccountPublicView extends AccountConfig {
   hasAccountKey: boolean;
+  harnessBrand?: HarnessBrand;
 }
 
 export interface AccountSecrets {

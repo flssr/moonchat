@@ -5,6 +5,7 @@ use super::account_detail_policy::policy_section;
 use crate::actions;
 use crate::forms::DetailAnchor;
 use crate::logic::account_detail::{account_detail_errors, DetailField, DetailFieldError};
+use crate::logic::harness as harness_logic;
 use crate::model::{default_api_base, AccountItem};
 use crate::state::State;
 use crate::theme::{
@@ -217,10 +218,30 @@ fn base_section(
         .presets
         .iter()
         .map(|preset| {
-            (
-                preset.id.clone(),
-                format!("{} ({})", preset.name, preset.r#type),
-            )
+            let brand = harness_logic::normalize_brand(preset);
+            let brand_name = harness_logic::brand_display_name(&brand);
+            let base_label = if preset.name.eq_ignore_ascii_case(brand_name) {
+                preset.name.clone()
+            } else {
+                format!("[{brand_name}] {}", preset.name)
+            };
+            let with_model = match preset
+                .model
+                .as_deref()
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+            {
+                Some(model) => format!("{base_label} · {model}"),
+                None => base_label,
+            };
+            let label = match s.harness_probes.get(&preset.id) {
+                Some(probe) => {
+                    let status = s.t(harness_logic::availability_label_key(&probe.availability));
+                    format!("{with_model} [{status}]")
+                }
+                None => with_model,
+            };
+            (preset.id.clone(), label)
         })
         .collect();
     if !current_preset.is_empty() && !preset_options.iter().any(|(id, _)| id == &current_preset) {
@@ -251,13 +272,65 @@ fn base_section(
         |s: &mut State, _: &mut Tx| s.detail_preset_open = false,
         overlays,
     );
-    let preset_field = ui::field(
-        p,
-        &s.t("accountPreset"),
-        Some(&s.t("detailPresetHint")),
-        None,
-        preset_select,
-    );
+    let configure_target = current_preset.clone();
+    let preset_row = row()
+        .key("detail-preset-row")
+        .w_full()
+        .gap(SPACE_2)
+        .center_y()
+        .child(
+            el().key("select-wrap")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(preset_select),
+        )
+        .child(ui::button(
+            p,
+            "detail-configure-harness",
+            &s.t("detailConfigureHarness"),
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            !configure_target.is_empty(),
+            move |s: &mut State, _: &mut Tx| {
+                actions::open_harness_workbench(s, &configure_target);
+            },
+        ));
+    let mut preset_block = col()
+        .key("detail-preset-block")
+        .w_full()
+        .gap(SPACE_2)
+        .child(ui::field(
+            p,
+            &s.t("accountPreset"),
+            Some(&s.t("detailPresetHint")),
+            None,
+            preset_row,
+        ));
+    if account.runtime.running && current_preset != account.preset_id {
+        preset_block = preset_block.child(
+            row()
+                .key("detail-hotswap-hint")
+                .role("status")
+                .w_full()
+                .gap(SPACE_2)
+                .center_y()
+                .padding(SPACE_2)
+                .radius(RADIUS_MD)
+                .fill(p.warn_soft)
+                .border(1.0, p.warn_border)
+                .child(ui::icon_colored("info", 15.0, p.warn).key("icon"))
+                .child(
+                    text(s.t("detailHotSwapWarning"))
+                        .key("text")
+                        .font(theme::small())
+                        .color(p.text)
+                        .grow(1.0)
+                        .shrink()
+                        .wrap(),
+                ),
+        );
+    }
+    let preset_field = preset_block;
 
     let api_input = ui::text_input_control(
         p,

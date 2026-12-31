@@ -44,11 +44,10 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
     if next == ViewKey::Persona {
         s.persona_form.sub_view = PersonaSubView::Gallery;
     }
-    if s.view == ViewKey::Presets && next != ViewKey::Presets && s.preset_form.open {
-        s.preset_form.open = false;
-        s.preset_form.confirm_close = false;
-        s.preset_form.error.clear();
-        s.preset_form.baseline = None;
+    if s.view == ViewKey::Presets && next != ViewKey::Presets {
+        s.harness_form.model_select_open = false;
+        s.harness_form.confirm_delete = false;
+        s.harness_form.confirm_reset = false;
     }
     s.view = next;
     s.pending_nav = None;
@@ -58,6 +57,11 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
     } else if next == ViewKey::Persona {
         sync_persona_form(s);
         sync_persona_covers(s);
+    } else if next == ViewKey::Presets {
+        sync_harness_selection(s, false);
+        if !s.harness_probed_once && !s.harness_probing {
+            fetch_harnesses(s, false);
+        }
     }
 }
 
@@ -78,7 +82,7 @@ pub fn view_has_unsaved_draft(s: &State) -> bool {
         ViewKey::Conversations => workbench_is_dirty(s),
         ViewKey::Persona => persona_is_dirty(s),
         ViewKey::Overview => s.overview_sub_view == OverviewSubView::Detail && detail_is_dirty(s),
-        ViewKey::Presets => s.preset_form.open && preset_form_is_dirty(s),
+        ViewKey::Presets => harness_form_is_dirty(s),
     }
 }
 
@@ -91,7 +95,7 @@ fn discard_view_draft(s: &mut State) {
             discard_detail_draft(s)
         }
         ViewKey::Overview => {}
-        ViewKey::Presets => discard_close_preset(s),
+        ViewKey::Presets => discard_harness_draft(s),
     }
 }
 
@@ -264,6 +268,18 @@ pub fn resolve_pending(s: &mut State, discard: bool) {
                 s.workbench.loading = false;
             }
             request_conversation_switch(s, &key);
+        }
+        PendingNav::HarnessProfile(id) => {
+            discard_harness_draft(s);
+            apply_select_harness_profile(s, &id);
+        }
+        PendingNav::HarnessNew => {
+            discard_harness_draft(s);
+            apply_new_custom_harness(s);
+        }
+        PendingNav::HarnessDuplicate(id) => {
+            discard_harness_draft(s);
+            apply_duplicate_harness_profile(s, &id);
         }
     }
 }

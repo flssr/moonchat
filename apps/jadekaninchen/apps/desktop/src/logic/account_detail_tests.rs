@@ -24,7 +24,7 @@ fn account() -> AccountItem {
         id: "acc-1".into(),
         label: "兔子一号".into(),
         api_base: "https://api.example.com".into(),
-        preset_id: "opencode-acp".into(),
+        preset_id: "opencode".into(),
         enabled: true,
         persona: Some("default".into()),
         group_policy: GroupPolicyConfig {
@@ -40,7 +40,7 @@ fn account() -> AccountItem {
         runtime: AccountRuntimeStatus {
             id: "acc-1".into(),
             label: "兔子一号".into(),
-            preset_id: "opencode-acp".into(),
+            preset_id: "opencode".into(),
             running: true,
             sync_state: "LIVE".into(),
             platform_account_id: Some("100000001".into()),
@@ -72,7 +72,7 @@ fn editing_one_section_marks_only_that_section_and_aggregates() {
     assert!(dirty.any);
     let patch = build_account_patch(&drafts, &account());
     assert_eq!(patch.label.as_deref(), Some("兔子二号"));
-    assert_eq!(patch.preset_id.as_deref(), Some("opencode-acp"));
+    assert_eq!(patch.preset_id.as_deref(), Some("opencode"));
     assert_eq!(patch.api_base.as_deref(), Some("https://api.example.com"));
 
     drafts.policy.require_mention = false;

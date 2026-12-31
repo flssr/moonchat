@@ -11,7 +11,7 @@ use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_MD, SPACE_3};
 use crate::ui::{self, ButtonSize, ButtonVariant};
 use crate::views::account_detail::open_credentials;
-use crate::views::connection::localize_human_error;
+use crate::views::connection::{localize_human_error, remediation_actions};
 use rune::{col, el, row, text, Color, Cursor, El, Tx};
 
 fn item_slug(id: ActivationItemId) -> &'static str {
@@ -304,6 +304,18 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
                                     .color(p.text_secondary)
                                     .wrap_anywhere(),
                             );
+                        }
+                        if let Some(human) = localized_runtime_error.as_ref().or(fallback.as_ref())
+                        {
+                            if let Some(rem) = remediation_actions(
+                                s,
+                                p,
+                                "checklist-error",
+                                human,
+                                &account.preset_id,
+                            ) {
+                                error_box = error_box.child(rem);
+                            }
                         }
                         detail = detail.child(error_box);
                     }

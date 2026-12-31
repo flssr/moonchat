@@ -29,7 +29,7 @@ describe("Control API ACP preset model persistence and validation", () => {
         body: JSON.stringify({
           id: "acp-model-api",
           name: "ACP Model API",
-          type: "acp",
+          brand: "opencode",
           command: "opencode",
           args: ["acp"],
           model: "  mock/allowed  ",
@@ -56,7 +56,7 @@ describe("Control API ACP preset model persistence and validation", () => {
         body: JSON.stringify({
           id: "acp-model-api",
           name: "ACP Model API",
-          type: "acp",
+          brand: "opencode",
           command: "opencode",
           args: ["acp"],
           model: "   ",
@@ -103,7 +103,7 @@ describe("Control API ACP preset model persistence and validation", () => {
         body: JSON.stringify({
           id: "acp-model-bad",
           name: "ACP Bad Model",
-          type: "acp",
+          brand: "opencode",
           command: "opencode",
           args: ["acp"],
           model: "bad model",
@@ -115,7 +115,7 @@ describe("Control API ACP preset model persistence and validation", () => {
       };
       assert.match(
         badWhitespaceBody.error ?? "",
-        /ACP preset model must not contain whitespace/,
+        /Harness profile model must not contain whitespace/,
       );
 
       const badType = await fetch(`${address.url}/api/presets`, {
@@ -124,7 +124,7 @@ describe("Control API ACP preset model persistence and validation", () => {
         body: JSON.stringify({
           id: "acp-model-bad",
           name: "ACP Bad Model",
-          type: "acp",
+          brand: "opencode",
           command: "opencode",
           args: ["acp"],
           model: 123,
@@ -134,7 +134,7 @@ describe("Control API ACP preset model persistence and validation", () => {
       const badTypeBody = (await badType.json()) as { error?: string };
       assert.match(
         badTypeBody.error ?? "",
-        /ACP preset model must be a string/,
+        /Harness profile model must be a string/,
       );
     } finally {
       await daemon.stop();
@@ -171,13 +171,13 @@ describe("Control API defaultPresetId persistence and fallback", () => {
       const updateRes = await fetch(`${address.url}/api/config`, {
         method: "PUT",
         headers,
-        body: JSON.stringify({ defaultPresetId: "  antigravity-acp  " }),
+        body: JSON.stringify({ defaultPresetId: "  antigravity  " }),
       });
       assert.equal(updateRes.status, 200);
       const updated = (await updateRes.json()) as {
         config: { defaultPresetId: string };
       };
-      assert.equal(updated.config.defaultPresetId, "antigravity-acp");
+      assert.equal(updated.config.defaultPresetId, "antigravity");
 
       const blankRes = await fetch(`${address.url}/api/config`, {
         method: "PUT",
@@ -188,12 +188,12 @@ describe("Control API defaultPresetId persistence and fallback", () => {
       const afterBlank = (await blankRes.json()) as {
         config: { defaultPresetId: string };
       };
-      assert.equal(afterBlank.config.defaultPresetId, "antigravity-acp");
+      assert.equal(afterBlank.config.defaultPresetId, "antigravity");
 
       const persisted = JSON.parse(
         fs.readFileSync(path.join(tmpHome, "config.json"), "utf8"),
       ) as { defaultPresetId?: string };
-      assert.equal(persisted.defaultPresetId, "antigravity-acp");
+      assert.equal(persisted.defaultPresetId, "antigravity");
 
       for (const body of [
         {
@@ -219,7 +219,7 @@ describe("Control API defaultPresetId persistence and fallback", () => {
         const created = (await res.json()) as {
           account: { presetId: string };
         };
-        assert.equal(created.account.presetId, "antigravity-acp");
+        assert.equal(created.account.presetId, "antigravity");
       }
     } finally {
       await daemon.stop();

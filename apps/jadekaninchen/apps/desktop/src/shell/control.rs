@@ -4,10 +4,12 @@
 //! token to a remote host.
 
 use crate::model::{
-    AccountCreatedResponse, AccountsResponse, ConfigResponse, ConversationsResponse, CostResponse,
-    HealthResponse, LogsResponse, MemoryFilesResponse, MemoryListResponse, MoodResponse,
-    PersonaResponse, PersonasResponse, PersonasSaveResponse, PresetsResponse, ProactiveResponse,
-    RecallResponse, SamplesResponse, StatusResponse,
+    AccountCreatedResponse, AccountUpdateResponse, AccountsResponse, ConfigResponse,
+    ConversationsResponse, CostResponse, HarnessModelDiscoveryResponse, HarnessProbeResponse,
+    HarnessResetResponse, HarnessTestResult, HarnessesSnapshot, HealthResponse, LogsResponse,
+    MemoryFilesResponse, MemoryListResponse, MoodResponse, PersonaResponse, PersonasResponse,
+    PersonasSaveResponse, PresetsResponse, ProactiveResponse, RecallResponse, SamplesResponse,
+    StatusResponse,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -16,6 +18,8 @@ use std::fmt;
 use std::time::Duration;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+// Cold-start model discovery and connection tests may spawn a short-lived harness process.
+const HARNESS_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -138,8 +142,12 @@ impl ControlClient {
         parse(self.send("POST", "/api/accounts", Some(payload))?)
     }
 
-    pub fn update_account(&self, id: &str, patch: &impl Serialize) -> ControlResult<Value> {
-        self.send("PUT", &account_path(id), Some(patch))
+    pub fn update_account(
+        &self,
+        id: &str,
+        patch: &impl Serialize,
+    ) -> ControlResult<AccountUpdateResponse> {
+        parse(self.send("PUT", &account_path(id), Some(patch))?)
     }
 
     pub fn delete_account(&self, id: &str) -> ControlResult<Value> {
@@ -164,6 +172,82 @@ impl ControlClient {
 
     pub fn list_presets(&self) -> ControlResult<PresetsResponse> {
         self.get_typed("/api/presets")
+    }
+
+    pub fn list_harnesses(&self, refresh: bool) -> ControlResult<HarnessesSnapshot> {
+        let path = if refresh {
+            "/api/harnesses?refresh=1"
+        } else {
+            "/api/harnesses"
+        };
+        let timeout = if refresh {
+            HARNESS_PROBE_TIMEOUT
+        } else {
+            self.timeout
+        };
+        parse(self.execute_with_timeout("GET", path, None, timeout)?)
+    }
+
+    pub fn probe_harnesses(
+        &self,
+        profile_ids: Option<&[String]>,
+        brand: Option<&str>,
+        live_auth_check: bool,
+    ) -> ControlResult<HarnessProbeResponse> {
+        let mut body = serde_json::Map::new();
+        if let Some(ids) = profile_ids {
+            body.insert("profileIds".into(), json!(ids));
+        }
+        if let Some(brand) = brand.map(str::trim).filter(|v| !v.is_empty()) {
+            body.insert("brand".into(), json!(brand));
+        }
+        if live_auth_check {
+            body.insert("liveAuthCheck".into(), json!(true));
+        }
+        let payload = encode_body(&Value::Object(body))?;
+        parse(self.execute_with_timeout(
+            "POST",
+            "/api/harnesses/probe",
+            Some(payload),
+            HARNESS_PROBE_TIMEOUT,
+        )?)
+    }
+
+    pub fn discover_harness_models(
+        &self,
+        profile_id: &str,
+        refresh: bool,
+        draft: Option<&Value>,
+    ) -> ControlResult<HarnessModelDiscoveryResponse> {
+        let mut body = serde_json::Map::new();
+        if refresh {
+            body.insert("refresh".into(), json!(true));
+        }
+        if let Some(draft) = draft {
+            body.insert("draft".into(), draft.clone());
+        }
+        let payload = encode_body(&Value::Object(body))?;
+        let path = format!("/api/harnesses/{}/models", encode_uri_component(profile_id));
+        parse(self.execute_with_timeout("POST", &path, Some(payload), HARNESS_PROBE_TIMEOUT)?)
+    }
+
+    pub fn test_harness(
+        &self,
+        profile_id: &str,
+        draft: Option<&Value>,
+    ) -> ControlResult<HarnessTestResult> {
+        let mut body = serde_json::Map::new();
+        if let Some(draft) = draft {
+            body.insert("draft".into(), draft.clone());
+        }
+        let payload = encode_body(&Value::Object(body))?;
+        let path = format!("/api/harnesses/{}/test", encode_uri_component(profile_id));
+        parse(self.execute_with_timeout("POST", &path, Some(payload), HARNESS_PROBE_TIMEOUT)?)
+    }
+
+    pub fn reset_harness(&self, profile_id: &str) -> ControlResult<HarnessResetResponse> {
+        let path = format!("/api/harnesses/{}/reset", encode_uri_component(profile_id));
+        parse(self.send_empty("POST", &path)?)
     }
 
     pub fn save_preset(&self, preset: &impl Serialize) -> ControlResult<Value> {

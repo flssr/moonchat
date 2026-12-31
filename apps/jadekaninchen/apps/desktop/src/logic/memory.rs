@@ -79,7 +79,10 @@ pub fn merge_conversations(
             last_activity_at: item.last_activity_at.clone(),
             latest_seq: item.latest_seq.clone(),
             last_read_seq: item.last_read_seq.clone(),
-            acp_session_id: item.acp_session_id.clone(),
+            acp_session_id: item
+                .runtime_session_id
+                .clone()
+                .or_else(|| item.acp_session_id.clone()),
             memory_only: false,
         });
     }
@@ -213,6 +216,7 @@ mod tests {
             last_activity_at: None,
             is_backlog: false,
             in_flight: false,
+            runtime_session_id: None,
             acp_session_id: None,
             raw_count: 0,
         }

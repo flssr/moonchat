@@ -1,23 +1,23 @@
-# Jadekaninchen 安全护栏与权限模型（ACP Security）
+# Jadekaninchen 安全护栏与权限模型（Harness Security）
 
-Jadekaninchen 遵循**最小授权原则**：不向外部 Agent 注入宿主机文件系统/终端能力，不向其暴露 MondChat 凭据或跨会话上下文，并对外暴露的控制面执行强鉴权。
+Jadekaninchen 遵循**最小授权原则**：不向外部 Harness / Agent 注入宿主机文件系统/终端能力，不向其暴露 MondChat 凭据或跨会话上下文，并对外暴露的控制面执行强鉴权。
 
-> **重要边界声明（诚实安全模型）**：ACP 的 `fs`/`terminal` 关闭与 `session/request_permission` 拦截保证的是 **Jadekaninchen 自身绝不向 Agent 注入宿主机文件/终端能力，也绝不批准 Agent 向客户端发起的越权请求**；它**无法阻止第三方 CLI 进程内部自带的原生工具**（如 CLI 自己直接调 OS syscall 或在 `cwd` 中执行 `cd ..`）。若需强 OS 级隔离，请将守护进程运行在专用低权限 OS 账号、容器或虚拟机中。
+> **重要边界声明（诚实安全模型）**：ACP 的 `fs`/`terminal` 关闭与 `session/request_permission` 拦截，以及原生 `codex app-server` 的 `sandbox: "read-only"` 与审批拒绝护栏，保证的是 **Jadekaninchen 自身绝不向 Agent 注入宿主机文件/终端能力，也绝不批准 Agent 向客户端发起的越权请求**；它**无法阻止第三方 CLI 进程内部自带的原生工具**（如 CLI 自己直接调 OS syscall 或在 `cwd` 中执行 `cd ..`）。若需强 OS 级隔离，请将守护进程运行在专用低权限 OS 账号、容器或虚拟机中。
 
-## 1. ACP 运行时强制护栏（`@jadekaninchen/runtime-acp`）
+## 1. Harness 运行时强制护栏（`@jadekaninchen/runtime-acp`：ACP 与原生 `codex app-server`）
 
-以下护栏硬编码在 `AcpSessionClient` 中，不提供关闭开关：
+以下护栏硬编码在 `AcpSessionClient` 与 `CodexSessionClient` 中，不提供关闭开关：
 
 | 护栏 | 实现方式 | 验收行为 |
 | --- | --- | --- |
-| **不注入文件系统与终端能力** | `initialize` 强制声明 `clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }` | 若 Agent 仍向客户端发起任意 `fs/*` 或 `terminal/*` JSON-RPC 请求，直接返回错误 `-32003` 并记告警日志 |
-| **结构化权限默认拒绝** | `session/request_permission` 仅当结构化 `toolName`/`name` 精确匹配我们注入的工具集合（`mondchat_unread` / `mondchat_send` / `mondchat_recall` / `mondchat_remember` 及其 `mondchat` 前缀形式）且 `kind` 不属于 `execute` / `edit` / `delete` / `move` / `switch_mode` 时放行（若携带 `serverName` 则必须为 `mondchat`） | **绝不匹配自由文本 `title`**；上述危险 `kind` 或非白名单工具一律选 `reject_once` 或 `cancelled`。**残余风险**：ACP 协议的 `ToolKind`（`read\|edit\|delete\|move\|search\|execute\|think\|fetch\|switch_mode\|other`）未将 MCP Server 身份加密绑定进权限请求，恶意 Agent 仍可伪造 `toolName` + `kind: "other"`；真正不可绕过的安全边界是操作系统用户/容器隔离，而非该权限门 |
+| **不注入文件系统与终端能力** | ACP `initialize` 强制声明 `clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }`；原生 `codex app-server` `thread/start` 强制声明 `sandbox: "read-only"`、`sandboxPolicy: { type: "readOnly" }`、`approvalPolicy: "on-request"`、`approvalsReviewer: "user"` | 若 ACP Agent 仍发起 `fs/*`/`terminal/*` 请求直接返回 `-32003`；若 Codex 发起命令执行、文件修改、补丁应用或非 `mondchat` MCP 审批请求一律显式拒绝并记告警日志 |
+| **结构化权限默认拒绝** | `session/request_permission`（ACP）与审批回调（Codex）仅当结构化 `toolName`/`name` 精确匹配我们注入的工具集合（`mondchat_unread` / `mondchat_send` / `mondchat_recall` / `mondchat_remember` 及其 `mondchat` 前缀形式）且 `kind` 不属于 `execute` / `edit` / `delete` / `move` / `switch_mode` 时放行（若携带 `serverName` 则必须为 `mondchat`） | **绝不匹配自由文本 `title`**；上述危险 `kind` 或非白名单工具一律拒绝。**残余风险**：协议级工具标记未将 MCP Server 身份加密绑定进权限请求；真正不可绕过的安全边界是操作系统用户/容器隔离 |
 | **每会话独立 `cwd`** | 每会话以 `accounts/<accountId>/workspaces/<convKey>/` 为工作目录，目录内**仅写入该会话的 `AGENTS.md`**（上下文与提示词层面隔离，防跨会话串聊） | 目录内零 `secrets.json`、零其他账号数据、零其他会话历史（强 OS 边界仍依赖操作系统用户/容器隔离） |
-| **环境变量白名单 + `passEnv`** | `sanitizeChildEnv` 采用显式 OS 运行时白名单（`PATH`/`HOME`/`TEMP` 等）+ 预设显式声明的 `passEnv`（如 `codex-acp` 声明 `["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"]`、`dsh-acp` 声明 `["DEEPSEEK_API_KEY", "DSH_HOME"]`、`opencode-acp` 声明其 provider key 列表）+ 预设 `env`，并永久硬剥离 `MONDCHAT_ACCOUNT_KEY`、`JADEKANINCHEN_ACCOUNT_KEY`、`ONEBOT_ACCESS_TOKEN` 与 `JK_SECRET_*`；子进程 PATH 以兜底方式追加内置 Node 目录（不覆盖用户 PATH 优先级），以便 npm `.cmd` 垫片运行 | 未在预设 `passEnv` 中显式声明的宿主凭据及 MondChat 平台密钥绝不透传给子进程 |
-| **命令探测边界** | 预设命令先按 `PATH`/`PATHEXT` 解析；未命中时仅对已知 Agent 探测常见本机安装目录与 Windows 开始菜单 `.lnk`（仅接受本机盘符目标，拒绝 UNC/设备路径；单文件 ≤64 KB、最多 512 个并缓存 30s）。Windows 仅执行 `.com`/`.exe`/`.bat`/`.cmd`，`.cmd`/`.bat` 经 `cmd.exe` 安全引用后启动 | 不执行远程共享路径；探测只用于解析命令，不改变子进程环境白名单 |
-| **握手 + 回合三超时与进程树强杀** | 握手超时：**30s**（覆盖 `initialize` 与 `session/new`）；回合双超时：**45s 空闲** + **180s 总时长**。触发后 `session/cancel` 宽限 2s 未退即杀整棵进程树 | Windows 执行 `taskkill /PID <pid> /T /F`；POSIX 使用独立进程组 `process.kill(-pid, 'SIGKILL')`，不留孤儿进程，不卡死会话队列 |
+| **环境变量白名单 + `passEnv`** | `sanitizeChildEnv` 采用显式 OS 运行时白名单（`PATH`/`HOME`/`TEMP` 等）+ 配置显式声明的 `passEnv`（如 `codex` 声明 `["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"]`、`dsh` 声明 `["DEEPSEEK_API_KEY", "DSH_HOME"]`、`opencode` 声明其 provider key 列表）+ 配置 `env`，并永久硬剥离 `MONDCHAT_ACCOUNT_KEY`、`JADEKANINCHEN_ACCOUNT_KEY`、`ONEBOT_ACCESS_TOKEN` 与 `JK_SECRET_*`；子进程 PATH 以兜底方式追加内置 Node 目录（不覆盖用户 PATH 优先级），以便 npm `.cmd` 垫片运行 | 未在 `passEnv` 中显式声明的宿主凭据及 MondChat 平台密钥绝不透传给子进程 |
+| **命令探测与短生命周期探针边界** | 命令先按 `PATH`/`PATHEXT` 解析；未命中时仅对已知厂牌探测常见本机安装目录与 Windows 开始菜单 `.lnk`（仅接受本机盘符目标，拒绝 UNC/设备路径；单文件 ≤64 KB、最多 512 个并缓存 30s）。模型发现与连接测试在临时隔离工作目录运行（DSH 使用临时 `--patch`、Antigravity 注入 `AGY_CLI_DISABLE_AUTO_UPDATE=true`、Codex 使用只读 `codex app-server` 探针），完成后立即销毁进程树 | 不执行远程共享路径，不污染用户配置或历史，不改变子进程环境白名单 |
+| **握手 + 回合三超时与进程树强杀** | 握手超时：**30s**（覆盖 `initialize` 与 `session/new` / `thread/start`）；回合双超时：**45s 空闲** + **180s 总时长**。触发后 `session/cancel` / `turn/interrupt` 宽限 2s 未退即杀整棵进程树 | Windows 执行 `taskkill /PID <pid> /T /F`；POSIX 使用独立进程组 `process.kill(-pid, 'SIGKILL')`，不留孤儿进程，不卡死会话队列 |
 | **Windows `stderr` 独立消费** | `attachStderrDrainer` 独立监听并持续消费 `child.stderr` 写入有界环形缓冲（100 行） | 防止子进程写 `stderr` 填满管道触发 Windows stdio 崩溃 |
-| **严禁重试 `session/prompt`** | `ConversationCoordinator` 与 `AcpAgentAdapter` 在 `session/prompt` 失败或超时时直接中止并清理进程，**永不自动重试**（正常结束但正文没有发出时的一次提醒见下方「沉默语义」，它不是重试）；单回合内 `mondchat_send` 采用基于 `(turnId, text, chunkIndex)` 的确定性 `client_message_id` | 避免重复发言事故 |
+| **严禁重试回合提示** | `ConversationCoordinator`、`AcpAgentAdapter` 与 `CodexAppServerAdapter` 在回合失败或超时时直接中止并清理进程，**永不自动重试**（正常结束但正文没有发出时的一次提醒见下方「沉默语义」，它不是重试）；单回合内 `mondchat_send` 采用基于 `(turnId, text, chunkIndex)` 的确定性 `client_message_id` | 避免重复发言事故 |
 
 ## 2. 窄 MCP Server（单会话作用域）
 

@@ -10,6 +10,7 @@
 
 use rune::{Tx, TxHandler};
 
+pub mod brand_icons;
 pub mod buttons;
 pub mod card;
 pub mod feedback;
@@ -24,6 +25,7 @@ pub mod toast;
 #[cfg(test)]
 mod tests;
 
+pub use brand_icons::brand_icon;
 pub use buttons::{
     button, button_children, button_with_icon, copy_button, icon_button, link_button, ButtonSize,
     ButtonVariant,

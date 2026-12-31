@@ -84,7 +84,7 @@ impl Default for SettingsForm {
             timezone: edit("Asia/Shanghai"),
             language: "en".into(),
             default_api_base: edit(default_api_base()),
-            default_preset_id: "opencode-acp".into(),
+            default_preset_id: "opencode".into(),
             workspace_root: edit(""),
             debounce_ms: edit("3000"),
             chunk_pause_ms: edit("400"),

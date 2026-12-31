@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub const DEFAULT_HARNESS_ID: &str = "opencode";
+
 pub fn default_api_base() -> &'static str {
     option_env!("MONDCHAT_DEFAULT_API_BASE")
         .map(str::trim)
@@ -18,12 +20,139 @@ fn default_true() -> bool {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
+pub struct HarnessRemediation {
+    pub summary_key: String,
+    pub install_command: Option<String>,
+    pub login_command: Option<String>,
+    pub docs_url: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct HumanError {
     pub category: String,
     pub code: Option<String>,
+    pub brand: Option<String>,
     pub title: String,
     pub suggestion: String,
+    pub remediation: Option<HarnessRemediation>,
     pub raw: String,
+}
+
+pub type HarnessHumanError = HumanError;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessCapabilities {
+    pub model_discovery: String,
+    pub supports_effort: bool,
+    pub effort_levels: Vec<String>,
+    pub supports_profile: bool,
+    pub supports_custom_cwd: bool,
+    pub auth_modes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessBrandMeta {
+    pub brand: String,
+    pub display_name: String,
+    pub description: String,
+    pub transport: String,
+    pub default_command: String,
+    pub default_args: Vec<String>,
+    pub default_pass_env: Vec<String>,
+    pub model_placeholder: String,
+    pub min_version: Option<String>,
+    pub install_command: Option<String>,
+    pub login_command: Option<String>,
+    pub docs_url: Option<String>,
+    pub capabilities: HarnessCapabilities,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessProbeReport {
+    pub brand: String,
+    pub profile_id: String,
+    pub availability: String,
+    pub resolved_command: Option<String>,
+    pub command_source: String,
+    pub version: Option<String>,
+    pub min_version: Option<String>,
+    pub auth_status: String,
+    pub auth_detail: Option<String>,
+    pub remediation: Option<HarnessRemediation>,
+    pub checked_at: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessEffortOption {
+    pub value: String,
+    pub label: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessModelOption {
+    pub id: String,
+    pub display_name: String,
+    pub provider: Option<String>,
+    pub is_default: bool,
+    pub efforts: Vec<HarnessEffortOption>,
+    pub default_effort: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessModelDiscoveryResponse {
+    pub models: Vec<HarnessModelOption>,
+    pub source: String,
+    pub default_model: Option<String>,
+    pub warning: Option<String>,
+    pub cached_at: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessTestResult {
+    pub ok: bool,
+    pub latency_ms: u64,
+    pub resolved_command: Option<String>,
+    pub version: Option<String>,
+    pub resolved_model: Option<String>,
+    pub error: Option<HarnessHumanError>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessesSnapshot {
+    pub brands: Vec<HarnessBrandMeta>,
+    pub profiles: Vec<PresetItem>,
+    pub probes: BTreeMap<String, HarnessProbeReport>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessProbeResponse {
+    pub probes: BTreeMap<String, HarnessProbeReport>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessResetResponse {
+    pub profile: PresetItem,
+    pub reloaded_accounts: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AccountUpdateResponse {
+    pub account: Option<AccountItem>,
+    pub runtime_reloaded: bool,
+    pub reset_sessions: u32,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -68,6 +197,9 @@ pub struct AccountRuntimeStatus {
     pub id: String,
     pub label: String,
     pub preset_id: String,
+    pub harness_brand: Option<String>,
+    pub active_model: Option<String>,
+    pub active_effort: Option<String>,
     pub running: bool,
     pub sync_state: String,
     pub platform_account_id: Option<String>,
@@ -85,6 +217,9 @@ impl Default for AccountRuntimeStatus {
             id: String::new(),
             label: String::new(),
             preset_id: String::new(),
+            harness_brand: None,
+            active_model: None,
+            active_effort: None,
             running: false,
             sync_state: "DISCONNECTED".into(),
             platform_account_id: None,
@@ -105,6 +240,7 @@ pub struct AccountItem {
     pub label: String,
     pub api_base: String,
     pub preset_id: String,
+    pub harness_brand: Option<String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
     pub persona: Option<String>,
@@ -117,6 +253,8 @@ pub struct AccountItem {
     pub runtime: AccountRuntimeStatus,
 }
 
+pub type AccountView = AccountItem;
+
 impl Default for AccountItem {
     fn default() -> Self {
         Self {
@@ -124,6 +262,7 @@ impl Default for AccountItem {
             label: String::new(),
             api_base: String::new(),
             preset_id: String::new(),
+            harness_brand: None,
             enabled: true,
             persona: None,
             group_policy: GroupPolicyConfig::default(),
@@ -160,12 +299,18 @@ pub struct HealthResponse {
 #[serde(rename_all = "camelCase", default)]
 pub struct PresetItem {
     pub id: String,
+    pub brand: String,
+    pub builtin: bool,
     pub name: String,
     pub r#type: String,
     pub description: Option<String>,
     pub command: String,
     pub args: Vec<String>,
+    pub command_override: Option<String>,
+    pub args_override: Option<Vec<String>>,
     pub model: Option<String>,
+    pub effort: Option<String>,
+    pub brand_options: BTreeMap<String, serde_json::Value>,
     pub cwd: Option<String>,
     pub env: Option<BTreeMap<String, String>>,
     pub pass_env: Vec<String>,
@@ -174,16 +319,24 @@ pub struct PresetItem {
     pub allow_in_band_fallback: bool,
 }
 
+pub type PresetView = PresetItem;
+
 impl Default for PresetItem {
     fn default() -> Self {
         Self {
             id: String::new(),
+            brand: String::new(),
+            builtin: false,
             name: String::new(),
             r#type: "acp".into(),
             description: None,
             command: String::new(),
             args: Vec::new(),
+            command_override: None,
+            args_override: None,
             model: None,
+            effort: None,
+            brand_options: BTreeMap::new(),
             cwd: None,
             env: None,
             pass_env: Vec::new(),
@@ -207,6 +360,7 @@ pub struct ConversationItem {
     pub last_activity_at: Option<String>,
     pub is_backlog: bool,
     pub in_flight: bool,
+    pub runtime_session_id: Option<String>,
     pub acp_session_id: Option<String>,
     pub raw_count: u32,
 }
@@ -402,7 +556,7 @@ impl Default for GlobalConfig {
             timezone: "Asia/Shanghai".into(),
             language: "en".into(),
             default_api_base: default_api_base().into(),
-            default_preset_id: "opencode-acp".into(),
+            default_preset_id: "opencode".into(),
             workspace_root: None,
             backlog_threshold_ms: 30 * 60 * 1000,
             debounce_ms: 3000,

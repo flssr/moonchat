@@ -189,7 +189,7 @@ async function createHarness(
     daemon.store.addAccount({
       id: "acc1",
       label: "TestBot",
-      presetId: "opencode-acp",
+      presetId: "opencode",
       accountKey: "test-account-key",
       persona: "default",
     });

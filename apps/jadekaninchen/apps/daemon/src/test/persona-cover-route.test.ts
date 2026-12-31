@@ -96,7 +96,7 @@ describe("Persona cover and list routes", () => {
       daemon.store.addAccount({
         id: "acc1",
         label: "Legacy",
-        presetId: "opencode-acp",
+        presetId: "opencode",
         accountKey: "test-key",
         persona: "default",
       });

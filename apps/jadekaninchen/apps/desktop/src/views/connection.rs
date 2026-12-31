@@ -2,43 +2,15 @@
 
 use crate::actions;
 use crate::format::format_datetime;
-use crate::model::{AccountItem, HumanError};
+use crate::logic::harness as harness_logic;
+use crate::model::AccountItem;
 use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_FULL, RADIUS_MD, SPACE_2, SPACE_3, SPACE_4};
 use crate::ui::{self, ButtonSize, ButtonVariant};
+pub(crate) use crate::views::connection_error::{localize_human_error, remediation_actions};
 use rune::{col, row, text, El, Tx};
 
 const PIPELINE: [&str; 4] = ["CONNECTING", "READY", "SYNCING", "LIVE"];
-
-/// Maps a daemon human error onto the localized dictionary while preserving the raw details.
-pub(crate) fn localize_human_error(s: &State, human: &HumanError) -> HumanError {
-    let code = human.code.as_deref().unwrap_or(human.category.as_str());
-    let keys = match code {
-        "rate_limit" => Some(("humanErrorRateLimitTitle", "humanErrorRateLimitSuggestion")),
-        "acp_timeout" => Some((
-            "humanErrorAcpTimeoutTitle",
-            "humanErrorAcpTimeoutSuggestion",
-        )),
-        "acp_failed" | "acp" => Some(("humanErrorAcpFailedTitle", "humanErrorAcpFailedSuggestion")),
-        "auth" => Some(("humanErrorAuthTitle", "humanErrorAuthSuggestion")),
-        "connection" => Some((
-            "humanErrorConnectionTitle",
-            "humanErrorConnectionSuggestion",
-        )),
-        "unknown" => Some(("humanErrorUnknownTitle", "humanErrorUnknownSuggestion")),
-        _ => None,
-    };
-    match keys {
-        Some((title_key, suggestion_key)) => HumanError {
-            category: human.category.clone(),
-            code: human.code.clone(),
-            title: s.t(title_key),
-            suggestion: s.t(suggestion_key),
-            raw: human.raw.clone(),
-        },
-        None => human.clone(),
-    }
-}
 
 /// Four-step sync pipeline indicator shared by the overview and the connection drawer.
 pub(crate) fn state_machine_bar(p: &Palette, state: &str, aria_label: &str) -> El {
@@ -240,10 +212,16 @@ fn account_body(s: &State, p: &Palette, account: &AccountItem, busy: &str) -> El
 
     let error_section = if let Some(human) = &runtime.human_error {
         let localized = localize_human_error(s, human);
-        error_box(
+        let category_label = localized
+            .brand
+            .as_deref()
+            .filter(|b| !b.is_empty())
+            .map(harness_logic::brand_display_name)
+            .unwrap_or(localized.category.as_str());
+        let mut box_el = error_box(
             p,
             "connection-error-box",
-            Some(&localized.category),
+            Some(category_label),
             &localized.title,
             &localized.suggestion,
             &localized.raw,
@@ -251,7 +229,13 @@ fn account_body(s: &State, p: &Palette, account: &AccountItem, busy: &str) -> El
                 .last_error_at
                 .as_deref()
                 .map(|ts| format_datetime(ts, s.locale)),
-        )
+        );
+        if let Some(rem) =
+            remediation_actions(s, p, "connection-error", &localized, &account.preset_id)
+        {
+            box_el = box_el.child(rem);
+        }
+        box_el
     } else if let Some(last) = runtime
         .last_error
         .as_deref()

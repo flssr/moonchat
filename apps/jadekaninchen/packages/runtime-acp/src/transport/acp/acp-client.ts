@@ -2,155 +2,52 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { fileURLToPath } from "node:url";
-import type {
-  AcpPresetConfig,
-  ConversationKey,
-  LogEntry,
-  RuntimeToolHandlers,
-  RuntimeTurnResult,
-  TurnContext,
+import {
+  resolveEffectiveArgs,
+  resolveEffectiveCommand,
+  scheduleUnrefTimeout,
+  type ConversationKey,
+  type HarnessProfileConfig,
+  type LogEntry,
+  type RuntimeToolHandlers,
+  type RuntimeTurnResult,
+  type TurnContext,
 } from "@jadekaninchen/core";
 import {
   buildConversationAgentsMd,
   buildTurnPromptText,
   UNSENT_REPLY_REMINDER,
-} from "./conversation-prompt.js";
-import { McpTurnBridge } from "./mcp-bridge.js";
+} from "../../conversation-prompt.js";
+import { McpTurnBridge } from "../../mcp-bridge.js";
 import {
   attachStderrDrainer,
   killProcessTree,
   sanitizeChildEnv,
   type StderrBuffer,
   withNodeRuntimeOnPath,
-} from "./process-tree.js";
-import { resolveSpawnSpec } from "./spawn-command.js";
-import { endsWithin, stripSilenceMarker, TurnLimits } from "./turn-end.js";
+} from "../../process-tree.js";
+import { resolveSpawnSpec } from "../../spawn-command.js";
+import { endsWithin, stripSilenceMarker, TurnLimits } from "../../turn-end.js";
+import {
+  applyAcpModelAndEffortSelection,
+  type AcpSelectionDialect,
+} from "./acp-model-option.js";
+import {
+  handleAcpServerRequest,
+  resolveMcpStdioBinPath,
+  type AcpGuardrailAudit,
+} from "./acp-permissions.js";
 
 export const DEFAULT_ACP_HANDSHAKE_TIMEOUT_MS = 30_000;
 export const DEFAULT_ACP_IDLE_TIMEOUT_MS = 45_000;
 export const DEFAULT_ACP_TOTAL_TIMEOUT_MS = 180_000;
 const CANCEL_GRACE_MS = 2_000;
 
-/** Tools permitted through `session/request_permission` (only our injected narrow MCP tools). */
-const ALLOWED_MCP_TOOL_NAMES = new Set([
-  "mondchat_unread",
-  "mondchat_send",
-  "mondchat_recall",
-  "mondchat_remember",
-]);
-
-const ALLOWED_MCP_SERVER_NAME = "mondchat";
-
-/**
- * ACP `ToolKind` values (`read|edit|delete|move|search|execute|think|fetch|switch_mode|other`)
- * do NOT include `'mcp'`. We strictly reject dangerous kinds and free-text `title` matching,
- * allowing ONLY exact structured tool names from our injected `mondchat` MCP toolset.
- */
-const FORBIDDEN_PERMISSION_KINDS = new Set([
-  "execute",
-  "edit",
-  "delete",
-  "move",
-  "switch_mode",
-]);
-
-/**
- * R2 + B3: Structured permission gate aligned with ACP `ToolKind`:
- * - Rejects dangerous kinds (`execute | edit | delete | move | switch_mode`) unconditionally.
- * - NEVER inspects free-text `title` (`params.title` or `toolCall.title`).
- * - Allows ONLY exact structured `toolName`/`name` matching our injected `mondchat_*` tools
- *   (and rejects foreign `serverName` if provided).
- * Residual risk (documented in docs/security.md): ACP does not cryptographically bind MCP server
- * identity into `session/request_permission`, so OS user/container isolation remains the real boundary.
- */
-export function isAllowedMcpToolPermission(
-  params: Record<string, unknown>,
-): boolean {
-  const toolCall = (params.toolCall ?? params.tool_call ?? {}) as Record<
-    string,
-    unknown
-  >;
-  const rawKind = toolCall.kind ?? params.kind;
-  if (typeof rawKind === "string" && rawKind.trim()) {
-    if (FORBIDDEN_PERMISSION_KINDS.has(rawKind.trim().toLowerCase())) {
-      return false;
-    }
-  }
-
-  const rawServer =
-    toolCall.mcpServer ??
-    toolCall.mcp_server ??
-    toolCall.serverName ??
-    toolCall.server_name ??
-    params.mcpServer ??
-    params.mcp_server ??
-    params.serverName ??
-    params.server_name;
-  const serverName =
-    typeof rawServer === "string" ? rawServer.trim().toLowerCase() : "";
-  if (serverName && serverName !== ALLOWED_MCP_SERVER_NAME) {
-    return false;
-  }
-
-  const rawTool =
-    toolCall.toolName ??
-    toolCall.tool_name ??
-    toolCall.name ??
-    params.toolName ??
-    params.tool_name;
-  if (typeof rawTool !== "string" || !rawTool.trim()) {
-    return false;
-  }
-  const normalizedTool = rawTool.trim().toLowerCase();
-
-  for (const allowed of ALLOWED_MCP_TOOL_NAMES) {
-    if (
-      normalizedTool === allowed ||
-      normalizedTool === `${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
-      normalizedTool === `mcp__${ALLOWED_MCP_SERVER_NAME}__${allowed}` ||
-      normalizedTool === `${ALLOWED_MCP_SERVER_NAME}/${allowed}` ||
-      normalizedTool === `${ALLOWED_MCP_SERVER_NAME}:${allowed}`
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export function buildPermissionResponse(
-  params: Record<string, unknown>,
-): Record<string, unknown> {
-  const allowed = isAllowedMcpToolPermission(params);
-  const options = Array.isArray(params.options)
-    ? (params.options as Array<Record<string, unknown>>)
-    : [];
-
-  if (allowed) {
-    const allowOpt = options.find(
-      (opt) => opt.kind === "allow_once" || opt.kind === "allow_always",
-    );
-    if (allowOpt && typeof allowOpt.optionId === "string") {
-      return { outcome: { outcome: "selected", optionId: allowOpt.optionId } };
-    }
-    return { outcome: { outcome: "selected", optionId: "allow_once" } };
-  }
-
-  // Default deny for ALL non-MCP capabilities.
-  const rejectOpt = options.find(
-    (opt) => opt.kind === "reject_once" || opt.kind === "reject_always",
-  );
-  if (rejectOpt && typeof rejectOpt.optionId === "string") {
-    return { outcome: { outcome: "selected", optionId: rejectOpt.optionId } };
-  }
-  return { outcome: { outcome: "cancelled" } };
-}
-
-export function resolveMcpStdioBinPath(): string {
-  return path.join(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "mcp-stdio-bin.js",
-  );
+export interface AcpDialectHooks extends AcpSelectionDialect {
+  /** Extra environment variables injected into the ACP subprocess (e.g. OPENCODE_CLIENT=acp). */
+  extraEnv?: Record<string, string>;
+  /** Environment variable keys scrubbed before spawning (e.g. DSH_PERMISSION_MODE). */
+  scrubEnvKeys?: readonly string[];
 }
 
 interface PendingRpc {
@@ -158,54 +55,11 @@ interface PendingRpc {
   reject: (error: Error) => void;
 }
 
-interface AcpModelConfigOption {
-  id: string;
-  options: string[];
-  currentValue?: string;
-}
-
-export function extractAcpModelConfigOption(
-  configOptions: unknown,
-): AcpModelConfigOption | null {
-  if (!Array.isArray(configOptions)) return null;
-  const items = configOptions.filter(
-    (item): item is Record<string, unknown> =>
-      Boolean(item) && typeof item === "object",
-  );
-  const option = items.find(
-    (item) => item.id === "model" || item.category === "model",
-  );
-  if (!option) return null;
-  const id =
-    typeof option.id === "string" && option.id.trim()
-      ? option.id.trim()
-      : "model";
-  const rawOptions = Array.isArray(option.options) ? option.options : [];
-  const options = rawOptions
-    .map((entry) => {
-      if (!entry || typeof entry !== "object") return "";
-      const value = (entry as Record<string, unknown>).value;
-      return typeof value === "string" ? value.trim() : "";
-    })
-    .filter(Boolean);
-  return {
-    id,
-    options,
-    currentValue:
-      typeof option.currentValue === "string" ? option.currentValue : undefined,
-  };
-}
-
-export interface AcpGuardrailAudit {
-  initializeCapabilitiesSent: Record<string, unknown> | null;
-  deniedCapabilityCalls: Array<{ method: string; id: unknown }>;
-  permissionDecisions: Array<{ allowed: boolean; tool: string }>;
-}
-
 export class AcpSessionClient {
-  private readonly preset: AcpPresetConfig;
+  private readonly preset: HarnessProfileConfig;
   private readonly conversationKey: ConversationKey;
   private readonly workspaceDir: string;
+  private readonly dialect?: AcpDialectHooks;
   private readonly onLog?: (entry: Omit<LogEntry, "ts">) => void;
 
   private child: ChildProcess | null = null;
@@ -227,14 +81,16 @@ export class AcpSessionClient {
   };
 
   constructor(options: {
-    preset: AcpPresetConfig;
+    preset: HarnessProfileConfig;
     conversationKey: ConversationKey;
     workspaceDir: string;
+    dialect?: AcpDialectHooks;
     onLog?: (entry: Omit<LogEntry, "ts">) => void;
   }) {
     this.preset = options.preset;
     this.conversationKey = options.conversationKey;
     this.workspaceDir = options.workspaceDir;
+    this.dialect = options.dialect;
     this.onLog = options.onLog;
   }
 
@@ -271,11 +127,25 @@ export class AcpSessionClient {
     this.bridge = bridge;
 
     const spawnCwd = this.preset.cwd?.trim() || this.workspaceDir;
-
+    const command = resolveEffectiveCommand(this.preset);
+    const args = resolveEffectiveArgs(this.preset);
+    const extraEnv: Record<string, string> = {
+      ...(this.dialect?.extraEnv ?? {}),
+      ...(this.preset.env ?? {}),
+    };
     const childEnv = withNodeRuntimeOnPath(
-      sanitizeChildEnv(process.env, this.preset.env, this.preset.passEnv),
+      sanitizeChildEnv(process.env, extraEnv, this.preset.passEnv),
     );
-    const spawnSpec = resolveSpawnSpec(this.preset.command, this.preset.args, {
+    if (this.dialect?.scrubEnvKeys?.length) {
+      const scrubSet = new Set(
+        this.dialect.scrubEnvKeys.map((k) => k.toUpperCase()),
+      );
+      for (const key of Object.keys(childEnv)) {
+        if (scrubSet.has(key.toUpperCase())) delete childEnv[key];
+      }
+    }
+
+    const spawnSpec = resolveSpawnSpec(command, args, {
       cwd: spawnCwd,
       env: childEnv,
     });
@@ -293,9 +163,7 @@ export class AcpSessionClient {
     const spawnError = new Promise<never>((_resolve, reject) => {
       child.once("error", (err) => {
         reject(
-          new Error(
-            `ACP process spawn failed (${this.preset.command}): ${err.message}`,
-          ),
+          new Error(`ACP process spawn failed (${command}): ${err.message}`),
         );
       });
     });
@@ -305,9 +173,7 @@ export class AcpSessionClient {
       const err = new Error(
         `ACP process exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "null"})`,
       );
-      for (const [, p] of this.pending) {
-        p.reject(err);
-      }
+      for (const [, p] of this.pending) p.reject(err);
       this.pending.clear();
     });
 
@@ -324,7 +190,6 @@ export class AcpSessionClient {
       terminal: false,
     };
     this.audit.initializeCapabilitiesSent = initCapabilities;
-
     const handshakeTimeoutMs =
       this.preset.handshakeTimeoutMs ?? DEFAULT_ACP_HANDSHAKE_TIMEOUT_MS;
 
@@ -342,7 +207,6 @@ export class AcpSessionClient {
         spawnError,
       ]);
 
-      const mcpBinPath = resolveMcpStdioBinPath();
       const newSessionRes = (await Promise.race([
         this.request(
           "session/new",
@@ -352,7 +216,7 @@ export class AcpSessionClient {
               {
                 name: "mondchat",
                 command: process.execPath,
-                args: [mcpBinPath],
+                args: [resolveMcpStdioBinPath()],
                 env: [
                   { name: "JK_BRIDGE_URL", value: bridgeUrl },
                   { name: "JK_BRIDGE_TOKEN", value: bridge.token },
@@ -372,20 +236,21 @@ export class AcpSessionClient {
       const sid = String(
         newSessionRes?.sessionId ?? newSessionRes?.session_id ?? "",
       );
-      if (!sid) {
-        throw new Error("ACP session/new response missing sessionId");
-      }
+      if (!sid) throw new Error("ACP session/new response missing sessionId");
       this.sessionId = sid;
 
-      const requestedModel = this.preset.model?.trim();
-      if (requestedModel) {
-        await this.selectModel(
-          sid,
-          newSessionRes,
-          requestedModel,
-          handshakeTimeoutMs,
-        );
-      }
+      await applyAcpModelAndEffortSelection({
+        sessionId: sid,
+        presetName: this.preset.name,
+        newSessionRes,
+        requestedModel: this.preset.model,
+        requestedEffort: this.preset.effort,
+        timeoutMs: handshakeTimeoutMs,
+        dialect: this.dialect,
+        request: (method, rpcParams, ms) => this.request(method, rpcParams, ms),
+        onWarn: (message) =>
+          this.onLog?.({ level: "warn", scope: "acp", message }),
+      });
       return true;
     } catch (err) {
       await this.terminate();
@@ -393,69 +258,9 @@ export class AcpSessionClient {
     }
   }
 
-  private async selectModel(
-    sessionId: string,
-    newSessionRes: Record<string, unknown>,
-    requestedModel: string,
-    timeoutMs: number,
-  ): Promise<void> {
-    const modelOption = extractAcpModelConfigOption(
-      newSessionRes?.configOptions,
-    );
-    if (
-      modelOption &&
-      modelOption.options.length > 0 &&
-      !modelOption.options.includes(requestedModel)
-    ) {
-      const preview = modelOption.options.slice(0, 12).join(", ");
-      const suffix =
-        modelOption.options.length > 12
-          ? `, ... (${modelOption.options.length} total)`
-          : "";
-      throw new Error(
-        `ACP agent does not offer model "${requestedModel}" for preset "${this.preset.name}" (available: ${preview}${suffix})`,
-      );
-    }
-
-    const configId = modelOption?.id || "model";
-    let response: Record<string, unknown> | undefined;
-    try {
-      response = (await this.request(
-        "session/set_config_option",
-        { sessionId, configId, value: requestedModel },
-        timeoutMs,
-      )) as Record<string, unknown> | undefined;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("(-32601)") || /method not found/i.test(message)) {
-        throw new Error(
-          `ACP agent does not support selecting model "${requestedModel}" via session/set_config_option: ${message}`,
-        );
-      }
-      throw new Error(
-        `ACP agent rejected model "${requestedModel}" for preset "${this.preset.name}": ${message}`,
-      );
-    }
-
-    const selectedOption = extractAcpModelConfigOption(response?.configOptions);
-    if (
-      selectedOption?.currentValue &&
-      selectedOption.currentValue !== requestedModel
-    ) {
-      throw new Error(
-        `ACP agent did not apply model "${requestedModel}" for preset "${this.preset.name}" (current model is "${selectedOption.currentValue}")`,
-      );
-    }
-  }
-
   /**
-   * Executes a single `session/prompt` turn with:
-   * - 45s idle timeout (reset on each `session/update`)
-   * - 180s total turn timeout
-   * - `session/cancel` -> process tree kill on timeout
-   * - STRICTLY NO automatic retry of a failed or timed-out prompt
-   * - at most one reminder when a finished turn left its reply text unsent
-   * - a normal end once the bridge refused a call over the turn limits
+   * Executes a single `session/prompt` turn with idle & total timeouts,
+   * process-tree kill on timeout, and strictly NO automatic retry.
    */
   async runPrompt(
     context: TurnContext,
@@ -474,7 +279,6 @@ export class AcpSessionClient {
       this.preset.idleTimeoutMs ?? DEFAULT_ACP_IDLE_TIMEOUT_MS;
     const totalTimeoutMs =
       this.preset.totalTimeoutMs ?? DEFAULT_ACP_TOTAL_TIMEOUT_MS;
-
     const sessionId = this.sessionId;
     const bridge = this.bridge;
     const limits = new TurnLimits();
@@ -484,26 +288,19 @@ export class AcpSessionClient {
     );
 
     const streamedTextChunks: string[] = [];
-    let idleTimer: NodeJS.Timeout | null = null;
-    let totalTimer: NodeJS.Timeout | null = null;
+    let cancelIdleTimer: (() => void) | null = null;
+    let cancelTotalTimer: (() => void) | null = null;
     let settled = false;
     const timeoutState: {
       error: Error | null;
       cancelKill: Promise<void> | null;
-    } = {
-      error: null,
-      cancelKill: null,
-    };
+    } = { error: null, cancelKill: null };
 
     const clearTimers = () => {
-      if (idleTimer) {
-        clearTimeout(idleTimer);
-        idleTimer = null;
-      }
-      if (totalTimer) {
-        clearTimeout(totalTimer);
-        totalTimer = null;
-      }
+      cancelIdleTimer?.();
+      cancelIdleTimer = null;
+      cancelTotalTimer?.();
+      cancelTotalTimer = null;
       this.activeUpdateListener = null;
     };
 
@@ -536,7 +333,6 @@ export class AcpSessionClient {
 
     try {
       const promptPromise = promptWithReminder();
-
       const timeoutPromise = new Promise<never>((_resolve, reject) => {
         const triggerTimeout = (reason: string) => {
           if (settled) return;
@@ -550,15 +346,12 @@ export class AcpSessionClient {
         };
 
         const armIdleTimer = () => {
-          if (idleTimer) clearTimeout(idleTimer);
-          idleTimer = setTimeout(
-            () =>
-              triggerTimeout(
-                `ACP session/prompt idle timeout (${idleTimeoutMs}ms without session/update)`,
-              ),
-            idleTimeoutMs,
+          cancelIdleTimer?.();
+          cancelIdleTimer = scheduleUnrefTimeout(idleTimeoutMs, () =>
+            triggerTimeout(
+              `ACP session/prompt idle timeout (${idleTimeoutMs}ms without session/update)`,
+            ),
           );
-          idleTimer.unref?.();
         };
 
         this.activeUpdateListener = (update) => {
@@ -568,14 +361,11 @@ export class AcpSessionClient {
         };
 
         armIdleTimer();
-        totalTimer = setTimeout(
-          () =>
-            triggerTimeout(
-              `ACP session/prompt total timeout (${totalTimeoutMs}ms)`,
-            ),
-          totalTimeoutMs,
+        cancelTotalTimer = scheduleUnrefTimeout(totalTimeoutMs, () =>
+          triggerTimeout(
+            `ACP session/prompt total timeout (${totalTimeoutMs}ms)`,
+          ),
         );
-        totalTimer.unref?.();
       });
 
       const limit = await Promise.race([
@@ -607,18 +397,17 @@ export class AcpSessionClient {
       settled = true;
       clearTimers();
       if (timeoutState.cancelKill) {
-        await timeoutState.cancelKill.catch(() => {});
+        await timeoutState.cancelKill.catch(() => {
+          // Teardown error is secondary to the primary timeout error.
+        });
       }
-      if (timeoutState.error) {
-        throw timeoutState.error;
-      }
+      if (timeoutState.error) throw timeoutState.error;
       throw err;
     } finally {
       this.bridge?.setActiveTurn(null);
     }
   }
 
-  /** Keeps the session unless the agent ignores the cancel; the next turn then starts a new one. */
   private async endAtLimit(
     limit: string,
     sessionId: string,
@@ -646,24 +435,15 @@ export class AcpSessionClient {
       try {
         this.sendNotification("session/cancel", { sessionId: this.sessionId });
       } catch {
-        // ignore write error on broken pipe
+        // Ignore write errors on broken pipe during teardown.
       }
-      await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, CANCEL_GRACE_MS);
-        t.unref?.();
-        this.child?.once("exit", () => {
-          clearTimeout(t);
-          resolve();
-        });
-      });
+      await waitChildExitOrTimeout(this.child, CANCEL_GRACE_MS);
     }
     await this.terminate();
   }
 
   async terminate(): Promise<void> {
-    if (this.terminatingPromise) {
-      return this.terminatingPromise;
-    }
+    if (this.terminatingPromise) return this.terminatingPromise;
     this.terminatingPromise = this.doTerminate().finally(() => {
       this.terminatingPromise = null;
     });
@@ -677,18 +457,9 @@ export class AcpSessionClient {
     this.child = null;
     this.sessionId = null;
 
-    if (pid) {
-      await killProcessTree(pid);
-    }
+    if (pid) await killProcessTree(pid);
     if (child && child.exitCode === null) {
-      await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, 500);
-        t.unref?.();
-        child.once("exit", () => {
-          clearTimeout(t);
-          resolve();
-        });
-      });
+      await waitChildExitOrTimeout(child, 500);
     }
 
     for (const [, p] of this.pending) {
@@ -704,8 +475,11 @@ export class AcpSessionClient {
 
   private writeIsolatedAgentsMd(context: TurnContext): void {
     fs.mkdirSync(this.workspaceDir, { recursive: true });
-    const agentsFile = path.join(this.workspaceDir, "AGENTS.md");
-    fs.writeFileSync(agentsFile, buildConversationAgentsMd(context), "utf8");
+    fs.writeFileSync(
+      path.join(this.workspaceDir, "AGENTS.md"),
+      buildConversationAgentsMd(context),
+      "utf8",
+    );
   }
 
   private sendRaw(payload: Record<string, unknown>): void {
@@ -729,14 +503,11 @@ export class AcpSessionClient {
   ): Promise<unknown> {
     const id = this.nextRpcId++;
     return new Promise((resolve, reject) => {
-      let timer: NodeJS.Timeout | null = null;
+      let cancelTimer: (() => void) | null = null;
       const cleanup = () => {
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
-        }
+        cancelTimer?.();
+        cancelTimer = null;
       };
-
       this.pending.set(id, {
         resolve: (val) => {
           cleanup();
@@ -747,17 +518,14 @@ export class AcpSessionClient {
           reject(err);
         },
       });
-
       if (timeoutMs !== undefined && timeoutMs > 0) {
-        timer = setTimeout(() => {
-          timer = null;
+        cancelTimer = scheduleUnrefTimeout(timeoutMs, () => {
+          cancelTimer = null;
           if (!this.pending.has(id)) return;
           this.pending.delete(id);
           reject(new Error(`ACP ${method} handshake timeout (${timeoutMs}ms)`));
-        }, timeoutMs);
-        timer.unref?.();
+        });
       }
-
       try {
         this.sendRaw({ jsonrpc: "2.0", id, method, params });
       } catch (err) {
@@ -775,10 +543,10 @@ export class AcpSessionClient {
     try {
       msg = JSON.parse(trimmed) as Record<string, unknown>;
     } catch {
+      // Ignore non-JSON CLI banners emitted on stdout.
       return;
     }
 
-    // Response to our outgoing request
     if (msg.id !== undefined && msg.method === undefined) {
       const id = Number(msg.id);
       const pending = this.pending.get(id);
@@ -800,78 +568,34 @@ export class AcpSessionClient {
     const method = String(msg.method ?? "");
     const params = (msg.params ?? {}) as Record<string, unknown>;
 
-    // Notification: session/update
     if (msg.id === undefined) {
-      if (method === "session/update") {
-        this.activeUpdateListener?.(params);
-      }
+      if (method === "session/update") this.activeUpdateListener?.(params);
       return;
     }
 
-    // Server-to-client JSON-RPC request: enforce HARD SECURITY GUARDRAILS!
-    this.handleServerRequest(msg.id, method, params);
-  }
-
-  private handleServerRequest(
-    id: unknown,
-    method: string,
-    params: Record<string, unknown>,
-  ): void {
-    // Hard block all fs/* and terminal/* capability requests.
-    if (method.startsWith("fs/") || method.startsWith("terminal/")) {
-      this.audit.deniedCapabilityCalls.push({ method, id });
-      this.onLog?.({
-        level: "warn",
-        scope: "acp-guardrail",
-        message: `Blocked unauthorized ACP capability call: ${method}`,
-      });
-      this.sendRaw({
-        jsonrpc: "2.0",
-        id,
-        error: {
-          code: -32003,
-          message: `Capability "${method}" is disabled by Jadekaninchen security guardrail`,
-        },
-      });
-      return;
-    }
-
-    // Permission gate: default deny, allow ONLY injected narrow MCP tools.
-    if (method === "session/request_permission") {
-      const allowed = isAllowedMcpToolPermission(params);
-      const toolLabel = String(
-        (params.toolCall as Record<string, unknown> | undefined)?.title ??
-          params.toolName ??
-          params.title ??
-          "unknown",
-      );
-      this.audit.permissionDecisions.push({ allowed, tool: toolLabel });
-      if (!allowed) {
-        this.onLog?.({
-          level: "warn",
-          scope: "acp-guardrail",
-          message: `Denied non-allowlisted ACP permission request: ${toolLabel}`,
-        });
-      }
-      this.sendRaw({
-        jsonrpc: "2.0",
-        id,
-        result: buildPermissionResponse(params),
-      });
-      return;
-    }
-
-    // Unknown server-to-client method -> reject cleanly.
-    this.audit.deniedCapabilityCalls.push({ method, id });
-    this.sendRaw({
-      jsonrpc: "2.0",
-      id,
-      error: {
-        code: -32601,
-        message: `Unsupported client method: ${method}`,
-      },
+    handleAcpServerRequest({
+      id: msg.id,
+      method,
+      reqParams: params,
+      audit: this.audit,
+      sendRaw: (payload) => this.sendRaw(payload),
+      onLog: this.onLog,
     });
   }
+}
+
+function waitChildExitOrTimeout(
+  child: ChildProcess,
+  ms: number,
+): Promise<void> {
+  if (child.exitCode !== null) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const cancel = scheduleUnrefTimeout(ms, resolve);
+    child.once("exit", () => {
+      cancel();
+      resolve();
+    });
+  });
 }
 
 function extractUpdateText(params: Record<string, unknown>): string {
@@ -882,8 +606,6 @@ function extractUpdateText(params: Record<string, unknown>): string {
   if (content && content.type === "text" && typeof content.text === "string") {
     return content.text;
   }
-  if (typeof update.text === "string") {
-    return update.text;
-  }
+  if (typeof update.text === "string") return update.text;
   return "";
 }

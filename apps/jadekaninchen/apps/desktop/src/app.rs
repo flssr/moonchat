@@ -152,8 +152,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Command('s') => {
-            if s.view == crate::state::ViewKey::Presets && s.preset_form.open {
-                actions::save_preset(s);
+            if s.view == crate::state::ViewKey::Presets {
+                actions::save_harness_profile(s);
                 return true;
             }
             if s.view == crate::state::ViewKey::Settings {
@@ -253,6 +253,7 @@ pub fn run() {
             }),
             ("persona", |s| crate::demo::apply_scene(s, "persona")),
             ("presets", |s| crate::demo::apply_scene(s, "presets")),
+            ("harnesses", |s| crate::demo::apply_scene(s, "presets")),
             ("settings", |s| crate::demo::apply_scene(s, "settings")),
             ("logs", |s| crate::demo::apply_scene(s, "logs")),
             ("palette", |s| crate::demo::apply_scene(s, "palette")),

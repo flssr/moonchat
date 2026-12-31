@@ -1,31 +1,60 @@
-export type ErrorCategory =
-  "connection" | "auth" | "rate_limit" | "acp" | "unknown";
-export type ErrorCode =
-  | "rate_limit"
-  | "acp_timeout"
-  | "acp_failed"
-  | "auth"
-  | "connection"
-  | "unknown";
+import type {
+  HarnessBrand,
+  HarnessErrorCategory,
+  HarnessErrorCode,
+  HarnessHumanError,
+} from "@jadekaninchen/core";
+import {
+  defaultHarnessRegistry,
+  type HarnessRegistry,
+} from "@jadekaninchen/runtime-acp";
 
-export interface HumanizedError {
-  category: ErrorCategory;
-  code: ErrorCode;
-  title: string;
-  suggestion: string;
-  raw: string;
+export type ErrorCategory = HarnessErrorCategory;
+export type ErrorCode = HarnessErrorCode;
+export type HumanizedError = HarnessHumanError;
+
+export interface HumanizeErrorOptions {
+  brand?: HarnessBrand;
+  registry?: HarnessRegistry;
 }
 
 /**
- * Translates raw transport / HTTP / ACP errors into clear, actionable English hints
- * and structured error codes, separating connection, auth, 429 rate-limit, and ACP failures.
+ * Translates raw transport / HTTP / harness errors into actionable structured hints.
+ * Delegates brand-specific errors to the corresponding HarnessBrandAdapter when a brand
+ * context is supplied, while keeping MondChat platform errors distinct.
  */
 export function humanizeError(
   rawMessage: string | null | undefined,
-): HumanizedError | null {
+  options: HumanizeErrorOptions = {},
+): HarnessHumanError | null {
   if (!rawMessage || !rawMessage.trim()) return null;
   const raw = rawMessage.trim();
   const lower = raw.toLowerCase();
+
+  // Distinguish MondChat platform 429 backoff from LLM provider rate limits.
+  const isPlatformRateLimit =
+    (lower.includes("http 429") ||
+      lower.includes("rate_limited") ||
+      lower.includes("backing off") ||
+      lower.includes("outbound rate limit")) &&
+    !lower.includes("provider.");
+
+  if (isPlatformRateLimit) {
+    return {
+      category: "rate_limit",
+      code: "rate_limit",
+      title: "Platform send rate limit reached (HTTP 429)",
+      suggestion:
+        "Automatic backoff is active per Retry-After; no manual resend needed. If this happens often, reduce concurrent active conversations or slow down replies.",
+      raw,
+    };
+  }
+
+  if (options.brand) {
+    const registry = options.registry ?? defaultHarnessRegistry;
+    const classified = registry.classifyError(options.brand, raw);
+    if (classified) return classified;
+  }
 
   if (
     lower.includes("429") ||
@@ -44,21 +73,31 @@ export function humanizeError(
 
   if (
     lower.includes("acp") ||
+    lower.includes("codex app-server") ||
     lower.includes("spawn") ||
     lower.includes("enoent") ||
     lower.includes("session/prompt") ||
-    lower.includes("session/new")
+    lower.includes("session/new") ||
+    lower.includes("turn/start")
   ) {
     const isTimeout = lower.includes("timeout");
+    const isMissing = lower.includes("enoent");
     return {
-      category: "acp",
-      code: isTimeout ? "acp_timeout" : "acp_failed",
+      category: "harness",
+      code: isTimeout
+        ? "harness_turn_timeout"
+        : isMissing
+          ? "harness_not_installed"
+          : "harness_failed",
+      ...(options.brand ? { brand: options.brand } : {}),
       title: isTimeout
-        ? "ACP agent timed out (process tree terminated, not retried)"
-        : "ACP agent failed to start or run",
+        ? "AI harness timed out (process tree terminated, not retried)"
+        : isMissing
+          ? "AI harness executable not found"
+          : "AI harness failed to start or run",
       suggestion: isTimeout
-        ? "The agent produced no output for 45s or exceeded the 180s turn limit. Check API keys, network connectivity, or switch to a faster model."
-        : "Verify that the preset command (e.g. opencode, agy, codex-acp or dsh) is detectable or set its absolute path in the preset, and required credentials (API key or agent login) are configured.",
+        ? "The harness produced no output before the idle timeout or exceeded the turn limit. Check credentials, network connectivity, or switch to a faster model."
+        : "Open Harnesses settings to probe installation status, configure a command path override, or sign in to the selected harness.",
       raw,
     };
   }
@@ -104,6 +143,7 @@ export function humanizeError(
   return {
     category: "unknown",
     code: "unknown",
+    ...(options.brand ? { brand: options.brand } : {}),
     title: "Runtime error",
     suggestion: "Inspect the recent logs below for the underlying error.",
     raw,
