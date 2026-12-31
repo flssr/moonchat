@@ -16,20 +16,21 @@
 
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  // 绿色压缩包只跑在 x64 的 Windows 10+：点「现在体验」先提醒解压运行，确认了才去下载。
+  // Map every declarative download and manifest link from the single pointer table.
   document.querySelectorAll("a[data-release-asset]").forEach((link) => {
     const url = RELEASE_ASSETS[link.dataset.releaseAsset];
     if (url) link.href = url;
   });
 
   const gate = document.getElementById("getGate");
-  const download = document.querySelector("[data-release-asset=installer]");
-
-  download.addEventListener("click", (event) => {
-    // Fall back to direct download when native <dialog> is unavailable.
-    if (typeof gate?.showModal !== "function") return;
-    event.preventDefault();
-    gate.showModal();
+  // Hero CTA opens the two-product dialog while card buttons download directly.
+  document.querySelectorAll("[data-open-gate]").forEach((trigger) => {
+    trigger.addEventListener("click", (event) => {
+      // Fall back to direct download when native <dialog> is unavailable.
+      if (typeof gate?.showModal !== "function") return;
+      event.preventDefault();
+      gate.showModal();
+    });
   });
 
   if (gate) {
@@ -39,6 +40,8 @@
         gate.close();
         window.location.href = RELEASE_ASSETS.installer;
       } else if (target.closest("[data-close]")) {
+        gate.close();
+      } else if (target.closest("a[data-release-asset]")) {
         gate.close();
       } else if (target === gate) {
         // Close only when clicking outside the dialog bounds.

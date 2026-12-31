@@ -16,6 +16,14 @@
 <原因>：...
 ```
 
+### 官网首页增加双客户端下载区（MondChat 与玉兔 Jadekaninchen）
+
+2026-12-31 23:59 CST   [2026-12-31 15:59 UTC]
+
+决策：在官网首屏下方新增 `#downloads`「下载桌面客户端」区，并排展示 MondChat 与玉兔 Jadekaninchen 两张卡片（各含 `.exe` 安装程序主按钮、`.zip` 绿色压缩包次按钮及 `latest.json` 入口），导航栏与首屏提供直达锚点；保留首屏「现在体验 MondChat」的 `<dialog>` 弹窗（改由 `data-open-gate` 显式绑定并结构化列出两款客户端），并在 `check-site.mjs` 静态校验 6 个 `data-release-asset` 键在主页面与 `site/app.js` 保持一致。
+
+原因：此前首页只有「现在体验 MondChat」按钮，玉兔 Jadekaninchen 下载入口藏在点击后的弹窗文字里，访客不点主按钮根本看不到玉兔客户端；并排卡片同时让两款桌面端的安装版与绿色包直接可见可点，且继续沿用固定指针 URL 集中映射与无构建纯静态结构。
+
 ### MondChat 中文优先使用 Noto Sans SC
 
 2026-12-31 13:30 CET   [2026-12-31 12:30 UTC]

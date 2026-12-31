@@ -100,9 +100,64 @@ if (fs.existsSync(indexPath)) {
       fail(`site/index.html references a missing or empty local file: ${ref}`);
     }
   }
+
+  // Ensure homepage download cards and dialog stay in sync with RELEASE_ASSETS in app.js.
+  const appPath = path.join(siteDir, "app.js");
+  if (fs.existsSync(appPath)) {
+    const appSrc = fs.readFileSync(appPath, "utf8");
+    const assetsBlock = appSrc.match(
+      /const\s+RELEASE_ASSETS\s*=\s*\{([\s\S]*?)\};/,
+    );
+    const definedKeys = new Set(
+      assetsBlock
+        ? [...assetsBlock[1].matchAll(/^\s*([a-zA-Z0-9_]+)\s*:/gm)].map(
+            (m) => m[1],
+          )
+        : [],
+    );
+    const requiredKeys = [
+      "installer",
+      "portable",
+      "manifest",
+      "jadekaninchenInstaller",
+      "jadekaninchenPortable",
+      "jadekaninchenManifest",
+    ];
+    for (const key of requiredKeys) {
+      if (!definedKeys.has(key)) {
+        fail(`site/app.js RELEASE_ASSETS is missing required key: ${key}`);
+      }
+    }
+
+    const htmlKeys = [
+      ...html.matchAll(/\bdata-release-asset\s*=\s*(["'])(.*?)\1/gi),
+    ].map((m) => m[2].trim());
+    for (const key of htmlKeys) {
+      if (!definedKeys.has(key)) {
+        fail(
+          `site/index.html references unknown data-release-asset key: ${key}`,
+        );
+      }
+    }
+    const htmlWithoutDialog = html.replace(/<dialog\b[\s\S]*?<\/dialog>/gi, "");
+    const visibleKeys = new Set(
+      [
+        ...htmlWithoutDialog.matchAll(
+          /\bdata-release-asset\s*=\s*(["'])(.*?)\1/gi,
+        ),
+      ].map((m) => m[2].trim()),
+    );
+    for (const key of requiredKeys) {
+      if (!visibleKeys.has(key)) {
+        fail(
+          `site/index.html must expose data-release-asset="${key}" on the main page (outside <dialog>)`,
+        );
+      }
+    }
+  }
 }
 
 if (failed) process.exit(1);
 console.log(
-  `site checks passed (${requiredFiles.length} key files, local refs, JS syntax)`,
+  `site checks passed (${requiredFiles.length} key files, local refs, release asset bindings, JS syntax)`,
 );
