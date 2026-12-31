@@ -3,7 +3,7 @@
   "productName": "Jadekaninchen",
   "description": "Jadekaninchen Desktop App for MondChat Agents",
   "author": "MondChat",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "private": true,
   "type": "module",
