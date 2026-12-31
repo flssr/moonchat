@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 玉兔守护进程单实例校验失败时拒绝启动
+
+2027-01-01 03:06 CST   [2026-12-31 19:06 UTC]
+
+决策：Windows 进程检查失败（PowerShell 超时/启动失败/输出无法解析）不再视为“进程不存在”，`verifyDaemonPid` 返回 `inspect_failed`，Windows 检查超时放宽到 15s 并在 `claimHomeDir` 重试一次；仍无法确认归属时拒绝启动第二个守护进程且 `jk stop` 不删除 `daemon.pid`。单实例测试为 ready/退出/清理全部加上限时超时，清理强制结束进程树并销毁管道。
+
+原因：托管 Windows runner 冷启动 CIM 查询耗时接近或超过原 5s 超时，检查失败被静默当成无守护进程，导致第二个守护进程与遗留进程并存、旧进程永不退出，测试在无超时的等待里挂死并让 `node --test` 无法退出。
+
 ## Jadekaninchen 按 Harness 厂牌拆分运行时并重构桌面端交互（含原生 Codex app-server）
 
 2026-12-31 03:00 CST   [2026-12-30 19:00 UTC]
