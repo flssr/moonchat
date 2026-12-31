@@ -10,6 +10,7 @@ class RoomsState extends Equatable {
     this.details = const <int, RoomDetail>{},
     this.members = const <int, Paged<RoomMember>>{},
     this.memberCounts = const <int, int>{},
+    this.joinRequests = const <int, List<RoomJoinRequest>>{},
     this.loading = false,
     this.error,
   });
@@ -20,6 +21,7 @@ class RoomsState extends Equatable {
   final Map<int, RoomDetail> details;
   final Map<int, Paged<RoomMember>> members;
   final Map<int, int> memberCounts;
+  final Map<int, List<RoomJoinRequest>> joinRequests;
   final bool loading;
   final String? error;
 
@@ -28,6 +30,7 @@ class RoomsState extends Equatable {
     Map<int, RoomDetail>? details,
     Map<int, Paged<RoomMember>>? members,
     Map<int, int>? memberCounts,
+    Map<int, List<RoomJoinRequest>>? joinRequests,
     bool? loading,
     Object? error = _unset,
   }) => RoomsState(
@@ -35,6 +38,7 @@ class RoomsState extends Equatable {
     details: details ?? this.details,
     members: members ?? this.members,
     memberCounts: memberCounts ?? this.memberCounts,
+    joinRequests: joinRequests ?? this.joinRequests,
     loading: loading ?? this.loading,
     error: identical(error, _unset) ? this.error : error as String?,
   );
@@ -45,6 +49,7 @@ class RoomsState extends Equatable {
     details,
     members,
     memberCounts,
+    joinRequests,
     loading,
     error,
   ];
@@ -100,6 +105,9 @@ class RoomsCubit extends Cubit<RoomsState> {
 
   Paged<RoomMember>? membersOf(int roomId) => state.members[roomId];
 
+  List<RoomJoinRequest> joinRequestsOf(int roomId) =>
+      state.joinRequests[roomId] ?? const <RoomJoinRequest>[];
+
   int? memberCountOf(int roomId) =>
       state.memberCounts[roomId] ?? state.members[roomId]?.total;
 
@@ -122,7 +130,10 @@ class RoomsCubit extends Cubit<RoomsState> {
         Map<int, Paged<RoomMember>>.of(state.members)..remove(roomId);
     final Map<int, int> nextCounts = Map<int, int>.of(state.memberCounts)
       ..remove(roomId);
+    final Map<int, List<RoomJoinRequest>> nextRequests =
+        Map<int, List<RoomJoinRequest>>.of(state.joinRequests)..remove(roomId);
     final RoomsState next = state.copyWith(
+      joinRequests: Map<int, List<RoomJoinRequest>>.unmodifiable(nextRequests),
       details: Map<int, RoomDetail>.unmodifiable(nextDetails),
       members: Map<int, Paged<RoomMember>>.unmodifiable(nextMembers),
       memberCounts: Map<int, int>.unmodifiable(nextCounts),
@@ -140,6 +151,7 @@ class RoomsCubit extends Cubit<RoomsState> {
         details: const <int, RoomDetail>{},
         members: const <int, Paged<RoomMember>>{},
         memberCounts: const <int, int>{},
+        joinRequests: const <int, List<RoomJoinRequest>>{},
         loading: false,
         error: null,
       ),
@@ -190,6 +202,10 @@ class RoomsCubit extends Cubit<RoomsState> {
     if (token == null || meId == null) {
       return;
     }
+    // An opened room on a role-aware server also needs role and approval changes.
+    if (state.details[roomId]?.myRole != null) {
+      return _refreshRoles(token, meId, roomId);
+    }
     try {
       final int count = await _api.roomMemberCount(
         token: token,
@@ -205,6 +221,113 @@ class RoomsCubit extends Cubit<RoomsState> {
       );
     } on ApiException {
       // Member count is best-effort metadata; keep the previous value.
+    }
+  }
+
+  Future<void> _refreshRoles(String token, int meId, int roomId) async {
+    try {
+      final RoomDetail next = await _api.room(token: token, roomId: roomId);
+      if (_isStale(token, meId)) {
+        return;
+      }
+      final RoomDetail? old = state.details[roomId];
+      final bool roleChanged = old?.myRole != next.myRole;
+      if (roleChanged ||
+          old?.memberCount != next.memberCount ||
+          old?.pendingJoinRequests != next.pendingJoinRequests) {
+        _emitLoud(
+          state.copyWith(
+            details: Map<int, RoomDetail>.unmodifiable(<int, RoomDetail>{
+              ...state.details,
+              roomId: next,
+            }),
+            memberCounts: Map<int, int>.unmodifiable(<int, int>{
+              ...state.memberCounts,
+              roomId: next.memberCount,
+            }),
+          ),
+        );
+      }
+      if (roleChanged || old?.memberCount != next.memberCount) {
+        await loadMembers(roomId, force: true);
+      }
+      await loadJoinRequests(roomId);
+    } on ApiException {
+      // Best-effort like the member count: keep the previous values.
+    }
+  }
+
+  /// Clears the list for accounts that cannot review, so a demoted admin sees nothing stale.
+  Future<void> loadJoinRequests(int roomId) async {
+    final (String token, int? meId) = _requireSession();
+    final List<RoomJoinRequest> next =
+        state.details[roomId]?.myRole?.canReview ?? false
+        ? await _api.joinRequests(token: token, roomId: roomId)
+        : const <RoomJoinRequest>[];
+    if (_isStale(token, meId)) {
+      return;
+    }
+    String ids(List<RoomJoinRequest> items) =>
+        items.map((RoomJoinRequest r) => r.requestId).join(',');
+    if (ids(next) == ids(joinRequestsOf(roomId))) {
+      return;
+    }
+    _onAvatars?.call(next.map((RoomJoinRequest r) => (r.accountId, r.avatar)));
+    _emitLoud(
+      state.copyWith(
+        joinRequests: Map<int, List<RoomJoinRequest>>.unmodifiable(
+          <int, List<RoomJoinRequest>>{...state.joinRequests, roomId: next},
+        ),
+      ),
+    );
+  }
+
+  Future<void> setAdmin(
+    int roomId,
+    int accountId, {
+    required bool admin,
+  }) async {
+    final (String token, int? meId) = _requireSession();
+    await _api.setRoomAdmin(
+      token: token,
+      roomId: roomId,
+      accountId: accountId,
+      admin: admin,
+    );
+    if (!_isStale(token, meId)) {
+      await loadMembers(roomId, force: true);
+    }
+  }
+
+  Future<void> reviewJoinRequest(
+    int roomId,
+    int requestId, {
+    required bool approve,
+  }) async {
+    final (String token, int? meId) = _requireSession();
+    try {
+      await _api.reviewJoinRequest(
+        token: token,
+        roomId: roomId,
+        requestId: requestId,
+        approve: approve,
+      );
+      if (approve && !_isStale(token, meId)) {
+        await loadMembers(roomId, force: true);
+      }
+    } finally {
+      // Also after a failure: another reviewer may have settled it already.
+      if (!_isStale(token, meId)) {
+        await _reloadRequestsQuietly(roomId);
+      }
+    }
+  }
+
+  Future<void> _reloadRequestsQuietly(int roomId) async {
+    try {
+      await loadJoinRequests(roomId);
+    } on ApiException {
+      // The review result matters more than a failed list refresh.
     }
   }
 
@@ -242,14 +365,18 @@ class RoomsCubit extends Cubit<RoomsState> {
     return _api.createRoom(token: token, name: name, description: description);
   }
 
+  /// True when the invite waits for approval instead of taking effect.
   Future<bool> addMember(int roomId, int accountId) async {
     final (String token, int? meId) = _requireSession();
-    await _api.addMember(token: token, roomId: roomId, accountId: accountId);
-    if (_isStale(token, meId)) {
-      return false;
+    final bool pending = await _api.addMember(
+      token: token,
+      roomId: roomId,
+      accountId: accountId,
+    );
+    if (!pending && !_isStale(token, meId)) {
+      await loadMembers(roomId, force: true);
     }
-    await loadMembers(roomId, force: true);
-    return !_isStale(token, meId);
+    return pending;
   }
 
   Future<bool> leaveRoom(int roomId) async {

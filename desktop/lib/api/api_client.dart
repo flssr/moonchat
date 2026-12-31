@@ -10,6 +10,8 @@ import 'models.dart';
 
 export 'api_error.dart';
 
+part 'room_admin_api.dart';
+
 String _formatDate(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -725,18 +727,19 @@ class ApiClient {
     );
   }
 
-  /// #16 拉人进群（邀请即入群）。
-  Future<void> addMember({
+  /// #16 拉人进群。群主直接入群；其他人返回 true 表示已提交、等待审批。
+  Future<bool> addMember({
     required String token,
     required int roomId,
     required int accountId,
   }) async {
-    await _send(
+    final JsonMap json = await _send(
       'POST',
       '/api/rooms/$roomId/members',
       token: token,
       body: {'account_id': accountId},
     );
+    return json['status'] == 'pending';
   }
 
   /// #21 黑名单列表（任意来源可读）。
@@ -780,7 +783,7 @@ class ApiClient {
     await _send('DELETE', '/api/rooms/$roomId/members/me', token: token);
   }
 
-  /// #18 移除成员（仅群主）。
+  /// #18 移除成员（群主，或管理员移除普通成员）。
   Future<void> removeMember({
     required String token,
     required int roomId,

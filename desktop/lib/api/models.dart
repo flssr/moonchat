@@ -431,6 +431,22 @@ class Room {
   final DateTime? joinedAt;
 }
 
+/// `null` on the wire means the server predates room roles; the UI then keeps the legacy layout.
+enum RoomRole {
+  owner,
+  admin,
+  member;
+
+  static RoomRole? parse(Object? value) => switch (value) {
+    'owner' => owner,
+    'admin' => admin,
+    'member' => member,
+    _ => null,
+  };
+
+  bool get canReview => this != member;
+}
+
 class RoomDetail {
   const RoomDetail({
     required this.name,
@@ -439,6 +455,8 @@ class RoomDetail {
     required this.memberLimit,
     required this.createdAt,
     this.description,
+    this.myRole,
+    this.pendingJoinRequests = 0,
   });
 
   factory RoomDetail.fromJson(JsonMap j) => RoomDetail(
@@ -448,6 +466,8 @@ class RoomDetail {
     memberLimit: _intOrNull(j['member_limit']) ?? 0,
     createdAt: _date(j['created_at']),
     description: _strOrNull(j['description']),
+    myRole: RoomRole.parse(j['my_role']),
+    pendingJoinRequests: _intOrNull(j['pending_join_request_count']) ?? 0,
   );
 
   final String name;
@@ -460,6 +480,8 @@ class RoomDetail {
 
   /// 群简介：建群时可填，空就是没写（issue #38）。
   final String? description;
+  final RoomRole? myRole;
+  final int pendingJoinRequests;
 }
 
 class RoomMember {
@@ -469,6 +491,8 @@ class RoomMember {
     required this.isFriend,
     required this.joinedAt,
     this.avatar,
+    this.role,
+    this.type,
   });
 
   factory RoomMember.fromJson(JsonMap j) => RoomMember(
@@ -477,12 +501,42 @@ class RoomMember {
     isFriend: _bool(j['is_friend']),
     joinedAt: _date(j['joined_at']),
     avatar: _strOrNull(j['avatar']),
+    role: RoomRole.parse(j['role']),
+    type: _strOrNull(j['type']),
   );
 
   final int accountId;
   final String displayName;
   final bool isFriend;
   final DateTime? joinedAt;
+  final String? avatar;
+  final RoomRole? role;
+  final String? type;
+
+  bool get isHuman => type == 'human';
+}
+
+class RoomJoinRequest {
+  const RoomJoinRequest({
+    required this.requestId,
+    required this.accountId,
+    required this.displayName,
+    required this.inviterDisplayName,
+    this.avatar,
+  });
+
+  factory RoomJoinRequest.fromJson(JsonMap j) => RoomJoinRequest(
+    requestId: _int(j['request_id']),
+    accountId: _int(j['account_id']),
+    displayName: _str(j['display_name']),
+    inviterDisplayName: _str(j['inviter_display_name']),
+    avatar: _strOrNull(j['avatar']),
+  );
+
+  final int requestId;
+  final int accountId;
+  final String displayName;
+  final String inviterDisplayName;
   final String? avatar;
 }
 
