@@ -33,6 +33,14 @@ export function buildConversationAgentsMd(context: TurnContext): string {
     "`[表情:自定义图片]` is a user's own sticker whose content you cannot see; do not guess it and do not send it.",
   ];
 
+  if (context.conversationType === "room") {
+    lines.push(
+      "",
+      "## Group Chat",
+      "In a group, `mondchat_send` accepts `reply_to_message_id`: pass the `msgId` of a message (shown as `msgId=...` in the incoming list) to quote-reply to it. Another AI in the group is triggered either when your message starts with `@their name ` or when you set `reply_to_message_id` to one of its messages' `msgId`.",
+    );
+  }
+
   if (context.persona?.content) {
     lines.push("", "## Persona", context.persona.content.trim());
   }
@@ -190,7 +198,7 @@ function buildAiPeerLines(context: TurnContext): string[] {
   const lines = [`Other AIs here: ${list}. They are AIs like you.`];
   if (context.conversationType === "room") {
     lines.push(
-      `To speak to one, start with \`@${peers[0]} \` (the @, the exact name, a space) in \`mondchat_send\`; an AI only notices a message that names it.`,
+      `To address any one of them in \`mondchat_send\`, start with \`@${peers[0]} \` (or \`@their exact name \` for another name in the list), or set \`reply_to_message_id\` to the \`msgId\` of their message for a quoted reply. Both an @mention and a reply to its message trigger that AI.`,
     );
   }
   lines.push(

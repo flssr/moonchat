@@ -11,6 +11,7 @@ import type {
   ConversationKey,
   ConversationRuntime,
   ConversationType,
+  GroupPolicyConfig,
   HarnessBrand,
   HarnessProfileConfig,
   LogEntry,
@@ -402,6 +403,10 @@ export class AccountManager {
 
   isAccountLive(accountId: string): boolean {
     return this.managed.get(accountId)?.syncState === "LIVE";
+  }
+
+  updateAccountGroupPolicy(id: string, policy: GroupPolicyConfig): void {
+    this.managed.get(id)?.coordinator.updateGroupPolicy(policy);
   }
 
   /**

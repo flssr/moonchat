@@ -110,12 +110,15 @@ export interface RoomItem {
   memberCount?: number;
 }
 
+export type RoomMemberType = "human" | "agent";
+
 export interface RoomMemberItem {
   accountId: string;
   displayName: string;
   avatar: string | null;
   isFriend: boolean;
   joinedAt: string;
+  type?: RoomMemberType;
 }
 
 export type SyncState =

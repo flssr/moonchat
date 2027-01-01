@@ -433,7 +433,14 @@ pub fn save_account_detail(s: &mut State) {
     let account_label = account.label.clone();
     let was_running = account.runtime.running;
     let secrets_changed = patch.account_key.is_some();
-    let group_policy_changed = patch.group_policy.is_some();
+    let base_changed = patch
+        .label
+        .as_deref()
+        .is_some_and(|next| next != account.label)
+        || patch
+            .api_base
+            .as_deref()
+            .is_some_and(|next| next != account.api_base);
     let preset_changed = patch
         .preset_id
         .as_deref()
@@ -486,7 +493,7 @@ pub fn save_account_detail(s: &mut State) {
             refresh_all_with(s, Some(client.clone()));
             if was_running
                 && (secrets_changed
-                    || group_policy_changed
+                    || base_changed
                     || (preset_changed && !update_response.runtime_reloaded))
             {
                 let message = s.t("accountDetailSavedRestart");

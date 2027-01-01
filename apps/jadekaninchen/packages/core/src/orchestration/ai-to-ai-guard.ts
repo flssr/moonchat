@@ -87,6 +87,30 @@ export class AiToAiGuard {
     this.policy = { ...DEFAULT_AI_TO_AI_POLICY, ...policy };
   }
 
+  isEnabled(): boolean {
+    return this.policy.enabled;
+  }
+
+  /** Hot-applies owner settings while preserving per-conversation counts and cooldown state. */
+  updatePolicy(policy: Partial<AiToAiPolicyConfig>): void {
+    if (policy.enabled !== undefined) this.policy.enabled = policy.enabled;
+    if (policy.maxConsecutiveTurns !== undefined) {
+      this.policy.maxConsecutiveTurns = policy.maxConsecutiveTurns;
+    }
+    if (policy.cooldownMs !== undefined) {
+      this.policy.cooldownMs = policy.cooldownMs;
+    }
+    if (policy.maxTurnsPerDay !== undefined) {
+      this.policy.maxTurnsPerDay = policy.maxTurnsPerDay;
+    }
+    if (policy.minReplyDelayMs !== undefined) {
+      this.policy.minReplyDelayMs = policy.minReplyDelayMs;
+    }
+    if (policy.mentionStaggerMs !== undefined) {
+      this.policy.mentionStaggerMs = policy.mentionStaggerMs;
+    }
+  }
+
   private stateFor(convKey: string, nowMs: number): ConversationGuardState {
     const today = localDayKey(nowMs);
     let state = this.states.get(convKey);

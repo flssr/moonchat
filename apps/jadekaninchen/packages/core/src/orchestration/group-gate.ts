@@ -23,6 +23,7 @@ export interface GroupGateOptions {
   selfAccountId: string;
   selfDisplayName?: string;
   ownAccountIds?: Set<string>;
+  isKnownAgent?: (roomId: string, accountId: string) => boolean;
   now?: () => number;
 }
 
@@ -36,25 +37,58 @@ export interface GroupGateOptions {
  *   Peer-AI messages never reset the streak. Replies to sibling AIs are not counted here:
  *   `AiToAiGuard` limits them with the numbers the owner chose.
  */
+const BOUNDARY_CLASS =
+  "[\\s,，。！？!?:：;；、'\"“”‘’()（）\\[\\]【】{}<>《》「」『』—…·/\\\\~.-]";
+// Common Chinese addressing particles after a name; avoids matching longer words like 小玉米.
+const CJK_FOLLOW_CLASS =
+  "[你您在吗呢啊呀吧啦嘛哦嗯哈嘿喂说看听来去快帮请给和跟与也还就都要能会可的了们过是有没别不好]";
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function hasBoundedMention(text: string, target: string): boolean {
+export function cleanDisplayName(name: string): string {
+  return name
+    .replace(/[\r\n\u2028\u2029`"<>[\]]+/g, " ")
+    .trim()
+    .slice(0, 40);
+}
+
+export function findBoundedMentionIndex(text: string, target: string): number {
   const clean = target.trim();
-  if (!clean) return false;
+  if (!clean) return -1;
   const re = new RegExp(
-    `(?:^|[\\s,，。！？!?(\\[【])@${escapeRegExp(clean)}(?=$|[\\s,，。！？!?:：;；)\\]】])`,
+    `(?:^|${BOUNDARY_CLASS})@${escapeRegExp(clean)}(?=$|${BOUNDARY_CLASS}|${CJK_FOLLOW_CLASS})`,
+    "i",
+  );
+  const match = re.exec(text);
+  if (!match) return -1;
+  return match.index + match[0].indexOf("@");
+}
+
+function hasBoundedMention(text: string, target: string): boolean {
+  return findBoundedMentionIndex(text, target) >= 0;
+}
+
+function hasBoundedName(text: string, target: string): boolean {
+  const name = target.trim();
+  if (name.length < 2) return false;
+  const re = new RegExp(
+    `(?:^|${BOUNDARY_CLASS})${escapeRegExp(name)}(?=$|${BOUNDARY_CLASS}|${CJK_FOLLOW_CLASS})`,
     "i",
   );
   return re.test(text);
 }
 
 export class GroupGate {
-  private readonly policy: GroupPolicyConfig;
+  private policy: GroupPolicyConfig;
   private selfAccountId: string;
   private selfDisplayName: string;
   private readonly ownAccountIds: Set<string>;
+  private readonly isKnownAgent?: (
+    roomId: string,
+    accountId: string,
+  ) => boolean;
   private readonly now: () => number;
   private readonly circuits = new Map<string, RoomCircuitState>();
 
@@ -63,6 +97,7 @@ export class GroupGate {
     this.selfAccountId = options.selfAccountId;
     this.selfDisplayName = options.selfDisplayName ?? "";
     this.ownAccountIds = options.ownAccountIds ?? new Set();
+    this.isKnownAgent = options.isKnownAgent;
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -78,6 +113,11 @@ export class GroupGate {
     this.selfDisplayName = name;
   }
 
+  /** Hot-applies owner policy while preserving per-room circuit breaker state. */
+  updatePolicy(policy: GroupPolicyConfig): void {
+    this.policy = policy;
+  }
+
   private getCircuit(roomId: string): RoomCircuitState {
     let state = this.circuits.get(roomId);
     if (!state) {
@@ -90,22 +130,28 @@ export class GroupGate {
     return state;
   }
 
+  private candidateNames(): string[] {
+    const raw = this.selfDisplayName.trim();
+    const cleaned = cleanDisplayName(raw);
+    const names = new Set<string>();
+    if (raw) names.add(raw);
+    if (cleaned) names.add(cleaned);
+    return [...names];
+  }
+
   private isMentioned(text: string): boolean {
     const raw = String(text ?? "");
     if (!raw) return false;
     if (this.selfAccountId && hasBoundedMention(raw, this.selfAccountId)) {
       return true;
     }
-    const name = this.selfDisplayName.trim();
-    if (name && hasBoundedMention(raw, name)) {
-      return true;
-    }
-    return false;
+    return this.candidateNames().some((name) => hasBoundedMention(raw, name));
   }
 
   private isNamed(text: string): boolean {
-    const name = this.selfDisplayName.trim().toLowerCase();
-    return name.length >= 2 && text.toLowerCase().includes(name);
+    const raw = String(text ?? "");
+    if (!raw) return false;
+    return this.candidateNames().some((name) => hasBoundedName(raw, name));
   }
 
   private isReplyToSelf(message: ChatMessage): boolean {
@@ -137,7 +183,8 @@ export class GroupGate {
     }
     const isPeerAgent =
       message.senderId !== this.selfAccountId &&
-      this.ownAccountIds.has(message.senderId);
+      (this.ownAccountIds.has(message.senderId) ||
+        this.isKnownAgent?.(roomId, message.senderId) === true);
 
     const circuit = this.getCircuit(roomId);
     const currentMs = this.now();

@@ -17,11 +17,14 @@ import {
   aiToAiPolicyFromGroupPolicy,
   type AiToAiPolicyConfig,
 } from "./ai-to-ai-guard.js";
-import {
-  ConversationPeopleDirectory,
-  type ManagedAiAccount,
-} from "./conversation-people.js";
+import { ConversationPeopleDirectory } from "./conversation-people.js";
+import type {
+  ConversationCoordinatorOptions,
+  ConversationRuntimeInfo,
+  ConvQueueState,
+} from "./conversation-coordinator-types.js";
 import { GroupGate } from "./group-gate.js";
+import { KeyedSerialQueue } from "./keyed-serial-queue.js";
 import { OwnSentRing } from "./own-sent-ring.js";
 import { OutboundRateLimiter } from "./rate-limiter.js";
 import { RuntimeGenerationTracker } from "./runtime-generation-tracker.js";
@@ -33,54 +36,13 @@ import { describeStickerText } from "./stickers.js";
 import { createMemoryTools } from "./summarize-tool.js";
 import { sleep } from "../sleep.js";
 
-export interface ConversationCoordinatorOptions {
-  accountId: string;
-  homeDir: string;
-  workspaceRoot?: string;
-  transport: TransportPort;
-  runtime: ConversationRuntime;
-  companion: CompanionPort;
-  rateLimiter: OutboundRateLimiter;
-  groupPolicy: GroupPolicyConfig;
-  ownAccountIds?: Set<string>;
-  /** All running managed accounts, used for names and for who is an AI. */
-  managedAccounts?: () => ManagedAiAccount[];
-  aiToAiPolicy?: Partial<AiToAiPolicyConfig>;
-  debounceMs?: number;
-  chunkPauseMs?: number;
-  typingIntervalMs?: number;
-  rateLimitMaxWaitMs?: number;
-  /** Unified wall-clock budget for a single sendOutbound call across all chunks (default 120s, strictly < 150s MCP bridge timeout < 180s ACP turn limit). */
-  sendTotalBudgetMs?: number;
-  sleep?: (ms: number) => Promise<void>;
-  onLog?: (entry: Omit<LogEntry, "ts">) => void;
-  onTurnError?: (convKey: ConversationKey, error: Error) => void;
-  onTurnSuccess?: (convKey: ConversationKey) => void;
-}
+export type {
+  ConversationCoordinatorOptions,
+  ConversationRuntimeInfo,
+} from "./conversation-coordinator-types.js";
 
 /** Unaddressed room messages kept as context for the next turn. */
 const MAX_OVERHEARD = 10;
-
-interface ConvQueueState {
-  inFlight: boolean;
-  pending: ChatMessage[];
-  overheard: ChatMessage[];
-  staggerMs: number;
-  debounceTimer: NodeJS.Timeout | null;
-  lastActivityAt: string | null;
-  hasBacklog: boolean;
-  lastSessionId: string | null;
-}
-
-export interface ConversationRuntimeInfo {
-  conversationKey: ConversationKey;
-  inFlight: boolean;
-  pendingCount: number;
-  lastActivityAt: string | null;
-  hasBacklog: boolean;
-  runtimeSessionId: string | null;
-  acpSessionId: string | null;
-}
 
 /**
  * Layer 2 per-account ConversationCoordinator:
@@ -117,9 +79,11 @@ export class ConversationCoordinator {
   private groupGate: GroupGate;
   private readonly aiToAiGuard: AiToAiGuard;
   private readonly aiToAiPolicy: AiToAiPolicyConfig;
+  private readonly aiToAiPolicyOverrides?: Partial<AiToAiPolicyConfig>;
   private readonly people: ConversationPeopleDirectory;
   private readonly ownSentRing = new OwnSentRing();
   private readonly queues = new Map<ConversationKey, ConvQueueState>();
+  private readonly inboundQueue = new KeyedSerialQueue<ConversationKey>();
   private stopped = false;
 
   // Observable counters
@@ -153,9 +117,10 @@ export class ConversationCoordinator {
     this.onLog = options.onLog;
     this.onTurnError = options.onTurnError;
     this.onTurnSuccess = options.onTurnSuccess;
+    this.aiToAiPolicyOverrides = options.aiToAiPolicy;
     this.aiToAiGuard = new AiToAiGuard({
       ...aiToAiPolicyFromGroupPolicy(options.groupPolicy),
-      ...options.aiToAiPolicy,
+      ...this.aiToAiPolicyOverrides,
     });
     this.people = new ConversationPeopleDirectory(
       options.transport,
@@ -168,6 +133,8 @@ export class ConversationCoordinator {
       selfAccountId: options.transport.accountId ?? options.accountId,
       selfDisplayName: options.transport.displayName ?? "",
       ownAccountIds: this.ownAccountIds,
+      isKnownAgent: (roomId, accountId) =>
+        this.people.isKnownAgent(roomId, accountId),
     });
   }
 
@@ -175,6 +142,15 @@ export class ConversationCoordinator {
     this.ownAccountIds.add(selfAccountId);
     // N1: Update GroupGate in place without wiping consecutiveAutoReplies / cooldown state.
     this.groupGate.updateIdentity(selfAccountId, selfDisplayName);
+  }
+
+  /** Hot-applies owner group/AI-chat policy without recreating the coordinator. */
+  updateGroupPolicy(groupPolicy: GroupPolicyConfig): void {
+    this.groupGate.updatePolicy(groupPolicy);
+    this.aiToAiGuard.updatePolicy({
+      ...aiToAiPolicyFromGroupPolicy(groupPolicy),
+      ...this.aiToAiPolicyOverrides,
+    });
   }
 
   getGroupGateState(roomId: string): {
@@ -261,12 +237,22 @@ export class ConversationCoordinator {
       },
     };
     this.stats.inboundReceived += 1;
-
-    const selfId = this.transport.accountId ?? this.accountId;
     const convKey = makeConversationKey(
       message.conversationType,
       message.conversationRef,
     );
+    // Keep per-conversation state transitions ordered even when callers do not await.
+    await this.inboundQueue.run(convKey, () =>
+      this.processInboundMessage(message, convKey),
+    );
+  }
+
+  private async processInboundMessage(
+    message: ChatMessage,
+    convKey: ConversationKey,
+  ): Promise<void> {
+    if (this.stopped) return;
+    const selfId = this.transport.accountId ?? this.accountId;
 
     // 1. Echo filter: only true self echoes are dropped; sibling managed AIs may converse.
     if (message.senderId === selfId) {
@@ -289,7 +275,14 @@ export class ConversationCoordinator {
       this.stats.inboundFilteredEcho += 1;
       return;
     }
-    const isPeerAgent = this.ownAccountIds.has(message.senderId);
+    if (message.conversationType === "room" && !message.isBacklog) {
+      await this.people.ensureRoomMembers(message.conversationRef);
+      if (this.stopped) return;
+    }
+    const isPeerAgent =
+      this.ownAccountIds.has(message.senderId) ||
+      (message.conversationType === "room" &&
+        this.people.isKnownAgent(message.conversationRef, message.senderId));
     let guardBlocked = false;
     let proactiveSuppressedUntil: number | undefined;
     if (
@@ -360,12 +353,18 @@ export class ConversationCoordinator {
         return;
       }
       if (!isPeerAgent) {
-        queue.staggerMs =
+        const staggerMs =
           this.aiToAiPolicy.mentionStaggerMs *
           this.people.peersNamedBefore(
             message.text,
             this.transport.displayName ?? "",
           );
+        if (staggerMs > 0) {
+          queue.staggerUntilMs = Math.max(
+            queue.staggerUntilMs,
+            Date.now() + staggerMs,
+          );
+        }
       }
     }
 
@@ -405,7 +404,7 @@ export class ConversationCoordinator {
         inFlight: false,
         pending: [],
         overheard: [],
-        staggerMs: 0,
+        staggerUntilMs: 0,
         debounceTimer: null,
         lastActivityAt: null,
         hasBacklog: false,
@@ -424,9 +423,11 @@ export class ConversationCoordinator {
       clearTimeout(queue.debounceTimer);
       queue.debounceTimer = null;
     }
-    const delayMs = queue.pending.some((m) => m.fromPeerAgent)
+    const remainingStaggerMs = Math.max(0, queue.staggerUntilMs - Date.now());
+    const normalDelayMs = queue.pending.some((m) => m.fromPeerAgent)
       ? Math.max(this.debounceMs, this.aiToAiPolicy.minReplyDelayMs)
-      : this.debounceMs + queue.staggerMs;
+      : this.debounceMs;
+    const delayMs = Math.max(remainingStaggerMs, normalDelayMs);
     if (delayMs <= 0) {
       void this.drainConversation(convKey);
       return;
@@ -445,7 +446,7 @@ export class ConversationCoordinator {
 
     queue.inFlight = true;
     let batch = queue.pending.splice(0, queue.pending.length);
-    queue.staggerMs = 0;
+    queue.staggerUntilMs = 0;
     let typingTimer: NodeJS.Timeout | null = null;
     let sentInTurn = 0;
 
@@ -565,17 +566,20 @@ export class ConversationCoordinator {
 
       if (sentInTurn === 0) {
         this.stats.turnsSilent += 1;
-      } else if (type === "room" && !batch.every((m) => m.fromPeerAgent)) {
-        const breaker = this.groupGate.recordBotReply(ref);
-        if (breaker.tripped) {
-          this.log(
-            "warn",
-            "group-gate",
-            `Room ${ref} reached ${breaker.consecutiveAutoReplies} consecutive auto-replies; entering silent cooldown`,
-          );
+      } else {
+        if (batch.some((m) => m.fromPeerAgent)) {
+          this.aiToAiGuard.recordReply(convKey, Date.now());
         }
-      } else if (batch.some((m) => m.fromPeerAgent)) {
-        this.aiToAiGuard.recordReply(convKey, Date.now());
+        if (type === "room" && batch.some((m) => !m.fromPeerAgent)) {
+          const breaker = this.groupGate.recordBotReply(ref);
+          if (breaker.tripped) {
+            this.log(
+              "warn",
+              "group-gate",
+              `Room ${ref} reached ${breaker.consecutiveAutoReplies} consecutive auto-replies; entering silent cooldown`,
+            );
+          }
+        }
       }
 
       // Report read receipt for the latest message in the processed batch.
@@ -648,6 +652,15 @@ export class ConversationCoordinator {
     let sentInTurn = 0;
 
     try {
+      if (!this.aiToAiGuard.isEnabled()) {
+        const aiOnly = await this.people.isAiOnlyProactiveTarget({
+          type,
+          ref,
+          selfAccountId: this.transport.accountId ?? this.accountId,
+          ownAccountIds: this.ownAccountIds,
+        });
+        if (aiOnly) return { sentCount: 0, skippedBusy: false };
+      }
       const baseContext = await this.companion.buildContext({
         accountId: this.accountId,
         selfDisplayName: this.transport.displayName ?? this.accountId,

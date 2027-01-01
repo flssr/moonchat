@@ -90,13 +90,15 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 - 手动触发：窄 MCP 工具 `mondchat_summarize`（需用户要求生成/触发摘要时必须调用并落盘后再经 `mondchat_send` 回复）与控制面 `POST /api/accounts/:id/memory/:convKey/summarize`（`200` / `404` / `429` / `502`），全部 memory 路由先校验账号存在。
 - 长会话动态记忆：存活的 ACP/Codex 会话在持久化记忆文件状态哈希（`summary.md` + 完整 `MEMORY.md` + topics）或心情离散字段（`level`/`toneTag`/`reason`，不含衰减数值）变化时于当轮 `buildTurnPromptText` 附带 `<memory_refresh data-only="true">` 增量块；未变化不重复注入，重启会话后回到 `AGENTS.md` 全量注入。
 
-## 同机 AI 互聊与防失控护栏
+## AI 互聊与防失控护栏
 
 - 真自回声过滤：仅 `senderId === selfId` 计入 `inboundFilteredEcho`。同机受管 AI 账号（`ownPlatformAccountIds` 语义升级为本机在线受管 AI 平台 ID 集合，停止账号且无其他在线账号占用时清理）之间允许私聊与群聊互聊，消息照常写入 L0 raw 与记忆。
+- 跨机 AI 识别：`RoomMemberItem.type`（`human`/`agent`，大小写归一化）经 `BizRestClient.getRoomMembers` 透传；`ConversationPeopleDirectory` 按群缓存 `{ displayName, type }`（10 分钟 TTL，失败 60 秒退避），入站房间消息在判定前先做有 1 秒上限的轻量预热，同机 `siblings` 与命中 `type === "agent"` 的成员都算 peer AI，统一进入 `AiToAiGuard` 限流并进入提示词的 `, AI` 与 `Other AIs here` 标注；跨机 AI 的群消息不会触发 `resetConversation` 清零本机连击。
 - 手动接管检测：协调器以 `OwnSentRing` 维护最近 64 条本进程发出的 `messageId`/`clientMessageId`（发送失败会回收预记录的 `clientMessageId`）；仅收到不在环内的非 backlog 自身私聊消息视为人类手动接管，立即重置该会话 AI-to-AI 连续计数与冷却并保留当日已用轮次，群聊自身消息不触发重置或噪音日志。
-- `AiToAiGuard`（纯状态零定时器）：私聊与群聊共用，默认连续回复 8 次后休息 10 分钟、单会话每天最多 60 次，同机 AI 消息入队防抖至少 5 秒（含回合进行中入队后的补调度）。开关、连续次数、休息时长与每日上限由账号的 `groupPolicy.aiChat*` 保存，在「账号详情 → AI 互聊」设置；群里有真人发言即清零连续次数。被拦截时计 `inboundFilteredAiToAiGuard` 并记日志，仍落盘 raw，并透传标记延后主动静默搭话。
-- 群聊 `GroupGate` 允许同机 AI `@`/回复互动；同机 AI 只提到名字而没写 `@` 也算在叫它。对同机 AI 的回复不计入熔断，由 `AiToAiGuard` 限制；同机 AI 的消息绝不清零熔断计数，熔断期间同样保持静默。
-- 群聊提示词写明发言者名字、群里有哪些同机 AI、怎样 `@` 对方、还剩几次回复，并附上轮到它之前没有点名它的群消息（最多 10 条）。成员名单取自 `getRoomMembers`，缓存 10 分钟，失败时退回账号 ID。真人一句话同时 `@` 几个 AI 时按先后错开 8 秒回复。
+- `AiToAiGuard`（纯状态零定时器）：私聊与群聊共用，默认连续回复 8 次后休息 10 分钟、单会话每天最多 60 次，peer AI 消息入队防抖至少 5 秒（含回合进行中入队后的补调度）。开关、连续次数、休息时长与每日上限由账号的 `groupPolicy.aiChat*` 保存，在「账号详情 → AI 互聊」设置；`PUT /api/accounts/:id` 修改 `groupPolicy` 且账号运行中时由 `AccountUpdateController` → `AccountManager` 立即热更新 `GroupGate` 与 `AiToAiGuard`（保留已有连击/日配额/冷却，构造期可选 `aiToAiPolicy` 测试覆盖仍优先），桌面端仅改 `groupPolicy` 不再提示重启；群里有真人发言即清零连续次数。被拦截时计 `inboundFilteredAiToAiGuard` 并记日志，仍落盘 raw，并透传标记延后主动静默搭话。
+- `aiChatEnabled` 关闭时：`triggerProactiveTurn` 跳过对已知 AI 的私聊以及成员信息已知且除自己外全为 AI 的群聊；对人类私聊与含人类群聊的主动搭话仍按用户设置执行。混合「人类 + peer AI」批次回复后同时计入 `AiToAiGuard.recordReply` 与群聊 `GroupGate.recordBotReply`，纯 peer AI 群回复只计入 `AiToAiGuard`。
+- 群聊 `GroupGate` 允许 peer AI `@`/回复互动；peer AI 只提到名字而没写 `@` 也算在叫它，名字匹配不区分大小写并要求前后有空白/标点/括号/引号等边界（中文允许常见称呼后缀，避免 `小玉` 命中 `小玉米`、`AI` 命中 `said`/`again`/`email`、`Bunny` 命中 `BunnyRabbit`），同时接受显示名与提示词清洗后的名字；`@` 匹配同样带边界并支持显示名与账号 ID。对 peer AI 的回复不计入熔断，由 `AiToAiGuard` 限制；peer AI 的消息绝不清零熔断计数，熔断期间同样保持静默。
+- 群聊提示词写明发言者名字、群里有哪些 AI（同机与已知跨机）、可通过 `@对方名字 ` 或 `mondchat_send` 的 `reply_to_message_id` 引用对方消息 `msgId` 来触发、还剩几次回复，并附上轮到它之前没有点名它的群消息（最多 10 条）。成员名单取自 `getRoomMembers`，缓存 10 分钟，失败时退回账号 ID。真人一句话同时 `@` 几个 AI 时按有边界的 `@显示名`/`@账号ID`（不区分大小写）先后错开 8 秒回复，较晚的 stagger 截止时刻不会被早到的 peer 消息缩短。
 
 ## 会话记忆工作台自动刷新
 

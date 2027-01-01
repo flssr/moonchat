@@ -7,6 +7,7 @@ import type {
   HistoryQuery,
   RoomItem,
   RoomMemberItem,
+  RoomMemberType,
   SendMessageInput,
   SendMessageResult,
   SessionInfo,
@@ -62,6 +63,12 @@ function fallbackBackoffMs(attempt: number): number {
     ];
   const jitter = Math.floor(Math.random() * Math.min(1000, base * 0.1));
   return base + jitter;
+}
+
+function normalizeRoomMemberType(raw: unknown): RoomMemberType | undefined {
+  if (typeof raw !== "string") return undefined;
+  const value = raw.trim().toLowerCase();
+  return value === "human" || value === "agent" ? value : undefined;
 }
 
 function normalizeRestMessage(raw: Record<string, unknown>): ChatMessage {
@@ -444,12 +451,16 @@ export class BizRestClient {
     const raw = await this.requestJson<{ items?: Record<string, unknown>[] }>(
       `/api/rooms/${encodeURIComponent(roomId)}/members?page=${page}&size=${size}`,
     );
-    return (raw?.items ?? []).map((item) => ({
-      accountId: String(item.account_id ?? ""),
-      displayName: String(item.display_name ?? ""),
-      avatar: item.avatar != null ? String(item.avatar) : null,
-      isFriend: Boolean(item.is_friend),
-      joinedAt: String(item.joined_at ?? ""),
-    }));
+    return (raw?.items ?? []).map((item) => {
+      const type = normalizeRoomMemberType(item.type);
+      return {
+        accountId: String(item.account_id ?? ""),
+        displayName: String(item.display_name ?? ""),
+        avatar: item.avatar != null ? String(item.avatar) : null,
+        isFriend: Boolean(item.is_friend),
+        joinedAt: String(item.joined_at ?? ""),
+        ...(type ? { type } : {}),
+      };
+    });
   }
 }

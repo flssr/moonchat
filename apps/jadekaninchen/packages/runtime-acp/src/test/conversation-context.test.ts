@@ -4,7 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { TurnContext } from "@jadekaninchen/core";
+import {
+  ConversationPeopleDirectory,
+  type ChatMessage,
+  type TurnContext,
+} from "@jadekaninchen/core";
 import {
   AcpAgentAdapter,
   buildConversationAgentsMd,
@@ -482,8 +486,92 @@ describe("Other AIs in the conversation", () => {
     const text = buildTurnPromptText(withPeople(5));
     assert.match(text, /sender=鱼小玖 \(101, AI\)/);
     assert.match(text, /start with `@鱼小玖 `/);
+    assert.match(text, /reply_to_message_id/);
+    assert.match(
+      text,
+      /Both an @mention and a reply to its message trigger that AI/,
+    );
+    assert.doesNotMatch(text, /an AI only notices a message that names it/);
     assert.match(text, /You have 5 replies/);
     assert.match(text, /- Re gen \(200\): 今天好冷/);
+  });
+
+  it("puts group reply_to_message_id guidance in AGENTS.md and keeps cleaned peer names addressable", () => {
+    const context = withPeople(5);
+    const text = buildTurnPromptText({
+      ...context,
+      people: {
+        names: { "101": "Re[gen]" },
+        aiPeerIds: ["101"],
+        aiTurnsLeft: 5,
+      },
+    });
+    assert.match(text, /Other AIs here: "Re gen"/);
+    assert.match(text, /@Re gen /);
+    const agentsMd = buildConversationAgentsMd(context);
+    assert.match(agentsMd, /## Group Chat/);
+    assert.match(agentsMd, /reply_to_message_id/);
+    assert.match(agentsMd, /msgId/);
+  });
+
+  it("labels cross-machine agent room members as AI peers in the prompt", async () => {
+    const people = new ConversationPeopleDirectory(
+      {
+        accountId: "100",
+        getRoomMembers: async () => [
+          {
+            accountId: "100",
+            displayName: "本机AI",
+            avatar: null,
+            isFriend: true,
+            joinedAt: "",
+            type: "human",
+          },
+          {
+            accountId: "200",
+            displayName: "跨机AI",
+            avatar: null,
+            isFriend: true,
+            joinedAt: "",
+            type: "agent",
+          },
+          {
+            accountId: "300",
+            displayName: "真人",
+            avatar: null,
+            isFriend: true,
+            joinedAt: "",
+            type: "human",
+          },
+        ],
+      },
+      () => [{ accountId: "100", displayName: "本机AI" }],
+    );
+    const incoming: ChatMessage = {
+      messageId: "m-cross",
+      conversationId: "room:88",
+      convSeq: "1",
+      senderId: "200",
+      clientMessageId: null,
+      text: "@本机AI 你好",
+      sentAt: "2026-12-27T20:09:00Z",
+      unreadDelta: 1,
+      conversationType: "room",
+      conversationRef: "88",
+      replyTo: null,
+    };
+    const described = await people.describe("room", "88", [incoming], 2);
+    const prompt = buildTurnPromptText({
+      ...makeContext(incoming.text, []),
+      conversationKey: "room:88",
+      conversationType: "room",
+      conversationRef: "88",
+      messages: [incoming],
+      people: described,
+    });
+    assert.match(prompt, /sender=跨机AI \(200, AI\)/);
+    assert.match(prompt, /Other AIs here: "跨机AI"/);
+    assert.match(prompt, /reply_to_message_id/);
   });
 
   it("asks to round off on the last reply and not to address others while paused", () => {
