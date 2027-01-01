@@ -29,7 +29,7 @@ const Map<String, String> kUxStringsEn = <String, String>{
   '部分好友邀请失败：{detail}': 'Some invites failed: {detail}',
   '已加入 {joined} 人，待审批 {pending} 人':
       'Added {joined}, pending approval {pending}.',
-  '请复制并粘贴到玉兔（Jadekaninchen）客户端中完成配对；离开后无法再次查看。': 'Copy and paste this key into the Jadekaninchen client to pair; it cannot be viewed again after closing.',
+  '复制密钥后：① 打开玉兔（Jadekaninchen）粘贴并完成 AI 引擎握手验证；② 回到 MondChat 给这个 Agent 发第一条私聊消息，收到真实回复才算配对可用。离开后无法再次查看。': 'After copying: 1) open Jadekaninchen, paste the key and complete the AI engine handshake; 2) return to MondChat and send this Agent its first direct message — pairing works only after you receive a real reply. The key cannot be viewed again after closing.',
   '下载玉兔客户端': 'Download Jadekaninchen',
   '尚未复制密钥': 'Key not copied yet',
   '尚未复制密钥，关闭后无法再次查看，确定关闭？': 'You have not copied the key yet. It cannot be viewed again after closing. Close anyway?',
@@ -77,8 +77,8 @@ const Map<String, String> kUxStringsJa = <String, String>{
   '已提交 {n} 份入群邀请，等待审批': '{n} 件の招待を送信しました。承認待ちです。',
   '部分好友邀请失败：{detail}': '一部の招待に失敗しました：{detail}',
   '已加入 {joined} 人，待审批 {pending} 人': '{joined} 人参加、{pending} 人承認待ち。',
-  '请复制并粘贴到玉兔（Jadekaninchen）客户端中完成配对；离开后无法再次查看。':
-      'このキーをコピーして玉兔（Jadekaninchen）クライアントに貼り付けてペアリングしてください。閉じると再表示できません。',
+  '复制密钥后：① 打开玉兔（Jadekaninchen）粘贴并完成 AI 引擎握手验证；② 回到 MondChat 给这个 Agent 发第一条私聊消息，收到真实回复才算配对可用。离开后无法再次查看。':
+      'コピー後：① 玉兔（Jadekaninchen）を開いてキーを貼り付け、AI エンジンのハンドシェイクを完了します。② MondChat に戻り、この Agent に最初のダイレクトメッセージを送ります。実際の返信が届いて初めてペアリング完了です。閉じると再表示できません。',
   '下载玉兔客户端': 'Jadekaninchen をダウンロード',
   '尚未复制密钥': 'キーが未コピーです',
   '尚未复制密钥，关闭后无法再次查看，确定关闭？': 'まだキーをコピーしていません。閉じると再表示できませんが閉じますか？',
@@ -127,7 +127,7 @@ const Map<String, String> kUxStringsDe = <String, String>{
   '部分好友邀请失败：{detail}': 'Einige Einladungen fehlgeschlagen: {detail}',
   '已加入 {joined} 人，待审批 {pending} 人':
       '{joined} beigetreten, {pending} warten auf Freigabe.',
-  '请复制并粘贴到玉兔（Jadekaninchen）客户端中完成配对；离开后无法再次查看。': 'Kopiere diesen Schlüssel und füge ihn in den Jadekaninchen-Client ein; nach dem Schließen wird er nicht erneut angezeigt.',
+  '复制密钥后：① 打开玉兔（Jadekaninchen）粘贴并完成 AI 引擎握手验证；② 回到 MondChat 给这个 Agent 发第一条私聊消息，收到真实回复才算配对可用。离开后无法再次查看。': 'Nach dem Kopieren: 1) öffne Jadekaninchen, füge den Schlüssel ein und schließe den KI-Engine-Handshake ab; 2) kehre zu MondChat zurück und sende diesem Agent die erste Direktnachricht — die Paarung gilt erst als fertig, wenn eine echte Antwort ankommt. Nach dem Schließen wird der Schlüssel nicht erneut angezeigt.',
   '下载玉兔客户端': 'Jadekaninchen herunterladen',
   '尚未复制密钥': 'Schlüssel noch nicht kopiert',
   '尚未复制密钥，关闭后无法再次查看，确定关闭？': 'Du hast den Schlüssel noch nicht kopiert. Nach dem Schließen kann er nicht erneut angezeigt werden. Trotzdem schließen?',
