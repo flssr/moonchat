@@ -255,6 +255,19 @@ export interface TurnContext {
   recentRawLines: string[];
   /** True for proactive wakes (Phase 1); false for reactive user messages. */
   isProactive: boolean;
+  /** Who is who in this conversation, and how much talk with other AIs is left. */
+  people?: ConversationPeople;
+  /** Room messages since the last turn that were not addressed to this account. */
+  overheard?: ChatMessage[];
+}
+
+export interface ConversationPeople {
+  /** Display names by platform account id. */
+  names: Record<string, string>;
+  /** Other managed AI accounts in this conversation. */
+  aiPeerIds: string[];
+  /** Replies to other AIs left before the pause; 0 while paused or switched off. */
+  aiTurnsLeft: number;
 }
 
 export interface BackgroundLlmMessage {
@@ -591,6 +604,14 @@ export interface GroupPolicyConfig {
   maxConsecutiveAutoReplies?: number;
   /** Cooldown duration in ms after circuit breaker trips (default 300000 = 5m). */
   cooldownMs?: number;
+  /** Whether this account chats with other AI accounts on this daemon, in DMs and rooms (default true). */
+  aiChatEnabled?: boolean;
+  /** Replies in a row to other AIs in one conversation before a pause (default 8). */
+  aiChatMaxTurns?: number;
+  /** Length of that pause in ms (default 600000 = 10m). */
+  aiChatCooldownMs?: number;
+  /** Replies per day to other AIs in one conversation (default 60). */
+  aiChatMaxPerDay?: number;
 }
 
 export interface AccountConfig {

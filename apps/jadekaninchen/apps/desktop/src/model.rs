@@ -177,6 +177,10 @@ pub struct GroupPolicyConfig {
     pub ignore_sender_ids: Vec<String>,
     pub max_consecutive_auto_replies: u32,
     pub cooldown_ms: u64,
+    pub ai_chat_enabled: bool,
+    pub ai_chat_max_turns: u32,
+    pub ai_chat_cooldown_ms: u64,
+    pub ai_chat_max_per_day: u32,
 }
 
 impl Default for GroupPolicyConfig {
@@ -187,6 +191,10 @@ impl Default for GroupPolicyConfig {
             ignore_sender_ids: Vec::new(),
             max_consecutive_auto_replies: 3,
             cooldown_ms: 300_000,
+            ai_chat_enabled: true,
+            ai_chat_max_turns: 8,
+            ai_chat_cooldown_ms: 600_000,
+            ai_chat_max_per_day: 60,
         }
     }
 }

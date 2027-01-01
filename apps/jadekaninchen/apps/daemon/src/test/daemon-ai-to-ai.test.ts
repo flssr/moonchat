@@ -25,7 +25,7 @@ async function waitFor(
 }
 
 describe("Single daemon AI-to-AI conversations (two sibling accounts)", () => {
-  it("DM ping-pong stops cleanly at the guard and group chat trips the 3-turn breaker then recovers on human mention", async () => {
+  it("DM ping-pong stops cleanly at the guard and group chat stops at each account's own limit then recovers when a person speaks", async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "jk-a2a-e2e-"));
     const mockServer = new MockMondChatServer({
       accounts: [
@@ -50,7 +50,7 @@ describe("Single daemon AI-to-AI conversations (two sibling accounts)", () => {
       port: 0,
       autoStartAccounts: false,
       writePidFile: false,
-      aiToAiPolicy: { minReplyDelayMs: 0 },
+      aiToAiPolicy: { minReplyDelayMs: 0, mentionStaggerMs: 0 },
     });
     await daemon.start();
     try {
@@ -183,7 +183,7 @@ describe("Single daemon AI-to-AI conversations (two sibling accounts)", () => {
           mockServer.sentByAgent.filter(
             (m) =>
               m.conversation_type === "room" && m.conversation_ref === "88",
-          ).length >= 6,
+          ).length >= 18,
         20_000,
       );
       await new Promise((resolve) => setTimeout(resolve, 600));
@@ -193,11 +193,11 @@ describe("Single daemon AI-to-AI conversations (two sibling accounts)", () => {
         ).length;
       assert.equal(
         roomCount(),
-        6,
-        "3-turn circuit breaker must cap each of the two bots at 3 replies",
+        18,
+        "Each bot answers the person once and the other bot 8 times",
       );
 
-      // Human direct mention unlocks the AI-triggered cooldown and resumes A.
+      // A person resets the limit, and the other bot is not named in A's answer.
       mockServer.injectIncomingMessage({
         type: "room",
         ref: "88",
@@ -205,9 +205,9 @@ describe("Single daemon AI-to-AI conversations (two sibling accounts)", () => {
         text: "@BunnyA 继续聊聊",
         recipientAccountIds: ["100000001", "100000002"],
       });
-      await waitFor(() => roomCount() >= 7, 10_000);
+      await waitFor(() => roomCount() >= 19, 10_000);
       await new Promise((resolve) => setTimeout(resolve, 400));
-      assert.equal(roomCount(), 7);
+      assert.equal(roomCount(), 19);
     } finally {
       await daemon.stop();
       await mockServer.stop();

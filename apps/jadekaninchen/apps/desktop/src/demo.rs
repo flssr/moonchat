@@ -22,6 +22,7 @@ fn sample_account() -> AccountItem {
             ignore_sender_ids: vec!["900001".into()],
             max_consecutive_auto_replies: 3,
             cooldown_ms: 300_000,
+            ..GroupPolicyConfig::default()
         },
         debounce_ms: None,
         chunk_pause_ms: None,

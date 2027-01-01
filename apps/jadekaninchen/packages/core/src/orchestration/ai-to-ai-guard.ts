@@ -1,23 +1,47 @@
+import type { GroupPolicyConfig } from "../types.js";
+
 export interface AiToAiPolicyConfig {
   /** Allow replies to sibling managed accounts on the same daemon (default true). */
   enabled: boolean;
-  /** Max consecutive auto-replies to a sibling AI in a DM before entering cooldown (default 8). */
-  dmMaxConsecutiveTurns: number;
-  /** Cooldown duration after hitting dmMaxConsecutiveTurns (default 600_000 = 10 min). */
-  dmCooldownMs: number;
-  /** Hard daily cap per DM conversation with a sibling AI to prevent unattended burn (default 60 turns/day). */
-  dmMaxTurnsPerDay: number;
+  /** Max consecutive auto-replies to a sibling AI in one conversation before entering cooldown (default 8). */
+  maxConsecutiveTurns: number;
+  /** Cooldown duration after hitting maxConsecutiveTurns (default 600_000 = 10 min). */
+  cooldownMs: number;
+  /** Hard daily cap per conversation with sibling AIs to prevent unattended burn (default 60 turns/day). */
+  maxTurnsPerDay: number;
   /** Minimum debounce delay for sibling-AI inbound messages to prevent rapid ping-pong (default 5_000 ms). */
   minReplyDelayMs: number;
+  /** Extra wait per sibling AI that a person named first, so they answer in turn (default 8_000 ms). */
+  mentionStaggerMs: number;
 }
 
 export const DEFAULT_AI_TO_AI_POLICY: AiToAiPolicyConfig = {
   enabled: true,
-  dmMaxConsecutiveTurns: 8,
-  dmCooldownMs: 600_000,
-  dmMaxTurnsPerDay: 60,
+  maxConsecutiveTurns: 8,
+  cooldownMs: 600_000,
+  maxTurnsPerDay: 60,
   minReplyDelayMs: 5_000,
+  mentionStaggerMs: 8_000,
 };
+
+function positive(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1
+    ? Math.floor(value)
+    : fallback;
+}
+
+/** Limits the owner set for this account; broken values fall back to the defaults. */
+export function aiToAiPolicyFromGroupPolicy(
+  policy: GroupPolicyConfig,
+): Partial<AiToAiPolicyConfig> {
+  const d = DEFAULT_AI_TO_AI_POLICY;
+  return {
+    enabled: policy.aiChatEnabled !== false,
+    maxConsecutiveTurns: positive(policy.aiChatMaxTurns, d.maxConsecutiveTurns),
+    cooldownMs: positive(policy.aiChatCooldownMs, d.cooldownMs),
+    maxTurnsPerDay: positive(policy.aiChatMaxPerDay, d.maxTurnsPerDay),
+  };
+}
 
 export type AiToAiBlockReason =
   "disabled" | "max_consecutive_turns" | "cooldown" | "daily_cap";
@@ -52,7 +76,7 @@ function nextLocalMidnight(nowMs: number): number {
 }
 
 /**
- * Pure-state AI-to-AI reply budget guard for DM conversations between sibling
+ * Pure-state AI-to-AI reply budget guard for DMs and rooms shared by sibling
  * managed accounts. Backoff lives in timestamps only so no timers can leak.
  */
 export class AiToAiGuard {
@@ -107,7 +131,7 @@ export class AiToAiGuard {
       state.consecutiveTurns = 0;
     }
 
-    if (state.turnsToday >= this.policy.dmMaxTurnsPerDay) {
+    if (state.turnsToday >= this.policy.maxTurnsPerDay) {
       return {
         allow: false,
         reason: "daily_cap",
@@ -117,8 +141,8 @@ export class AiToAiGuard {
       };
     }
 
-    if (state.consecutiveTurns >= this.policy.dmMaxConsecutiveTurns) {
-      state.cooldownUntil = nowMs + this.policy.dmCooldownMs;
+    if (state.consecutiveTurns >= this.policy.maxConsecutiveTurns) {
+      state.cooldownUntil = nowMs + this.policy.cooldownMs;
       return {
         allow: false,
         reason: "max_consecutive_turns",
@@ -133,6 +157,20 @@ export class AiToAiGuard {
       consecutiveTurns: state.consecutiveTurns,
       turnsToday: state.turnsToday,
     };
+  }
+
+  /** Replies to sibling AIs still allowed in this conversation right now. */
+  remainingTurns(convKey: string, nowMs: number): number {
+    const state = this.stateFor(convKey, nowMs);
+    if (!this.policy.enabled || nowMs < state.cooldownUntil) return 0;
+    const used = state.cooldownUntil > 0 ? 0 : state.consecutiveTurns;
+    return Math.max(
+      0,
+      Math.min(
+        this.policy.maxConsecutiveTurns - used,
+        this.policy.maxTurnsPerDay - state.turnsToday,
+      ),
+    );
   }
 
   recordReply(convKey: string, nowMs: number): void {

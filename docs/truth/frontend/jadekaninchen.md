@@ -94,8 +94,9 @@ Rune 桌面壳（`apps/jadekaninchen/apps/desktop/src/**/*.rs`）按顶层模块
 
 - 真自回声过滤：仅 `senderId === selfId` 计入 `inboundFilteredEcho`。同机受管 AI 账号（`ownPlatformAccountIds` 语义升级为本机在线受管 AI 平台 ID 集合，停止账号且无其他在线账号占用时清理）之间允许私聊与群聊互聊，消息照常写入 L0 raw 与记忆。
 - 手动接管检测：协调器以 `OwnSentRing` 维护最近 64 条本进程发出的 `messageId`/`clientMessageId`（发送失败会回收预记录的 `clientMessageId`）；仅收到不在环内的非 backlog 自身私聊消息视为人类手动接管，立即重置该会话 AI-to-AI 连续计数与冷却并保留当日已用轮次，群聊自身消息不触发重置或噪音日志。
-- `AiToAiGuard`（纯状态零定时器）：DM 默认连续 8 轮后冷却 10 分钟、单会话每日 60 轮上限、同机 AI 入队防抖至少 5 秒（含回合进行中入队后的补调度）；被拦截时计 `inboundFilteredAiToAiGuard` 并记日志，仍落盘 raw，并透传标记延后主动静默搭话。
-- 群聊 `GroupGate` 允许同机 AI `@`/回复互动；非触发同机 AI 消息绝不清零连击计数（3 个 AI 互相 `@` 不能绕过 3 轮熔断），外部人类直接 `@` 或回复可解除由 AI 互聊触发的冷却。
+- `AiToAiGuard`（纯状态零定时器）：私聊与群聊共用，默认连续回复 8 次后休息 10 分钟、单会话每天最多 60 次，同机 AI 消息入队防抖至少 5 秒（含回合进行中入队后的补调度）。开关、连续次数、休息时长与每日上限由账号的 `groupPolicy.aiChat*` 保存，在「账号详情 → AI 互聊」设置；群里有真人发言即清零连续次数。被拦截时计 `inboundFilteredAiToAiGuard` 并记日志，仍落盘 raw，并透传标记延后主动静默搭话。
+- 群聊 `GroupGate` 允许同机 AI `@`/回复互动；同机 AI 只提到名字而没写 `@` 也算在叫它。对同机 AI 的回复不计入熔断，由 `AiToAiGuard` 限制；同机 AI 的消息绝不清零熔断计数，熔断期间同样保持静默。
+- 群聊提示词写明发言者名字、群里有哪些同机 AI、怎样 `@` 对方、还剩几次回复，并附上轮到它之前没有点名它的群消息（最多 10 条）。成员名单取自 `getRoomMembers`，缓存 10 分钟，失败时退回账号 ID。真人一句话同时 `@` 几个 AI 时按先后错开 8 秒回复。
 
 ## 会话记忆工作台自动刷新
 

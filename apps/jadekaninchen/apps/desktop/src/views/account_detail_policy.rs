@@ -48,6 +48,93 @@ fn numeric_cell(key: &str, field: El) -> El {
     col().key(key).grow(1.0).shrink().min_w(0.0).child(field)
 }
 
+/// How much this account may talk with the owner's other AI accounts.
+fn ai_chat_block(s: &State, p: &Palette) -> El {
+    let error = |edit: &TextEdit| {
+        (s.detail.show_errors && !edit.text.trim().parse::<i64>().is_ok_and(|v| v >= 1))
+            .then(|| s.t("accountErrNumber"))
+    };
+    let turns_error = error(&s.detail.ai_chat_max_turns);
+    let cooldown_error = error(&s.detail.ai_chat_cooldown_min);
+    let day_error = error(&s.detail.ai_chat_max_per_day);
+    col()
+        .key("detail-policy-ai-chat")
+        .w_full()
+        .gap(SPACE_3)
+        .child(
+            text(s.t("aiChatTitle"))
+                .key("detail-policy-ai-chat-title")
+                .role("heading")
+                .level(3)
+                .font(theme::subheading())
+                .color(p.text),
+        )
+        .child(ui::switch_setting_row(
+            p,
+            "detail-ai-chat-enabled",
+            &s.t("aiChatEnabled"),
+            Some(&s.t("aiChatEnabledHint")),
+            s.detail.ai_chat_enabled,
+            true,
+            |s: &mut State, _: &mut Tx| {
+                s.detail.ai_chat_enabled = !s.detail.ai_chat_enabled;
+                s.detail.notice.clear();
+            },
+        ))
+        .child(
+            row()
+                .key("detail-ai-chat-numbers")
+                .w_full()
+                .gap(SPACE_4)
+                .child(numeric_cell(
+                    "detail-ai-chat-max-turns-cell",
+                    detail_input!(
+                        p,
+                        &s.t("aiChatMaxTurns"),
+                        "detail-ai-chat-max-turns",
+                        &s.detail.ai_chat_max_turns,
+                        |s: &mut State| &mut s.detail.ai_chat_max_turns,
+                        "8",
+                        None,
+                        turns_error.as_deref()
+                    ),
+                ))
+                .child(numeric_cell(
+                    "detail-ai-chat-cooldown-cell",
+                    detail_input!(
+                        p,
+                        &s.t("aiChatCooldownMin"),
+                        "detail-ai-chat-cooldown-min",
+                        &s.detail.ai_chat_cooldown_min,
+                        |s: &mut State| &mut s.detail.ai_chat_cooldown_min,
+                        "10",
+                        None,
+                        cooldown_error.as_deref()
+                    ),
+                ))
+                .child(numeric_cell(
+                    "detail-ai-chat-max-per-day-cell",
+                    detail_input!(
+                        p,
+                        &s.t("aiChatMaxPerDay"),
+                        "detail-ai-chat-max-per-day",
+                        &s.detail.ai_chat_max_per_day,
+                        |s: &mut State| &mut s.detail.ai_chat_max_per_day,
+                        "60",
+                        None,
+                        day_error.as_deref()
+                    ),
+                )),
+        )
+        .child(
+            text(s.t("aiChatLimitsHint"))
+                .key("detail-ai-chat-limits-hint")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap(),
+        )
+}
+
 pub(super) fn policy_section(
     s: &State,
     p: &Palette,
@@ -223,6 +310,7 @@ pub(super) fn policy_section(
                 )),
         )
         .child(callout);
+    let ai_chat_block = ai_chat_block(s, p);
 
     let proactive_cfg = s.proactive.as_ref().map(|resp| &resp.config);
     let checked = s.detail.show_errors;
@@ -422,6 +510,6 @@ pub(super) fn policy_section(
         Some(&s.t("detailSectionPolicy")),
         None,
         None,
-        vec![groups_block, proactive_block],
+        vec![groups_block, ai_chat_block, proactive_block],
     )
 }

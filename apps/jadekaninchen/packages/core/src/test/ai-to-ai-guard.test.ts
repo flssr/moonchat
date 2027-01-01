@@ -6,8 +6,10 @@ import { describe, it } from "node:test";
 import {
   AccountManager,
   AiToAiGuard,
+  aiToAiPolicyFromGroupPolicy,
   ConfigStore,
   ConversationCoordinator,
+  ConversationPeopleDirectory,
   GroupGate,
   NoopCompanionService,
   OutboundRateLimiter,
@@ -17,6 +19,7 @@ import {
   type ConversationRuntime,
   type RuntimeTurnInput,
   type TransportPort,
+  type TurnContext,
 } from "../index.js";
 
 function makeMsg(overrides: Partial<ChatMessage> = {}): ChatMessage {
@@ -132,9 +135,9 @@ describe("AiToAiGuard pure state", () => {
   it("allows 8 consecutive DM turns then cools down for 10 minutes", () => {
     let nowMs = 1_700_000_000_000;
     const guard = new AiToAiGuard();
-    assert.equal(guard.policy.dmMaxConsecutiveTurns, 8);
-    assert.equal(guard.policy.dmCooldownMs, 600_000);
-    assert.equal(guard.policy.dmMaxTurnsPerDay, 60);
+    assert.equal(guard.policy.maxConsecutiveTurns, 8);
+    assert.equal(guard.policy.cooldownMs, 600_000);
+    assert.equal(guard.policy.maxTurnsPerDay, 60);
     assert.equal(guard.policy.minReplyDelayMs, 5_000);
     for (let i = 0; i < 8; i += 1) {
       assert.equal(guard.evaluate("dm:101", nowMs).allow, true);
@@ -155,8 +158,8 @@ describe("AiToAiGuard pure state", () => {
   it("enforces a 60-turn daily cap, resets on next local day, and supports explicit reset", () => {
     const dayStart = new Date(2026, 11, 11, 10, 0, 0).getTime();
     const guard = new AiToAiGuard({
-      dmMaxConsecutiveTurns: 1000,
-      dmMaxTurnsPerDay: 60,
+      maxConsecutiveTurns: 1000,
+      maxTurnsPerDay: 60,
     });
     for (let i = 0; i < 60; i += 1) {
       assert.equal(guard.evaluate("dm:101", dayStart).allow, true);
@@ -177,9 +180,9 @@ describe("AiToAiGuard pure state", () => {
   it("manual takeover reset clears cooldown and streak but preserves the 60-turn daily cap", () => {
     const dayStart = new Date(2026, 11, 11, 10, 0, 0).getTime();
     const guard = new AiToAiGuard({
-      dmMaxConsecutiveTurns: 2,
-      dmCooldownMs: 60_000,
-      dmMaxTurnsPerDay: 3,
+      maxConsecutiveTurns: 2,
+      cooldownMs: 60_000,
+      maxTurnsPerDay: 3,
     });
     guard.recordReply("dm:101", dayStart);
     guard.recordReply("dm:101", dayStart);
@@ -247,9 +250,9 @@ describe("ConversationCoordinator true self-echo vs sibling AI (DM)", () => {
         groupPolicy: { requireMentionOrReply: true },
         ownAccountIds: new Set(["100", "101"]),
         aiToAiPolicy: {
-          dmMaxConsecutiveTurns: 2,
-          dmCooldownMs: 60_000,
-          dmMaxTurnsPerDay: 50,
+          maxConsecutiveTurns: 2,
+          cooldownMs: 60_000,
+          maxTurnsPerDay: 50,
           minReplyDelayMs: 0,
         },
         debounceMs: 1,
@@ -333,81 +336,39 @@ describe("ConversationCoordinator true self-echo vs sibling AI (DM)", () => {
   });
 });
 
-describe("GroupGate AI-to-AI circuit breaker", () => {
-  it("prevents a 3-agent peer loop from resetting the streak and lets a human mention unlock AI cooldown", () => {
-    let nowMs = 1_700_000_000_000;
+describe("Sibling AIs in a room", () => {
+  const roomMsg = (senderId: string, text: string, extra = {}) =>
+    makeMsg({
+      conversationType: "room",
+      conversationRef: "88",
+      senderId,
+      text,
+      ...extra,
+    });
+
+  it("lets a peer AI address this account by name without an @, but not a person or an ignored sender", () => {
     const gate = new GroupGate({
-      policy: {
-        requireMentionOrReply: true,
-        maxConsecutiveAutoReplies: 3,
-        cooldownMs: 60_000,
-      },
+      policy: { requireMentionOrReply: true, ignoreSenderIds: ["102"] },
       selfAccountId: "100",
-      selfDisplayName: "Bunny",
+      selfDisplayName: "大白龙",
       ownAccountIds: new Set(["100", "101", "102"]),
-      now: () => nowMs,
     });
-    const roomMsg = (senderId: string, text: string) =>
-      makeMsg({
-        conversationType: "room",
-        conversationRef: "88",
-        senderId,
-        text,
-      });
-
-    assert.equal(gate.evaluate(roomMsg("200", "@Bunny hello")).allow, true);
-    gate.recordBotReply("88", { peerAi: false });
-    assert.equal(gate.evaluate(roomMsg("101", "@Bunny hi")).allow, true);
-    gate.recordBotReply("88", { peerAi: true });
-    assert.equal(gate.getRoomState("88").consecutiveAutoReplies, 2);
-
-    // Non-triggered peer AI message must NOT reset the streak.
-    const peerChatter = gate.evaluate(roomMsg("102", "随便聊聊"));
-    assert.equal(peerChatter.allow, false);
-    assert.equal(peerChatter.reason, "blocked_not_mentioned_or_reply");
+    const reason = (senderId: string, text: string) =>
+      gate.evaluate(roomMsg(senderId, text)).reason;
     assert.equal(
-      gate.getRoomState("88").consecutiveAutoReplies,
-      2,
-      "peer AI chatter must not reset consecutiveAutoReplies",
+      reason("101", "行啊 大白龙你好 在干嘛"),
+      "allowed_named_by_peer_ai",
     );
-
-    assert.equal(gate.evaluate(roomMsg("102", "@Bunny third")).allow, true);
-    assert.equal(gate.recordBotReply("88", { peerAi: true }).tripped, true);
-
-    const peerDuringCooldown = gate.evaluate(roomMsg("101", "@Bunny again"));
-    assert.equal(peerDuringCooldown.allow, false);
-    assert.equal(peerDuringCooldown.reason, "blocked_circuit_breaker_cooldown");
-    const humanChatter = gate.evaluate(roomMsg("200", "闲聊"));
-    assert.equal(humanChatter.allow, false);
-    assert.equal(gate.getRoomState("88").cooldownUntil, nowMs + 60_000);
-
-    // Human direct mention unlocks an AI-caused cooldown.
-    const humanMention = gate.evaluate(roomMsg("200", "@Bunny 回来聊聊"));
-    assert.equal(humanMention.allow, true);
-    assert.equal(humanMention.reason, "allowed_mention");
-    assert.equal(gate.getRoomState("88").consecutiveAutoReplies, 0);
-    assert.equal(gate.getRoomState("88").cooldownUntil, 0);
-
-    // Ignored sender is still blocked even when mentioning.
-    const ignoredGate = new GroupGate({
-      policy: {
-        requireMentionOrReply: true,
-        ignoreSenderIds: ["999"],
-      },
-      selfAccountId: "100",
-      selfDisplayName: "Bunny",
-      ownAccountIds: new Set(["100", "101"]),
-    });
-    assert.equal(
-      ignoredGate.evaluate(roomMsg("999", "@Bunny hi")).allow,
-      false,
-    );
+    assert.equal(reason("101", "@大白龙 你好"), "allowed_mention");
+    assert.equal(reason("101", "随便聊聊"), "blocked_not_mentioned_or_reply");
+    assert.equal(reason("200", "大白龙你好"), "blocked_not_mentioned_or_reply");
+    assert.equal(reason("102", "@大白龙 你好"), "blocked_ignored_sender");
   });
 
-  it("keeps open policy protected from peer non-trigger resets", () => {
+  it("does not let peer chatter reset the breaker that protects against unknown bots", () => {
     const gate = new GroupGate({
       policy: {
-        requireMentionOrReply: false,
+        requireMentionOrReply: true,
         maxConsecutiveAutoReplies: 2,
         cooldownMs: 60_000,
       },
@@ -415,23 +376,136 @@ describe("GroupGate AI-to-AI circuit breaker", () => {
       selfDisplayName: "Bunny",
       ownAccountIds: new Set(["100", "101"]),
     });
-    const roomMsg = (senderId: string, text: string) =>
-      makeMsg({
-        conversationType: "room",
-        conversationRef: "88",
-        senderId,
-        text,
+    gate.recordBotReply("88");
+    gate.evaluate(roomMsg("101", "随便聊聊"));
+    assert.equal(gate.recordBotReply("88").tripped, true);
+    for (const text of ["@Bunny hi", "Bunny hi"]) {
+      assert.equal(
+        gate.evaluate(roomMsg("101", text)).reason,
+        "blocked_circuit_breaker_cooldown",
+      );
+    }
+  });
+
+  it("stops at the owner's limit, starts again after a person spoke, and passes names, overheard lines and the remaining replies", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-a2a-room-"));
+    const contexts: TurnContext[] = [];
+    const turns: ChatMessage[][] = [];
+    const runtime = makeRuntime(turns);
+    const transport = makeTransport("100", "大白龙");
+    transport.getRoomMembers = async () =>
+      [
+        ["100", "大白龙"],
+        ["101", "鱼小玖"],
+        ["200", "Regen"],
+      ].map(([accountId, displayName]) => ({
+        accountId,
+        displayName,
+        avatar: null,
+        isFriend: true,
+        joinedAt: "",
+      }));
+    const coordinator = new ConversationCoordinator({
+      accountId: "accA",
+      homeDir: tmpDir,
+      transport,
+      runtime: {
+        ...runtime,
+        runTurn: (input) => {
+          contexts.push(input.context);
+          return runtime.runTurn(input);
+        },
+      },
+      companion: new NoopCompanionService(tmpDir),
+      rateLimiter: new OutboundRateLimiter(),
+      groupPolicy: { requireMentionOrReply: true, aiChatMaxTurns: 2 },
+      ownAccountIds: new Set(["100", "101", "102"]),
+      managedAccounts: () => [
+        { accountId: "100", displayName: "大白龙" },
+        { accountId: "101", displayName: "鱼小玖" },
+        { accountId: "102", displayName: "不在群里" },
+      ],
+      aiToAiPolicy: { minReplyDelayMs: 0 },
+      debounceMs: 1,
+      chunkPauseMs: 0,
+    });
+    let n = 0;
+    const say = async (senderId: string, text: string) => {
+      n += 1;
+      await coordinator.handleInboundMessage(
+        roomMsg(senderId, text, { messageId: `r${n}`, convSeq: String(n) }),
+      );
+      await settle();
+    };
+    try {
+      await say("200", "今天好冷");
+      await say("101", "大白龙你在干嘛");
+      await say("101", "@大白龙 然后呢");
+      await say("101", "@大白龙 还在吗");
+      assert.equal(
+        turns.length,
+        2,
+        "the third reply in a row is over the limit",
+      );
+      assert.deepEqual(contexts[0].people, {
+        names: { "101": "鱼小玖", "200": "Regen" },
+        aiPeerIds: ["101"],
+        aiTurnsLeft: 2,
       });
-    assert.equal(gate.evaluate(roomMsg("101", "chat")).allow, true);
-    gate.recordBotReply("88", { peerAi: true });
-    assert.equal(gate.evaluate(roomMsg("101", "chat2")).allow, true);
-    assert.equal(gate.getRoomState("88").consecutiveAutoReplies, 1);
-    gate.recordBotReply("88", { peerAi: true });
-    assert.equal(gate.getRoomState("88").consecutiveAutoReplies, 2);
-    assert.equal(
-      gate.evaluate(roomMsg("101", "chat3")).reason,
-      "blocked_circuit_breaker_cooldown",
+      assert.deepEqual(
+        contexts[0].overheard?.map((m) => m.text),
+        ["今天好冷"],
+      );
+      assert.equal(contexts[1].people?.aiTurnsLeft, 1);
+
+      await say("200", "你们继续");
+      await say("101", "@大白龙 好");
+      assert.equal(turns.length, 3);
+      assert.deepEqual(
+        contexts[2].overheard?.map((m) => m.text),
+        ["@大白龙 还在吗", "你们继续"],
+      );
+    } finally {
+      coordinator.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("switches off in rooms and DMs, and ignores broken limits", () => {
+    const off = new AiToAiGuard(
+      aiToAiPolicyFromGroupPolicy({
+        requireMentionOrReply: true,
+        aiChatEnabled: false,
+      }),
     );
+    assert.equal(off.evaluate("room:88", 0).reason, "disabled");
+    assert.equal(off.remainingTurns("room:88", 0), 0);
+    const broken = aiToAiPolicyFromGroupPolicy({
+      requireMentionOrReply: true,
+      aiChatMaxTurns: 0,
+      aiChatMaxPerDay: Number.NaN,
+    });
+    assert.equal(broken.maxConsecutiveTurns, 8);
+    assert.equal(broken.maxTurnsPerDay, 60);
+  });
+
+  it("knows which AI a person named first and survives a failing member list", async () => {
+    const people = new ConversationPeopleDirectory(
+      {
+        accountId: "100",
+        getRoomMembers: async () => {
+          throw new Error("offline");
+        },
+      },
+      () => [
+        { accountId: "100", displayName: "大白龙" },
+        { accountId: "101", displayName: "鱼小玖" },
+      ],
+    );
+    assert.equal(people.peersNamedBefore("@鱼小玖 @大白龙 聊聊", "大白龙"), 1);
+    assert.equal(people.peersNamedBefore("@大白龙 @鱼小玖 聊聊", "大白龙"), 0);
+    const seen = await people.describe("room", "88", [roomMsg("101", "x")], 5);
+    assert.deepEqual(seen.aiPeerIds, ["101"]);
   });
 });
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{AccountItem, GroupPolicyConfig, ProactiveConfig};
+use crate::model::{AccountItem, ProactiveConfig};
 use rune::TextEdit;
 
 pub struct AccountDetailForm {
@@ -12,6 +12,10 @@ pub struct AccountDetailForm {
     pub ignore_senders: TextEdit,
     pub max_replies: TextEdit,
     pub cooldown_min: TextEdit,
+    pub ai_chat_enabled: bool,
+    pub ai_chat_max_turns: TextEdit,
+    pub ai_chat_cooldown_min: TextEdit,
+    pub ai_chat_max_per_day: TextEdit,
     pub proactive_enabled: bool,
     pub quiet_hours: TextEdit,
     pub idle_minutes: TextEdit,
@@ -45,6 +49,10 @@ impl Default for AccountDetailForm {
             ignore_senders: edit(""),
             max_replies: edit("3"),
             cooldown_min: edit("5"),
+            ai_chat_enabled: true,
+            ai_chat_max_turns: edit("8"),
+            ai_chat_cooldown_min: edit("10"),
+            ai_chat_max_per_day: edit("60"),
             proactive_enabled: true,
             quiet_hours: edit("23:00-08:00"),
             idle_minutes: edit("120"),
@@ -88,7 +96,7 @@ impl AccountDetailForm {
             })
             .unwrap_or_default();
         format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             account.id,
             account.label,
             account.preset_id,
@@ -98,6 +106,10 @@ impl AccountDetailForm {
             account.group_policy.ignore_sender_ids.join(","),
             account.group_policy.max_consecutive_auto_replies,
             account.group_policy.cooldown_ms,
+            account.group_policy.ai_chat_enabled,
+            account.group_policy.ai_chat_max_turns,
+            account.group_policy.ai_chat_cooldown_ms,
+            account.group_policy.ai_chat_max_per_day,
             account.updated_at,
             p
         )
@@ -138,6 +150,14 @@ impl AccountDetailForm {
                 .max(1)
                 .to_string(),
         );
+        let policy = crate::logic::account_detail::policy_draft_from(account);
+        self.ai_chat_enabled = policy.ai_chat_enabled;
+        self.ai_chat_max_turns
+            .replace_text(policy.ai_chat_max_turns.max(1).to_string());
+        self.ai_chat_cooldown_min
+            .replace_text(policy.ai_chat_cooldown_min.to_string());
+        self.ai_chat_max_per_day
+            .replace_text(policy.ai_chat_max_per_day.max(1).to_string());
         match proactive {
             Some(config) => {
                 self.proactive_enabled = config.enabled;
@@ -181,6 +201,7 @@ impl AccountDetailForm {
         _proactive: Option<&ProactiveConfig>,
     ) -> crate::logic::account_detail::AccountDetailDrafts {
         use crate::logic::account_detail::*;
+        let number = |edit: &TextEdit| edit.text.trim().parse::<i64>().unwrap_or(-1);
         AccountDetailDrafts {
             base: BaseDraft {
                 label: self.label.text.trim().to_string(),
@@ -193,6 +214,10 @@ impl AccountDetailForm {
                 ignore_senders_text: self.ignore_senders.text.clone(),
                 max_replies: self.max_replies.text.trim().parse::<i64>().unwrap_or(-1),
                 cooldown_min: self.cooldown_min.text.trim().parse::<i64>().unwrap_or(-1),
+                ai_chat_enabled: self.ai_chat_enabled,
+                ai_chat_max_turns: number(&self.ai_chat_max_turns),
+                ai_chat_cooldown_min: number(&self.ai_chat_cooldown_min),
+                ai_chat_max_per_day: number(&self.ai_chat_max_per_day),
             },
             proactive: ProactiveDraft {
                 enabled: self.proactive_enabled,
@@ -229,31 +254,5 @@ impl AccountDetailForm {
     pub fn is_dirty(&self, account: &AccountItem, proactive: Option<&ProactiveConfig>) -> bool {
         let drafts = self.to_drafts(account, proactive);
         crate::logic::account_detail::account_detail_dirty(&drafts, account, proactive).any
-    }
-
-    pub fn to_policy_draft(&self) -> GroupPolicyConfig {
-        let rooms = crate::logic::account_detail::parse_group_numbers_strict(&self.whitelist.text);
-        let senders = crate::logic::account_detail::parse_sender_ids(&self.ignore_senders.text);
-        let max_replies = self
-            .max_replies
-            .text
-            .trim()
-            .parse::<u32>()
-            .unwrap_or(1)
-            .max(1);
-        let cooldown_min = self
-            .cooldown_min
-            .text
-            .trim()
-            .parse::<u32>()
-            .unwrap_or(1)
-            .max(1);
-        GroupPolicyConfig {
-            require_mention_or_reply: self.require_mention,
-            allowed_room_ids: rooms.numbers,
-            ignore_sender_ids: senders.numbers,
-            max_consecutive_auto_replies: max_replies,
-            cooldown_ms: u64::from(cooldown_min) * 60_000,
-        }
     }
 }
