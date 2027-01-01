@@ -42,10 +42,8 @@ pub use lifecycle::{
     background_close_marker_path, has_background_close_marker, is_auto_launch_supported,
 };
 pub use updater::{
-    check_for_updates, check_for_updates_on_channel, check_for_updates_with,
-    check_for_updates_with_channel, compare_semver, evaluate_manifest,
-    evaluate_manifest_for_channel, fetch_update_feed, parse_update_manifest, FeedResponse,
-    UpdateChannel, UpdateCheckResult, UpdateFeedManifest, CANARY_UPDATE_FEED_URL,
+    check_for_updates, check_for_updates_with, compare_semver, evaluate_manifest,
+    fetch_update_feed, parse_update_manifest, FeedResponse, UpdateCheckResult, UpdateFeedManifest,
     DEFAULT_UPDATE_FEED_URL,
 };
 pub use updater_install::{

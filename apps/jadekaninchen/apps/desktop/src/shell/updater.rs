@@ -8,8 +8,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_UPDATE_FEED_URL: &str =
     "https://github.com/flssr/moonchat/releases/download/jadekaninchen-latest/latest.json";
-pub const CANARY_UPDATE_FEED_URL: &str =
-    "https://github.com/flssr/moonchat/releases/download/jadekaninchen-canary/latest.json";
 const FALLBACK_DOWNLOAD_URL: &str = "https://github.com/flssr/moonchat/releases";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_ALLOWED_UPDATE_HOSTS: [&str; 3] = [
@@ -58,36 +56,6 @@ pub(crate) fn is_allowed_update_url(url: &str) -> bool {
     update_url_host(url)
         .map(|host| is_allowed_update_host(&host))
         .unwrap_or(false)
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum UpdateChannel {
-    #[default]
-    Stable,
-    Canary,
-}
-
-impl UpdateChannel {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            UpdateChannel::Stable => "stable",
-            UpdateChannel::Canary => "canary",
-        }
-    }
-
-    pub const fn feed_url(self) -> &'static str {
-        match self {
-            UpdateChannel::Stable => DEFAULT_UPDATE_FEED_URL,
-            UpdateChannel::Canary => CANARY_UPDATE_FEED_URL,
-        }
-    }
-
-    pub fn from_code(raw: Option<&str>) -> Self {
-        match raw.map(str::trim) {
-            Some("canary") => UpdateChannel::Canary,
-            _ => UpdateChannel::Stable,
-        }
-    }
 }
 
 /// Semver-only manifest contract: unknown fields (including any future fields or
@@ -236,19 +204,6 @@ pub fn check_for_updates(current_version: &str, feed_url: Option<&str>) -> Updat
     )
 }
 
-pub fn check_for_updates_on_channel(
-    current_version: &str,
-    channel: UpdateChannel,
-) -> UpdateCheckResult {
-    let env_feed = std::env::var("JK_UPDATE_FEED_URL").ok();
-    let feed = env_feed
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(channel.feed_url());
-    check_for_updates_with_channel(current_version, channel, Some(feed), fetch_update_feed)
-}
-
 pub fn check_for_updates_with<F>(
     current_version: &str,
     feed_url: Option<&str>,
@@ -267,25 +222,9 @@ where
                 .filter(|value| !value.is_empty())
         })
         .unwrap_or(DEFAULT_UPDATE_FEED_URL);
-    check_for_updates_with_channel(current_version, UpdateChannel::Stable, Some(feed), fetch)
-}
-
-pub fn check_for_updates_with_channel<F>(
-    current_version: &str,
-    target_channel: UpdateChannel,
-    feed_url: Option<&str>,
-    fetch: F,
-) -> UpdateCheckResult
-where
-    F: FnOnce(&str, &str) -> Result<FeedResponse, String>,
-{
     let checked_at = now_iso_utc();
     let current = current_version.trim();
     let current = if current.is_empty() { "0.0.0" } else { current };
-    let feed = feed_url
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(target_channel.feed_url());
 
     let outcome = (|| -> Result<UpdateCheckResult, String> {
         if !feed.starts_with("https://") {
@@ -303,12 +242,7 @@ where
             return Err(format!("HTTP {}", response.status));
         }
         let manifest = parse_update_manifest(&response.body)?;
-        Ok(evaluate_manifest_for_channel(
-            current,
-            &manifest,
-            target_channel,
-            &checked_at,
-        ))
+        Ok(evaluate_manifest(current, &manifest, &checked_at))
     })();
 
     match outcome {
@@ -324,15 +258,6 @@ where
 pub fn evaluate_manifest(
     current_version: &str,
     manifest: &UpdateFeedManifest,
-    checked_at: &str,
-) -> UpdateCheckResult {
-    evaluate_manifest_for_channel(current_version, manifest, UpdateChannel::Stable, checked_at)
-}
-
-pub fn evaluate_manifest_for_channel(
-    current_version: &str,
-    manifest: &UpdateFeedManifest,
-    target_channel: UpdateChannel,
     checked_at: &str,
 ) -> UpdateCheckResult {
     let current = current_version.trim();
@@ -352,9 +277,7 @@ pub fn evaluate_manifest_for_channel(
     }
 
     let cmp = compare_semver(&latest, current);
-    // Switching onto canary offers the canary prerelease even when major.minor.patch matches.
-    let is_canary_offer = target_channel == UpdateChannel::Canary && latest != current;
-    if cmp > 0 || is_canary_offer {
+    if cmp > 0 {
         let raw_download_url = manifest
             .url
             .as_deref()
@@ -430,10 +353,7 @@ pub fn evaluate_manifest_for_channel(
             },
             release_notes: manifest.release_notes.clone(),
             release_notes_url,
-            channel: manifest
-                .channel
-                .clone()
-                .or_else(|| Some(target_channel.as_str().to_string())),
+            channel: manifest.channel.clone().or_else(|| Some("stable".into())),
             checked_at: checked_at.to_string(),
         }
     } else {

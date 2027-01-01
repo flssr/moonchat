@@ -504,18 +504,11 @@ fn filters_untrusted_release_notes_url_and_keeps_allowlisted_host() {
 }
 
 #[test]
-fn canary_channel_offers_prerelease_for_same_core_semver() {
-    let body = r#"{"schemaVersion":1,"channel":"canary","version":"0.1.0-canary.42","url":"https://github.com/flssr/moonchat/releases/download/canary/Jadekaninchen.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#;
-    let result = check_for_updates_with_channel(
-        "0.1.0",
-        UpdateChannel::Canary,
-        Some(CANARY_UPDATE_FEED_URL),
-        |_url, _ua| {
-            Ok(FeedResponse {
-                status: 200,
-                body: body.into(),
-            })
-        },
-    );
+fn a_test_build_moves_on_to_the_next_stable_release() {
+    let manifest = UpdateFeedManifest {
+        version: Some("0.1.3".into()),
+        ..Default::default()
+    };
+    let result = evaluate_manifest("0.1.2-canary.35", &manifest, "now");
     assert_eq!(result.status(), "available");
 }

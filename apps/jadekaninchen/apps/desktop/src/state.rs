@@ -301,7 +301,6 @@ pub const PREF_LOCALE: &str = "jadekaninchen.locale";
 pub const PREF_GUIDE: &str = "jadekaninchen.guide";
 pub const GUIDE_PENDING: &str = "pending";
 pub const GUIDE_DONE: &str = "done";
-pub const PREF_UPDATE_CHANNEL: &str = "jadekaninchen.updateChannel";
 
 /// Tray menu action ids shared by the composition-root event handler and `tray_menu`.
 pub const TRAY_OPEN_ACTION: &str = "open-main";
@@ -339,15 +338,7 @@ impl State {
             .unwrap_or(ViewKey::Overview);
         let rail_collapsed = crate::prefs::get(PREF_RAIL).as_deref() == Some("1");
         let selected_account_id = crate::prefs::get(PREF_ACCOUNT).unwrap_or_default();
-        let update_channel = crate::shell::UpdateChannel::from_code(
-            crate::prefs::get(PREF_UPDATE_CHANNEL).as_deref(),
-        )
-        .as_str()
-        .to_string();
-        let settings = SettingsForm {
-            update_channel,
-            ..SettingsForm::default()
-        };
+        let settings = SettingsForm::default();
         let poll_shared = PollShared::new();
         Self {
             app_handle: None,
