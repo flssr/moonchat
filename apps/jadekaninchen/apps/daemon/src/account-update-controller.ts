@@ -81,11 +81,16 @@ export class AccountUpdateController {
     const personaSwitched = nextActiveId !== previousActiveId;
     const presetChanged =
       previousPresetId !== undefined && updated.presetId !== previousPresetId;
+    const groupPolicyChanged =
+      previousAccount !== undefined &&
+      JSON.stringify(previousAccount.groupPolicy) !==
+        JSON.stringify(updated.groupPolicy);
+    const running = this.accountManager.getAccountStatus(id)?.running;
 
     let runtimeReloaded = false;
     let resetSessions = 0;
 
-    if (presetChanged && this.accountManager.getAccountStatus(id)?.running) {
+    if (presetChanged && running) {
       try {
         const reloadRes = await this.accountManager.reloadAccountRuntime(id);
         runtimeReloaded = reloadRes.runtimeReloaded;
@@ -96,6 +101,10 @@ export class AccountUpdateController {
         }
         throw err;
       }
+    }
+
+    if (groupPolicyChanged && running) {
+      this.accountManager.updateAccountGroupPolicy(id, updated.groupPolicy);
     }
 
     if (personaSwitched && !runtimeReloaded) {

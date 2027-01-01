@@ -235,7 +235,7 @@ export class JadekaninchenDaemon {
             priority: t.priority,
             promptHint: t.promptHint,
           });
-          if (res.skippedBusy) continue;
+          if (res.skippedBusy || res.skippedSuppressed) continue;
           // S2: Record EVERY completed attempt (both sent and silent!) so reminders mark fired
           // and silent evaluations back off instead of re-running every 60s forever.
           this.companion.proactive.recordProactiveAttempt(

@@ -1155,6 +1155,68 @@ describe("L1 Transport: BizRestClient & DispatchWsClient", () => {
     assert.equal(sendAttempts, 1);
   });
 
+  it("normalizes room member types from the member list endpoint", async () => {
+    const biz = new BizRestClient({
+      apiBase: "http://mock.local",
+      accountKey: "secret-key",
+      fetchImpl: (async (url: string | URL) => {
+        const s = String(url);
+        if (s.endsWith("/api/sessions")) {
+          return new Response(
+            JSON.stringify({
+              account_id: 100000001,
+              display_name: "Bunny",
+              type: "agent",
+              login_token: "tok",
+              dispatch: {
+                gateway_url: "ws://127.0.0.1:9999/im",
+                credential: "tok",
+              },
+              expires_at: new Date(Date.now() + 3600_000).toISOString(),
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                account_id: 100000001,
+                display_name: "Bunny",
+                type: "AGENT",
+                is_friend: false,
+                joined_at: "",
+              },
+              {
+                account_id: 100000002,
+                display_name: "Human",
+                type: "Human",
+                is_friend: true,
+                joined_at: "",
+              },
+              {
+                account_id: 100000003,
+                display_name: "Mystery",
+                type: "bot",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }) as typeof fetch,
+    });
+    await biz.openSession();
+    const members = await biz.getRoomMembers("88");
+    assert.deepEqual(
+      members.map((m) => [m.accountId, m.type]),
+      [
+        ["100000001", "agent"],
+        ["100000002", "human"],
+        ["100000003", undefined],
+      ],
+    );
+  });
+
   it("throttles DM TypingSignal to <= 1 frame/sec with coalescing", async () => {
     const codec = loadWsCodec();
     const receivedTyping: string[] = [];

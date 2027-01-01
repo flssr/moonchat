@@ -636,4 +636,41 @@ describe("Persona switch runtime reset and proactive greeting", () => {
       await harness.cleanup();
     }
   });
+
+  it("does not record silent attempts or fire reminders when proactive AI targets are suppressed", async () => {
+    const harness = await createHarness();
+    try {
+      const updateRes = await fetch(`${harness.url}/api/accounts/acc1`, {
+        method: "PUT",
+        headers: harness.headers,
+        body: JSON.stringify({ groupPolicy: { aiChatEnabled: false } }),
+      });
+      assert.equal(updateRes.status, 200);
+      const proactive = harness.daemon.companion!.proactive;
+      proactive.updateAccountConfig("acc1", {
+        quietHours: "00:00-00:00",
+        idleMinutes: 9999,
+      });
+      proactive.recordUserActivity("acc1", "dm:900001");
+      proactive.addReminder("acc1", "dm:900001", {
+        id: "r-skip",
+        text: "should stay pending",
+        dueAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+      });
+
+      const count = await harness.daemon.runProactiveTick();
+      assert.equal(count, 0);
+      assert.equal(harness.turns.length, 0);
+      const state =
+        proactive.getStateSnapshot("acc1").conversations["dm:900001"];
+      assert.equal(state?.silentStreak, 0);
+      assert.equal(state?.backoffUntil, 0);
+      assert.equal(
+        state?.reminders.find((r) => r.id === "r-skip")?.firedAt,
+        undefined,
+      );
+    } finally {
+      await harness.cleanup();
+    }
+  });
 });
