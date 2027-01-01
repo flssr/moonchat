@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../video_call.dart';
 import '../api/models.dart';
 import '../call_sounds.dart';
 import '../i18n/context_tr.dart';
@@ -36,6 +37,7 @@ class HomeShell extends StatefulWidget {
     this.onNotifyChanged,
     this.messageSound = 'bounce',
     this.onMessageSoundChanged,
+    this.videoCall = const VideoCallLauncher(),
     this.messageSoundVolume = 100,
     this.onMessageSoundVolumeChanged,
     this.update,
@@ -55,6 +57,7 @@ class HomeShell extends StatefulWidget {
   final ValueChanged<bool>? onNotifyChanged;
   final String messageSound;
   final ValueChanged<String>? onMessageSoundChanged;
+  final VideoCallLauncher videoCall;
   final int messageSoundVolume;
   final ValueChanged<int>? onMessageSoundVolumeChanged;
 
@@ -177,7 +180,9 @@ class _HomeShellState extends State<HomeShell> {
                           messageSoundVolume: widget.messageSoundVolume,
                           onMessageSoundVolumeChanged:
                               widget.onMessageSoundVolumeChanged,
-                          callSounds: CallSoundsFile.ofBuild(),
+                          callSounds: CallSoundsFile.ofProgram(
+                            widget.videoCall,
+                          ),
                           onOpenBlocklist: () =>
                               showBlocklistDialog(context, state),
                           onLoadImageCacheSize: state.imageCacheBytes,

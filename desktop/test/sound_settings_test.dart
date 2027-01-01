@@ -11,6 +11,7 @@ import 'package:mondchat/i18n/moon_strings.dart';
 import 'package:mondchat/sound_preview.dart';
 import 'package:mondchat/theme.dart';
 import 'package:mondchat/ui/settings_dialog.dart';
+import 'package:mondchat/video_call.dart';
 
 /// One second of silence but for a single loud sample.
 Uint8List _wave() {
@@ -80,12 +81,23 @@ void main() {
     );
   });
 
-  test('hidden unless the build names a folder', () {
-    expect(CallSoundsFile.ofBuild(), isNull);
-    expect(CallSoundsFile.ofBuild('folder')!.folder, 'folder');
+  test('lies beside the call program, and nowhere without one', () {
+    expect(
+      CallSoundsFile.ofProgram(const VideoCallLauncher(program: '')),
+      isNull,
+    );
+    final String script = <String>[
+      folder.path,
+      'host',
+      'host.ps1',
+    ].join(Platform.pathSeparator);
+    expect(
+      CallSoundsFile.ofProgram(VideoCallLauncher(program: script))!.folder,
+      folder.path,
+    );
   });
 
-  test('as loud as chosen, and as long as the file', () {
+  test('as loud as the call program, and as long as the file', () {
     int first(int volume) =>
         ByteData.sublistView(quieter(_wave(), volume))
             .getInt16(44, Endian.little);
@@ -164,7 +176,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('call sounds are kept in their own file', (
+  testWidgets('call sounds are kept for the call program', (
     WidgetTester tester,
   ) async {
     await open(tester, seen: <Object>[], calls: file);
@@ -251,4 +263,17 @@ void main() {
       }
     }
   });
+
+  // For host/ring-check.mjs and host/dial-check.mjs of the call program: what a user would
+  // leave there with the controls.
+  final String? out = Platform.environment['MONDCHAT_SOUNDS_OUT'];
+  testWidgets('writes for the check of the call program', (
+    WidgetTester tester,
+  ) async {
+    await open(tester, seen: <Object>[], calls: CallSoundsFile(out!));
+    await tester.tap(choice('ring-sound', '像素'));
+    await tester.tap(choice('wait-sound', '像素'));
+    await tester.tap(choice('call-volume', '高'));
+    await tester.pumpAndSettle();
+  }, skip: out == null);
 }

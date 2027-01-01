@@ -10,11 +10,13 @@ import '../i18n/context_tr.dart';
 import '../state/app_state.dart';
 import '../stickers.dart';
 import '../theme.dart';
+import '../video_call.dart';
 import 'messages/conversation_sidebar.dart';
 import 'messages/message_composer.dart';
 import 'messages/message_list.dart';
 import 'messages/message_widgets.dart';
 import 'messages/room_info_panel.dart';
+import 'messages/video_call_button.dart';
 import 'profile_panel.dart';
 import 'widgets.dart';
 
@@ -27,6 +29,7 @@ class MessagesView extends StatefulWidget {
     this.showInfo = true,
     this.showList = true,
     this.onToggleList,
+    this.videoCall = const VideoCallLauncher(),
   });
 
   final AppState state;
@@ -37,6 +40,8 @@ class MessagesView extends StatefulWidget {
 
   /// 窄屏下的列表开关；宽屏为 null。
   final VoidCallback? onToggleList;
+
+  final VideoCallLauncher videoCall;
 
   @override
   State<MessagesView> createState() => _MessagesViewState();
@@ -536,6 +541,17 @@ class _MessagesViewState extends State<MessagesView> {
                                   ),
                               ],
                             ),
+                          ),
+                          VideoCallButton(
+                            state: widget.state,
+                            conversation: active,
+                            launcher: widget.videoCall,
+                            voice: true,
+                          ),
+                          VideoCallButton(
+                            state: widget.state,
+                            conversation: active,
+                            launcher: widget.videoCall,
                           ),
                           if (!widget.showInfo && active.isRoom)
                             Stack(

@@ -1,4 +1,7 @@
 const Map<String, String> kSoundStringsEn = <String, String>{
+  '语音通话': 'Voice call',
+  '正在打开语音通话…': 'Opening the voice call…',
+  '语音通话没能打开': 'Could not open the voice call',
   '外观': 'Appearance',
   '通知与声音': 'Notifications and sounds',
   '存储与更新': 'Storage and updates',
@@ -22,6 +25,9 @@ const Map<String, String> kSoundStringsEn = <String, String>{
 };
 
 const Map<String, String> kSoundStringsJa = <String, String>{
+  '语音通话': '音声通話',
+  '正在打开语音通话…': '音声通話を開いています…',
+  '语音通话没能打开': '音声通話を開けませんでした',
   '外观': '外観',
   '通知与声音': '通知とサウンド',
   '存储与更新': 'ストレージと更新',
@@ -44,6 +50,9 @@ const Map<String, String> kSoundStringsJa = <String, String>{
 };
 
 const Map<String, String> kSoundStringsDe = <String, String>{
+  '语音通话': 'Sprachanruf',
+  '正在打开语音通话…': 'Sprachanruf wird geöffnet…',
+  '语音通话没能打开': 'Der Sprachanruf konnte nicht geöffnet werden',
   '外观': 'Aussehen',
   '通知与声音': 'Benachrichtigungen und Töne',
   '存储与更新': 'Speicher und Updates',

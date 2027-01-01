@@ -4,8 +4,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'settings/settings.dart';
+import 'video_call.dart';
 
-/// What the user hears around a call: when an AI calls, and while calling one.
+/// What the user hears around a video call: when an AI calls, and while calling one.
 @immutable
 class CallSounds {
   const CallSounds({
@@ -49,21 +50,22 @@ class CallSounds {
   );
 }
 
-/// `sounds.json` in a folder shared with whatever plays the call sounds, which may run while
+/// `sounds.json` beside the call program, which reads it before each ring and call, also while
 /// this app is closed. Only this app writes it.
 class CallSoundsFile {
   const CallSoundsFile(this.folder);
 
-  /// Null unless the build names a folder: there are no calls yet, so users must not see these.
-  static CallSoundsFile? ofBuild([
-    String folder = const String.fromEnvironment('MONDCHAT_CALL_SOUNDS'),
-  ]) => folder.isEmpty ? null : CallSoundsFile(folder);
+  /// Null in builds without a call program.
+  static CallSoundsFile? ofProgram(VideoCallLauncher launcher) =>
+      launcher.available
+      ? CallSoundsFile(File(launcher.program).parent.parent.path)
+      : null;
 
   final String folder;
 
   File get _file => File('$folder${Platform.pathSeparator}sounds.json');
 
-  /// The sound files in that folder.
+  /// The sound files of the call program.
   String wav(String name) =>
       '$folder${Platform.pathSeparator}sounds${Platform.pathSeparator}$name.wav';
 
@@ -75,7 +77,7 @@ class CallSoundsFile {
     }
   }
 
-  /// False when it couldn't be saved. Readers never see half a file.
+  /// False when it couldn't be saved. The call program never sees half a file.
   bool save(CallSounds sounds) {
     final File fresh = File('$folder${Platform.pathSeparator}sounds.json.new');
     try {
