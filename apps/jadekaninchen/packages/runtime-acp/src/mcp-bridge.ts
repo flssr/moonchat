@@ -246,6 +246,23 @@ export class McpTurnBridge {
         return;
       }
 
+      if (tool === "mondchat_call" && this.activeTurn.handlers.call) {
+        const reason =
+          typeof args.reason === "string"
+            ? args.reason.replace(/\s+/g, " ").trim()
+            : "";
+        if (!reason) {
+          sendJson(400, {
+            ok: false,
+            error: "reason must be a non-empty string",
+          });
+          return;
+        }
+        const result = await this.activeTurn.handlers.call(reason);
+        sendJson(200, { ok: true, result });
+        return;
+      }
+
       if (tool === "mondchat_summarize" && this.activeTurn.handlers.summarize) {
         const result = await this.activeTurn.handlers.summarize();
         sendJson(200, { ok: true, result });

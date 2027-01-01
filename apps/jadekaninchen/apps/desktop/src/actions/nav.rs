@@ -50,6 +50,10 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
         s.harness_form.confirm_delete = false;
         s.harness_form.confirm_reset = false;
     }
+    if s.view == ViewKey::Calls && next != ViewKey::Calls {
+        s.calls.open_select = None;
+        save_call_style(s);
+    }
     s.view = next;
     s.pending_nav = None;
     crate::prefs::set(PREF_VIEW, next.as_str());
@@ -58,6 +62,8 @@ pub fn apply_view(s: &mut State, next: ViewKey) {
     } else if next == ViewKey::Persona {
         sync_persona_form(s);
         sync_persona_covers(s);
+    } else if next == ViewKey::Calls {
+        sync_calls(s);
     } else if next == ViewKey::Presets {
         sync_harness_selection(s, false);
         if !s.harness_probed_once && !s.harness_probing {
@@ -87,6 +93,7 @@ pub fn view_has_unsaved_draft(s: &State) -> bool {
         ViewKey::Persona => persona_is_dirty(s),
         ViewKey::Overview => s.overview_sub_view == OverviewSubView::Detail && detail_is_dirty(s),
         ViewKey::Presets => harness_form_is_dirty(s),
+        ViewKey::Calls => false,
     }
 }
 
@@ -100,6 +107,7 @@ fn discard_view_draft(s: &mut State) {
         }
         ViewKey::Overview => {}
         ViewKey::Presets => discard_harness_draft(s),
+        ViewKey::Calls => {}
     }
 }
 
@@ -134,7 +142,13 @@ pub fn request_select_account(s: &mut State, id: &str) {
 }
 
 fn apply_account(s: &mut State, id: &str) {
+    if s.view == ViewKey::Calls {
+        save_call_style(s);
+    }
     s.select_account(id);
+    if s.view == ViewKey::Calls {
+        sync_calls(s);
+    }
     refresh_account_now(s);
     load_detail_from_current(s, true);
 }

@@ -3,6 +3,9 @@
 pub mod account_detail;
 mod account_detail_credentials;
 mod account_detail_policy;
+mod calls;
+mod calls_ring;
+mod calls_voice;
 pub mod command_palette;
 pub mod connection;
 mod connection_error;
@@ -31,6 +34,7 @@ mod settings_update;
 pub mod shell;
 mod shell_batch;
 mod shell_rail;
+mod video_call;
 
 use crate::actions;
 use crate::state::*;
@@ -55,6 +59,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         ViewKey::Persona => persona::persona_view(s, &p, &mut overlays),
         ViewKey::Presets => presets::presets_view(s, &p, &mut overlays),
         ViewKey::Settings => settings::settings_view(s, &p, &mut overlays),
+        ViewKey::Calls => calls::calls_view(s, &p, &mut overlays),
     };
 
     if let Some(drawer) = connection::connection_drawer(s, &p) {
@@ -172,7 +177,8 @@ fn recovery_modal(s: &State, p: &theme::Palette) -> El {
 /// Shown as a dialog because an inline prompt at the top of a scrolled page is easy to miss.
 fn leave_confirm_modal(s: &State, p: &theme::Palette) -> El {
     let (message, stay, discard) = match s.view {
-        ViewKey::Settings => (
+        // Changes to calls are saved at once, so there is never anything to discard.
+        ViewKey::Settings | ViewKey::Calls => (
             "settingsLeaveConfirm",
             "settingsLeaveStay",
             "settingsLeaveDiscard",

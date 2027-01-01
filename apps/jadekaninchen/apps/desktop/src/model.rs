@@ -5,6 +5,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod calls;
+pub use calls::*;
+
 pub const DEFAULT_HARNESS_ID: &str = "opencode";
 
 pub fn default_api_base() -> &'static str {

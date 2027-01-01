@@ -248,6 +248,7 @@ export class CompanionService implements CompanionPort {
       memoryFacts: mem.facts,
       memoryStateHash: mem.stateHash,
       recentRawLines: mem.recentRawLines,
+      callNews: mem.callNews,
       isProactive: false,
     };
   }

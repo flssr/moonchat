@@ -1139,7 +1139,7 @@ describe("check-rust-layers", () => {
     );
     assert.equal(res.matrix["logic->state"], undefined);
     assert.equal(res.matrix["views->prefs"], undefined);
-    assert.equal(res.matrix["views->demo"], 10);
+    assert.equal(res.matrix["views->demo"], 12);
   });
 
   it("fails on a cycle even when every edge is individually allowed", () => {

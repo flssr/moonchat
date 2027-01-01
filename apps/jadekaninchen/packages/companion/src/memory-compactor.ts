@@ -7,6 +7,7 @@ import {
   type MemoryCompactionResult,
   type MemoryCompactionStatus,
 } from "@jadekaninchen/core";
+import { isCallText } from "./call-memory.js";
 import type * as rawLog from "./raw-log.js";
 import { isConflictingFact, similarity, slugifyTopic } from "./text-utils.js";
 
@@ -527,9 +528,12 @@ export function mergeFactsIntoFiles(
       continue;
     }
 
-    const dupIdx = existing.findIndex(
-      (e) => similarity(e.text, fact.text) >= 0.6,
-    );
+    // Two calls are two events, however alike they sound.
+    const dupIdx = isCallText(fact.text)
+      ? -1
+      : existing.findIndex(
+          (e) => !isCallText(e.text) && similarity(e.text, fact.text) >= 0.6,
+        );
     if (dupIdx >= 0) {
       const old = existing[dupIdx];
       if (isConflictingFact(old.text, fact.text)) {

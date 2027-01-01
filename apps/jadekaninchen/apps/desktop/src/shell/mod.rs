@@ -4,6 +4,7 @@
 //! diagnostics, lifecycle decisions and update checks independent from Rune so
 //! the lead app can call them from UI code or from background tasks.
 
+pub mod call_setup;
 pub mod control;
 pub mod diagnostics;
 pub mod launcher;
@@ -11,6 +12,7 @@ pub mod lifecycle;
 pub mod updater;
 pub mod updater_install;
 pub mod updater_sha256;
+pub mod video_call;
 
 mod launcher_assets;
 mod launcher_handle;

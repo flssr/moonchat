@@ -42,6 +42,11 @@ import {
   SqliteMemoryIndex,
   type IndexedFactEntry,
 } from "./memory-index.js";
+import {
+  attachCallsToMessages,
+  isCallText,
+  withRememberedCalls,
+} from "./call-memory.js";
 import * as rawLog from "./raw-log.js";
 import { slugifyTopic, tokenize } from "./text-utils.js";
 
@@ -177,7 +182,13 @@ export class MemoryService {
 
   readRawLines(accountId: string, convKey: ConversationKey) {
     const p = this.getConvPaths(accountId, convKey);
-    return rawLog.readRawLog(p.rawFile);
+    return withRememberedCalls(rawLog.readRawLog(p.rawFile), () =>
+      fs.existsSync(p.memoryFile)
+        ? parseMemoryMarkdown(fs.readFileSync(p.memoryFile, "utf8")).map(
+            (fact) => fact.text,
+          )
+        : [],
+    );
   }
 
   /**
@@ -432,6 +443,7 @@ export class MemoryService {
     facts: string[];
     recentRawLines: string[];
     stateHash: string;
+    callNews: string[];
   } {
     this.syncIndexForConversation(accountId, convKey);
     const p = this.getConvPaths(accountId, convKey);
@@ -484,12 +496,23 @@ export class MemoryService {
     // Inbound messages are persisted before the turn runs, so the batch being answered is
     // already in the raw log; leave it out or the model reads the same message twice.
     const current = new Set(currentMessageIds);
-    const recentRawLines = this.readRawLines(accountId, convKey)
-      .filter((r) => !(r.dir === "in" && current.has(r.messageId)))
+    const earlier = this.readRawLines(accountId, convKey).filter(
+      (r) => !(r.dir === "in" && current.has(r.messageId)),
+    );
+    const recentRawLines = earlier
       .slice(-TAIL_RAW_KEEP)
       .map(rawLog.formatRecentRawLine);
+    let news = earlier.length;
+    while (news > 0 && isCallText(earlier[news - 1].text)) news -= 1;
+    const callNews = earlier.slice(news).map((r) => r.text);
 
-    return { summary, facts: selectedFacts, recentRawLines, stateHash };
+    return {
+      summary,
+      facts: selectedFacts,
+      recentRawLines,
+      stateHash,
+      callNews,
+    };
   }
 
   private skippedResult(
@@ -611,14 +634,14 @@ export class MemoryService {
 
     let batch: rawLog.RawMessageLine[] = [];
     if (options.force && options.includeTail) {
-      const uncompacted = rawLines.filter((m) => seqOf(m) > prevThrough);
+      const uncompacted = attachCallsToMessages(rawLines, prevThrough);
       batch = uncompacted.slice(0, 60);
     } else {
       const eligiblePool =
         rawLines.length > TAIL_RAW_KEEP
           ? rawLines.slice(0, rawLines.length - TAIL_RAW_KEEP)
           : [];
-      const uncompacted = eligiblePool.filter((m) => seqOf(m) > prevThrough);
+      const uncompacted = attachCallsToMessages(eligiblePool, prevThrough);
       const totalChars = uncompacted.reduce((acc, m) => acc + m.text.length, 0);
       if (
         !options.force &&
@@ -634,6 +657,10 @@ export class MemoryService {
         return skipped;
       }
       batch = uncompacted.slice(0, 60);
+    }
+    // A call goes with the message after it, so it is never summarized twice.
+    while (batch.length > 0 && isCallText(batch[batch.length - 1].text)) {
+      batch.pop();
     }
 
     if (

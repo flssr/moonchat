@@ -532,11 +532,13 @@ fn detail_head(s: &State, p: &Palette, selected: Option<&WorkbenchConversation>)
 
     head = head.child(el().key("spacer").grow(1.0));
 
-    let mut actions_row = row()
-        .key("conv-head-actions")
-        .gap(SPACE_2)
-        .center_y()
-        .child(crate::views::mood::mood_chip(s, p));
+    let mut actions_row = row().key("conv-head-actions").gap(SPACE_2).center_y();
+    if let Some(call) =
+        crate::views::video_call::video_call_button(s, p, crate::model::VIDEO_CALL_PROGRAM)
+    {
+        actions_row = actions_row.child(call);
+    }
+    actions_row = actions_row.child(crate::views::mood::mood_chip(s, p));
 
     if s.workbench.is_dirty() {
         actions_row = actions_row.child(

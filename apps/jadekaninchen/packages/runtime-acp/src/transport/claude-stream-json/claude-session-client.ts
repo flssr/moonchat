@@ -10,6 +10,7 @@ import {
   type TurnContext,
 } from "@jadekaninchen/core";
 import {
+  buildCallSection,
   buildConversationAgentsMd,
   buildTurnPromptText,
   memoryContextFingerprint,
@@ -66,6 +67,7 @@ export class ClaudeSessionClient {
   private process: ClaudeProcess | null = null;
   private bridge: McpTurnBridge | null = null;
   private sessionId: string | null = null;
+  private knownAboutCalls = "";
   private activePrompt: ActivePrompt | null = null;
   private onActivity: (() => void) | null = null;
   private textChunks: string[] = [];
@@ -221,7 +223,12 @@ export class ClaudeSessionClient {
     const agentsMdPath = path.join(workspaceDir, "AGENTS.md");
     fs.mkdirSync(workspaceDir, { recursive: true });
     fs.writeFileSync(agentsMdPath, buildConversationAgentsMd(context), "utf8");
-    if (this.process?.isAlive) return false;
+    // The CLI reads the prompt file and lists its tools only once per session.
+    const aboutCalls = buildCallSection(context, { withLast: false }).join();
+    if (this.process?.isAlive && aboutCalls === this.knownAboutCalls) {
+      return false;
+    }
+    this.knownAboutCalls = aboutCalls;
 
     await this.terminate();
     const bridge = new McpTurnBridge(conversationKey);
@@ -231,6 +238,7 @@ export class ClaudeSessionClient {
       JK_BRIDGE_TOKEN: bridge.token,
       JK_CONV_KEY: conversationKey,
       ...(enableMemoryTools ? { JK_ENABLE_MEMORY_TOOLS: "1" } : {}),
+      ...(context.calls?.mayRing ? { JK_ENABLE_CALL_TOOL: "1" } : {}),
     };
     const claude = new ClaudeProcess({
       profile,

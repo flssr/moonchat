@@ -234,6 +234,7 @@ pub struct DaemonSpawnEnvExtra {
     pub control_token: Option<String>,
     pub omit_token_from_pid_file: bool,
     pub exit_on_stdin_close: bool,
+    pub video_call_program: Option<&'static str>,
 }
 
 impl std::fmt::Debug for DaemonSpawnEnvExtra {
@@ -246,6 +247,7 @@ impl std::fmt::Debug for DaemonSpawnEnvExtra {
             )
             .field("omit_token_from_pid_file", &self.omit_token_from_pid_file)
             .field("exit_on_stdin_close", &self.exit_on_stdin_close)
+            .field("video_call_program", &self.video_call_program)
             .finish()
     }
 }
@@ -274,6 +276,9 @@ pub fn build_daemon_spawn_env(
     }
     if extra.exit_on_stdin_close {
         env.insert("JK_EXIT_ON_STDIN_CLOSE".to_string(), "1".to_string());
+    }
+    if let Some(program) = extra.video_call_program {
+        env.insert("JADEKANINCHEN_VIDEO_CALL".to_string(), program.to_string());
     }
     env
 }

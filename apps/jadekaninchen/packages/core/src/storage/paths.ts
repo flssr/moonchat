@@ -64,6 +64,7 @@ export function getGlobalPaths(homeDir: string) {
     accountsFile: path.join(homeDir, "accounts.json"),
     presetsFile: path.join(homeDir, "presets.json"),
     pidFile: path.join(homeDir, "daemon.pid"),
+    callAccessFile: path.join(homeDir, "call-access.json"),
     logFile: path.join(homeDir, "daemon.log"),
     accountsDir: path.join(homeDir, "accounts"),
   };
@@ -94,6 +95,7 @@ export function getAccountPaths(
     // Phase 1 reserved locations:
     moodFile: path.join(root, "mood.json"),
     proactiveStateFile: path.join(root, "proactive-state.json"),
+    callStateFile: path.join(root, "call-state.json"),
     personasDir,
     memoryDir,
     selfMemoryFile: path.join(memoryDir, "self", "MEMORY.md"),

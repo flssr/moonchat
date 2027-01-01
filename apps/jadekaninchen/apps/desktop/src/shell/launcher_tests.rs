@@ -137,6 +137,7 @@ fn builds_daemon_spawn_env_with_token_and_optional_proto() {
             control_token: Some("fresh_token".into()),
             omit_token_from_pid_file: true,
             exit_on_stdin_close: true,
+            video_call_program: Some("D:/call/host.ps1"),
         },
     );
     assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
@@ -154,6 +155,10 @@ fn builds_daemon_spawn_env_with_token_and_optional_proto() {
         Some("/app/resources/proto/ws.proto")
     );
     assert!(!env.contains_key("ELECTRON_RUN_AS_NODE"));
+    assert_eq!(
+        env.get("JADEKANINCHEN_VIDEO_CALL").map(String::as_str),
+        Some("D:/call/host.ps1")
+    );
 
     let minimal = build_daemon_spawn_env(
         &base,
@@ -162,6 +167,7 @@ fn builds_daemon_spawn_env_with_token_and_optional_proto() {
             control_token: Some("  ".into()),
             omit_token_from_pid_file: false,
             exit_on_stdin_close: false,
+            video_call_program: None,
         },
     );
     assert_eq!(

@@ -31,6 +31,7 @@ export interface ConversationProactiveState {
 export interface PersistedProactiveFile {
   accountHourlyLog: number[];
   conversations: Record<string, ConversationProactiveState>;
+  /** May still hold a `utcOffsetHours` from older versions, which is ignored. */
   config?: Partial<ProactiveConfig>;
 }
 
@@ -51,23 +52,28 @@ export interface ProactiveConfig {
   maxUnansweredStreak: number;
   /** Consecutive silent proactive evaluations before pausing until user speaks again (default 3). */
   maxSilentStreak: number;
-  /** Optional UTC offset hours for quiet hours evaluation (default +8 Asia/Shanghai). */
+  /** Offset the quiet hours and days are counted in: the computer's current one. Never saved, because summer time changes it. */
   utcOffsetHours: number;
 }
 
-export const DEFAULT_PROACTIVE_CONFIG: ProactiveConfig = {
-  enabled: true,
-  quietHours: "23:00-08:00",
-  idleMinutes: 120,
-  allowGroupSilence: false,
-  allowGroupProactive: false,
-  maxPerHourPerConv: 1,
-  maxPerDayPerConv: 3,
-  accountMaxPerHour: 6,
-  maxUnansweredStreak: 2,
-  maxSilentStreak: 3,
-  utcOffsetHours: 8,
-};
+export const DEFAULT_PROACTIVE_CONFIG: Omit<ProactiveConfig, "utcOffsetHours"> =
+  {
+    enabled: true,
+    quietHours: "23:00-08:00",
+    idleMinutes: 120,
+    allowGroupSilence: false,
+    allowGroupProactive: false,
+    maxPerHourPerConv: 1,
+    maxPerDayPerConv: 3,
+    accountMaxPerHour: 6,
+    maxUnansweredStreak: 2,
+    maxSilentStreak: 3,
+  };
+
+/** The computer's offset at that moment, including summer time. */
+export function localOffsetHours(ms: number): number {
+  return -new Date(ms).getTimezoneOffset() / 60;
+}
 
 export interface ProactiveTrigger {
   accountId: string;
@@ -89,7 +95,7 @@ function parseHmMinutes(hm: string): number {
 export function isInQuietHours(
   quietHours: string,
   nowMs: number,
-  utcOffsetHours = 8,
+  utcOffsetHours = localOffsetHours(nowMs),
 ): boolean {
   const match = String(quietHours ?? "")
     .trim()
@@ -123,7 +129,7 @@ const SILENCE_BACKOFFS_MS = [30 * 60_000, 60 * 60_000, 120 * 60_000];
  */
 export class ProactiveEngine {
   private readonly homeDir: string;
-  private readonly config: ProactiveConfig;
+  private readonly defaults: Partial<ProactiveConfig>;
   private readonly moodService?: MoodService;
   private readonly now: () => number;
 
@@ -134,7 +140,7 @@ export class ProactiveEngine {
     now?: () => number;
   }) {
     this.homeDir = options.homeDir;
-    this.config = { ...DEFAULT_PROACTIVE_CONFIG, ...(options.config ?? {}) };
+    this.defaults = options.config ?? {};
     this.moodService = options.moodService;
     this.now = options.now ?? (() => Date.now());
   }
@@ -163,9 +169,19 @@ export class ProactiveEngine {
     };
   }
 
+  private resolve(saved?: Partial<ProactiveConfig>): ProactiveConfig {
+    return {
+      ...DEFAULT_PROACTIVE_CONFIG,
+      ...this.defaults,
+      ...saved,
+      // Older versions saved a fixed UTC+8 along with every other change.
+      utcOffsetHours:
+        this.defaults.utcOffsetHours ?? localOffsetHours(this.now()),
+    };
+  }
+
   getAccountConfig(accountId: string): ProactiveConfig {
-    const loaded = this.load(accountId);
-    return { ...this.config, ...(loaded.config ?? {}) };
+    return this.resolve(this.load(accountId).config);
   }
 
   updateAccountConfig(
@@ -173,14 +189,13 @@ export class ProactiveEngine {
     patch: Partial<ProactiveConfig>,
   ): ProactiveConfig {
     const state = this.load(accountId);
-    const merged: ProactiveConfig = {
-      ...this.config,
-      ...(state.config ?? {}),
+    const { utcOffsetHours: _, ...saved } = this.resolve({
+      ...state.config,
       ...patch,
-    };
-    state.config = merged;
+    });
+    state.config = saved;
     this.save(accountId, state);
-    return merged;
+    return this.resolve(saved);
   }
 
   private save(accountId: string, state: PersistedProactiveFile): void {
@@ -188,7 +203,7 @@ export class ProactiveEngine {
   }
 
   private todayStr(nowMs: number): string {
-    return new Date(nowMs + this.config.utcOffsetHours * 3_600_000)
+    return new Date(nowMs + this.resolve().utcOffsetHours * 3_600_000)
       .toISOString()
       .slice(0, 10);
   }
@@ -350,7 +365,7 @@ export class ProactiveEngine {
     isTransportLive: boolean,
   ): ProactiveTrigger[] {
     const state = this.load(accountId);
-    const cfg: ProactiveConfig = { ...this.config, ...(state.config ?? {}) };
+    const cfg = this.resolve(state.config);
     if (!cfg.enabled || !isTransportLive) return [];
     const nowMs = this.now();
 

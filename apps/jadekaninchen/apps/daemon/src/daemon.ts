@@ -25,6 +25,8 @@ import {
   defaultHarnessRegistry,
   type HarnessRegistry,
 } from "@jadekaninchen/runtime-acp";
+import { CallProgram } from "./calls/call-program.js";
+import { CallService } from "./calls/call-service.js";
 import { ControlHttpServer } from "./control-server.js";
 import { claimHomeDir, readPidFile } from "./pid-guard.js";
 
@@ -41,6 +43,10 @@ export interface DaemonOptions {
   companionEnabled?: boolean;
   /** Proactive engine tick interval in ms (default 60s; 0 disables background timer). */
   proactiveTickMs?: number;
+  /** For tests; Math.random by default. */
+  random?: () => number;
+  /** The local call program; by default the one the desktop app was built with, if any. */
+  callProgram?: CallProgram | null;
   harnessRegistry?: HarnessRegistry;
   transportFactory?: TransportFactory;
   runtimeFactory?: RuntimeFactory;
@@ -49,6 +55,11 @@ export interface DaemonOptions {
   aiToAiPolicy?: Partial<AiToAiPolicyConfig>;
   onLog?: (entry: LogEntry) => void;
 }
+
+/** How often a quiet chat makes the agent think about calling at all. */
+const CALL_INSTEAD_OF_MESSAGE = 0.25;
+const CALL_HINT =
+  " This once you may ring them with `mondchat_call` instead of writing, but only if you really have something to talk about. A message or silence is usually better.";
 
 /**
  * (b) Process-level fault guards for the headless daemon:
@@ -115,6 +126,7 @@ export class JadekaninchenDaemon {
   readonly store: ConfigStore;
   readonly harnessRegistry: HarnessRegistry;
   readonly companion: CompanionService | null;
+  readonly calls: CallService | null;
   readonly accountManager: AccountManager;
   readonly controlServer: ControlHttpServer;
   readonly backgroundLlmCoordinator: BackgroundLlmCoordinator;
@@ -122,6 +134,7 @@ export class JadekaninchenDaemon {
   private readonly omitTokenFromPidFile: boolean;
   private readonly autoStartAccounts: boolean;
   private readonly proactiveTickMs: number;
+  private readonly random: () => number;
   private proactiveTimer: NodeJS.Timeout | null = null;
   private stopped = false;
 
@@ -135,6 +148,7 @@ export class JadekaninchenDaemon {
     this.omitTokenFromPidFile = options.omitTokenFromPidFile ?? false;
     this.autoStartAccounts = options.autoStartAccounts ?? true;
     this.proactiveTickMs = options.proactiveTickMs ?? 60_000;
+    this.random = options.random ?? Math.random;
 
     this.backgroundLlmCoordinator = new BackgroundLlmCoordinator({
       registry: this.harnessRegistry,
@@ -174,9 +188,26 @@ export class JadekaninchenDaemon {
     const companionPort: CompanionPort =
       companionService ?? new NoopCompanionService(this.store.homeDir);
 
+    const callScript = process.env.JADEKANINCHEN_VIDEO_CALL?.trim();
+    const callProgram =
+      options.callProgram === undefined && callScript
+        ? new CallProgram(callScript)
+        : options.callProgram;
+    this.calls =
+      companionService && callProgram
+        ? new CallService({
+            store: this.store,
+            companion: companionService,
+            program: callProgram,
+            accounts: () => this.accountManager,
+            onLog: (entry) => this.accountManager.log(entry),
+          })
+        : null;
+
     const accountManager = new AccountManager({
       store: this.store,
       companion: companionPort,
+      calls: this.calls ?? undefined,
       aiToAiPolicy: options.aiToAiPolicy,
       transportFactory: options.transportFactory,
       runtimeFactory:
@@ -213,6 +244,7 @@ export class JadekaninchenDaemon {
       accountManager: this.accountManager,
       harnessRegistry: this.harnessRegistry,
       companion: companionService,
+      calls: this.calls,
       onShutdownRequested: async () => {
         await this.stop();
         process.exit(0);
@@ -227,13 +259,20 @@ export class JadekaninchenDaemon {
       // N5: Periodic 30-day raw JSONL retention maintenance (throttled every 6h).
       this.companion.runPeriodicMaintenance(acc.id);
       if (!this.accountManager.isAccountLive(acc.id)) continue;
+      this.calls?.prepare(acc.id);
       const triggers = this.companion.proactive.evaluateAccount(acc.id, true);
       for (const t of triggers) {
+        // Never for a reminder: its text comes from memory.
+        const mayCall =
+          t.kind === "silence" &&
+          this.random() < CALL_INSTEAD_OF_MESSAGE &&
+          (this.calls?.mayRingNow(acc.id, t.conversationKey) ?? false);
         try {
           const res = await this.accountManager.triggerProactiveTurn(acc.id, {
             convKey: t.conversationKey,
             priority: t.priority,
-            promptHint: t.promptHint,
+            promptHint: mayCall ? t.promptHint + CALL_HINT : t.promptHint,
+            mayCall,
           });
           if (res.skippedBusy) continue;
           // S2: Record EVERY completed attempt (both sent and silent!) so reminders mark fired
@@ -242,7 +281,7 @@ export class JadekaninchenDaemon {
             acc.id,
             t.conversationKey,
             {
-              sent: res.sentCount > 0,
+              sent: res.sentCount > 0 || res.called,
               reminderId: t.reminderId,
             },
           );
@@ -294,6 +333,17 @@ export class JadekaninchenDaemon {
         pidPayload.token = addr.token;
       }
       writeJsonAtomic(pidFile, pidPayload, 0o600);
+      // For the local call program: the desktop keeps the control token out of every file.
+      writeJsonAtomic(
+        getGlobalPaths(this.store.homeDir).callAccessFile,
+        {
+          pid: process.pid,
+          host: addr.host,
+          port: addr.port,
+          token: this.controlServer.callToken,
+        },
+        0o600,
+      );
     }
 
     if (replacedPid !== null) {
@@ -314,6 +364,7 @@ export class JadekaninchenDaemon {
 
     if (this.autoStartAccounts) {
       await this.accountManager.startAllEnabled();
+      for (const acc of this.store.listAccounts()) this.calls?.prepare(acc.id);
     }
 
     if (this.companion && this.proactiveTickMs > 0) {
@@ -356,7 +407,12 @@ export class JadekaninchenDaemon {
       const pidFile = getGlobalPaths(this.store.homeDir).pidFile;
       try {
         // A newer daemon may have taken over this home dir; leave its pid file alone.
-        if (readPidFile(pidFile)?.pid === process.pid) fs.unlinkSync(pidFile);
+        if (readPidFile(pidFile)?.pid === process.pid) {
+          fs.rmSync(getGlobalPaths(this.store.homeDir).callAccessFile, {
+            force: true,
+          });
+          fs.unlinkSync(pidFile);
+        }
       } catch {
         // ignore
       }

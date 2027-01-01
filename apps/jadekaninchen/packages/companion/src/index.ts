@@ -3,6 +3,7 @@ export * from "./cost-guard.js";
 export * from "./memory-index.js";
 export * from "./memory-compactor.js";
 export * from "./memory-service.js";
+export * from "./call-memory.js";
 export * from "./raw-log.js";
 export * from "./mood-service.js";
 export * from "./persona-service.js";

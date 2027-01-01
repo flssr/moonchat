@@ -4,12 +4,12 @@
 //! token to a remote host.
 
 use crate::model::{
-    AccountCreatedResponse, AccountUpdateResponse, AccountsResponse, ConfigResponse,
-    ConversationsResponse, CostResponse, HarnessModelDiscoveryResponse, HarnessProbeResponse,
-    HarnessResetResponse, HarnessTestResult, HarnessesSnapshot, HealthResponse, LogsResponse,
-    MemoryFilesResponse, MemoryListResponse, MoodResponse, PersonaResponse, PersonasResponse,
-    PersonasSaveResponse, PresetsResponse, ProactiveResponse, RecallResponse, SamplesResponse,
-    StatusResponse,
+    AccountCreatedResponse, AccountUpdateResponse, AccountsResponse, CallRing, CallRingTest,
+    ConfigResponse, ConversationsResponse, CostResponse, HarnessModelDiscoveryResponse,
+    HarnessProbeResponse, HarnessResetResponse, HarnessTestResult, HarnessesSnapshot,
+    HealthResponse, LogsResponse, MemoryFilesResponse, MemoryListResponse, MoodResponse,
+    PersonaResponse, PersonasResponse, PersonasSaveResponse, PresetsResponse, ProactiveResponse,
+    RecallResponse, SamplesResponse, StatusResponse,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -433,6 +433,30 @@ impl ControlClient {
             "PUT",
             &format!("{}/proactive", account_path(account_id)),
             Some(patch),
+        )?)
+    }
+
+    pub fn get_calls(&self, account_id: &str) -> ControlResult<CallRing> {
+        self.get_typed(&format!("{}/calls", account_path(account_id)))
+    }
+
+    pub fn update_calls(
+        &self,
+        account_id: &str,
+        patch: &impl Serialize,
+    ) -> ControlResult<CallRing> {
+        parse(self.send(
+            "PUT",
+            &format!("{}/calls", account_path(account_id)),
+            Some(patch),
+        )?)
+    }
+
+    pub fn test_call_ring(&self, account_id: &str) -> ControlResult<CallRingTest> {
+        parse(self.send(
+            "POST",
+            &format!("{}/calls/test", account_path(account_id)),
+            None::<&Value>,
         )?)
     }
 

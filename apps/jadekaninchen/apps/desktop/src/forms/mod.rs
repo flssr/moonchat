@@ -140,6 +140,7 @@ impl LogLevel {
 }
 
 mod account_detail;
+mod calls;
 mod harness;
 mod mood;
 mod onboarding;
@@ -148,6 +149,7 @@ mod preset;
 mod settings;
 mod workbench;
 pub use account_detail::*;
+pub use calls::*;
 pub use harness::*;
 pub use mood::*;
 pub use onboarding::*;

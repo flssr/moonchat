@@ -14,6 +14,7 @@ import {
   type TurnContext,
 } from "@jadekaninchen/core";
 import {
+  buildCallSection,
   buildConversationAgentsMd,
   buildTurnPromptText,
   memoryContextFingerprint,
@@ -67,6 +68,7 @@ export class AcpSessionClient {
   private stderrBuf: StderrBuffer | null = null;
   private bridge: McpTurnBridge | null = null;
   private sessionId: string | null = null;
+  private knownAboutCalls = "";
   private nextRpcId = 1;
   private pending = new Map<number, PendingRpc>();
   private closed = false;
@@ -119,7 +121,10 @@ export class AcpSessionClient {
     enableMemoryTools = false,
   ): Promise<boolean> {
     this.writeIsolatedAgentsMd(context);
-    if (this.isAlive) return false;
+    // Agents read AGENTS.md and list their tools only once per session.
+    const aboutCalls = buildCallSection(context, { withLast: false }).join();
+    if (this.isAlive && aboutCalls === this.knownAboutCalls) return false;
+    this.knownAboutCalls = aboutCalls;
 
     await this.terminate();
     this.closed = false;
@@ -242,6 +247,9 @@ export class AcpSessionClient {
                   { name: "JK_CONV_KEY", value: this.conversationKey },
                   ...(enableMemoryTools
                     ? [{ name: "JK_ENABLE_MEMORY_TOOLS", value: "1" }]
+                    : []),
+                  ...(context.calls?.mayRing
+                    ? [{ name: "JK_ENABLE_CALL_TOOL", value: "1" }]
                     : []),
                 ],
               },

@@ -140,6 +140,15 @@ fn build_commands(
             hint: Some(format_shortcut_label(&(index + 1).to_string(), platform)),
         });
     }
+    if s.calls.program.is_some() {
+        commands.push(PaletteCommand {
+            id: format!("view:{}", ViewKey::Calls.as_str()),
+            label: s.tf("commandGoView", &[("view", &s.t("navCalls"))]),
+            group: Some(s.t("commandGroupNavigate")),
+            keywords: split_keywords(&s.t("commandKeywordsCalls")),
+            hint: None,
+        });
+    }
     commands.push(PaletteCommand {
         id: "action:add-account".into(),
         label: s.t("commandAddAccount"),

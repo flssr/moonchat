@@ -7,6 +7,7 @@ import type {
   AccountConfig,
   AccountPublicView,
   AgentPresetConfig,
+  CallPort,
   CompanionPort,
   ConversationKey,
   ConversationRuntime,
@@ -115,6 +116,7 @@ export class AccountManager {
   private readonly runtimeFactory: RuntimeFactory;
   private readonly transportFactory: TransportFactory;
   private readonly companion: CompanionPort;
+  private readonly calls?: CallPort;
   private readonly rateLimiter: OutboundRateLimiter;
   private readonly managed = new Map<string, ManagedAccount>();
   private readonly reloadChains = new Map<string, Promise<void>>();
@@ -130,6 +132,7 @@ export class AccountManager {
     runtimeFactory: RuntimeFactory;
     transportFactory?: TransportFactory;
     companion?: CompanionPort;
+    calls?: CallPort;
     rateLimiter?: OutboundRateLimiter;
     aiToAiPolicy?: Partial<AiToAiPolicyConfig>;
     maxLogEntries?: number;
@@ -148,6 +151,7 @@ export class AccountManager {
         }));
     this.companion =
       options.companion ?? new NoopCompanionService(options.store.homeDir);
+    this.calls = options.calls;
     this.rateLimiter = options.rateLimiter ?? new OutboundRateLimiter();
     this.aiToAiPolicy = options.aiToAiPolicy;
     this.maxLogEntries = options.maxLogEntries ?? 500;
@@ -230,6 +234,7 @@ export class AccountManager {
       transport,
       runtime,
       companion: this.companion,
+      calls: this.calls,
       rateLimiter: this.rateLimiter,
       groupPolicy: account.groupPolicy,
       ownAccountIds: this.ownPlatformAccountIds,
@@ -404,6 +409,10 @@ export class AccountManager {
     return this.managed.get(accountId)?.syncState === "LIVE";
   }
 
+  async listFriends(accountId: string) {
+    return this.managed.get(accountId)?.transport.listFriends() ?? [];
+  }
+
   /**
    * Hot-swaps a running account's ConversationRuntime without dropping its MondChat
    * transport connection. Serialized per account so concurrent reloads never interleave
@@ -517,15 +526,11 @@ export class AccountManager {
 
   async triggerProactiveTurn(
     accountId: string,
-    params: {
-      convKey: `${"dm" | "room"}:${string}`;
-      priority: "P0" | "P1" | "P2";
-      promptHint: string;
-    },
-  ): Promise<{ sentCount: number; skippedBusy: boolean }> {
+    params: Parameters<ConversationCoordinator["triggerProactiveTurn"]>[0],
+  ): ReturnType<ConversationCoordinator["triggerProactiveTurn"]> {
     const entry = this.managed.get(accountId);
     if (!entry || entry.syncState !== "LIVE") {
-      return { sentCount: 0, skippedBusy: true };
+      return { sentCount: 0, skippedBusy: true, called: false };
     }
     return entry.coordinator.triggerProactiveTurn(params);
   }

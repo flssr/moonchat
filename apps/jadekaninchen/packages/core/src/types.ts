@@ -253,6 +253,10 @@ export interface TurnContext {
   /** Deterministic hash of persistent memory files, independent of per-turn Top-8 selection. */
   memoryStateHash?: string;
   recentRawLines: string[];
+  /** Calls since the last chat message: a running session has not seen them yet. */
+  callNews?: string[];
+  /** Only in the private chat with the agent's owner, and only where calls exist. */
+  calls?: CallAwareness | null;
   /** True for proactive wakes (Phase 1); false for reactive user messages. */
   isProactive: boolean;
   /** Who is who in this conversation, and how much talk with other AIs is left. */
@@ -268,6 +272,33 @@ export interface ConversationPeople {
   aiPeerIds: string[];
   /** Replies to other AIs left before the pause; 0 while paused or switched off. */
   aiTurnsLeft: number;
+}
+
+/** What the agent may know and say about video calls with its owner. */
+export interface CallAwareness {
+  /** Whether a call would connect now; null while that is not known yet. */
+  ready: boolean | null;
+  /** The agent may ring the owner itself. */
+  mayRing: boolean;
+  /** Time and length of the last call, or null without one. */
+  last: string | null;
+}
+
+export interface CallRequestResult {
+  ringing: boolean;
+  /** For the agent: what happened and how to go on. */
+  message: string;
+}
+
+/** Video calls between an agent and its owner, provided by the daemon. */
+export interface CallPort {
+  awareness(accountId: string, convKey: ConversationKey): CallAwareness | null;
+  /** The handler of the call tool for one turn, or undefined where the agent may not call. */
+  tool(
+    accountId: string,
+    convKey: ConversationKey,
+    messages: readonly ChatMessage[],
+  ): ((reason: string) => Promise<CallRequestResult>) | undefined;
 }
 
 export interface BackgroundLlmMessage {
@@ -550,6 +581,8 @@ export interface RuntimeToolHandlers {
   // Phase 1 optional narrow memory tools
   recall?: (query: string, limit?: number) => Promise<MemorySnippet[]>;
   remember?: (fact: string, topic?: string) => Promise<void>;
+  /** Rings the owner. Missing wherever the agent may not call. */
+  call?: (reason: string) => Promise<CallRequestResult>;
   summarize?: () => Promise<SummarizeToolResult>;
 }
 

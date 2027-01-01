@@ -12,6 +12,7 @@ import {
   type TurnContext,
 } from "@jadekaninchen/core";
 import {
+  buildCallSection,
   buildConversationAgentsMd,
   buildTurnPromptText,
   memoryContextFingerprint,
@@ -138,6 +139,7 @@ export class CodexAppServerSessionClient {
   private rpc: CodexAppServerRpcClient | null = null;
   private bridge: McpTurnBridge | null = null;
   private threadId: string | null = null;
+  private knownAboutCalls = "";
   private activeWatch: ActiveTurnWatch | null = null;
   private lastNotificationError: string | null = null;
   private lastMemoryFingerprint: string | null = null;
@@ -173,7 +175,10 @@ export class CodexAppServerSessionClient {
     enableMemoryTools = false,
   ): Promise<boolean> {
     this.writeIsolatedAgentsMd(context);
-    if (this.isAlive) return false;
+    // Agents read AGENTS.md and list their tools only once per session.
+    const aboutCalls = buildCallSection(context, { withLast: false }).join();
+    if (this.isAlive && aboutCalls === this.knownAboutCalls) return false;
+    this.knownAboutCalls = aboutCalls;
 
     await this.terminate();
 
@@ -222,6 +227,7 @@ export class CodexAppServerSessionClient {
         JK_BRIDGE_TOKEN: bridge.token,
         JK_CONV_KEY: this.conversationKey,
         ...(enableMemoryTools ? { JK_ENABLE_MEMORY_TOOLS: "1" } : {}),
+        ...(context.calls?.mayRing ? { JK_ENABLE_CALL_TOOL: "1" } : {}),
       };
 
       const threadStartParams: Record<string, unknown> = {

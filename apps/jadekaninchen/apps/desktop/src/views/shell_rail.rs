@@ -366,7 +366,12 @@ pub(super) fn rail(p: &Palette, s: &State, logs_shortcut: &str) -> El {
         .w_full()
         .px(8.0)
         .gap(2.0);
-    for view in ViewKey::ALL {
+    let calls = s.calls.program.map(|_| ViewKey::Calls);
+    let views = ViewKey::ALL
+        .into_iter()
+        .flat_map(|view| [Some(view), calls.filter(|_| view == ViewKey::Persona)])
+        .flatten();
+    for view in views {
         let active = s.view == view;
         nav = nav.child(rail_item(
             p,

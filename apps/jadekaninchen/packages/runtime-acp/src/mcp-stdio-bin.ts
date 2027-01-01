@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
  * Narrow single-conversation MCP stdio server (JSON-RPC 2.0 over newline-delimited JSON).
- * Exposes ONLY two tools in Phase 0:
+ * Always exposes:
  *   - `mondchat_unread`: read batched unread messages for the current conversation
  *   - `mondchat_send`: send a reply to the current conversation (not calling it = stay silent)
+ * and, where the daemon allows them, the memory tools and `mondchat_call`.
  *
  * Scoped strictly via ephemeral loopback bridge (`JK_BRIDGE_URL` + `JK_BRIDGE_TOKEN`).
  */
@@ -13,6 +14,8 @@ const BRIDGE_URL = process.env.JK_BRIDGE_URL ?? "";
 const BRIDGE_TOKEN = process.env.JK_BRIDGE_TOKEN ?? "";
 const CONV_KEY = process.env.JK_CONV_KEY ?? "unknown";
 const ENABLE_MEMORY_TOOLS = process.env.JK_ENABLE_MEMORY_TOOLS === "1";
+
+const ENABLE_CALL_TOOL = process.env.JK_ENABLE_CALL_TOOL === "1";
 
 const BASE_TOOLS = [
   {
@@ -99,9 +102,29 @@ const MEMORY_TOOLS = [
   },
 ];
 
-const TOOLS = ENABLE_MEMORY_TOOLS
-  ? [...BASE_TOOLS, ...MEMORY_TOOLS]
-  : BASE_TOOLS;
+const CALL_TOOL = {
+  name: "mondchat_call",
+  description:
+    "Ring the person in this private chat for a video call with you. They may refuse, and that is fine. Use it rarely; see AGENTS.md.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      reason: {
+        type: "string",
+        description:
+          "One short sentence said to them, in their language: why you are calling. It is shown while it rings and is the first thing you say.",
+      },
+    },
+    required: ["reason"],
+    additionalProperties: false,
+  },
+};
+
+const TOOLS = [
+  ...BASE_TOOLS,
+  ...(ENABLE_MEMORY_TOOLS ? MEMORY_TOOLS : []),
+  ...(ENABLE_CALL_TOOL ? [CALL_TOOL] : []),
+];
 const ALLOWED_TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
 
 function sendJsonRpc(message: Record<string, unknown>): void {

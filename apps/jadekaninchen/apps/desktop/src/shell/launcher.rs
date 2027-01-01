@@ -210,6 +210,7 @@ impl DaemonLauncher {
                 control_token: Some(ephemeral_token.clone()),
                 omit_token_from_pid_file: true,
                 exit_on_stdin_close: true,
+                video_call_program: crate::model::VIDEO_CALL_PROGRAM,
             },
         );
         let mut command = Command::new(&self.node_exec_path);

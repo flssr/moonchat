@@ -109,6 +109,10 @@ fn apply_core_result(s: &mut State, result: Result<CoreData, ControlError>, tx: 
             s.api_error = None;
             s.last_updated_at = Some(now_ms());
             s.daemon_phase = DaemonPhase::Running;
+            // The agent's MondChat id is only known once it has connected.
+            if s.view == ViewKey::Calls {
+                sync_calls(s);
+            }
             if !s.user_picked_locale {
                 if let Some(locale) = crate::format::normalize_locale(Some(&data.config.language)) {
                     s.apply_locale(locale);

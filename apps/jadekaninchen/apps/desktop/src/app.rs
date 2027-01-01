@@ -65,6 +65,7 @@ fn on_ready_hook(handle: AppHandle<State>) -> impl FnMut(&WindowHandle) + 'stati
     move |_window: &WindowHandle| {
         if !rune::is_headless() {
             install_tray(handle.clone());
+            actions::start_calls_watch(handle.clone());
         }
         actions::boot_daemon(handle.clone());
     }
@@ -253,6 +254,8 @@ pub fn run() {
                 crate::demo::apply_scene(s, "conversations")
             }),
             ("persona", |s| crate::demo::apply_scene(s, "persona")),
+            ("calls", |s| crate::demo::apply_scene(s, "calls")),
+            ("calls-de", |s| crate::demo::apply_scene(s, "calls-de")),
             ("presets", |s| crate::demo::apply_scene(s, "presets")),
             ("harnesses", |s| crate::demo::apply_scene(s, "presets")),
             ("settings", |s| crate::demo::apply_scene(s, "settings")),

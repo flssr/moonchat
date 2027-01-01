@@ -3,6 +3,7 @@ import { getAccountPaths } from "../storage/paths.js";
 import {
   makeConversationKey,
   parseConversationKey,
+  type CallPort,
   type ChatMessage,
   type CompanionPort,
   type ConversationKey,
@@ -40,6 +41,7 @@ export interface ConversationCoordinatorOptions {
   transport: TransportPort;
   runtime: ConversationRuntime;
   companion: CompanionPort;
+  calls?: CallPort;
   rateLimiter: OutboundRateLimiter;
   groupPolicy: GroupPolicyConfig;
   ownAccountIds?: Set<string>;
@@ -99,6 +101,7 @@ export class ConversationCoordinator {
   private readonly transport: TransportPort;
   private readonly runtimeTracker: RuntimeGenerationTracker;
   private readonly companion: CompanionPort;
+  private readonly calls?: CallPort;
   private readonly rateLimiter: OutboundRateLimiter;
   private readonly ownAccountIds: Set<string>;
   private readonly debounceMs: number;
@@ -142,6 +145,7 @@ export class ConversationCoordinator {
     this.transport = options.transport;
     this.runtimeTracker = new RuntimeGenerationTracker(options.runtime);
     this.companion = options.companion;
+    this.calls = options.calls;
     this.rateLimiter = options.rateLimiter;
     this.ownAccountIds = options.ownAccountIds ?? new Set();
     this.debounceMs = options.debounceMs ?? 3000;
@@ -498,6 +502,7 @@ export class ConversationCoordinator {
         })),
         people: await this.describePeople(convKey, [...overheard, ...batch]),
         overheard,
+        calls: this.calls?.awareness(this.accountId, convKey) ?? null,
       };
 
       const workspaceDir = getAccountPaths(
@@ -543,6 +548,7 @@ export class ConversationCoordinator {
                 return res;
               },
               ...createMemoryTools(this.companion, this.accountId, convKey),
+              call: this.calls?.tool(this.accountId, convKey, batch),
             },
           }),
         );
@@ -636,12 +642,21 @@ export class ConversationCoordinator {
     convKey: ConversationKey;
     priority: OutboundPriority;
     promptHint: string;
-  }): Promise<{ sentCount: number; skippedBusy: boolean }> {
-    if (this.stopped) return { sentCount: 0, skippedBusy: true };
+    /** Lets the agent ring its owner instead of writing. */
+    mayCall?: boolean;
+    /** Messages the agent may send in this turn; unlimited by default. */
+    maxSends?: number;
+  }): Promise<{ sentCount: number; skippedBusy: boolean; called: boolean }> {
+    if (this.stopped) return { sentCount: 0, skippedBusy: true, called: false };
     const queue = this.getQueue(params.convKey);
     if (queue.inFlight || queue.pending.length > 0) {
-      return { sentCount: 0, skippedBusy: true };
+      return { sentCount: 0, skippedBusy: true, called: false };
     }
+    let called = false;
+    let sends = 0;
+    const ring = params.mayCall
+      ? this.calls?.tool(this.accountId, params.convKey, [])
+      : undefined;
 
     queue.inFlight = true;
     const { type, ref } = parseConversationKey(params.convKey);
@@ -670,8 +685,10 @@ export class ConversationCoordinator {
           },
         ],
       });
+      const awareness = this.calls?.awareness(this.accountId, params.convKey);
       const context = {
         ...baseContext,
+        calls: awareness ?? null,
         isProactive: true,
         people: await this.describePeople(params.convKey, []),
       };
@@ -695,6 +712,10 @@ export class ConversationCoordinator {
               messages: [],
             }),
             sendMessage: async (input) => {
+              if (params.maxSends !== undefined && sends >= params.maxSends) {
+                throw new Error("No more messages in this turn; finish now");
+              }
+              sends += 1;
               const res = await this.sendOutbound(params.convKey, input.text, {
                 replyToMessageId: input.replyToMessageId,
                 priority: params.priority,
@@ -702,6 +723,13 @@ export class ConversationCoordinator {
               sentInTurn += res.sentCount;
               return res;
             },
+            call:
+              ring &&
+              (async (reason) => {
+                const result = await ring(reason);
+                called ||= result.ringing;
+                return result;
+              }),
             ...createMemoryTools(
               this.companion,
               this.accountId,
@@ -718,7 +746,7 @@ export class ConversationCoordinator {
         sentInTurn += res.sentCount;
       }
       this.onTurnSuccess?.(params.convKey);
-      return { sentCount: sentInTurn, skippedBusy: false };
+      return { sentCount: sentInTurn, skippedBusy: false, called };
     } finally {
       queue.inFlight = false;
       if (!this.stopped && queue.pending.length > 0) {

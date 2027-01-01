@@ -7,6 +7,8 @@ use crate::state::*;
 use serde_json::json;
 use std::collections::BTreeMap;
 
+mod calls;
+
 fn sample_account() -> AccountItem {
     AccountItem {
         id: "acc-rabbit".into(),
@@ -745,6 +747,18 @@ pub fn apply_scene(s: &mut State, scene: &str) {
         "persona" => {
             sample_account_bundle(s);
             s.view = ViewKey::Persona;
+        }
+        "calls" => {
+            sample_account_bundle(s);
+            calls::apply(s);
+        }
+        // Ready to call, in the language with the longest texts.
+        "calls-de" => {
+            apply_scene(s, "calls");
+            s.locale = crate::i18n::Locale::De;
+            if let Some(setup) = &mut s.calls.setup {
+                setup.settings.speaker = "openai".into();
+            }
         }
         "presets" | "harnesses" => {
             sample_account_bundle(s);

@@ -204,6 +204,39 @@ describe("Claude stream-json transport", () => {
   });
 });
 
+describe("Claude and calls", () => {
+  const calls = { ready: true, mayRing: true, last: null };
+
+  it("knows about calls and may ring only where it is allowed", async () => {
+    await withRuntime("normal", {}, async ({ turn, audit }) => {
+      await turn({ calls });
+      const allowed = audit();
+      assert.match(allowed.systemPrompt, /## Video Calls[^]*mondchat_call/);
+      assert.equal(allowed.env.JK_ENABLE_CALL_TOOL, "1");
+      const tools = allowed.args[allowed.args.indexOf("--allowedTools") + 1];
+      assert.ok(tools.split(",").includes("mcp__mondchat__mondchat_call"));
+
+      await turn({ calls: { ...calls, last: "today" } });
+      assert.equal(audit().pid, allowed.pid, "a new call keeps the session");
+      await turn({ calls: { ...calls, mayRing: false } });
+      assert.notEqual(audit().pid, allowed.pid);
+      assert.equal(audit().env.JK_ENABLE_CALL_TOOL, undefined);
+      assert.match(audit().systemPrompt, /cannot ring them yourself/);
+    });
+  });
+
+  it("hears in a running session about a call since the last message", async () => {
+    await withRuntime("normal", {}, async ({ turn, audit }) => {
+      await turn({ calls });
+      await turn({
+        calls,
+        callNews: ["[视频通话 2027-01-01 10:00，1分钟] 面试"],
+      });
+      assert.match(audit().prompt, /Video calls with this person[^]*面试/);
+    });
+  });
+});
+
 describe("Claude memory integration", () => {
   it("repeats the memory block in a running session only after it changed", async () => {
     await withRuntime("normal", {}, async ({ turn, audit }) => {

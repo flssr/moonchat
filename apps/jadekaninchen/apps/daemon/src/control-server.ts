@@ -7,6 +7,9 @@ import type {
   ConfigStore,
   ConversationKey,
 } from "@jadekaninchen/core";
+import { CALL_ROUTE_PREFIX, handleCallRoute } from "./call-route.js";
+import type { CallService } from "./calls/call-service.js";
+import { handleCallSettingsRoute } from "./calls/call-settings-route.js";
 import {
   defaultHarnessRegistry,
   type HarnessRegistry,
@@ -34,6 +37,7 @@ export interface ControlHttpServerOptions {
   version?: string;
   store: ConfigStore;
   accountManager: AccountManager;
+  calls?: CallService | null;
   harnessRegistry?: HarnessRegistry;
   companion?: CompanionService | null;
   startedAtMs?: number;
@@ -51,6 +55,7 @@ export class ControlHttpServer {
   private readonly harnessRoutes: HarnessRouteController;
   private readonly accountUpdates: AccountUpdateController;
   private readonly companion: CompanionService | null;
+  private readonly calls: CallService | null;
   private readonly startedAtMs: number;
   private readonly onShutdownRequested?: () => Promise<void>;
   private server: http.Server | null = null;
@@ -83,9 +88,13 @@ export class ControlHttpServer {
         this.resetSessionsAfterPersonaChange(accountId),
     });
     this.companion = options.companion ?? null;
+    this.calls = options.calls ?? null;
     this.startedAtMs = options.startedAtMs ?? Date.now();
     this.onShutdownRequested = options.onShutdownRequested;
   }
+
+  /** Opens only the call routes, so the call program never needs the control token. */
+  readonly callToken = randomBytes(24).toString("hex");
 
   get address(): { host: string; port: number; url: string; token: string } {
     return {
@@ -255,7 +264,11 @@ export class ControlHttpServer {
       const providedToken = typeof rawToken === "string" ? rawToken.trim() : "";
       if (
         !providedToken ||
-        !safeTokenEquals(providedToken, this.controlToken)
+        !(
+          safeTokenEquals(providedToken, this.controlToken) ||
+          (pathname.startsWith(CALL_ROUTE_PREFIX) &&
+            safeTokenEquals(providedToken, this.callToken))
+        )
       ) {
         json(401, { error: "Unauthorized: missing or invalid X-JK-Token" });
         return;
@@ -543,6 +556,23 @@ export class ControlHttpServer {
 
       if (
         this.companion &&
+        pathname.startsWith(CALL_ROUTE_PREFIX) &&
+        (await handleCallRoute({
+          req,
+          method,
+          url,
+          store: this.store,
+          accountManager: this.accountManager,
+          companion: this.companion,
+          readJsonBody,
+          json,
+        }))
+      ) {
+        return;
+      }
+
+      if (
+        this.companion &&
         (await handlePersonaCoverRoute({
           req,
           res,
@@ -687,6 +717,20 @@ export class ControlHttpServer {
           });
           return;
         }
+      }
+
+      if (
+        this.calls &&
+        (await handleCallSettingsRoute({
+          method,
+          pathname,
+          calls: this.calls,
+          store: this.store,
+          readBody: () => readJsonBody(req),
+          json,
+        }))
+      ) {
+        return;
       }
 
       if (

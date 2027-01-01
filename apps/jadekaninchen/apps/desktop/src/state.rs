@@ -15,6 +15,8 @@ pub enum ViewKey {
     Persona,
     Presets,
     Settings,
+    /// Only in builds with the call program, so it is not in [`ViewKey::ALL`].
+    Calls,
 }
 
 impl ViewKey {
@@ -33,6 +35,7 @@ impl ViewKey {
             ViewKey::Persona => "persona",
             ViewKey::Presets => "presets",
             ViewKey::Settings => "settings",
+            ViewKey::Calls => "calls",
         }
     }
 
@@ -43,6 +46,7 @@ impl ViewKey {
             ViewKey::Persona => "navPersona",
             ViewKey::Presets => "navPresets",
             ViewKey::Settings => "navSettings",
+            ViewKey::Calls => "navCalls",
         }
     }
 
@@ -53,6 +57,7 @@ impl ViewKey {
             "persona" => Some(ViewKey::Persona),
             "presets" => Some(ViewKey::Presets),
             "settings" => Some(ViewKey::Settings),
+            "calls" if crate::model::VIDEO_CALL_PROGRAM.is_some() => Some(ViewKey::Calls),
             _ => None,
         }
     }
@@ -279,6 +284,7 @@ pub struct State {
     pub onboarding: OnboardingForm,
     pub detail: AccountDetailForm,
     pub persona_form: PersonaForm,
+    pub calls: CallsForm,
     pub settings: SettingsForm,
     pub harness_form: HarnessForm,
     pub preset_form: PresetForm,
@@ -422,6 +428,7 @@ impl State {
             ),
             detail: AccountDetailForm::default(),
             persona_form: PersonaForm::default(),
+            calls: CallsForm::default(),
             settings,
             harness_form: HarnessForm::default(),
             preset_form: PresetForm::default(),
