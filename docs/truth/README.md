@@ -32,4 +32,5 @@
 - [资料、设置与多语言](./frontend/profile-settings.md)
 - [视觉与交互基准](./frontend/design.md)
 - [Jadekaninchen 桌面壳](./frontend/jadekaninchen.md)
+- [视频通话与语音通话](./frontend/calls.md)
 - [产品官网](./frontend/site.md)
