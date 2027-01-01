@@ -19,10 +19,19 @@ import type {
   SyncState,
   TransportPort,
 } from "../types.js";
-import { ConversationCoordinator } from "./conversation-coordinator.js";
+import type {
+  PersonaSwitchAnnouncementParams,
+  PersonaSwitchAnnouncementResult,
+} from "./account-manager-types.js";
 import type { AiToAiPolicyConfig } from "./ai-to-ai-guard.js";
+import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { buildPersonaSwitchPromptHint } from "./persona-switch-prompt.js";
 import { OutboundRateLimiter } from "./rate-limiter.js";
+
+export type {
+  PersonaSwitchAnnouncementParams,
+  PersonaSwitchAnnouncementResult,
+} from "./account-manager-types.js";
 
 export type RuntimeFactory = (params: {
   account: AccountConfig;
@@ -51,22 +60,6 @@ export interface AccountConversationSummary {
   inFlight: boolean;
   runtimeSessionId: string | null;
   acpSessionId: string | null;
-}
-
-export interface PersonaSwitchAnnouncementParams {
-  previousPersonaId: string;
-  previousPersonaName: string;
-  newPersonaId: string;
-  newPersonaName: string;
-  /** Include room conversations; default false to avoid spamming groups. */
-  includeRooms?: boolean;
-}
-
-export interface PersonaSwitchAnnouncementResult {
-  attempted: number;
-  sent: number;
-  skippedBusy: number;
-  failed: number;
 }
 
 export interface AccountRuntimeStatus {
@@ -527,10 +520,10 @@ export class AccountManager {
       priority: "P0" | "P1" | "P2";
       promptHint: string;
     },
-  ): Promise<{ sentCount: number; skippedBusy: boolean }> {
+  ) {
     const entry = this.managed.get(accountId);
     if (!entry || entry.syncState !== "LIVE") {
-      return { sentCount: 0, skippedBusy: true };
+      return { sentCount: 0, skippedBusy: true, skippedSuppressed: false };
     }
     return entry.coordinator.triggerProactiveTurn(params);
   }
@@ -586,6 +579,7 @@ export class AccountManager {
       attempted: 0,
       sent: 0,
       skippedBusy: 0,
+      skippedSuppressed: 0,
       failed: 0,
     };
     const entry = this.managed.get(accountId);
@@ -624,6 +618,8 @@ export class AccountManager {
         });
         if (res.skippedBusy) {
           summary.skippedBusy += 1;
+        } else if (res.skippedSuppressed) {
+          summary.skippedSuppressed += 1;
         } else if (res.sentCount > 0) {
           summary.sent += 1;
         }

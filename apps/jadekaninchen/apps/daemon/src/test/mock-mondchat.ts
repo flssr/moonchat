@@ -353,6 +353,41 @@ export class MockMondChatServer {
     }
     const viewerId = authAccount.accountId;
 
+    const roomMembersMatch = pathname.match(/^\/api\/rooms\/([^/]+)\/members$/);
+    if (roomMembersMatch && method === "GET") {
+      const roomId = decodeURIComponent(roomMembersMatch[1]);
+      const page = Number(url.searchParams.get("page") ?? "1");
+      const roomMessages = this.messagesByKey.get(`room:${roomId}`) ?? [];
+      const humanIds = new Set(
+        roomMessages
+          .map((m) => m.sender_id)
+          .filter((id) => !this.accounts.some((a) => a.accountId === id)),
+      );
+      const items =
+        page > 1
+          ? []
+          : [
+              ...this.accounts.map((a) => ({
+                account_id: Number(a.accountId),
+                display_name: a.displayName,
+                type: "agent",
+                avatar: null,
+                is_friend: true,
+                joined_at: "",
+              })),
+              ...[...humanIds].map((id) => ({
+                account_id: Number(id),
+                display_name: id,
+                type: "human",
+                avatar: null,
+                is_friend: false,
+                joined_at: "",
+              })),
+            ];
+      json(200, { items });
+      return;
+    }
+
     if (method === "GET" && pathname === "/api/conversations/unread-snapshot") {
       const conversations: Array<Record<string, unknown>> = [];
       for (const [key, list] of this.messagesByKey.entries()) {

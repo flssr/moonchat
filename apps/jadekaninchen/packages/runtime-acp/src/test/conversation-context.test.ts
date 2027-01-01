@@ -512,6 +512,7 @@ describe("Other AIs in the conversation", () => {
     assert.match(agentsMd, /## Group Chat/);
     assert.match(agentsMd, /reply_to_message_id/);
     assert.match(agentsMd, /msgId/);
+    assert.match(agentsMd, /Another AI in the group is triggered/);
   });
 
   it("labels cross-machine agent room members as AI peers in the prompt", async () => {
@@ -582,5 +583,8 @@ describe("Other AIs in the conversation", () => {
     const paused = buildTurnPromptText(withPeople(0));
     assert.match(paused, /paused now/);
     assert.doesNotMatch(paused, /start with/);
+    const pausedAgentsMd = buildConversationAgentsMd(withPeople(0));
+    assert.match(pausedAgentsMd, /AI-to-AI talk is paused now/);
+    assert.doesNotMatch(pausedAgentsMd, /Another AI in the group is triggered/);
   });
 });

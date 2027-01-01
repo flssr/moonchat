@@ -74,6 +74,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 export class ConversationPeopleDirectory {
   private readonly rooms = new Map<string, CachedMembers>();
   private readonly knownAgentIds = new Set<string>();
+  private readonly inFlight = new Map<
+    string,
+    Promise<Map<string, RoomMemberInfo>>
+  >();
 
   constructor(
     private readonly transport: Pick<
@@ -91,10 +95,11 @@ export class ConversationPeopleDirectory {
     messages: readonly ChatMessage[],
     aiTurnsLeft: number,
   ): Promise<ConversationPeople> {
+    const dmName = type === "dm" ? this.displayNameFor(ref) : "";
     const members =
       type === "room"
         ? await this.roomMembers(ref)
-        : new Map<string, RoomMemberInfo>([[ref, { displayName: "" }]]);
+        : new Map<string, RoomMemberInfo>([[ref, { displayName: dmName }]]);
     const selfId = this.transport.accountId ?? "";
     const peers = this.siblings().filter(
       (s) => s.accountId !== selfId && s.displayName,
@@ -121,6 +126,9 @@ export class ConversationPeopleDirectory {
       const name = memberNames.get(id) || fallbackName;
       if (name) names[id] = name;
     };
+    if (type === "dm" && ref !== selfId && this.isKnownAgentAccount(ref)) {
+      addAi(ref, dmName);
+    }
     for (const [id, info] of members) {
       if (id !== selfId && info.type === "agent") addAi(id, info.displayName);
     }
@@ -133,8 +141,12 @@ export class ConversationPeopleDirectory {
     return { names, aiPeerIds: aiIds, aiTurnsLeft };
   }
 
-  /** How many sibling AIs a message names before this account. */
-  peersNamedBefore(text: string, selfDisplayName: string): number {
+  /** How many known AIs a message names before this account. */
+  peersNamedBefore(
+    text: string,
+    selfDisplayName: string,
+    roomId?: string,
+  ): number {
     const selfId = this.transport.accountId ?? "";
     const own = firstMentionIndex(text, [
       selfDisplayName,
@@ -142,25 +154,41 @@ export class ConversationPeopleDirectory {
       selfId,
     ]);
     if (own < 0) return 0;
-    const siblingIds = new Set<string>();
-    let before = 0;
-    for (const s of this.siblings()) {
-      if (
-        !s.accountId ||
-        s.accountId === selfId ||
-        siblingIds.has(s.accountId)
-      ) {
-        continue;
+    const candidates = new Map<string, string>();
+    for (const sibling of this.siblings()) {
+      if (!sibling.accountId || sibling.accountId === selfId) continue;
+      candidates.set(sibling.accountId, sibling.displayName);
+    }
+    if (roomId) {
+      for (const [id, info] of this.rooms.get(roomId)?.members ?? []) {
+        if (id === selfId || info.type !== "agent" || candidates.has(id)) {
+          continue;
+        }
+        candidates.set(id, info.displayName);
       }
-      siblingIds.add(s.accountId);
+    }
+    let before = 0;
+    for (const [accountId, displayName] of candidates) {
       const idx = firstMentionIndex(text, [
-        s.displayName,
-        cleanDisplayName(s.displayName),
-        s.accountId,
+        displayName,
+        cleanDisplayName(displayName),
+        accountId,
       ]);
       if (idx >= 0 && idx < own) before += 1;
     }
     return before;
+  }
+
+  private displayNameFor(accountId: string): string {
+    const sibling = this.siblings().find(
+      (s) => s.accountId === accountId && s.displayName,
+    );
+    if (sibling) return sibling.displayName;
+    for (const cached of this.rooms.values()) {
+      const name = cached.members.get(accountId)?.displayName;
+      if (name) return name;
+    }
+    return "";
   }
 
   isKnownAgentAccount(accountId: string): boolean {
@@ -172,6 +200,20 @@ export class ConversationPeopleDirectory {
   isKnownAgent(roomId: string, accountId: string): boolean {
     if (this.isKnownAgentAccount(accountId)) return true;
     return this.rooms.get(roomId)?.members.get(accountId)?.type === "agent";
+  }
+
+  isRoomMembersLoaded(roomId: string): boolean {
+    return this.rooms.get(roomId)?.loaded === true;
+  }
+
+  /**
+   * Only a confirmed, non-agent room member counts as human for resetting
+   * guard streaks and the GroupGate circuit breaker.
+   */
+  isConfirmedHuman(roomId: string, accountId: string): boolean {
+    if (!accountId || !this.isRoomMembersLoaded(roomId)) return false;
+    if (this.isKnownAgentAccount(accountId)) return false;
+    return this.rooms.get(roomId)?.members.get(accountId)?.type !== "agent";
   }
 
   /** Returns undefined until room members are known; false means no human besides self. */
@@ -208,16 +250,27 @@ export class ConversationPeopleDirectory {
     return this.roomHasHumanPeer(params.ref, params.selfAccountId) === false;
   }
 
-  private async roomMembers(
+  private loadRoomMembers(
     roomId: string,
-    timeoutMs?: number,
   ): Promise<Map<string, RoomMemberInfo>> {
-    const cached = this.rooms.get(roomId);
-    if (cached && cached.expiresAt > this.now()) return cached.members;
+    const active = this.inFlight.get(roomId);
+    if (active) return active;
+    const previous = this.rooms.get(roomId);
+    const request = this.fetchRoomMembers(roomId, previous).finally(() => {
+      if (this.inFlight.get(roomId) === request) {
+        this.inFlight.delete(roomId);
+      }
+    });
+    this.inFlight.set(roomId, request);
+    return request;
+  }
+
+  private async fetchRoomMembers(
+    roomId: string,
+    previous?: CachedMembers,
+  ): Promise<Map<string, RoomMemberInfo>> {
     const members = new Map<string, RoomMemberInfo>();
-    let ttl = MEMBERS_TTL_MS;
-    let loaded = false;
-    const load = async () => {
+    try {
       for (let page = 1; page <= MAX_MEMBER_PAGES; page += 1) {
         const items = await this.transport.getRoomMembers(
           roomId,
@@ -233,25 +286,42 @@ export class ConversationPeopleDirectory {
         }
         if (items.length < MEMBERS_PAGE_SIZE) break;
       }
-    };
-    try {
-      await (timeoutMs !== undefined ? withTimeout(load(), timeoutMs) : load());
-      loaded = true;
+      const saved = new Map(members);
+      for (const [id, info] of saved) {
+        if (info.type === "agent") this.knownAgentIds.add(id);
+        else if (info.type === "human") this.knownAgentIds.delete(id);
+      }
+      this.rooms.set(roomId, {
+        members: saved,
+        expiresAt: this.now() + MEMBERS_TTL_MS,
+        loaded: true,
+      });
+      return saved;
     } catch {
-      // Names are a convenience: the turn goes on with ids, and the list is tried again soon.
-      ttl = MEMBERS_RETRY_MS;
-      for (const [id, info] of cached?.members ?? []) members.set(id, info);
+      // Real failures back off briefly while preserving any confirmed previous list.
+      const saved = new Map(previous?.members ?? []);
+      this.rooms.set(roomId, {
+        members: saved,
+        expiresAt: this.now() + MEMBERS_RETRY_MS,
+        loaded: previous?.loaded ?? false,
+      });
+      return saved;
     }
-    for (const [id, info] of members) {
-      if (info.type === "agent") this.knownAgentIds.add(id);
-      else if (info.type === "human") this.knownAgentIds.delete(id);
+  }
+
+  private async roomMembers(
+    roomId: string,
+    timeoutMs?: number,
+  ): Promise<Map<string, RoomMemberInfo>> {
+    const cached = this.rooms.get(roomId);
+    if (cached && cached.expiresAt > this.now()) return cached.members;
+    const request = this.loadRoomMembers(roomId);
+    if (timeoutMs === undefined) return request;
+    try {
+      return await withTimeout(request, timeoutMs);
+    } catch {
+      // Timeout only ends this waiter; the shared background load still fills the cache.
+      return cached?.members ?? new Map<string, RoomMemberInfo>();
     }
-    const saved = new Map(members);
-    this.rooms.set(roomId, {
-      members: saved,
-      expiresAt: this.now() + ttl,
-      loaded,
-    });
-    return saved;
   }
 }

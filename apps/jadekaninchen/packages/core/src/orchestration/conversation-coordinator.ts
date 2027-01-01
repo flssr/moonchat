@@ -22,6 +22,7 @@ import type {
   ConversationCoordinatorOptions,
   ConversationRuntimeInfo,
   ConvQueueState,
+  ProactiveTurnResult,
 } from "./conversation-coordinator-types.js";
 import { GroupGate } from "./group-gate.js";
 import { KeyedSerialQueue } from "./keyed-serial-queue.js";
@@ -39,6 +40,7 @@ import { sleep } from "../sleep.js";
 export type {
   ConversationCoordinatorOptions,
   ConversationRuntimeInfo,
+  ProactiveTurnResult,
 } from "./conversation-coordinator-types.js";
 
 /** Unaddressed room messages kept as context for the next turn. */
@@ -135,6 +137,8 @@ export class ConversationCoordinator {
       ownAccountIds: this.ownAccountIds,
       isKnownAgent: (roomId, accountId) =>
         this.people.isKnownAgent(roomId, accountId),
+      isConfirmedHuman: (roomId, accountId) =>
+        this.people.isConfirmedHuman(roomId, accountId),
     });
   }
 
@@ -219,6 +223,7 @@ export class ConversationCoordinator {
         q.debounceTimer = null;
       }
       q.pending = [];
+      q.staggerUntilMs = 0;
     }
   }
 
@@ -279,17 +284,19 @@ export class ConversationCoordinator {
       await this.people.ensureRoomMembers(message.conversationRef);
       if (this.stopped) return;
     }
-    const isPeerAgent =
+    const knownAgent =
       this.ownAccountIds.has(message.senderId) ||
-      (message.conversationType === "room" &&
-        this.people.isKnownAgent(message.conversationRef, message.senderId));
+      (message.conversationType === "room"
+        ? this.people.isKnownAgent(message.conversationRef, message.senderId)
+        : this.people.isKnownAgentAccount(message.senderId));
+    const confirmedHuman =
+      message.conversationType === "room" &&
+      this.people.isConfirmedHuman(message.conversationRef, message.senderId);
+    const isPeerAgent =
+      knownAgent || (message.conversationType === "room" && !confirmedHuman);
     let guardBlocked = false;
     let proactiveSuppressedUntil: number | undefined;
-    if (
-      !isPeerAgent &&
-      message.conversationType === "room" &&
-      !message.isBacklog
-    ) {
+    if (confirmedHuman && !message.isBacklog) {
       this.aiToAiGuard.resetConversation(convKey);
     }
     if (isPeerAgent) {
@@ -321,6 +328,7 @@ export class ConversationCoordinator {
         `Failed to record inbound message (${convKey}): ${(err as Error).message}`,
       );
     }
+    if (this.stopped) return;
 
     // 2. Long-disconnect backlog messages are recorded only, not auto-replied.
     const queue = this.getQueue(convKey);
@@ -358,6 +366,7 @@ export class ConversationCoordinator {
           this.people.peersNamedBefore(
             message.text,
             this.transport.displayName ?? "",
+            message.conversationRef,
           );
         if (staggerMs > 0) {
           queue.staggerUntilMs = Math.max(
@@ -466,14 +475,15 @@ export class ConversationCoordinator {
       const { type, ref } = parseConversationKey(convKey);
       if (type === "room") {
         // Messages queued just before the breaker tripped must re-check cooldown at drain time.
-        batch = batch.filter(
-          (m) =>
-            this.groupGate.evaluate(m).allow &&
-            (!m.fromPeerAgent ||
-              this.aiToAiGuard.evaluate(convKey, Date.now()).allow),
-        );
-        if (batch.length === 0) return;
+        batch = batch.filter((m) => this.groupGate.evaluate(m).allow);
       }
+      // Hot policy updates must also stop queued peer messages in DMs before they run.
+      batch = batch.filter(
+        (m) =>
+          !m.fromPeerAgent ||
+          this.aiToAiGuard.evaluate(convKey, Date.now()).allow,
+      );
+      if (batch.length === 0) return;
 
       // Start DM TypingSignal keepalive inside try/finally so a throwing transport never deadlocks queue.inFlight.
       if (type === "dm") {
@@ -640,7 +650,7 @@ export class ConversationCoordinator {
     convKey: ConversationKey;
     priority: OutboundPriority;
     promptHint: string;
-  }): Promise<{ sentCount: number; skippedBusy: boolean }> {
+  }): Promise<ProactiveTurnResult> {
     if (this.stopped) return { sentCount: 0, skippedBusy: true };
     const queue = this.getQueue(params.convKey);
     if (queue.inFlight || queue.pending.length > 0) {
@@ -652,14 +662,19 @@ export class ConversationCoordinator {
     let sentInTurn = 0;
 
     try {
-      if (!this.aiToAiGuard.isEnabled()) {
+      const suppressedByAi =
+        !this.aiToAiGuard.isEnabled() ||
+        this.aiToAiGuard.remainingTurns(params.convKey, Date.now()) <= 0;
+      if (suppressedByAi) {
         const aiOnly = await this.people.isAiOnlyProactiveTarget({
           type,
           ref,
           selfAccountId: this.transport.accountId ?? this.accountId,
           ownAccountIds: this.ownAccountIds,
         });
-        if (aiOnly) return { sentCount: 0, skippedBusy: false };
+        if (aiOnly) {
+          return { sentCount: 0, skippedBusy: false, skippedSuppressed: true };
+        }
       }
       const baseContext = await this.companion.buildContext({
         accountId: this.accountId,

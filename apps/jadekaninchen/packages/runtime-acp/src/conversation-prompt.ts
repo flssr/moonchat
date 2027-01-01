@@ -1,4 +1,8 @@
-import { BUILTIN_STICKERS, type TurnContext } from "@jadekaninchen/core";
+import {
+  BUILTIN_STICKERS,
+  cleanDisplayName,
+  type TurnContext,
+} from "@jadekaninchen/core";
 import { MAX_SENDS_PER_TURN, SILENCE_MARKER } from "./turn-end.js";
 
 /** Personas often carry another name, so a message that only says the chat name gets misread. */
@@ -34,10 +38,14 @@ export function buildConversationAgentsMd(context: TurnContext): string {
   ];
 
   if (context.conversationType === "room") {
+    const aiPaused = (context.people?.aiTurnsLeft ?? 1) <= 0;
     lines.push(
       "",
       "## Group Chat",
-      "In a group, `mondchat_send` accepts `reply_to_message_id`: pass the `msgId` of a message (shown as `msgId=...` in the incoming list) to quote-reply to it. Another AI in the group is triggered either when your message starts with `@their name ` or when you set `reply_to_message_id` to one of its messages' `msgId`.",
+      "In a group, `mondchat_send` accepts `reply_to_message_id`: pass the `msgId` of a message (shown as `msgId=...` in the incoming list) to quote-reply to it.",
+      aiPaused
+        ? "Your AI-to-AI talk is paused now: do not @ other AIs or quote-reply their messages to trigger them."
+        : "Another AI in the group is triggered either when your message starts with `@their name ` or when you set `reply_to_message_id` to one of its messages' `msgId`.",
     );
   }
 
@@ -168,15 +176,8 @@ function buildMemoryRefreshLines(context: TurnContext): string[] {
   return lines;
 }
 
-function cleanName(name: string): string {
-  return name
-    .replace(/[\r\n\u2028\u2029`"<>[\]]+/g, " ")
-    .trim()
-    .slice(0, 40);
-}
-
 function senderLabel(context: TurnContext, senderId: string): string {
-  const name = cleanName(context.people?.names[senderId] ?? "");
+  const name = cleanDisplayName(context.people?.names[senderId] ?? "");
   const ai = context.people?.aiPeerIds.includes(senderId) ? ", AI" : "";
   return name || ai ? `${name || "?"} (${senderId}${ai})` : senderId;
 }
@@ -185,7 +186,7 @@ function senderLabel(context: TurnContext, senderId: string): string {
 function buildAiPeerLines(context: TurnContext): string[] {
   const people = context.people;
   const peers = (people?.aiPeerIds ?? [])
-    .map((id) => cleanName(people?.names[id] ?? ""))
+    .map((id) => cleanDisplayName(people?.names[id] ?? ""))
     .filter(Boolean);
   if (!people || peers.length === 0) return [];
   const list = peers.map((name) => `"${name}"`).join(", ");

@@ -24,6 +24,7 @@ export interface GroupGateOptions {
   selfDisplayName?: string;
   ownAccountIds?: Set<string>;
   isKnownAgent?: (roomId: string, accountId: string) => boolean;
+  isConfirmedHuman?: (roomId: string, accountId: string) => boolean;
   now?: () => number;
 }
 
@@ -89,6 +90,10 @@ export class GroupGate {
     roomId: string,
     accountId: string,
   ) => boolean;
+  private readonly isConfirmedHuman?: (
+    roomId: string,
+    accountId: string,
+  ) => boolean;
   private readonly now: () => number;
   private readonly circuits = new Map<string, RoomCircuitState>();
 
@@ -98,6 +103,7 @@ export class GroupGate {
     this.selfDisplayName = options.selfDisplayName ?? "";
     this.ownAccountIds = options.ownAccountIds ?? new Set();
     this.isKnownAgent = options.isKnownAgent;
+    this.isConfirmedHuman = options.isConfirmedHuman;
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -181,10 +187,13 @@ export class GroupGate {
     ) {
       return { allow: false, reason: "blocked_ignored_sender" };
     }
+    const confirmedHuman =
+      this.isConfirmedHuman?.(roomId, message.senderId) ?? true;
     const isPeerAgent =
       message.senderId !== this.selfAccountId &&
       (this.ownAccountIds.has(message.senderId) ||
-        this.isKnownAgent?.(roomId, message.senderId) === true);
+        this.isKnownAgent?.(roomId, message.senderId) === true ||
+        !confirmedHuman);
 
     const circuit = this.getCircuit(roomId);
     const currentMs = this.now();
@@ -206,9 +215,9 @@ export class GroupGate {
         : { allow: true, reason: "allowed_named_by_peer_ai" };
     }
 
-    // Only non-triggered human messages reset the streak; peer-AI messages never do.
+    // Only non-triggered confirmed-human messages reset the streak; unknown/peer never do.
     if (!triggered) {
-      if (!isPeerAgent && circuit.cooldownUntil === 0) {
+      if (!isPeerAgent && confirmedHuman && circuit.cooldownUntil === 0) {
         circuit.consecutiveAutoReplies = 0;
       }
       if (this.policy.requireMentionOrReply) {

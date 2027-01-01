@@ -56,3 +56,9 @@ export interface ConversationRuntimeInfo {
   runtimeSessionId: string | null;
   acpSessionId: string | null;
 }
+
+export interface ProactiveTurnResult {
+  sentCount: number;
+  skippedBusy: boolean;
+  skippedSuppressed?: boolean;
+}
