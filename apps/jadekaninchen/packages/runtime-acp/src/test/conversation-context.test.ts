@@ -459,3 +459,40 @@ describe("The account's own name", () => {
     assert.match(buildTurnPromptText(context), note);
   });
 });
+
+describe("Other AIs in the conversation", () => {
+  const withPeople = (aiTurnsLeft: number): TurnContext => {
+    const base = makeContext("大白龙", []);
+    return {
+      ...base,
+      conversationKey: "room:88",
+      conversationType: "room",
+      conversationRef: "88",
+      messages: [{ ...base.messages[0], senderId: "101", text: "你好" }],
+      people: {
+        names: { "101": "鱼小玖", "200": "Re\ngen" },
+        aiPeerIds: ["101"],
+        aiTurnsLeft,
+      },
+      overheard: [{ ...base.messages[0], senderId: "200", text: "今天好冷" }],
+    };
+  };
+
+  it("names the sender, explains how to address another AI and shows what was said meanwhile", () => {
+    const text = buildTurnPromptText(withPeople(5));
+    assert.match(text, /sender=鱼小玖 \(101, AI\)/);
+    assert.match(text, /start with `@鱼小玖 `/);
+    assert.match(text, /You have 5 replies/);
+    assert.match(text, /- Re gen \(200\): 今天好冷/);
+  });
+
+  it("asks to round off on the last reply and not to address others while paused", () => {
+    assert.match(
+      buildTurnPromptText(withPeople(1)),
+      /last reply to another AI/,
+    );
+    const paused = buildTurnPromptText(withPeople(0));
+    assert.match(paused, /paused now/);
+    assert.doesNotMatch(paused, /start with/);
+  });
+});

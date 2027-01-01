@@ -33,6 +33,7 @@ fn account() -> AccountItem {
             ignore_sender_ids: vec!["100000010".into()],
             max_consecutive_auto_replies: 3,
             cooldown_ms: 300_000,
+            ..GroupPolicyConfig::default()
         },
         created_at: "2026-12-01T00:00:00.000Z".into(),
         updated_at: "2026-12-01T00:00:00.000Z".into(),
@@ -128,6 +129,28 @@ fn invalid_group_numbers_are_rejected_not_silently_accepted() {
         patch.group_policy.unwrap().allowed_room_ids,
         vec!["1".to_string()]
     );
+}
+
+#[test]
+fn ai_chat_limits_are_saved_with_the_policy_and_must_be_positive() {
+    let mut drafts = drafts_from_account(&account(), None);
+    assert!(!is_policy_dirty(&drafts.policy, &account()));
+    drafts.policy.ai_chat_enabled = false;
+    drafts.policy.ai_chat_max_turns = 20;
+    drafts.policy.ai_chat_cooldown_min = 3;
+    drafts.policy.ai_chat_max_per_day = 200;
+    let policy = build_account_patch(&drafts, &account())
+        .group_policy
+        .unwrap();
+    assert!(!policy.ai_chat_enabled);
+    assert_eq!(policy.ai_chat_max_turns, 20);
+    assert_eq!(policy.ai_chat_cooldown_ms, 180_000);
+    assert_eq!(policy.ai_chat_max_per_day, 200);
+
+    drafts.policy.ai_chat_max_turns = 0;
+    assert!(account_detail_errors(&drafts, None)
+        .iter()
+        .any(|entry| entry.field == DetailField::Numbers));
 }
 
 #[test]

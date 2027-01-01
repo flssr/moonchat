@@ -233,6 +233,11 @@ export class AccountManager {
       rateLimiter: this.rateLimiter,
       groupPolicy: account.groupPolicy,
       ownAccountIds: this.ownPlatformAccountIds,
+      managedAccounts: () =>
+        [...this.managed.values()].map((m) => ({
+          accountId: m.transport.accountId ?? "",
+          displayName: m.transport.displayName ?? "",
+        })),
       aiToAiPolicy: this.aiToAiPolicy,
       debounceMs: account.debounceMs ?? globalCfg.debounceMs,
       chunkPauseMs: account.chunkPauseMs ?? globalCfg.chunkPauseMs,

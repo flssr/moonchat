@@ -58,6 +58,10 @@ export const DEFAULT_GROUP_POLICY: GroupPolicyConfig = {
   ignoreSenderIds: [],
   maxConsecutiveAutoReplies: 3,
   cooldownMs: 5 * 60 * 1000,
+  aiChatEnabled: true,
+  aiChatMaxTurns: 8,
+  aiChatCooldownMs: 10 * 60 * 1000,
+  aiChatMaxPerDay: 60,
 };
 
 function sanitizeStringRecord(

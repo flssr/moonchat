@@ -1,6 +1,7 @@
 import type {
   CompanionPort,
   ConversationKey,
+  RuntimeToolHandlers,
   SummarizeToolResult,
 } from "../types.js";
 
@@ -36,5 +37,22 @@ export function createSummarizeToolHandler(
         error: err instanceof Error ? err.message : String(err),
       };
     }
+  };
+}
+
+/** The optional memory tools of a turn, bound to one conversation. */
+export function createMemoryTools(
+  companion: CompanionPort,
+  accountId: string,
+  convKey: ConversationKey,
+): Pick<RuntimeToolHandlers, "recall" | "remember" | "summarize"> {
+  return {
+    recall: companion.recall
+      ? (query, limit) => companion.recall!(accountId, convKey, query, limit)
+      : undefined,
+    remember: companion.remember
+      ? (fact, topic) => companion.remember!(accountId, convKey, fact, topic)
+      : undefined,
+    summarize: createSummarizeToolHandler(companion, accountId, convKey),
   };
 }

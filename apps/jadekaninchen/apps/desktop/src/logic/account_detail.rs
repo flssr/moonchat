@@ -40,6 +40,10 @@ pub struct PolicyDraft {
     pub ignore_senders_text: String,
     pub max_replies: i64,
     pub cooldown_min: i64,
+    pub ai_chat_enabled: bool,
+    pub ai_chat_max_turns: i64,
+    pub ai_chat_cooldown_min: i64,
+    pub ai_chat_max_per_day: i64,
 }
 
 impl Default for PolicyDraft {
@@ -50,6 +54,10 @@ impl Default for PolicyDraft {
             ignore_senders_text: String::new(),
             max_replies: 3,
             cooldown_min: 5,
+            ai_chat_enabled: true,
+            ai_chat_max_turns: 8,
+            ai_chat_cooldown_min: 10,
+            ai_chat_max_per_day: 60,
         }
     }
 }
@@ -142,6 +150,10 @@ pub fn policy_draft_from(account: &AccountItem) -> PolicyDraft {
         ignore_senders_text: policy.ignore_sender_ids.join(", "),
         max_replies: policy.max_consecutive_auto_replies as i64,
         cooldown_min: ((policy.cooldown_ms as f64) / 60_000.0).round() as i64,
+        ai_chat_enabled: policy.ai_chat_enabled,
+        ai_chat_max_turns: policy.ai_chat_max_turns as i64,
+        ai_chat_cooldown_min: (policy.ai_chat_cooldown_ms.max(60_000) / 60_000) as i64,
+        ai_chat_max_per_day: policy.ai_chat_max_per_day as i64,
     }
 }
 
@@ -292,6 +304,10 @@ pub fn is_policy_dirty(draft: &PolicyDraft, account: &AccountItem) -> bool {
         )
         || draft.max_replies != base.max_replies
         || draft.cooldown_min != base.cooldown_min
+        || draft.ai_chat_enabled != base.ai_chat_enabled
+        || draft.ai_chat_max_turns != base.ai_chat_max_turns
+        || draft.ai_chat_cooldown_min != base.ai_chat_cooldown_min
+        || draft.ai_chat_max_per_day != base.ai_chat_max_per_day
 }
 
 pub fn is_proactive_dirty(draft: &ProactiveDraft, config: Option<&ProactiveConfig>) -> bool {
@@ -421,6 +437,9 @@ pub fn account_detail_errors(
     }
     if !is_positive_integer(drafts.policy.max_replies)
         || !is_positive_integer(drafts.policy.cooldown_min)
+        || !is_positive_integer(drafts.policy.ai_chat_max_turns)
+        || !is_positive_integer(drafts.policy.ai_chat_cooldown_min)
+        || !is_positive_integer(drafts.policy.ai_chat_max_per_day)
     {
         errors.push(DetailFieldError {
             field: DetailField::Numbers,
@@ -459,6 +478,10 @@ pub fn group_policy_from_draft(draft: &PolicyDraft) -> GroupPolicyConfig {
         ignore_sender_ids: parse_sender_ids(&draft.ignore_senders_text).numbers,
         max_consecutive_auto_replies: clamp_positive(draft.max_replies),
         cooldown_ms: clamp_positive(draft.cooldown_min) as u64 * 60_000,
+        ai_chat_enabled: draft.ai_chat_enabled,
+        ai_chat_max_turns: clamp_positive(draft.ai_chat_max_turns),
+        ai_chat_cooldown_ms: clamp_positive(draft.ai_chat_cooldown_min) as u64 * 60_000,
+        ai_chat_max_per_day: clamp_positive(draft.ai_chat_max_per_day),
     }
 }
 
