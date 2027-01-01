@@ -3,6 +3,7 @@
 
 use super::onboarding_quickcheck::{quick_check_card, remediation_banner};
 use crate::actions;
+use crate::logic::engine_status;
 use crate::logic::harness::{self as harness_logic, AvailabilityTone, DEFAULT_HARNESS_ID};
 use crate::model::{HarnessProbeReport, PresetItem};
 use crate::state::State;
@@ -73,7 +74,9 @@ fn brand_card(
 ) -> El {
     let brand = harness_logic::normalize_brand(profile);
     let icon_name = harness_logic::brand_icon_name(&brand);
-    let avail = probe.map(|r| r.availability.as_str()).unwrap_or("unknown");
+    let avail = probe
+        .map(engine_status::probe_availability)
+        .unwrap_or("unknown");
     let status_label = s.t(harness_logic::availability_label_key(avail));
     let tone = badge_tone(harness_logic::availability_tone(avail));
     let version = probe
@@ -81,7 +84,16 @@ fn brand_card(
         .filter(|v| !v.trim().is_empty())
         .map(|v| format!("v{v}"));
     let summary = if let Some(probe) = probe {
-        crate::views::connection_error::localize_probe_auth(s, probe)
+        match avail {
+            "unverified" => s.t("harnessStatusUnverified"),
+            "failed" => probe
+                .verification
+                .as_ref()
+                .and_then(|verification| verification.error.as_ref())
+                .map(|error| crate::views::connection_error::localize_human_error(s, error).title)
+                .unwrap_or_else(|| s.t("harnessStatusFailed")),
+            _ => crate::views::connection_error::localize_probe_auth(s, probe),
+        }
     } else if !profile.command.trim().is_empty() {
         profile.command.clone()
     } else {
@@ -160,8 +172,12 @@ fn brand_card(
             s.onboarding.user_selected_preset = true;
             s.onboarding.selected_model = model_default.clone();
             s.onboarding.test_result = None;
+            s.onboarding.tested_key.clear();
+            s.onboarding.auto_test_key.clear();
+            s.onboarding.testing = false;
             s.onboarding.confirm_unready_harness = false;
             actions::maybe_auto_discover_onboarding_models(s);
+            actions::maybe_auto_test_onboarding_harness(s);
         })
         .child(
             row()
@@ -352,7 +368,7 @@ pub(super) fn harness_picker_section(
 
     if let Some(selected_profile) = s.presets.iter().find(|item| item.id == selected_id) {
         if let Some(probe) = s.harness_probes.get(&selected_profile.id) {
-            if probe.availability != "ready" {
+            if engine_status::probe_availability(probe) != "ready" {
                 section = section.child(remediation_banner(s, p, selected_profile, probe));
             }
         }

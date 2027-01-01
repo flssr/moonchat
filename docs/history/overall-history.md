@@ -18,6 +18,22 @@
 
 新条目在上，旧条目保留。
 
+## 玉兔首次激活双路盲审修复：握手存储脱敏与指纹一致、Verified 只认当前握手
+
+2027-01-02 03:45 CST   [2027-01-01 19:45 UTC]
+
+决策：握手验证文件改为 0600 权限并按配置指纹每预设保留最多 4 个槽位，失败错误按白名单只存结构化摘要、raw 不落盘且即时响应 raw 脱敏；草稿合并与保存统一经 `normalizeProfile`，清空 cwd/env/brandOptions 与 env 值 trim 后指纹一致；实测后清 probe 缓存，匹配的 passed 可覆盖 needs_auth，旧 `checkedAt` 不覆盖新记录并严格校验半截记录。桌面端 Verified 只由当前配置指纹的 `ready + passed` 产生，删除 `observed_reply` 覆盖分支与回合失败豁免，清单 Harness 项无 probe 保持 Pending；首回只认非主动出站 `reply_outbound_sent`/首段成功持久化的 `firstReplyAt`，静默成功不清 turn 错误。向导以 `{preset}|{trim(model)}` 绑定 `test_result`，已验证预设切模型也自动重测；smart-select 改选预设清空模型与测试状态，异步测试快照按代次与 `checkedAt` 防旧覆盖；QuickAdd「返回检查引擎」滚动聚焦快速检查卡。
+
+原因：盲审发现失败握手 raw 可泄露 API Key、草稿测试与保存指纹漂移且会覆盖已保存验证、历史回复或主动出站可把未验证/故障引擎染成 Verified 全绿、模型切换与异步快照乱序可绕过验证闸门；需在数据边界与状态机层彻底收口并补回归测试。
+
+## 玉兔真实引擎握手验证、消灭假成功与首次 AI 真实回复验收
+
+2027-01-02 03:11 CST   [2027-01-01 19:11 UTC]
+
+决策：玉兔不再把静态环境变量/凭据文件/可解析命令当成就绪：6 个厂牌 probe 只输出 `not_installed/needs_auth/unverified/outdated/error`，`ready` 仅由真实握手测试（ACP initialize+session/new、Codex app-server account/read+model/list、Claude initialize，不发 prompt 不消耗对话 token）按规范化配置指纹（sha256，无 env/密钥明文）持久化到 `$JADEKANINCHEN_HOME/harness-verifications.json` 后叠加产生，配置变化自动失效，删除/重置预设清理记录；桌面 `logic/engine_status.rs` 统一 Verified/Unverified/NotReady/Failed 并兼容老 daemon 静态 ready 安全降级。向导步骤 1 校验 `mc_agent_` 格式，步骤 2 对 `unverified` 自动发起有界握手测试并防陈旧回写，步骤 3 展示握手状态并对未验证/未就绪二次确认；MondChat LIVE 但引擎未验证或未就绪时顶栏、概览、连接抽屉、健康芯片与清单显示警告态和测试/修复入口。激活清单升级为四项，第 4 项「首次 AI 真实回复」只认真实出站 `sentCount > 0` 或持久化 `accounts/<id>/activation.json.firstReplyAt`（仅首次非主动回复写入），coordinator 新增过滤后的 `inboundAccepted` 与动态 `pendingInbound`/`turnsInFlight`，按 `FirstReplyStage` 展示等待/已收到/处理中/成功/静默或失败原因与修复动作；`/api/status` 透出 `lastErrorSource` 与 `firstReplyAt`。MondChat 客户端创建页弹窗文案同步引导「复制密钥 → 玉兔粘贴并完成 AI 引擎握手 → 回 MondChat 发第一条消息收到真实回复才算可用」，不改接口与状态表。
+
+原因：静态 probe 与内存测试结果让未验证引擎直接显示绿色「已就绪」，账号创建后看似全绿但引擎未安装/未登录/配置错误导致收不到回复；首回仅看入站或进程内计数会在过滤消息、静默、内容失败或重启后误判/回退，需要把握手验证、真实回复验收与失败修复做成可持久化、可诊断、不假成功的闭环。
+
 ## 加固玉兔群聊 AI 互聊的三态边界与防误清零
 
 2027-01-02 02:17 CST   [2027-01-01 18:17 UTC]

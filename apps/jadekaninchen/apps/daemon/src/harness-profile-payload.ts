@@ -1,6 +1,7 @@
 import {
   isBuiltinHarnessBrand,
   isHarnessBrand,
+  normalizeProfile,
   type HarnessBrand,
   type HarnessProfileConfig,
 } from "@jadekaninchen/core";
@@ -119,8 +120,20 @@ export function mergeDraftProfile(
     return base;
   }
   const patch = draft as Record<string, unknown>;
-  const next: HarnessProfileConfig = {
+  const has = (key: string) => Object.hasOwn(patch, key);
+  const plainObject = (value: unknown): Record<string, unknown> | undefined =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const envPatch = has("env") ? plainObject(patch.env) : undefined;
+  const brandOptionsPatch = has("brandOptions")
+    ? plainObject(patch.brandOptions)
+    : undefined;
+  const merged: Partial<HarnessProfileConfig> & { id: string; name: string } = {
     ...base,
+    ...(typeof patch.description === "string"
+      ? { description: patch.description }
+      : {}),
     ...(typeof patch.name === "string" && patch.name.trim()
       ? { name: patch.name.trim() }
       : {}),
@@ -148,37 +161,47 @@ export function mergeDraftProfile(
       : patch.effort === null
         ? { effort: undefined }
         : {}),
-    ...(patch.brandOptions &&
-    typeof patch.brandOptions === "object" &&
-    !Array.isArray(patch.brandOptions)
+    ...(has("brandOptions")
       ? {
-          brandOptions: {
-            ...(base.brandOptions ?? {}),
-            ...(patch.brandOptions as Record<string, unknown>),
-          },
+          brandOptions: brandOptionsPatch
+            ? { ...brandOptionsPatch }
+            : undefined,
         }
       : {}),
     ...(typeof patch.cwd === "string"
       ? { cwd: patch.cwd.trim() || undefined }
-      : {}),
-    ...(patch.env && typeof patch.env === "object" && !Array.isArray(patch.env)
-      ? {
-          env: {
-            ...(base.env ?? {}),
-            ...(patch.env as Record<string, string>),
-          },
-        }
+      : patch.cwd === null
+        ? { cwd: undefined }
+        : {}),
+    ...(has("env")
+      ? { env: envPatch ? (envPatch as Record<string, string>) : {} }
       : {}),
     ...(Array.isArray(patch.passEnv)
       ? { passEnv: patch.passEnv.map(String) }
       : {}),
-  };
-  if (
-    patch.brand !== undefined &&
+    ...(typeof patch.handshakeTimeoutMs === "number"
+      ? { handshakeTimeoutMs: patch.handshakeTimeoutMs }
+      : patch.handshakeTimeoutMs === null
+        ? { handshakeTimeoutMs: undefined }
+        : {}),
+    ...(typeof patch.idleTimeoutMs === "number"
+      ? { idleTimeoutMs: patch.idleTimeoutMs }
+      : patch.idleTimeoutMs === null
+        ? { idleTimeoutMs: undefined }
+        : {}),
+    ...(typeof patch.totalTimeoutMs === "number"
+      ? { totalTimeoutMs: patch.totalTimeoutMs }
+      : patch.totalTimeoutMs === null
+        ? { totalTimeoutMs: undefined }
+        : {}),
+    ...(typeof patch.allowInBandFallback === "boolean"
+      ? { allowInBandFallback: patch.allowInBandFallback }
+      : {}),
+    ...(patch.brand !== undefined &&
     isHarnessBrand(patch.brand) &&
     !base.builtin
-  ) {
-    next.brand = patch.brand;
-  }
-  return next;
+      ? { brand: patch.brand }
+      : {}),
+  };
+  return normalizeProfile(merged);
 }

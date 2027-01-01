@@ -72,7 +72,7 @@ function sanitizeStringRecord(
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const trimmed = key.trim();
     if (!trimmed || value === undefined || value === null) continue;
-    out[trimmed] = String(value);
+    out[trimmed] = String(value).trim();
   }
   return out;
 }
@@ -84,7 +84,7 @@ function sanitizePlainObject(
   return { ...(raw as Record<string, unknown>) };
 }
 
-function normalizeProfile(
+export function normalizeProfile(
   input: Partial<HarnessProfileConfig> & { id?: unknown; name?: unknown },
 ): HarnessProfileConfig {
   const id = typeof input.id === "string" ? input.id.trim() : "";

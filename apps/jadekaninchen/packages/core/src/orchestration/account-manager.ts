@@ -1,4 +1,9 @@
 import { NoopCompanionService } from "../companion/noop-companion.js";
+import {
+  type AccountActivationRecord,
+  readActivation,
+  recordFirstReply,
+} from "../storage/activation-store.js";
 import { readJsonSafe } from "../storage/atomic-fs.js";
 import { ConfigStore } from "../storage/config-store.js";
 import { getAccountPaths } from "../storage/paths.js";
@@ -24,7 +29,12 @@ import type {
   PersonaSwitchAnnouncementResult,
 } from "./account-manager-types.js";
 import type { AiToAiPolicyConfig } from "./ai-to-ai-guard.js";
+import {
+  type AccountConversationSummary,
+  buildAccountConversations,
+} from "./account-conversations.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
+import { DisplayNameCache } from "./display-name-cache.js";
 import { buildPersonaSwitchPromptHint } from "./persona-switch-prompt.js";
 import { OutboundRateLimiter } from "./rate-limiter.js";
 
@@ -32,6 +42,7 @@ export type {
   PersonaSwitchAnnouncementParams,
   PersonaSwitchAnnouncementResult,
 } from "./account-manager-types.js";
+export type { AccountConversationSummary } from "./account-conversations.js";
 
 export type RuntimeFactory = (params: {
   account: AccountConfig;
@@ -46,22 +57,6 @@ export type TransportFactory = (params: {
   backlogThresholdMs: number;
 }) => TransportPort;
 
-export interface AccountConversationSummary {
-  conversationKey: ConversationKey;
-  conversationType: ConversationType;
-  conversationRef: string;
-  displayName?: string | null;
-  unreadCount: number;
-  pendingCount: number;
-  latestSeq: string;
-  lastReadSeq: string;
-  lastActivityAt: string | null;
-  isBacklog: boolean;
-  inFlight: boolean;
-  runtimeSessionId: string | null;
-  acpSessionId: string | null;
-}
-
 export interface AccountRuntimeStatus {
   id: string;
   label: string;
@@ -75,6 +70,10 @@ export interface AccountRuntimeStatus {
   displayName: string | null;
   lastError: string | null;
   lastErrorAt: string | null;
+  lastErrorSource: ErrorSource | null;
+  firstReplyAt: string | null;
+  firstReplyConversationKey: string | null;
+  firstReplyViaTool: boolean | null;
   startedAt: string | null;
   stats: ReturnType<ConversationCoordinator["getStats"]> | null;
 }
@@ -84,9 +83,7 @@ export interface RuntimeReloadResult {
   resetSessions: number;
 }
 
-type ErrorSource = "transport" | "turn";
-
-const DISPLAY_NAME_REFRESH_COOLDOWN_MS = 60_000;
+export type ErrorSource = "transport" | "turn";
 
 interface ManagedAccount {
   account: AccountConfig;
@@ -98,9 +95,8 @@ interface ManagedAccount {
   lastError: string | null;
   lastErrorAt: string | null;
   lastErrorSource: ErrorSource | null;
-  displayNames: Map<string, string>;
-  displayNamesRefreshedAt: number;
-  displayNamesRefreshing: boolean;
+  activation: AccountActivationRecord;
+  displayNames: DisplayNameCache;
   startedAt: string;
 }
 
@@ -244,18 +240,32 @@ export class AccountManager {
           entry.lastErrorSource = "turn";
         }
       },
-      onTurnSuccess: () => {
+      onTurnSuccess: (convKey, outcome) => {
         const entry = this.managed.get(accountId);
+        if (!entry) return;
+        const sentCount = outcome?.sentCount ?? 0;
         if (
-          entry &&
-          (entry.lastErrorSource === "turn" ||
-            (entry.syncState === "LIVE" &&
-              entry.lastErrorSource === "transport"))
+          (entry.lastErrorSource === "turn" && sentCount > 0) ||
+          (entry.syncState === "LIVE" && entry.lastErrorSource === "transport")
         ) {
           entry.lastError = null;
           entry.lastErrorAt = null;
           entry.lastErrorSource = null;
         }
+        if (
+          outcome &&
+          !outcome.proactive &&
+          sentCount > 0 &&
+          !entry.activation.firstReplyAt
+        ) {
+          this.persistFirstReply(entry, accountId, convKey, outcome.viaTool);
+        }
+      },
+      onOutboundSent: (convKey, outcome) => {
+        if (outcome.proactive) return;
+        const entry = this.managed.get(accountId);
+        if (!entry || entry.activation.firstReplyAt) return;
+        this.persistFirstReply(entry, accountId, convKey, outcome.viaTool);
       },
     });
 
@@ -269,9 +279,8 @@ export class AccountManager {
       lastError: null,
       lastErrorAt: null,
       lastErrorSource: null,
-      displayNames: new Map(),
-      displayNamesRefreshedAt: 0,
-      displayNamesRefreshing: false,
+      activation: readActivation(this.store.homeDir, accountId),
+      displayNames: new DisplayNameCache(transport),
       startedAt: new Date().toISOString(),
     };
     this.managed.set(accountId, record);
@@ -294,7 +303,7 @@ export class AccountManager {
               record.lastErrorAt = null;
               record.lastErrorSource = null;
             }
-            void this.refreshDisplayNames(accountId);
+            void record.displayNames.refresh();
           }
           if (transport.accountId) {
             observedPlatformAccountId = transport.accountId;
@@ -366,6 +375,28 @@ export class AccountManager {
     }
 
     return this.getAccountStatus(accountId)!;
+  }
+
+  private persistFirstReply(
+    entry: ManagedAccount,
+    accountId: string,
+    convKey: ConversationKey,
+    viaTool: boolean,
+  ): void {
+    try {
+      entry.activation = recordFirstReply(this.store.homeDir, accountId, {
+        at: new Date().toISOString(),
+        conversationKey: convKey,
+        viaTool,
+      });
+    } catch (err) {
+      this.log({
+        level: "warn",
+        accountId,
+        scope: "orchestration",
+        message: `Failed to persist first reply activation: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   }
 
   private releaseOwnPlatformAccountId(platformAccountId: string | null): void {
@@ -654,6 +685,8 @@ export class AccountManager {
     if (!acc) return null;
     const running = this.managed.get(accountId);
     const activePreset = running?.preset ?? this.store.getPreset(acc.presetId);
+    const activation =
+      running?.activation ?? readActivation(this.store.homeDir, accountId);
     return {
       id: acc.id,
       label: acc.label,
@@ -667,40 +700,13 @@ export class AccountManager {
       displayName: running?.transport.displayName ?? null,
       lastError: running?.lastError ?? null,
       lastErrorAt: running?.lastErrorAt ?? null,
+      lastErrorSource: running?.lastErrorSource ?? null,
+      firstReplyAt: activation.firstReplyAt,
+      firstReplyConversationKey: activation.firstReplyConversationKey,
+      firstReplyViaTool: activation.firstReplyViaTool,
       startedAt: running?.startedAt ?? null,
       stats: running ? running.coordinator.getStats() : null,
     };
-  }
-
-  private async refreshDisplayNames(accountId: string): Promise<void> {
-    const entry = this.managed.get(accountId);
-    if (!entry || entry.displayNamesRefreshing) return;
-    entry.displayNamesRefreshing = true;
-    try {
-      const [friendsRes, roomsRes] = await Promise.allSettled([
-        entry.transport.listFriends(),
-        entry.transport.listRooms(),
-      ]);
-      if (friendsRes.status === "fulfilled") {
-        for (const friend of friendsRes.value) {
-          const name = friend.displayName?.trim();
-          if (friend.peerAccountId && name) {
-            entry.displayNames.set(`dm:${friend.peerAccountId}`, name);
-          }
-        }
-      }
-      if (roomsRes.status === "fulfilled") {
-        for (const room of roomsRes.value) {
-          const name = room.name?.trim();
-          if (room.roomId && name) {
-            entry.displayNames.set(`room:${room.roomId}`, name);
-          }
-        }
-      }
-      entry.displayNamesRefreshedAt = Date.now();
-    } finally {
-      entry.displayNamesRefreshing = false;
-    }
   }
 
   getConversationDisplayName(
@@ -709,16 +715,7 @@ export class AccountManager {
   ): string | null {
     const entry = this.managed.get(accountId);
     if (!entry) return null;
-    const cached = entry.displayNames.get(convKey) ?? null;
-    if (
-      !cached &&
-      entry.syncState === "LIVE" &&
-      Date.now() - entry.displayNamesRefreshedAt >
-        DISPLAY_NAME_REFRESH_COOLDOWN_MS
-    ) {
-      void this.refreshDisplayNames(accountId);
-    }
-    return cached;
+    return entry.displayNames.lookup(convKey, entry.syncState === "LIVE");
   }
 
   getConversations(accountId: string): AccountConversationSummary[] {
@@ -729,62 +726,14 @@ export class AccountManager {
           getAccountPaths(this.store.homeDir, accountId).syncCursorsFile,
           {},
         );
-
-    const byKey = new Map<string, AccountConversationSummary>();
-
-    for (const [key, cursor] of Object.entries(cursors)) {
-      const convKey = key as ConversationKey;
-      const liveSid =
-        running?.runtime.getSessionId?.(accountId, convKey) ?? null;
-      byKey.set(convKey, {
-        conversationKey: convKey,
-        conversationType: cursor.conversationType,
-        conversationRef: cursor.conversationRef,
-        displayName: this.getConversationDisplayName(accountId, convKey),
-        unreadCount: cursor.unreadCount ?? 0,
-        pendingCount: 0,
-        latestSeq: cursor.latestSeq ?? "0",
-        lastReadSeq: cursor.lastReadSeq ?? "0",
-        lastActivityAt: cursor.lastSnapshotAt ?? null,
-        isBacklog: Boolean(cursor.historyExhaustedTargetSeq),
-        inFlight: false,
-        runtimeSessionId: liveSid,
-        acpSessionId: liveSid,
-      });
-    }
-
-    if (running) {
-      for (const info of running.coordinator.getConversationStates()) {
-        const existing = byKey.get(info.conversationKey);
-        const [type, ...rest] = info.conversationKey.split(":");
-        const convType: ConversationType = type === "room" ? "room" : "dm";
-        const convRef = rest.join(":");
-        const sessionId =
-          info.runtimeSessionId ?? existing?.runtimeSessionId ?? null;
-        byKey.set(info.conversationKey, {
-          conversationKey: info.conversationKey,
-          conversationType: existing?.conversationType ?? convType,
-          conversationRef: existing?.conversationRef ?? convRef,
-          displayName:
-            existing?.displayName ??
-            this.getConversationDisplayName(accountId, info.conversationKey),
-          unreadCount: existing?.unreadCount ?? info.pendingCount,
-          pendingCount: info.pendingCount,
-          latestSeq: existing?.latestSeq ?? "0",
-          lastReadSeq: existing?.lastReadSeq ?? "0",
-          lastActivityAt:
-            info.lastActivityAt ?? existing?.lastActivityAt ?? null,
-          isBacklog: info.hasBacklog || Boolean(existing?.isBacklog),
-          inFlight: info.inFlight,
-          runtimeSessionId: sessionId,
-          acpSessionId: sessionId,
-        });
-      }
-    }
-
-    return [...byKey.values()].sort((a, b) =>
-      (b.lastActivityAt ?? "").localeCompare(a.lastActivityAt ?? ""),
-    );
+    return buildAccountConversations({
+      cursors,
+      states: running?.coordinator.getConversationStates(),
+      sessionIdFor: (convKey) =>
+        running?.runtime.getSessionId?.(accountId, convKey) ?? null,
+      displayNameFor: (convKey) =>
+        this.getConversationDisplayName(accountId, convKey),
+    });
   }
 
   listStatuses(): Array<AccountPublicView & { runtime: AccountRuntimeStatus }> {

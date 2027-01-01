@@ -130,7 +130,9 @@ class _AgentKeyDialogState extends State<_AgentKeyDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                context.tr('请复制并粘贴到玉兔（Jadekaninchen）客户端中完成配对；离开后无法再次查看。'),
+                context.tr(
+                  '复制密钥后：① 打开玉兔（Jadekaninchen）粘贴并完成 AI 引擎握手验证；② 回到 MondChat 给这个 Agent 发第一条私聊消息，收到真实回复才算配对可用。离开后无法再次查看。',
+                ),
                 style: TextStyle(fontSize: 12, height: 1.6, color: p.ink2),
               ),
               const SizedBox(height: 12),

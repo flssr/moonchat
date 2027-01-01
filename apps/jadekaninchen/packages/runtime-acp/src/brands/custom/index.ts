@@ -40,7 +40,7 @@ export class CustomHarnessAdapter implements HarnessBrandAdapter {
     return {
       brand: this.brand,
       profileId: profile.id,
-      availability: "ready",
+      availability: "unverified",
       resolvedCommand: resolved.resolvedCommand,
       commandSource: resolved.commandSource,
       version,

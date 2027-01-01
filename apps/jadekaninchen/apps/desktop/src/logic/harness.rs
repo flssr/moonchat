@@ -218,17 +218,21 @@ pub fn remediation_docs_url<'a>(
 pub fn availability_rank(availability: &str) -> u8 {
     match availability.trim() {
         "ready" => 0,
-        "needs_auth" => 1,
-        "outdated" => 2,
-        "not_installed" => 3,
-        "error" => 4,
-        _ => 5,
+        "unverified" => 1,
+        "needs_auth" => 2,
+        "outdated" => 3,
+        "failed" => 4,
+        "not_installed" => 5,
+        "error" => 6,
+        _ => 7,
     }
 }
 
 pub fn availability_label_key(availability: &str) -> &'static str {
     match availability.trim() {
         "ready" => "harnessStatusReady",
+        "unverified" => "harnessStatusUnverified",
+        "failed" => "harnessStatusFailed",
         "needs_auth" => "harnessStatusNeedsAuth",
         "not_installed" => "harnessStatusNotInstalled",
         "outdated" => "harnessStatusOutdated",
@@ -240,8 +244,8 @@ pub fn availability_label_key(availability: &str) -> &'static str {
 pub fn availability_tone(availability: &str) -> AvailabilityTone {
     match availability.trim() {
         "ready" => AvailabilityTone::Success,
-        "needs_auth" | "outdated" => AvailabilityTone::Warn,
-        "error" => AvailabilityTone::Danger,
+        "unverified" | "needs_auth" | "outdated" => AvailabilityTone::Warn,
+        "failed" | "error" => AvailabilityTone::Danger,
         _ => AvailabilityTone::Neutral,
     }
 }
@@ -286,9 +290,7 @@ pub fn partition_onboarding_profiles<'a>(
     let mut ready = Vec::new();
     let mut setup = Vec::new();
     for profile in profiles {
-        let is_ready = probes
-            .get(&profile.id)
-            .is_some_and(|report| report.availability == "ready");
+        let is_ready = crate::logic::engine_status::harness_probe_verified(probes.get(&profile.id));
         if is_ready {
             ready.push(profile);
         } else {
@@ -298,8 +300,8 @@ pub fn partition_onboarding_profiles<'a>(
     let sort_key = |profile: &PresetItem| {
         let avail = probes
             .get(&profile.id)
-            .map(|r| availability_rank(&r.availability))
-            .unwrap_or(5);
+            .map(|r| availability_rank(crate::logic::engine_status::probe_availability(r)))
+            .unwrap_or(7);
         let builtin_rank = if is_builtin_profile(profile) {
             0u8
         } else {
@@ -332,10 +334,20 @@ pub fn smart_default_onboarding_profile(
     if let Some(first_ready) = ready.first() {
         return Some(first_ready.id.clone());
     }
-    if let Some(installed) = setup.iter().find(|p| {
+    if let Some(unverified) = setup.iter().find(|p| {
         probes
             .get(&p.id)
-            .is_some_and(|r| matches!(r.availability.as_str(), "needs_auth" | "outdated"))
+            .is_some_and(|r| crate::logic::engine_status::probe_availability(r) == "unverified")
+    }) {
+        return Some(unverified.id.clone());
+    }
+    if let Some(installed) = setup.iter().find(|p| {
+        probes.get(&p.id).is_some_and(|r| {
+            matches!(
+                crate::logic::engine_status::probe_availability(r),
+                "needs_auth" | "outdated"
+            )
+        })
     }) {
         return Some(installed.id.clone());
     }

@@ -116,7 +116,8 @@ export class AntigravityHarnessAdapter implements HarnessBrandAdapter {
     return {
       brand: this.brand,
       profileId: profile.id,
-      availability: auth.status === "unauthenticated" ? "needs_auth" : "ready",
+      availability:
+        auth.status === "unauthenticated" ? "needs_auth" : "unverified",
       resolvedCommand: resolved.resolvedCommand,
       commandSource: resolved.commandSource,
       version,

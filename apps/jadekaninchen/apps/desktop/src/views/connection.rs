@@ -2,12 +2,15 @@
 
 use crate::actions;
 use crate::format::format_datetime;
+use crate::logic::engine_status::{self, EngineReadiness};
 use crate::logic::harness as harness_logic;
 use crate::model::AccountItem;
 use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_FULL, RADIUS_MD, SPACE_2, SPACE_3, SPACE_4};
-use crate::ui::{self, ButtonSize, ButtonVariant};
-pub(crate) use crate::views::connection_error::{localize_human_error, remediation_actions};
+use crate::ui::{self, BadgeTone, ButtonSize, ButtonVariant};
+pub(crate) use crate::views::connection_error::{
+    localize_human_error, probe_remediation_error, remediation_actions,
+};
 use rune::{col, row, text, El, Tx};
 
 const PIPELINE: [&str; 4] = ["CONNECTING", "READY", "SYNCING", "LIVE"];
@@ -180,25 +183,204 @@ fn action_button(
     )
 }
 
+fn engine_warning_section(
+    s: &State,
+    p: &Palette,
+    account: &AccountItem,
+    status: &engine_status::EngineStatus,
+) -> El {
+    let probe = s.harness_probes.get(&account.preset_id);
+    let failed = status.readiness == EngineReadiness::Failed;
+    let (bg, border, fg) = if failed {
+        (p.danger_soft, p.danger_border, p.danger)
+    } else {
+        (p.warn_soft, p.warn_border, p.warn)
+    };
+    let localized_error = status
+        .error
+        .as_ref()
+        .map(|error| localize_human_error(s, error));
+    let mut section = col()
+        .key("connection-engine-warning")
+        .role("status")
+        .w_full()
+        .gap(6.0)
+        .padding(SPACE_3)
+        .radius(RADIUS_MD)
+        .fill(bg)
+        .border(1.0, border)
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .center_y()
+                .child(ui::icon_colored("alert", 14.0, fg).key("icon"))
+                .child(
+                    text(s.t(engine_status::readiness_label_key(status)))
+                        .key("title")
+                        .font(theme::label())
+                        .color(fg)
+                        .grow(1.0)
+                        .shrink()
+                        .wrap(),
+                ),
+        );
+    if let Some(error) = localized_error.as_ref() {
+        section = section.child(
+            text(error.title.clone())
+                .key("error-title")
+                .font(theme::small())
+                .color(p.text)
+                .wrap_anywhere(),
+        );
+        if !error.suggestion.trim().is_empty() {
+            section = section.child(
+                text(error.suggestion.clone())
+                    .key("error-suggestion")
+                    .font(theme::small())
+                    .color(p.text_secondary)
+                    .wrap_anywhere(),
+            );
+        }
+        if !error.raw.trim().is_empty() {
+            section = section.child(
+                text(error.raw.clone())
+                    .key("error-raw")
+                    .font(theme::mono_small())
+                    .color(p.text_secondary)
+                    .wrap_anywhere(),
+            );
+        }
+    } else if status.readiness == EngineReadiness::Unverified {
+        section = section.child(
+            text(s.t("connectionEngineUnverifiedBody"))
+                .key("body")
+                .font(theme::small())
+                .color(p.text_secondary)
+                .wrap(),
+        );
+    }
+    if let Some(verified) = probe.and_then(|report| report.verification.as_ref()) {
+        let ts = if verified.status == "passed" {
+            verified
+                .verified_at
+                .as_deref()
+                .unwrap_or(&verified.checked_at)
+        } else {
+            verified.checked_at.as_str()
+        };
+        section = section.child(
+            text(s.tf(
+                "connectionEngineCheckedAt",
+                &[("time", &format_datetime(ts, s.locale))],
+            ))
+            .key("checked-at")
+            .font(theme::small())
+            .color(p.text_tertiary),
+        );
+    }
+    let remediation_human = localized_error
+        .clone()
+        .or_else(|| probe.and_then(|report| probe_remediation_error(s, report)));
+    if let Some(human) = remediation_human.as_ref() {
+        if let Some(rem) = remediation_actions(s, p, "connection-engine", human, &account.preset_id)
+        {
+            section = section.child(rem);
+        }
+    }
+    let test_id = account.preset_id.clone();
+    let testing = s.harness_testing.contains(&account.preset_id);
+    let test_label = s.t(if testing { "busy" } else { "harnessTestBtn" });
+    let mut test_children = Vec::new();
+    if testing {
+        test_children.push(ui::spinner(p, 13.0).key("spinner"));
+    } else {
+        test_children.push(ui::icon_colored("zap", 13.0, p.text).key("icon"));
+    }
+    test_children.push(
+        text(test_label.clone())
+            .key("label")
+            .font(theme::label())
+            .color(p.text)
+            .a11y_hidden(),
+    );
+    let mut action_row = row()
+        .key("connection-engine-actions")
+        .w_full()
+        .gap(SPACE_2)
+        .flex_wrap()
+        .child(ui::button_children(
+            p,
+            "connection-engine-test",
+            &test_label,
+            test_children,
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            !testing,
+            move |s: &mut State, _tx: &mut Tx| {
+                actions::test_harness(s, &test_id, false, false);
+            },
+        ));
+    if remediation_human.is_none() {
+        let open_id = account.preset_id.clone();
+        action_row = action_row.child(ui::button(
+            p,
+            "connection-engine-open-harness",
+            &s.t("harnessOpenSettings"),
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            true,
+            move |s: &mut State, _tx: &mut Tx| {
+                s.connection_open = false;
+                actions::open_harness_workbench(s, &open_id);
+            },
+        ));
+    }
+    section.child(action_row)
+}
+
 fn account_body(s: &State, p: &Palette, account: &AccountItem, busy: &str) -> El {
     let runtime = &account.runtime;
+    let fallback = s
+        .created_start_error
+        .as_ref()
+        .filter(|(id, _)| id == &account.id)
+        .map(|(_, error)| error);
+    let status = engine_status::derive_engine_status(
+        account,
+        s.harness_probes.get(&account.preset_id),
+        fallback,
+    );
+    let engine_warn = engine_status::is_connected(&runtime.sync_state)
+        && status.readiness != EngineReadiness::Verified;
     let mut status_row = row()
         .key("connection-status")
         .w_full()
         .gap(SPACE_2)
         .center_y()
         .flex_wrap()
-        .child(ui::state_badge(p, &runtime.sync_state).key("connection-state-badge"))
-        .child(
-            text(s.t(if runtime.running {
-                "running"
-            } else {
-                "stopped"
-            }))
-            .key("connection-running")
-            .font(theme::small())
-            .color(p.text_secondary),
+        .child(ui::state_badge(p, &runtime.sync_state).key("connection-state-badge"));
+    if engine_warn {
+        let tone = if status.readiness == EngineReadiness::Unverified {
+            BadgeTone::Warn
+        } else {
+            BadgeTone::Danger
+        };
+        status_row = status_row.child(
+            ui::badge(p, &s.t(engine_status::readiness_label_key(&status)), tone)
+                .key("connection-engine-badge"),
         );
+    }
+    status_row = status_row.child(
+        text(s.t(if runtime.running {
+            "running"
+        } else {
+            "stopped"
+        }))
+        .key("connection-running")
+        .font(theme::small())
+        .color(p.text_secondary),
+    );
     if !busy.is_empty() {
         status_row = status_row
             .child(ui::spinner(p, 14.0).key("connection-spinner"))
@@ -322,6 +504,9 @@ fn account_body(s: &State, p: &Palette, account: &AccountItem, busy: &str) -> El
             &s.tf("stateSyncLabel", &[("state", &runtime.sync_state)]),
         ))
         .child(error_section);
+    if runtime.human_error.is_none() && status.readiness != EngineReadiness::Verified {
+        body = body.child(engine_warning_section(s, p, account, &status));
+    }
     // The platform connection can be healthy while the account-data polls
     // fail; show the degraded data channel beside the connection error.
     if let Some(text) = s

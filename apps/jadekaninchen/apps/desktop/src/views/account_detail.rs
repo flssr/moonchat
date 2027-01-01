@@ -236,7 +236,9 @@ fn base_section(
             };
             let label = match s.harness_probes.get(&preset.id) {
                 Some(probe) => {
-                    let status = s.t(harness_logic::availability_label_key(&probe.availability));
+                    let status = s.t(harness_logic::availability_label_key(
+                        crate::logic::engine_status::probe_availability(probe),
+                    ));
                     format!("{with_model} [{status}]")
                 }
                 None => with_model,

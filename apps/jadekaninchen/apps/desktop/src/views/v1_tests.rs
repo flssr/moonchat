@@ -16,6 +16,9 @@ mod drawers;
 #[path = "v1_guide_tests.rs"]
 mod guide_tests;
 #[cfg(test)]
+#[path = "v1_harness_onboarding_tests.rs"]
+mod harness_onboarding_tests;
+#[cfg(test)]
 #[path = "v1_harness_tests.rs"]
 mod harness_tests;
 #[cfg(test)]

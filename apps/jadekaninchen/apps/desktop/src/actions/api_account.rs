@@ -202,11 +202,41 @@ pub fn selected_onboarding_preset_id(s: &State) -> String {
         .unwrap_or_else(|| default_preset_id.to_string())
 }
 
-pub fn selected_onboarding_harness_unready(s: &State) -> bool {
+pub fn current_onboarding_test_key(s: &State) -> String {
     let selected = selected_onboarding_preset_id(s);
-    s.harness_probes
-        .get(&selected)
-        .is_some_and(|probe| probe.availability != "ready")
+    format!("{selected}|{}", s.onboarding.selected_model.trim())
+}
+
+pub fn selected_onboarding_probe_matches_model(s: &State) -> bool {
+    let selected = selected_onboarding_preset_id(s);
+    let stored_model = s
+        .presets
+        .iter()
+        .find(|profile| profile.id == selected)
+        .and_then(|profile| profile.model.as_deref())
+        .unwrap_or("")
+        .trim();
+    let chosen = s.onboarding.selected_model.trim();
+    chosen.is_empty() || chosen == stored_model
+}
+
+pub fn selected_onboarding_probe_verified(s: &State) -> bool {
+    let selected = selected_onboarding_preset_id(s);
+    selected_onboarding_probe_matches_model(s)
+        && crate::logic::engine_status::harness_probe_verified(s.harness_probes.get(&selected))
+}
+
+pub fn selected_onboarding_harness_verified(s: &State) -> bool {
+    selected_onboarding_probe_verified(s)
+        || (s.onboarding.tested_key == current_onboarding_test_key(s)
+            && s.onboarding
+                .test_result
+                .as_ref()
+                .is_some_and(|result| result.ok))
+}
+
+pub fn selected_onboarding_harness_unready(s: &State) -> bool {
+    !selected_onboarding_harness_verified(s)
 }
 
 pub fn onboarding_next(s: &mut State) -> bool {
@@ -235,6 +265,7 @@ pub fn onboarding_next(s: &mut State) -> bool {
             } else {
                 maybe_auto_discover_onboarding_models(s);
             }
+            maybe_auto_test_onboarding_harness(s);
         }
     }
     true
