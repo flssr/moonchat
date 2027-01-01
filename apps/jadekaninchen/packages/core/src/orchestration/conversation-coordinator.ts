@@ -24,6 +24,7 @@ import type {
   ConvQueueState,
   ProactiveTurnResult,
 } from "./conversation-coordinator-types.js";
+import { classifySender } from "./conversation-sender.js";
 import { GroupGate } from "./group-gate.js";
 import { KeyedSerialQueue } from "./keyed-serial-queue.js";
 import { OwnSentRing } from "./own-sent-ring.js";
@@ -281,25 +282,19 @@ export class ConversationCoordinator {
       return;
     }
     if (message.conversationType === "room" && !message.isBacklog) {
-      await this.people.ensureRoomMembers(message.conversationRef);
+      await this.people.ensureRoomMembers(
+        message.conversationRef,
+        message.senderId,
+      );
       if (this.stopped) return;
     }
-    const knownAgent =
-      this.ownAccountIds.has(message.senderId) ||
-      (message.conversationType === "room"
-        ? this.people.isKnownAgent(message.conversationRef, message.senderId)
-        : this.people.isKnownAgentAccount(message.senderId));
-    const confirmedHuman =
-      message.conversationType === "room" &&
-      this.people.isConfirmedHuman(message.conversationRef, message.senderId);
-    const isPeerAgent =
-      knownAgent || (message.conversationType === "room" && !confirmedHuman);
+    const sender = classifySender(message, this.ownAccountIds, this.people);
     let guardBlocked = false;
     let proactiveSuppressedUntil: number | undefined;
-    if (confirmedHuman && !message.isBacklog) {
+    if (sender.confirmedHuman && !message.isBacklog) {
       this.aiToAiGuard.resetConversation(convKey);
     }
-    if (isPeerAgent) {
+    if (sender.knownAgent) {
       const decision = this.aiToAiGuard.evaluate(convKey, Date.now());
       if (!decision.allow) {
         guardBlocked = true;
@@ -308,7 +303,7 @@ export class ConversationCoordinator {
     }
     const effectiveMessage: ChatMessage = {
       ...message,
-      ...(isPeerAgent ? { fromPeerAgent: true } : {}),
+      ...(sender.knownAgent ? { fromPeerAgent: true } : {}),
       ...(proactiveSuppressedUntil !== undefined
         ? { proactiveSuppressedUntil }
         : {}),
@@ -360,7 +355,7 @@ export class ConversationCoordinator {
         }
         return;
       }
-      if (!isPeerAgent) {
+      if (!sender.knownAgent) {
         const staggerMs =
           this.aiToAiPolicy.mentionStaggerMs *
           this.people.peersNamedBefore(
@@ -478,11 +473,22 @@ export class ConversationCoordinator {
         batch = batch.filter((m) => this.groupGate.evaluate(m).allow);
       }
       // Hot policy updates must also stop queued peer messages in DMs before they run.
-      batch = batch.filter(
-        (m) =>
-          !m.fromPeerAgent ||
-          this.aiToAiGuard.evaluate(convKey, Date.now()).allow,
-      );
+      const guardFiltered: ChatMessage[] = [];
+      batch = batch.filter((m) => {
+        if (!m.fromPeerAgent) return true;
+        if (this.aiToAiGuard.evaluate(convKey, Date.now()).allow) return true;
+        guardFiltered.push(m);
+        return false;
+      });
+      for (const m of guardFiltered) {
+        this.stats.inboundFilteredAiToAiGuard += 1;
+        this.log(
+          "debug",
+          "orchestrator",
+          `AI-to-AI guard paused queued reply (${convKey}, peer=${m.senderId}): cooldown/daily cap`,
+        );
+        if (type === "room") this.overhear(queue, m);
+      }
       if (batch.length === 0) return;
 
       // Start DM TypingSignal keepalive inside try/finally so a throwing transport never deadlocks queue.inFlight.
@@ -672,6 +678,7 @@ export class ConversationCoordinator {
           selfAccountId: this.transport.accountId ?? this.accountId,
           ownAccountIds: this.ownAccountIds,
         });
+        if (this.stopped) return { sentCount: 0, skippedBusy: true };
         if (aiOnly) {
           return { sentCount: 0, skippedBusy: false, skippedSuppressed: true };
         }
@@ -698,6 +705,7 @@ export class ConversationCoordinator {
           },
         ],
       });
+      if (this.stopped) return { sentCount: 0, skippedBusy: true };
       const context = {
         ...baseContext,
         isProactive: true,

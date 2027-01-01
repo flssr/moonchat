@@ -78,6 +78,7 @@ export class ConversationPeopleDirectory {
     string,
     Promise<Map<string, RoomMemberInfo>>
   >();
+  private readonly lastUnknownRefreshAt = new Map<string, number>();
 
   constructor(
     private readonly transport: Pick<
@@ -98,7 +99,7 @@ export class ConversationPeopleDirectory {
     const dmName = type === "dm" ? this.displayNameFor(ref) : "";
     const members =
       type === "room"
-        ? await this.roomMembers(ref)
+        ? await this.roomMembers(ref, this.prewarmTimeoutMs)
         : new Map<string, RoomMemberInfo>([[ref, { displayName: dmName }]]);
     const selfId = this.transport.accountId ?? "";
     const peers = this.siblings().filter(
@@ -207,13 +208,14 @@ export class ConversationPeopleDirectory {
   }
 
   /**
-   * Only a confirmed, non-agent room member counts as human for resetting
-   * guard streaks and the GroupGate circuit breaker.
+   * Only a listed, non-agent member of a loaded room counts as confirmed human.
+   * Missing members stay in the unknown state and never reset guard state.
    */
   isConfirmedHuman(roomId: string, accountId: string): boolean {
-    if (!accountId || !this.isRoomMembersLoaded(roomId)) return false;
-    if (this.isKnownAgentAccount(accountId)) return false;
-    return this.rooms.get(roomId)?.members.get(accountId)?.type !== "agent";
+    const entry = this.rooms.get(roomId);
+    if (!entry?.loaded || this.isKnownAgentAccount(accountId)) return false;
+    const member = entry.members.get(accountId);
+    return member !== undefined && member.type !== "agent";
   }
 
   /** Returns undefined until room members are known; false means no human besides self. */
@@ -228,8 +230,22 @@ export class ConversationPeopleDirectory {
   }
 
   /** Bounded best-effort warm-up so cold inbound checks can see cross-machine AI types. */
-  async ensureRoomMembers(roomId: string): Promise<void> {
+  async ensureRoomMembers(roomId: string, senderId?: string): Promise<void> {
+    const before = this.rooms.get(roomId);
+    const missingFromFreshCache = Boolean(
+      senderId &&
+        before?.loaded &&
+        before.expiresAt > this.now() &&
+        !before.members.has(senderId),
+    );
     await this.roomMembers(roomId, this.prewarmTimeoutMs);
+    if (!senderId || !missingFromFreshCache) return;
+    const entry = this.rooms.get(roomId);
+    if (!entry?.loaded || entry.members.has(senderId)) return;
+    const lastRefresh = this.lastUnknownRefreshAt.get(roomId) ?? 0;
+    if (this.now() - lastRefresh < MEMBERS_RETRY_MS) return;
+    this.lastUnknownRefreshAt.set(roomId, this.now());
+    await this.roomMembers(roomId, this.prewarmTimeoutMs, true);
   }
 
   /** True when a proactive turn would only reach peers that are known AIs. */
@@ -299,6 +315,9 @@ export class ConversationPeopleDirectory {
       return saved;
     } catch {
       // Real failures back off briefly while preserving any confirmed previous list.
+      if (previous?.loaded) {
+        this.lastUnknownRefreshAt.set(roomId, this.now());
+      }
       const saved = new Map(previous?.members ?? []);
       this.rooms.set(roomId, {
         members: saved,
@@ -312,15 +331,21 @@ export class ConversationPeopleDirectory {
   private async roomMembers(
     roomId: string,
     timeoutMs?: number,
+    forceRefresh = false,
   ): Promise<Map<string, RoomMemberInfo>> {
     const cached = this.rooms.get(roomId);
-    if (cached && cached.expiresAt > this.now()) return cached.members;
+    if (!forceRefresh && cached && cached.expiresAt > this.now()) {
+      return cached.members;
+    }
     const request = this.loadRoomMembers(roomId);
     if (timeoutMs === undefined) return request;
     try {
       return await withTimeout(request, timeoutMs);
     } catch {
       // Timeout only ends this waiter; the shared background load still fills the cache.
+      if (cached?.loaded) {
+        this.lastUnknownRefreshAt.set(roomId, this.now());
+      }
       return cached?.members ?? new Map<string, RoomMemberInfo>();
     }
   }

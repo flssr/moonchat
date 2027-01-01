@@ -1112,8 +1112,67 @@ describe("Room AI hardening", () => {
     }
   });
 
-  it("keeps guard limits and GroupGate streak when room member loading fails", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-members-fail-"));
+  it("lets a real human mention the bot when aiChatEnabled is off and members are unloaded", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-members-off-"));
+    const turns: ChatMessage[][] = [];
+    const transport = makeTransport("100", "本机AI");
+    transport.getRoomMembers = async () => {
+      throw new Error("offline");
+    };
+    const coordinator = coordinatorWith(tmpDir, {
+      transport,
+      runtime: makeRuntime(turns),
+      groupPolicy: { requireMentionOrReply: true, aiChatEnabled: false },
+      ownAccountIds: new Set(["100"]),
+      managedAccounts: () => [{ accountId: "100", displayName: "本机AI" }],
+    });
+    try {
+      await coordinator.handleInboundMessage(
+        roomMsg("300", "@本机AI 你好", { messageId: "h1", convSeq: "1" }),
+      );
+      await settle();
+      assert.equal(turns.length, 1);
+      assert.equal(coordinator.getStats().outboundSent, 1);
+      assert.equal(coordinator.getStats().inboundFilteredAiToAiGuard, 0);
+    } finally {
+      coordinator.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not grant name-only peer addressing to unknown room senders when members are unloaded", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-members-named-"));
+    const turns: ChatMessage[][] = [];
+    const transport = makeTransport("100", "本机AI");
+    transport.getRoomMembers = async () => {
+      throw new Error("offline");
+    };
+    const coordinator = coordinatorWith(tmpDir, {
+      transport,
+      runtime: makeRuntime(turns),
+      groupPolicy: { requireMentionOrReply: true, aiChatEnabled: true },
+      ownAccountIds: new Set(["100"]),
+      managedAccounts: () => [{ accountId: "100", displayName: "本机AI" }],
+    });
+    try {
+      await coordinator.handleInboundMessage(
+        roomMsg("300", "本机AI你好", { messageId: "n1", convSeq: "1" }),
+      );
+      await settle();
+      assert.equal(turns.length, 0);
+      assert.equal(coordinator.getStats().inboundFilteredGroupGate, 1);
+      assert.equal(
+        coordinator.getGroupGateState("88").consecutiveAutoReplies,
+        0,
+      );
+    } finally {
+      coordinator.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps unknown room senders out of guard accounting and bounds them with the GroupGate breaker", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-unknown-guard-"));
     const contexts: TurnContext[] = [];
     const turns: ChatMessage[][] = [];
     const transport = makeTransport("100", "本机AI");
@@ -1125,38 +1184,64 @@ describe("Room AI hardening", () => {
       runtime: withContexts((input) => contexts.push(input.context), turns),
       groupPolicy: {
         requireMentionOrReply: true,
+        aiChatEnabled: true,
         aiChatMaxTurns: 2,
         aiChatMaxPerDay: 50,
       },
-      ownAccountIds: new Set(["100"]),
-      managedAccounts: () => [{ accountId: "100", displayName: "本机AI" }],
+      ownAccountIds: new Set(["100", "101"]),
+      managedAccounts: () => [
+        { accountId: "100", displayName: "本机AI" },
+        { accountId: "101", displayName: "同伴AI" },
+      ],
     });
-    const send = (seq: number) =>
-      coordinator.handleInboundMessage(
-        roomMsg("200", `@本机AI 消息${seq}`, {
-          messageId: `f${seq}`,
+    let seq = 0;
+    const send = async (senderId: string, text: string) => {
+      seq += 1;
+      await coordinator.handleInboundMessage(
+        roomMsg(senderId, text, {
+          messageId: `u${seq}`,
           convSeq: String(seq),
         }),
       );
+      await settle();
+    };
     try {
-      await send(1);
-      await settle();
-      await send(2);
-      await settle();
-      assert.equal(turns.length, 2);
+      await send("101", "@本机AI 一");
+      assert.equal(turns.length, 1);
       assert.equal(contexts[0].people?.aiTurnsLeft, 2);
-      assert.equal(contexts[1].people?.aiTurnsLeft, 1);
-      await send(3);
-      await settle();
+      await send("300", "@本机AI 二");
+      assert.equal(turns.length, 2);
       assert.equal(
-        turns.length,
-        2,
-        "unknown room senders still hit the AiToAiGuard limit",
+        contexts[1].people?.aiTurnsLeft,
+        1,
+        "unknown sender must not reset or consume AiToAiGuard",
       );
+      await send("101", "@本机AI 三");
+      assert.equal(turns.length, 3);
+      assert.equal(contexts[2].people?.aiTurnsLeft, 1);
+      await send("101", "@本机AI 四");
+      assert.equal(turns.length, 3);
       assert.equal(coordinator.getStats().inboundFilteredAiToAiGuard, 1);
+      await send("300", "@本机AI 五");
+      assert.equal(turns.length, 4);
+      assert.equal(contexts[3].people?.aiTurnsLeft, 0);
+      await send("300", "随便聊聊");
+      assert.equal(turns.length, 4);
       assert.equal(
         coordinator.getGroupGateState("88").consecutiveAutoReplies,
-        0,
+        2,
+      );
+      await send("101", "@本机AI 六");
+      assert.equal(turns.length, 4);
+      assert.equal(coordinator.getStats().inboundFilteredAiToAiGuard, 2);
+      await send("300", "@本机AI 七");
+      assert.equal(turns.length, 5);
+      await send("300", "@本机AI 八");
+      assert.equal(turns.length, 5);
+      assert.equal(coordinator.getStats().inboundFilteredGroupGate, 2);
+      assert.equal(
+        coordinator.getGroupGateState("88").consecutiveAutoReplies,
+        3,
       );
     } finally {
       coordinator.stop();
@@ -1189,6 +1274,7 @@ describe("Room AI hardening", () => {
       await settle(120);
       assert.equal(turns.length, 0);
       assert.equal(coordinator.getStats().turnsExecuted, 0);
+      assert.equal(coordinator.getStats().inboundFilteredAiToAiGuard, 1);
 
       coordinator.updateGroupPolicy({
         requireMentionOrReply: true,
@@ -1200,6 +1286,185 @@ describe("Room AI hardening", () => {
       );
       await settle(120);
       assert.equal(turns.length, 1, "no guarded reply was counted while off");
+    } finally {
+      coordinator.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("counts drain-filtered room peer messages and moves them into overhear", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-room-drain-"));
+    const contexts: TurnContext[] = [];
+    const turns: ChatMessage[][] = [];
+    const transport = makeTransport("100", "Bunny");
+    transport.getRoomMembers = async () => [
+      member("100", "Bunny", "human"),
+      member("200", "Human", "human"),
+    ];
+    const coordinator = coordinatorWith(tmpDir, {
+      transport,
+      runtime: withContexts((input) => contexts.push(input.context), turns),
+      ownAccountIds: new Set(["100", "101"]),
+      managedAccounts: () => [
+        { accountId: "100", displayName: "Bunny" },
+        { accountId: "101", displayName: "PeerAI" },
+      ],
+      debounceMs: 40,
+    });
+    try {
+      await coordinator.handleInboundMessage(
+        roomMsg("101", "@Bunny queued peer", {
+          messageId: "q1",
+          convSeq: "1",
+        }),
+      );
+      coordinator.updateGroupPolicy({
+        requireMentionOrReply: true,
+        aiChatEnabled: false,
+      });
+      await settle(120);
+      assert.equal(turns.length, 0);
+      assert.equal(coordinator.getStats().inboundFilteredAiToAiGuard, 1);
+
+      await coordinator.handleInboundMessage(
+        roomMsg("200", "@Bunny next", { messageId: "q2", convSeq: "2" }),
+      );
+      await settle(120);
+      assert.equal(turns.length, 1);
+      assert.deepEqual(
+        contexts[0].overheard?.map((m) => m.text),
+        ["@Bunny queued peer"],
+      );
+    } finally {
+      coordinator.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refreshes a loaded room when a missing sender speaks and promotes a new agent", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-new-agent-"));
+    const contexts: TurnContext[] = [];
+    const turns: ChatMessage[][] = [];
+    let calls = 0;
+    const transport = makeTransport("100", "本机AI");
+    transport.getRoomMembers = async () => {
+      calls += 1;
+      return calls === 1
+        ? [member("100", "本机AI", "human"), member("300", "真人", "human")]
+        : [
+            member("100", "本机AI", "human"),
+            member("300", "真人", "human"),
+            member("200", "跨机AI", "agent"),
+          ];
+    };
+    const coordinator = coordinatorWith(tmpDir, {
+      transport,
+      runtime: withContexts((input) => contexts.push(input.context), turns),
+      groupPolicy: {
+        requireMentionOrReply: true,
+        aiChatMaxTurns: 2,
+        aiChatMaxPerDay: 50,
+      },
+      ownAccountIds: new Set(["100"]),
+      managedAccounts: () => [{ accountId: "100", displayName: "本机AI" }],
+    });
+    try {
+      await coordinator.handleInboundMessage(
+        roomMsg("300", "@本机AI 初始化", { messageId: "n1", convSeq: "1" }),
+      );
+      await settle();
+      assert.equal(calls, 1);
+      await coordinator.handleInboundMessage(
+        roomMsg("200", "@本机AI 新来的", { messageId: "n2", convSeq: "2" }),
+      );
+      await settle();
+      assert.equal(calls, 2);
+      assert.equal(turns.length, 2);
+      assert.ok(contexts[1].people?.aiPeerIds.includes("200"));
+      assert.equal(contexts[1].people?.aiTurnsLeft, 2);
+      await coordinator.handleInboundMessage(
+        roomMsg("200", "@本机AI 再聊", { messageId: "n3", convSeq: "3" }),
+      );
+      await settle();
+      assert.equal(turns.length, 3);
+      await coordinator.handleInboundMessage(
+        roomMsg("200", "@本机AI 第三次", { messageId: "n4", convSeq: "4" }),
+      );
+      await settle();
+      assert.equal(
+        turns.length,
+        3,
+        "refreshed agent must enter the AiToAiGuard limit",
+      );
+      assert.equal(coordinator.getStats().inboundFilteredAiToAiGuard, 1);
+    } finally {
+      coordinator.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("treats a missing sender as unknown when the targeted member refresh fails", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jk-new-unknown-"));
+    const contexts: TurnContext[] = [];
+    const turns: ChatMessage[][] = [];
+    let calls = 0;
+    const transport = makeTransport("100", "本机AI");
+    transport.getRoomMembers = async () => {
+      calls += 1;
+      if (calls === 1) {
+        return [
+          member("100", "本机AI", "human"),
+          member("101", "同伴AI", "agent"),
+          member("300", "真人", "human"),
+        ];
+      }
+      throw new Error("refresh offline");
+    };
+    const coordinator = coordinatorWith(tmpDir, {
+      transport,
+      runtime: withContexts((input) => contexts.push(input.context), turns),
+      groupPolicy: {
+        requireMentionOrReply: true,
+        aiChatMaxTurns: 2,
+        aiChatMaxPerDay: 50,
+      },
+      ownAccountIds: new Set(["100", "101"]),
+      managedAccounts: () => [
+        { accountId: "100", displayName: "本机AI" },
+        { accountId: "101", displayName: "同伴AI" },
+      ],
+    });
+    let seq = 0;
+    const send = async (senderId: string, text: string) => {
+      seq += 1;
+      await coordinator.handleInboundMessage(
+        roomMsg(senderId, text, { messageId: `m${seq}`, convSeq: String(seq) }),
+      );
+      await settle();
+    };
+    try {
+      await send("300", "@本机AI 初始化");
+      await send("101", "@本机AI 一");
+      assert.equal(turns.length, 2);
+      assert.equal(contexts[1].people?.aiTurnsLeft, 2);
+      await send("200", "hello");
+      assert.equal(calls, 2);
+      assert.equal(turns.length, 2);
+      assert.equal(
+        coordinator.getGroupGateState("88").consecutiveAutoReplies,
+        1,
+        "failed refresh unknown sender must not reset the breaker",
+      );
+      await send("101", "@本机AI 二");
+      assert.equal(turns.length, 3);
+      assert.equal(
+        contexts[2].people?.aiTurnsLeft,
+        1,
+        "failed refresh unknown sender must not reset guard counters",
+      );
+      await send("101", "@本机AI 三");
+      assert.equal(turns.length, 3);
+      assert.equal(coordinator.getStats().inboundFilteredAiToAiGuard, 1);
     } finally {
       coordinator.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });

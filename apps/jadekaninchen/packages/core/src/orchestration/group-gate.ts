@@ -189,11 +189,10 @@ export class GroupGate {
     }
     const confirmedHuman =
       this.isConfirmedHuman?.(roomId, message.senderId) ?? true;
-    const isPeerAgent =
+    const knownPeerAgent =
       message.senderId !== this.selfAccountId &&
       (this.ownAccountIds.has(message.senderId) ||
-        this.isKnownAgent?.(roomId, message.senderId) === true ||
-        !confirmedHuman);
+        this.isKnownAgent?.(roomId, message.senderId) === true);
 
     const circuit = this.getCircuit(roomId);
     const currentMs = this.now();
@@ -208,8 +207,8 @@ export class GroupGate {
     const repliedToSelf = this.isReplyToSelf(message);
     const triggered = mentioned || repliedToSelf;
 
-    // A sibling AI often says the name without an @; AiToAiGuard bounds these chats.
-    if (isPeerAgent && !triggered && this.isNamed(message.text)) {
+    // Only known peer AIs may address by name alone; unknown senders still need @ or reply.
+    if (knownPeerAgent && !triggered && this.isNamed(message.text)) {
       return circuit.cooldownUntil > currentMs
         ? { allow: false, reason: "blocked_circuit_breaker_cooldown" }
         : { allow: true, reason: "allowed_named_by_peer_ai" };
@@ -217,7 +216,7 @@ export class GroupGate {
 
     // Only non-triggered confirmed-human messages reset the streak; unknown/peer never do.
     if (!triggered) {
-      if (!isPeerAgent && confirmedHuman && circuit.cooldownUntil === 0) {
+      if (!knownPeerAgent && confirmedHuman && circuit.cooldownUntil === 0) {
         circuit.consecutiveAutoReplies = 0;
       }
       if (this.policy.requireMentionOrReply) {
