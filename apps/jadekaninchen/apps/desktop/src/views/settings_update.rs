@@ -57,21 +57,18 @@ pub(super) fn desktop_update_card(s: &State, p: &Palette) -> El {
     let version_intro = s.tf("appVersionText", &[("label", &version_label)]);
     let busy = s.settings.checking_update || s.settings.update_progress.is_busy();
 
-    let mut app_children: Vec<El> = vec![
-        row()
-            .key("settings-app-version")
-            .w_full()
-            .gap(SPACE_2)
-            .center_y()
-            .child(text(version_intro).font(theme::body()).color(p.text))
-            .child(
-                text(version_text)
-                    .key("settings-app-version-value")
-                    .font(theme::mono())
-                    .color(p.text_secondary),
-            ),
-        channel_selector_row(s, p, busy),
-    ];
+    let mut app_children: Vec<El> = vec![row()
+        .key("settings-app-version")
+        .w_full()
+        .gap(SPACE_2)
+        .center_y()
+        .child(text(version_intro).font(theme::body()).color(p.text))
+        .child(
+            text(version_text)
+                .key("settings-app-version-value")
+                .font(theme::mono())
+                .color(p.text_secondary),
+        )];
 
     if let Some(result) = &s.settings.update_result {
         match result.status.as_str() {
@@ -239,47 +236,6 @@ pub(super) fn desktop_update_card(s: &State, p: &Palette) -> El {
         None,
         app_children,
     )
-}
-
-fn channel_selector_row(s: &State, p: &Palette, busy: bool) -> El {
-    let is_canary = s.settings.update_channel == "canary";
-    row()
-        .key("settings-update-channel-row")
-        .w_full()
-        .gap(SPACE_2)
-        .center_y()
-        .flex_wrap()
-        .child(
-            text(s.t("updateChannelLabel"))
-                .font(theme::small())
-                .color(p.text_secondary),
-        )
-        .child(ui::button(
-            p,
-            "settings-update-channel-stable",
-            &s.t("updateChannelStable"),
-            if !is_canary {
-                ButtonVariant::Primary
-            } else {
-                ButtonVariant::Secondary
-            },
-            ButtonSize::Sm,
-            !busy,
-            |s: &mut State, _tx: &mut Tx| actions::set_update_channel(s, "stable"),
-        ))
-        .child(ui::button(
-            p,
-            "settings-update-channel-canary",
-            &s.t("updateChannelCanary"),
-            if is_canary {
-                ButtonVariant::Primary
-            } else {
-                ButtonVariant::Secondary
-            },
-            ButtonSize::Sm,
-            !busy,
-            |s: &mut State, _tx: &mut Tx| actions::set_update_channel(s, "canary"),
-        ))
 }
 
 fn progress_block(s: &State, p: &Palette) -> Option<El> {

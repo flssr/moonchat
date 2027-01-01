@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 #[test]
-fn desktop_settings_update_card_renders_progress_cancel_retry_and_channel() {
+fn desktop_settings_update_card_renders_progress_cancel_and_retry() {
     let mut state = overview_state();
     state.view = ViewKey::Settings;
     state.settings.tab = SettingsTab::Desktop;
@@ -24,8 +24,6 @@ fn desktop_settings_update_card_renders_progress_cancel_retry_and_channel() {
         &rt,
         &[
             "settings-desktop-app-card",
-            "settings-update-channel-stable",
-            "settings-update-channel-canary",
             "settings-update-apply",
             "settings-update-download",
             "settings-check-updates",

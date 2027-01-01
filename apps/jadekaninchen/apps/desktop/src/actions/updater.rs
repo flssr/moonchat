@@ -1,31 +1,17 @@
-//! Desktop in-app updater actions: channel switching, manifest checks, verified
+//! Desktop in-app updater actions: manifest checks, verified
 //! download with progress/cancel/retry, rollback recovery, and daemon-safe restart.
 
 use super::*;
 use crate::forms::{UpdateInstallStage, UpdateProgressState};
 use crate::shell::{
-    can_apply_in_place, check_for_updates_on_channel, cleanup_stale_update_artifacts,
+    can_apply_in_place, check_for_updates, cleanup_stale_update_artifacts,
     download_and_verify_artifact, resolve_home_dir, select_update_artifact, spawn_apply_helper,
-    stage_apply_script, updater_staging_dir, DownloadPhase, UpdateApplyError, UpdateChannel,
+    stage_apply_script, updater_staging_dir, DownloadPhase, UpdateApplyError,
 };
-use crate::state::{State, PREF_UPDATE_CHANNEL};
+use crate::state::State;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-
-pub fn set_update_channel(s: &mut State, raw_channel: &str) {
-    if s.settings.checking_update || s.settings.update_progress.is_busy() {
-        return;
-    }
-    let channel = UpdateChannel::from_code(Some(raw_channel));
-    if s.settings.update_channel == channel.as_str() {
-        return;
-    }
-    s.settings.update_channel = channel.as_str().to_string();
-    crate::prefs::set(PREF_UPDATE_CHANNEL, channel.as_str());
-    s.settings.update_result = None;
-    s.settings.update_progress = UpdateProgressState::default();
-}
 
 pub fn check_updates_now(s: &mut State) {
     if s.settings.checking_update || s.settings.update_progress.is_busy() {
@@ -36,13 +22,12 @@ pub fn check_updates_now(s: &mut State) {
     s.settings.update_progress = UpdateProgressState::default();
     s.settings.update_error_details_open = false;
     let version = s.app_version.clone();
-    let channel = UpdateChannel::from_code(Some(&s.settings.update_channel));
     let Some(handle) = s.app_handle.clone() else {
         s.settings.checking_update = false;
         return;
     };
     spawn("update check", move || {
-        let result = check_for_updates_on_channel(&version, channel).to_model();
+        let result = check_for_updates(&version, None).to_model();
         handle.update(move |s, _| {
             s.settings.checking_update = false;
             s.settings.update_result = Some(result);

@@ -1,6 +1,6 @@
 ﻿[package]
 name = "jadekaninchen-desktop"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "Jadekaninchen Desktop App for MondChat Agents (Rune)"
 license = "MIT"
