@@ -458,6 +458,194 @@ describe("Daemon Harness Control API routes, hot reload, and security", () => {
     }
   });
 
+  it("persists handshake verification by fingerprint, overlays probe state, and invalidates on config change", async () => {
+    const tmpHome = fs.mkdtempSync(
+      path.join(os.tmpdir(), "jk-harness-verify-"),
+    );
+    const secret = "sk-verification-secret-should-stay-out-of-disk";
+    const customPreset = {
+      id: "custom-mock",
+      brand: "custom",
+      name: "Custom Mock",
+      command: process.execPath,
+      args: [MOCK_ACP_AGENT],
+      model: "mock/allowed",
+      env: { VERIFY_TEST_TOKEN: secret },
+    };
+    const startDaemon = () =>
+      new JadekaninchenDaemon({
+        homeDir: tmpHome,
+        host: "127.0.0.1",
+        port: 0,
+        autoStartAccounts: false,
+        writePidFile: false,
+        proactiveTickMs: 0,
+      });
+    let daemon = startDaemon();
+    let addr = await daemon.start();
+    let headers = {
+      "content-type": "application/json",
+      "x-jk-token": addr.token,
+    };
+    try {
+      const initial = (await (
+        await fetch(`${addr.url}/api/harnesses`, {
+          headers: { "x-jk-token": addr.token },
+        })
+      ).json()) as { probes: Record<string, HarnessProbeReport> };
+      for (const report of Object.values(initial.probes)) {
+        assert.notEqual(report.availability, "ready");
+      }
+
+      const saveRes = await fetch(`${addr.url}/api/presets`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(customPreset),
+      });
+      assert.equal(saveRes.status, 200);
+      const beforeTest = (await (
+        await fetch(`${addr.url}/api/harnesses`, {
+          headers: { "x-jk-token": addr.token },
+        })
+      ).json()) as { probes: Record<string, HarnessProbeReport> };
+      assert.equal(beforeTest.probes["custom-mock"].availability, "unverified");
+
+      const testRes = await fetch(
+        `${addr.url}/api/harnesses/custom-mock/test`,
+        { method: "POST", headers, body: "{}" },
+      );
+      const testData = (await testRes.json()) as HarnessTestResult;
+      assert.equal(testData.ok, true);
+      assert.equal(typeof testData.checkedAt, "string");
+
+      const afterTest = (await (
+        await fetch(`${addr.url}/api/harnesses`, {
+          headers: { "x-jk-token": addr.token },
+        })
+      ).json()) as { probes: Record<string, HarnessProbeReport> };
+      const verified = afterTest.probes["custom-mock"];
+      assert.equal(verified.availability, "ready");
+      assert.equal(verified.verification?.status, "passed");
+      assert.equal(verified.verification?.resolvedModel, "mock/allowed");
+      assert.ok(verified.verification?.verifiedAt);
+      const verifyFile = path.join(tmpHome, "harness-verifications.json");
+      const rawVerify = fs.readFileSync(verifyFile, "utf8");
+      assert.ok(!rawVerify.includes(secret));
+      assert.deepEqual(
+        Object.keys(
+          (JSON.parse(rawVerify) as Record<string, unknown>)[
+            "custom-mock"
+          ] as Record<string, unknown>,
+        ).sort(),
+        ["fingerprint", "verification"],
+      );
+
+      // Verification survives daemon restart on the same home directory.
+      await daemon.stop();
+      daemon = startDaemon();
+      addr = await daemon.start();
+      headers = {
+        "content-type": "application/json",
+        "x-jk-token": addr.token,
+      };
+      const restarted = (await (
+        await fetch(`${addr.url}/api/harnesses`, {
+          headers: { "x-jk-token": addr.token },
+        })
+      ).json()) as { probes: Record<string, HarnessProbeReport> };
+      assert.equal(restarted.probes["custom-mock"].availability, "ready");
+      assert.equal(
+        restarted.probes["custom-mock"].verification?.status,
+        "passed",
+      );
+
+      // Changing the model changes the fingerprint and drops back to unverified.
+      const changeRes = await fetch(`${addr.url}/api/presets`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-jk-token": addr.token,
+        },
+        body: JSON.stringify({ ...customPreset, model: "mock/other" }),
+      });
+      assert.equal(changeRes.status, 200);
+      const changed = (await (
+        await fetch(`${addr.url}/api/harnesses`, {
+          headers: { "x-jk-token": addr.token },
+        })
+      ).json()) as { probes: Record<string, HarnessProbeReport> };
+      assert.equal(changed.probes["custom-mock"].availability, "unverified");
+
+      // A failing handshake records "failed" with a humanized error.
+      const failRes = await fetch(
+        `${addr.url}/api/harnesses/custom-mock/test`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-jk-token": addr.token,
+          },
+          body: JSON.stringify({ draft: { model: "mock/not-listed" } }),
+        },
+      );
+      const failData = (await failRes.json()) as HarnessTestResult;
+      assert.equal(failData.ok, false);
+      assert.ok(failData.error?.title);
+      const failedList = (await (
+        await fetch(`${addr.url}/api/harnesses`, {
+          headers: { "x-jk-token": addr.token },
+        })
+      ).json()) as { probes: Record<string, HarnessProbeReport> };
+      // Draft model wasn't saved, so the stored profile fingerprint still mismatches.
+      assert.equal(failedList.probes["custom-mock"].availability, "unverified");
+
+      const failStored = await fetch(
+        `${addr.url}/api/harnesses/custom-mock/test`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ draft: { model: "mock/other" } }),
+        },
+      );
+      const failStoredText = await failStored.text();
+      assert.equal(
+        (JSON.parse(failStoredText) as HarnessTestResult).ok,
+        false,
+        failStoredText,
+      );
+      const failedStoredList = (await (
+        await fetch(`${addr.url}/api/harnesses`, {
+          headers: { "x-jk-token": addr.token },
+        })
+      ).json()) as { probes: Record<string, HarnessProbeReport> };
+      const failedProbe = failedStoredList.probes["custom-mock"];
+      assert.equal(failedProbe.availability, "failed");
+      assert.equal(failedProbe.verification?.status, "failed");
+      assert.ok(failedProbe.verification?.error?.title);
+      assert.ok(failedProbe.verification?.error?.suggestion);
+      assert.ok(failedProbe.verification?.error?.remediation);
+
+      // Deleting the custom preset clears its verification record.
+      const delRes = await fetch(`${addr.url}/api/presets/custom-mock`, {
+        method: "DELETE",
+        headers: { "x-jk-token": addr.token },
+      });
+      assert.equal(delRes.status, 200);
+      const afterDelete = JSON.parse(
+        fs.readFileSync(verifyFile, "utf8"),
+      ) as Record<string, unknown>;
+      assert.equal(afterDelete["custom-mock"], undefined);
+    } finally {
+      await daemon.stop();
+      fs.rmSync(tmpHome, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 80,
+      });
+    }
+  });
+
   it("enforces X-JK-Token, loopback Host, and same-origin guards on all /api/harnesses/* endpoints", async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "jk-harness-sec-"));
     const daemon = new JadekaninchenDaemon({

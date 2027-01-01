@@ -2,7 +2,8 @@
 
 use crate::actions;
 use crate::format::{format_number, format_relative_time, parse_ts_ms};
-use crate::logic::harness::{self as harness_logic, AvailabilityTone};
+use crate::logic::engine_status::{self, EngineReadiness};
+use crate::logic::harness::{self as harness_logic};
 use crate::model::{AccountItem, ConversationItem};
 use crate::state::{now_ms, State};
 use crate::theme::{self, Palette, RADIUS_FULL, RADIUS_LG, RADIUS_MD, SPACE_2, SPACE_4};
@@ -55,31 +56,30 @@ pub(super) fn harness_health_chip(s: &State, p: &Palette, account: &AccountItem)
         Some(model) => format!("{preset_name} · {model}"),
         None => preset_name,
     };
-    let probe_avail = s
-        .harness_probes
-        .get(&account.preset_id)
-        .map(|r| r.availability.as_str())
-        .unwrap_or("unknown");
-    let has_harness_err = runtime
-        .human_error
+    let probe = s.harness_probes.get(&account.preset_id);
+    let fallback = s
+        .created_start_error
         .as_ref()
-        .is_some_and(|e| e.category == "harness" || e.brand.is_some());
-    let health_dot_color = if has_harness_err {
-        p.danger
-    } else {
-        match harness_logic::availability_tone(probe_avail) {
-            AvailabilityTone::Success => p.success,
-            AvailabilityTone::Warn => p.warn,
-            AvailabilityTone::Danger => p.danger,
-            AvailabilityTone::Neutral => p.text_tertiary,
-        }
+        .filter(|(id, _)| id == &account.id)
+        .map(|(_, error)| error);
+    let status = engine_status::derive_engine_status(account, probe, fallback);
+    let health_dot_color = match status.readiness {
+        EngineReadiness::Verified => p.success,
+        EngineReadiness::Unverified => p.warn,
+        EngineReadiness::Failed => p.danger,
+        EngineReadiness::NotReady => match status.probe_status.as_str() {
+            "needs_auth" | "outdated" => p.warn,
+            "error" => p.danger,
+            _ => p.text_tertiary,
+        },
     };
+    let status_label = s.t(engine_status::readiness_label_key(&status));
     let harness_target_id = account.preset_id.clone();
     row()
         .key("overview-chip-harness")
         .role("button")
         .label(s.tf("overviewChipHarness", &[("name", &harness_label)]))
-        .help(s.t("navPresets"))
+        .help(format!("{} — {status_label}", s.t("navPresets")))
         .focusable(true)
         .focus_on_press()
         .press_on_return()

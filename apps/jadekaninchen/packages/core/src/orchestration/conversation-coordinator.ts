@@ -23,18 +23,27 @@ import type {
   ConversationRuntimeInfo,
   ConvQueueState,
   ProactiveTurnResult,
+  TurnSuccessOutcome,
 } from "./conversation-coordinator-types.js";
+import {
+  clearSessionsOnSwap,
+  collectConversationStates,
+  computeDebounceDelay,
+  getOrCreateQueue,
+  normalizeInboundMessage,
+  resetQueuesOnStop,
+} from "./conversation-coordinator-helpers.js";
 import { classifySender } from "./conversation-sender.js";
 import { GroupGate } from "./group-gate.js";
 import { KeyedSerialQueue } from "./keyed-serial-queue.js";
 import { OwnSentRing } from "./own-sent-ring.js";
 import { OutboundRateLimiter } from "./rate-limiter.js";
+import { runProactiveTurn } from "./conversation-coordinator-proactive.js";
 import { RuntimeGenerationTracker } from "./runtime-generation-tracker.js";
 import {
   sendOutboundMessage,
   type SendOutboundOptions,
 } from "./outbound-sender.js";
-import { describeStickerText } from "./stickers.js";
 import { createMemoryTools } from "./summarize-tool.js";
 import { sleep } from "../sleep.js";
 
@@ -42,6 +51,7 @@ export type {
   ConversationCoordinatorOptions,
   ConversationRuntimeInfo,
   ProactiveTurnResult,
+  TurnSuccessOutcome,
 } from "./conversation-coordinator-types.js";
 
 /** Unaddressed room messages kept as context for the next turn. */
@@ -77,7 +87,10 @@ export class ConversationCoordinator {
     convKey: ConversationKey,
     error: Error,
   ) => void;
-  private readonly onTurnSuccess?: (convKey: ConversationKey) => void;
+  private readonly onTurnSuccess?: (
+    convKey: ConversationKey,
+    outcome?: TurnSuccessOutcome,
+  ) => void;
 
   private groupGate: GroupGate;
   private readonly aiToAiGuard: AiToAiGuard;
@@ -92,6 +105,7 @@ export class ConversationCoordinator {
   // Observable counters
   private stats = {
     inboundReceived: 0,
+    inboundAccepted: 0,
     inboundFilteredEcho: 0,
     inboundFilteredAiToAiGuard: 0,
     inboundFilteredBacklog: 0,
@@ -166,7 +180,12 @@ export class ConversationCoordinator {
   }
 
   getStats() {
-    return { ...this.stats };
+    const queues = [...this.queues.values()];
+    return {
+      ...this.stats,
+      pendingInbound: queues.reduce((n, q) => n + q.pending.length, 0),
+      turnsInFlight: queues.filter((q) => q.inFlight).length,
+    };
   }
 
   swapRuntime(
@@ -179,14 +198,7 @@ export class ConversationCoordinator {
     deferredShutdown: boolean;
   } {
     const swap = this.runtimeTracker.swap(nextRuntime, onPreviousShutdownError);
-    let clearedSessions = 0;
-    for (const q of this.queues.values()) {
-      if (q.lastSessionId !== null) {
-        q.lastSessionId = null;
-        clearedSessions += 1;
-      }
-    }
-    return { clearedSessions, ...swap };
+    return { clearedSessions: clearSessionsOnSwap(this.queues), ...swap };
   }
 
   /**
@@ -197,35 +209,16 @@ export class ConversationCoordinator {
   }
 
   getConversationStates(): ConversationRuntimeInfo[] {
-    const out: ConversationRuntimeInfo[] = [];
-    for (const [convKey, q] of this.queues.entries()) {
-      const liveSid =
-        this.runtimeTracker.current.getSessionId?.(this.accountId, convKey) ??
-        null;
-      const sessionId = liveSid ?? q.lastSessionId;
-      out.push({
-        conversationKey: convKey,
-        inFlight: q.inFlight,
-        pendingCount: q.pending.length,
-        lastActivityAt: q.lastActivityAt,
-        hasBacklog: q.hasBacklog,
-        runtimeSessionId: sessionId,
-        acpSessionId: sessionId,
-      });
-    }
-    return out;
+    return collectConversationStates(
+      this.queues,
+      this.accountId,
+      this.runtimeTracker.current,
+    );
   }
 
   stop(): void {
     this.stopped = true;
-    for (const q of this.queues.values()) {
-      if (q.debounceTimer) {
-        clearTimeout(q.debounceTimer);
-        q.debounceTimer = null;
-      }
-      q.pending = [];
-      q.staggerUntilMs = 0;
-    }
+    resetQueuesOnStop(this.queues);
   }
 
   /**
@@ -233,15 +226,7 @@ export class ConversationCoordinator {
    */
   async handleInboundMessage(incoming: ChatMessage): Promise<void> {
     if (this.stopped) return;
-    // Named here once so memory, mood and prompts never see an opaque sticker id.
-    const message: ChatMessage = {
-      ...incoming,
-      text: describeStickerText(incoming.text),
-      replyTo: incoming.replyTo && {
-        ...incoming.replyTo,
-        text: describeStickerText(incoming.replyTo.text),
-      },
-    };
+    const message = normalizeInboundMessage(incoming);
     this.stats.inboundReceived += 1;
     const convKey = makeConversationKey(
       message.conversationType,
@@ -326,7 +311,7 @@ export class ConversationCoordinator {
     if (this.stopped) return;
 
     // 2. Long-disconnect backlog messages are recorded only, not auto-replied.
-    const queue = this.getQueue(convKey);
+    const queue = getOrCreateQueue(this.queues, convKey);
     queue.lastActivityAt = message.sentAt || new Date().toISOString();
     if (message.isBacklog) {
       queue.hasBacklog = true;
@@ -387,6 +372,7 @@ export class ConversationCoordinator {
     }
 
     // 5. Enqueue for per-conversation serial execution + inbound debounce batching.
+    this.stats.inboundAccepted += 1;
     queue.pending.push(effectiveMessage);
 
     if (queue.inFlight) {
@@ -401,24 +387,6 @@ export class ConversationCoordinator {
     queue.overheard = [...queue.overheard, message].slice(-MAX_OVERHEARD);
   }
 
-  private getQueue(convKey: ConversationKey): ConvQueueState {
-    let q = this.queues.get(convKey);
-    if (!q) {
-      q = {
-        inFlight: false,
-        pending: [],
-        overheard: [],
-        staggerUntilMs: 0,
-        debounceTimer: null,
-        lastActivityAt: null,
-        hasBacklog: false,
-        lastSessionId: null,
-      };
-      this.queues.set(convKey, q);
-    }
-    return q;
-  }
-
   private scheduleDebounce(
     convKey: ConversationKey,
     queue: ConvQueueState,
@@ -427,11 +395,12 @@ export class ConversationCoordinator {
       clearTimeout(queue.debounceTimer);
       queue.debounceTimer = null;
     }
-    const remainingStaggerMs = Math.max(0, queue.staggerUntilMs - Date.now());
-    const normalDelayMs = queue.pending.some((m) => m.fromPeerAgent)
-      ? Math.max(this.debounceMs, this.aiToAiPolicy.minReplyDelayMs)
-      : this.debounceMs;
-    const delayMs = Math.max(remainingStaggerMs, normalDelayMs);
+    const delayMs = computeDebounceDelay(
+      queue,
+      this.debounceMs,
+      this.aiToAiPolicy.minReplyDelayMs,
+      Date.now(),
+    );
     if (delayMs <= 0) {
       void this.drainConversation(convKey);
       return;
@@ -445,7 +414,7 @@ export class ConversationCoordinator {
 
   private async drainConversation(convKey: ConversationKey): Promise<void> {
     if (this.stopped) return;
-    const queue = this.getQueue(convKey);
+    const queue = getOrCreateQueue(this.queues, convKey);
     if (queue.inFlight || queue.pending.length === 0) return;
 
     queue.inFlight = true;
@@ -513,7 +482,11 @@ export class ConversationCoordinator {
           conversationRef: ref,
           messages: batch,
         })),
-        people: await this.describePeople(convKey, [...overheard, ...batch]),
+        people: await this.people.describeConversation(
+          convKey,
+          [...overheard, ...batch],
+          this.aiToAiGuard.remainingTurns(convKey, Date.now()),
+        ),
         overheard,
       };
 
@@ -616,7 +589,10 @@ export class ConversationCoordinator {
           );
         }
       }
-      this.onTurnSuccess?.(convKey);
+      this.onTurnSuccess?.(convKey, {
+        sentCount: sentInTurn,
+        viaTool: Boolean(result.sentViaTool),
+      });
     } catch (err) {
       this.stats.turnsFailed += 1;
       const error = err instanceof Error ? err : new Error(String(err));
@@ -638,129 +614,35 @@ export class ConversationCoordinator {
     }
   }
 
-  private describePeople(convKey: ConversationKey, messages: ChatMessage[]) {
-    const { type, ref } = parseConversationKey(convKey);
-    return this.people.describe(
-      type,
-      ref,
-      messages,
-      this.aiToAiGuard.remainingTurns(convKey, Date.now()),
-    );
-  }
-
-  /**
-   * Executes a proactive wake turn (Phase 1 ProactiveEngine) through the same per-conversation
-   * serial lock, priority token bucket (`P1` reminder / `P2` silence), and silence semantics.
-   */
+  /** Runs a proactive wake turn through the shared serial queue and token bucket. */
   async triggerProactiveTurn(params: {
     convKey: ConversationKey;
     priority: OutboundPriority;
     promptHint: string;
   }): Promise<ProactiveTurnResult> {
-    if (this.stopped) return { sentCount: 0, skippedBusy: true };
-    const queue = this.getQueue(params.convKey);
-    if (queue.inFlight || queue.pending.length > 0) {
-      return { sentCount: 0, skippedBusy: true };
-    }
-
-    queue.inFlight = true;
-    const { type, ref } = parseConversationKey(params.convKey);
-    let sentInTurn = 0;
-
-    try {
-      const suppressedByAi =
-        !this.aiToAiGuard.isEnabled() ||
-        this.aiToAiGuard.remainingTurns(params.convKey, Date.now()) <= 0;
-      if (suppressedByAi) {
-        const aiOnly = await this.people.isAiOnlyProactiveTarget({
-          type,
-          ref,
-          selfAccountId: this.transport.accountId ?? this.accountId,
-          ownAccountIds: this.ownAccountIds,
-        });
-        if (this.stopped) return { sentCount: 0, skippedBusy: true };
-        if (aiOnly) {
-          return { sentCount: 0, skippedBusy: false, skippedSuppressed: true };
-        }
-      }
-      const baseContext = await this.companion.buildContext({
+    return runProactiveTurn(
+      {
+        isStopped: () => this.stopped,
+        queues: this.queues,
+        aiToAiGuard: this.aiToAiGuard,
+        people: this.people,
+        transport: this.transport,
         accountId: this.accountId,
-        selfDisplayName: this.transport.displayName ?? this.accountId,
-        conversationKey: params.convKey,
-        conversationType: type,
-        conversationRef: ref,
-        messages: [
-          {
-            messageId: `proactive_${Date.now()}`,
-            conversationId: params.convKey,
-            convSeq: "0",
-            senderId: "system",
-            clientMessageId: null,
-            text: params.promptHint,
-            sentAt: new Date().toISOString(),
-            unreadDelta: 0,
-            conversationType: type,
-            conversationRef: ref,
-            replyTo: null,
-          },
-        ],
-      });
-      if (this.stopped) return { sentCount: 0, skippedBusy: true };
-      const context = {
-        ...baseContext,
-        isProactive: true,
-        people: await this.describePeople(params.convKey, []),
-      };
-      const workspaceDir = getAccountPaths(
-        this.homeDir,
-        this.accountId,
-        this.workspaceRoot,
-      ).workspaceDirFor(params.convKey);
-
-      const { value: result } = await this.runtimeTracker.runTurn((runtime) =>
-        runtime.runTurn({
-          accountId: this.accountId,
-          conversationKey: params.convKey,
-          workspaceDir,
-          context,
-          tools: {
-            getUnread: async () => ({
-              conversationKey: params.convKey,
-              conversationType: type,
-              conversationRef: ref,
-              messages: [],
-            }),
-            sendMessage: async (input) => {
-              const res = await this.sendOutbound(params.convKey, input.text, {
-                replyToMessageId: input.replyToMessageId,
-                priority: params.priority,
-              });
-              sentInTurn += res.sentCount;
-              return res;
-            },
-            ...createMemoryTools(
-              this.companion,
-              this.accountId,
-              params.convKey,
-            ),
-          },
-        }),
-      );
-
-      if (!result.sentViaTool && !result.silent && result.inBandText?.trim()) {
-        const res = await this.sendOutbound(params.convKey, result.inBandText, {
-          priority: params.priority,
-        });
-        sentInTurn += res.sentCount;
-      }
-      this.onTurnSuccess?.(params.convKey);
-      return { sentCount: sentInTurn, skippedBusy: false };
-    } finally {
-      queue.inFlight = false;
-      if (!this.stopped && queue.pending.length > 0) {
-        this.scheduleDebounce(params.convKey, queue);
-      }
-    }
+        ownAccountIds: this.ownAccountIds,
+        companion: this.companion,
+        homeDir: this.homeDir,
+        workspaceRoot: this.workspaceRoot,
+        runtimeTracker: this.runtimeTracker,
+        scheduleDebounce: (convKey, queue) =>
+          this.scheduleDebounce(convKey, queue),
+        sendOutbound: (convKey, text, options) =>
+          this.sendOutbound(convKey, text, options),
+        onTurnSuccess: (convKey, outcome) =>
+          this.onTurnSuccess?.(convKey, outcome),
+        log: (level, scope, message) => this.log(level, scope, message),
+      },
+      params,
+    );
   }
 
   async sendOutbound(

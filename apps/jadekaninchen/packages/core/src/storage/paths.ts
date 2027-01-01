@@ -63,6 +63,7 @@ export function getGlobalPaths(homeDir: string) {
     configFile: path.join(homeDir, "config.json"),
     accountsFile: path.join(homeDir, "accounts.json"),
     presetsFile: path.join(homeDir, "presets.json"),
+    harnessVerificationsFile: path.join(homeDir, "harness-verifications.json"),
     pidFile: path.join(homeDir, "daemon.pid"),
     logFile: path.join(homeDir, "daemon.log"),
     accountsDir: path.join(homeDir, "accounts"),
@@ -90,6 +91,7 @@ export function getAccountPaths(
     root,
     secretsFile: path.join(root, "secrets.json"),
     syncCursorsFile: path.join(root, "sync-cursors.json"),
+    activationFile: path.join(root, "activation.json"),
     sessionsFile: path.join(root, "sessions.json"),
     // Phase 1 reserved locations:
     moodFile: path.join(root, "mood.json"),

@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 玉兔真实引擎握手验证、消灭假成功与首次 AI 真实回复验收
+
+2027-01-02 03:11 CST   [2027-01-01 19:11 UTC]
+
+决策：玉兔不再把静态环境变量/凭据文件/可解析命令当成就绪：6 个厂牌 probe 只输出 `not_installed/needs_auth/unverified/outdated/error`，`ready` 仅由真实握手测试（ACP initialize+session/new、Codex app-server account/read+model/list、Claude initialize，不发 prompt 不消耗对话 token）按规范化配置指纹（sha256，无 env/密钥明文）持久化到 `$JADEKANINCHEN_HOME/harness-verifications.json` 后叠加产生，配置变化自动失效，删除/重置预设清理记录；桌面 `logic/engine_status.rs` 统一 Verified/Unverified/NotReady/Failed 并兼容老 daemon 静态 ready 安全降级。向导步骤 1 校验 `mc_agent_` 格式，步骤 2 对 `unverified` 自动发起有界握手测试并防陈旧回写，步骤 3 展示握手状态并对未验证/未就绪二次确认；MondChat LIVE 但引擎未验证或未就绪时顶栏、概览、连接抽屉、健康芯片与清单显示警告态和测试/修复入口。激活清单升级为四项，第 4 项「首次 AI 真实回复」只认真实出站 `sentCount > 0` 或持久化 `accounts/<id>/activation.json.firstReplyAt`（仅首次非主动回复写入），coordinator 新增过滤后的 `inboundAccepted` 与动态 `pendingInbound`/`turnsInFlight`，按 `FirstReplyStage` 展示等待/已收到/处理中/成功/静默或失败原因与修复动作；`/api/status` 透出 `lastErrorSource` 与 `firstReplyAt`。MondChat 客户端创建页弹窗文案同步引导「复制密钥 → 玉兔粘贴并完成 AI 引擎握手 → 回 MondChat 发第一条消息收到真实回复才算可用」，不改接口与状态表。
+
+原因：静态 probe 与内存测试结果让未验证引擎直接显示绿色「已就绪」，账号创建后看似全绿但引擎未安装/未登录/配置错误导致收不到回复；首回仅看入站或进程内计数会在过滤消息、静默、内容失败或重启后误判/回退，需要把握手验证、真实回复验收与失败修复做成可持久化、可诊断、不假成功的闭环。
+
 ## 加固玉兔群聊 AI 互聊的三态边界与防误清零
 
 2027-01-02 02:17 CST   [2027-01-01 18:17 UTC]

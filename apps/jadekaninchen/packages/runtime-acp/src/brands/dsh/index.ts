@@ -119,7 +119,7 @@ export class DshHarnessAdapter implements HarnessBrandAdapter {
 
     const auth = checkDshAuth(profile, env, platform);
     const availability =
-      auth.status === "unauthenticated" ? "needs_auth" : "ready";
+      auth.status === "unauthenticated" ? "needs_auth" : "unverified";
     return {
       brand: this.brand,
       profileId: profile.id,

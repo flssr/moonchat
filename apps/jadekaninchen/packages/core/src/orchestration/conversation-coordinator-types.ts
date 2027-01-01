@@ -11,6 +11,12 @@ import type { AiToAiPolicyConfig } from "./ai-to-ai-guard.js";
 import type { ManagedAiAccount } from "./conversation-people.js";
 import type { OutboundRateLimiter } from "./rate-limiter.js";
 
+export interface TurnSuccessOutcome {
+  sentCount: number;
+  viaTool: boolean;
+  proactive?: boolean;
+}
+
 export interface ConversationCoordinatorOptions {
   accountId: string;
   homeDir: string;
@@ -33,7 +39,10 @@ export interface ConversationCoordinatorOptions {
   sleep?: (ms: number) => Promise<void>;
   onLog?: (entry: Omit<LogEntry, "ts">) => void;
   onTurnError?: (convKey: ConversationKey, error: Error) => void;
-  onTurnSuccess?: (convKey: ConversationKey) => void;
+  onTurnSuccess?: (
+    convKey: ConversationKey,
+    outcome?: TurnSuccessOutcome,
+  ) => void;
 }
 
 export interface ConvQueueState {

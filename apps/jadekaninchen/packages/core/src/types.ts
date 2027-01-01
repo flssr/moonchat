@@ -389,7 +389,13 @@ export type HarnessTransportKind =
 export type RuntimeType = HarnessTransportKind;
 
 export type HarnessAvailability =
-  "ready" | "needs_auth" | "not_installed" | "outdated" | "error";
+  | "ready"
+  | "unverified"
+  | "failed"
+  | "needs_auth"
+  | "not_installed"
+  | "outdated"
+  | "error";
 
 export type HarnessAuthStatus = "authenticated" | "unauthenticated" | "unknown";
 
@@ -469,6 +475,20 @@ export interface HarnessBrandMeta {
   capabilities: HarnessCapabilities;
 }
 
+export interface HarnessVerification {
+  status: "passed" | "failed";
+  /** Last attempt time. */
+  checkedAt: string;
+  /** Set when status is passed. */
+  verifiedAt?: string;
+  latencyMs: number;
+  resolvedCommand: string | null;
+  version: string | null;
+  resolvedModel?: string;
+  /** Present when status is failed (already humanized + remediation). */
+  error?: HarnessHumanError;
+}
+
 export interface HarnessProbeReport {
   brand: HarnessBrand;
   profileId: string;
@@ -480,6 +500,7 @@ export interface HarnessProbeReport {
   authStatus: HarnessAuthStatus;
   authDetail?: string;
   remediation?: HarnessRemediation;
+  verification?: HarnessVerification;
   checkedAt: string;
 }
 
@@ -494,6 +515,7 @@ export interface HarnessModelDiscoveryResult {
 export interface HarnessTestResult {
   ok: boolean;
   latencyMs: number;
+  checkedAt?: string;
   resolvedCommand: string | null;
   version: string | null;
   resolvedModel?: string;

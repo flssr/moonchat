@@ -164,6 +164,13 @@ pub fn is_api_base_valid(value: &str) -> bool {
     is_http_url(trimmed)
 }
 
+pub fn is_account_key_format_valid(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed.strip_prefix("mc_agent_").is_some_and(|rest| {
+        !rest.is_empty() && !rest.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+    })
+}
+
 pub fn credential_errors(draft: &OnboardingDraft) -> Vec<CredentialError> {
     let mut errors = Vec::new();
     if draft.label.trim().is_empty() {
@@ -172,10 +179,16 @@ pub fn credential_errors(draft: &OnboardingDraft) -> Vec<CredentialError> {
             message_key: "onboardingErrLabel",
         });
     }
-    if draft.account_key.trim().is_empty() {
+    let key = draft.account_key.trim();
+    if key.is_empty() {
         errors.push(CredentialError {
             field: CredentialField::AccountKey,
             message_key: "onboardingErrKey",
+        });
+    } else if !is_account_key_format_valid(key) {
+        errors.push(CredentialError {
+            field: CredentialField::AccountKey,
+            message_key: "onboardingErrKeyFormat",
         });
     }
     if !is_api_base_valid(&draft.api_base) {
@@ -317,8 +330,78 @@ pub struct ActivationItem {
     pub outbound_count: Option<u64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstReplyStage {
+    Waiting,
+    Received,
+    Processing,
+    Replied,
+    Silent,
+    Failed,
+}
+
+pub fn derive_first_reply_stage(
+    account: &AccountItem,
+    fallback_error: Option<&HumanError>,
+    harness_probe: Option<&HarnessProbeReport>,
+) -> FirstReplyStage {
+    let runtime = &account.runtime;
+    let stats = runtime.stats.as_ref();
+    let inbound_received = stats.map(|s| s.inbound_received).unwrap_or(0);
+    let inbound_accepted = stats.map(|s| s.inbound_accepted).unwrap_or(0);
+    let outbound_sent = stats.map(|s| s.outbound_sent).unwrap_or(0);
+    let turns_executed = stats.map(|s| s.turns_executed).unwrap_or(0);
+    let turns_failed = stats.map(|s| s.turns_failed).unwrap_or(0);
+    let turns_silent = stats.map(|s| s.turns_silent).unwrap_or(0);
+    let pending_inbound = stats.map(|s| s.pending_inbound).unwrap_or(0);
+    let turns_in_flight = stats.map(|s| s.turns_in_flight).unwrap_or(0);
+    let first_reply_at = runtime
+        .first_reply_at
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty());
+
+    if outbound_sent > 0 || first_reply_at {
+        return FirstReplyStage::Replied;
+    }
+    let connected = crate::logic::engine_status::is_connected(&runtime.sync_state);
+    let has_harness_error = runtime
+        .human_error
+        .as_ref()
+        .or(if connected { None } else { fallback_error })
+        .is_some_and(|error| error.category == "harness" || error.brand.is_some());
+    let engine =
+        crate::logic::engine_status::derive_engine_status(account, harness_probe, fallback_error);
+    if has_harness_error
+        || runtime.last_error_source.as_deref() == Some("turn")
+        || turns_failed > 0
+        || engine.readiness == crate::logic::engine_status::EngineReadiness::Failed
+    {
+        return FirstReplyStage::Failed;
+    }
+    let effective_inbound = if inbound_accepted > 0 {
+        inbound_accepted
+    } else if turns_executed > 0 || turns_silent > 0 || turns_in_flight > 0 || pending_inbound > 0 {
+        inbound_received
+    } else {
+        0
+    };
+    if effective_inbound == 0 {
+        return FirstReplyStage::Waiting;
+    }
+    if turns_silent > 0 && turns_executed > 0 {
+        return FirstReplyStage::Silent;
+    }
+    if turns_in_flight > 0 {
+        return FirstReplyStage::Processing;
+    }
+    if pending_inbound > 0 || turns_executed == 0 {
+        return FirstReplyStage::Received;
+    }
+    FirstReplyStage::Received
+}
+
 fn connected_sync_state(sync_state: &str) -> bool {
-    matches!(sync_state, "READY" | "SYNCING" | "LIVE")
+    crate::logic::engine_status::is_connected(sync_state)
 }
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
@@ -342,11 +425,6 @@ pub fn derive_activation_checklist(
         .as_ref()
         .map(|stats| stats.outbound_sent)
         .unwrap_or(0);
-    let turns_failed = runtime
-        .stats
-        .as_ref()
-        .map(|stats| stats.turns_failed)
-        .unwrap_or(0);
     let message_count = inbound_received + outbound_sent;
     let connected = connected_sync_state(&runtime.sync_state);
 
@@ -355,17 +433,21 @@ pub fn derive_activation_checklist(
         .as_ref()
         .or(if connected { None } else { fallback_error })
         .is_some_and(|e| e.category == "harness" || e.brand.is_some());
+    let engine =
+        crate::logic::engine_status::derive_engine_status(account, harness_probe, fallback_error);
+    let observed_reply = engine.observed_reply;
 
     let harness_availability = harness_probe.map(|p| p.availability.clone());
     let harness_state = if has_harness_error {
         ActivationState::Failed
-    } else if let Some(probe) = harness_probe {
-        if probe.availability == "ready" {
-            ActivationState::Done
-        } else {
-            ActivationState::Failed
+    } else if harness_probe.is_some() {
+        match engine.readiness {
+            crate::logic::engine_status::EngineReadiness::Verified => ActivationState::Done,
+            _ => ActivationState::Failed,
         }
-    } else if outbound_sent > 0 {
+    } else if engine.readiness == crate::logic::engine_status::EngineReadiness::Failed {
+        ActivationState::Failed
+    } else if observed_reply {
         ActivationState::Done
     } else {
         ActivationState::Pending
@@ -409,13 +491,14 @@ pub fn derive_activation_checklist(
         ActivationState::Pending
     };
 
-    // First-chat activation requires at least one outbound reply, not merely receiving an inbound message.
-    let message_state = if outbound_sent > 0 {
-        ActivationState::Done
-    } else if inbound_received > 0 && (turns_failed > 0 || has_harness_error) {
-        ActivationState::Failed
-    } else {
-        ActivationState::Pending
+    // First-reply activation only completes on a real outbound reply, never on inbound alone.
+    let first_reply_stage = derive_first_reply_stage(account, fallback_error, harness_probe);
+    let message_state = match first_reply_stage {
+        FirstReplyStage::Replied => ActivationState::Done,
+        FirstReplyStage::Failed | FirstReplyStage::Silent => ActivationState::Failed,
+        FirstReplyStage::Waiting | FirstReplyStage::Received | FirstReplyStage::Processing => {
+            ActivationState::Pending
+        }
     };
 
     vec![
@@ -440,15 +523,29 @@ pub fn derive_activation_checklist(
             state: harness_state,
             sync_state: None,
             harness_availability,
-            error_title: if has_harness_error && !error_title.is_empty() {
+            error_title: if (has_harness_error
+                || engine.readiness == crate::logic::engine_status::EngineReadiness::Failed)
+                && !error_title.is_empty()
+            {
                 Some(error_title.clone())
             } else {
-                None
+                engine
+                    .error
+                    .as_ref()
+                    .map(|error| error.title.trim().to_string())
+                    .filter(|title| !title.is_empty())
             },
-            error_raw: if has_harness_error && !error_raw.is_empty() {
+            error_raw: if (has_harness_error
+                || engine.readiness == crate::logic::engine_status::EngineReadiness::Failed)
+                && !error_raw.is_empty()
+            {
                 Some(error_raw.clone())
             } else {
-                None
+                engine
+                    .error
+                    .as_ref()
+                    .map(|error| error.raw.trim().to_string())
+                    .filter(|raw| !raw.is_empty())
             },
             conversation_count: None,
             message_count: None,
@@ -493,3 +590,7 @@ pub fn checklist_storage_key(account_id: &str) -> String {
 #[cfg(test)]
 #[path = "onboarding_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "onboarding_activation_tests.rs"]
+mod activation_tests;

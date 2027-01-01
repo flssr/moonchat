@@ -324,7 +324,7 @@ describe("Claude harness adapter", () => {
         env: { MOCK_CLAUDE_MODE: "auth-error" },
       };
       const ready = await adapter.probe(signedIn);
-      assert.equal(ready.availability, "ready");
+      assert.equal(ready.availability, "unverified");
       assert.equal(ready.version, "2.1.358");
       assert.equal((await adapter.testConnection(signedIn)).ok, true);
 

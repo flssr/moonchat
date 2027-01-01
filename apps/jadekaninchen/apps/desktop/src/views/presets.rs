@@ -88,7 +88,7 @@ fn sidebar_item(
     let avail = s
         .harness_probes
         .get(&profile.id)
-        .map(|r| r.availability.as_str())
+        .map(crate::logic::engine_status::probe_availability)
         .unwrap_or("unknown");
     let dot_color = status_dot_color(p, avail);
     let status_text = s.t(harness_logic::availability_label_key(avail));

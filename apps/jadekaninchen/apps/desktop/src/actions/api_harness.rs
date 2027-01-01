@@ -76,16 +76,44 @@ pub fn maybe_auto_discover_onboarding_models(s: &mut State) {
         return;
     }
     let selected = selected_onboarding_preset_id(s);
-    let is_ready = s
-        .harness_probes
-        .get(&selected)
-        .is_some_and(|p| p.availability == "ready");
+    let is_ready =
+        crate::logic::engine_status::harness_probe_verified(s.harness_probes.get(&selected));
     if is_ready
         && !s.harness_models.contains_key(&selected)
         && !s.harness_models_loading.contains(&selected)
     {
         discover_harness_models(s, &selected, false, false);
     }
+}
+
+pub fn maybe_auto_test_onboarding_harness(s: &mut State) {
+    let in_step2 = (s.show_onboarding() || s.quick_add_open) && s.onboarding.step == 2;
+    if !in_step2 {
+        return;
+    }
+    let selected = selected_onboarding_preset_id(s);
+    let Some(probe) = s.harness_probes.get(&selected) else {
+        return;
+    };
+    if crate::logic::engine_status::probe_availability(probe) != "unverified" {
+        return;
+    }
+    if s.onboarding.testing || s.harness_testing.contains(&selected) {
+        return;
+    }
+    if s.onboarding
+        .test_result
+        .as_ref()
+        .is_some_and(|result| result.ok)
+    {
+        return;
+    }
+    let key = format!("{selected}|{}", s.onboarding.selected_model.trim());
+    if s.onboarding.auto_test_key == key {
+        return;
+    }
+    s.onboarding.auto_test_key = key;
+    test_harness(s, &selected, false, true);
 }
 
 pub fn maybe_smart_select_onboarding(s: &mut State) {
@@ -105,6 +133,7 @@ pub fn maybe_smart_select_onboarding(s: &mut State) {
         }
     }
     maybe_auto_discover_onboarding_models(s);
+    maybe_auto_test_onboarding_harness(s);
 }
 
 pub fn fetch_harnesses(s: &mut State, refresh: bool) {
@@ -224,6 +253,12 @@ pub fn test_harness(s: &mut State, profile_id: &str, use_form_draft: bool, onboa
     } else {
         None
     };
+    let requested_onboarding = onboarding_mode.then(|| {
+        (
+            selected_onboarding_preset_id(s),
+            s.onboarding.selected_model.trim().to_string(),
+        )
+    });
     s.harness_testing.insert(id.clone());
     if onboarding_mode {
         s.onboarding.testing = true;
@@ -232,17 +267,28 @@ pub fn test_harness(s: &mut State, profile_id: &str, use_form_draft: bool, onboa
     let id_for_req = id.clone();
     spawn("test harness", move || {
         let result = client.test_harness(&id_for_req, draft_payload.as_ref());
+        let refreshed = client.list_harnesses(false).ok();
         handle.update(move |s, _| {
             s.harness_testing.remove(&id);
-            if onboarding_mode {
+            let still_current =
+                requested_onboarding
+                    .as_ref()
+                    .is_none_or(|(requested_preset, requested_model)| {
+                        selected_onboarding_preset_id(s) == *requested_preset
+                            && s.onboarding.selected_model.trim() == requested_model.as_str()
+                    });
+            if onboarding_mode && still_current {
                 s.onboarding.testing = false;
             }
             match result {
                 Ok(res) => {
-                    if onboarding_mode {
+                    if onboarding_mode && still_current {
                         s.onboarding.test_result = Some(res.clone());
                     }
                     s.harness_test_results.insert(id.clone(), res.clone());
+                    if let Some(snapshot) = refreshed {
+                        apply_harnesses_snapshot(s, snapshot);
+                    }
                     if res.ok {
                         let msg =
                             s.tf("harnessTestOkToast", &[("ms", &res.latency_ms.to_string())]);
@@ -254,15 +300,19 @@ pub fn test_harness(s: &mut State, profile_id: &str, use_form_draft: bool, onboa
                     let synthetic = crate::model::HarnessTestResult {
                         ok: false,
                         latency_ms: 0,
+                        checked_at: None,
                         resolved_command: None,
                         version: None,
                         resolved_model: None,
                         error: Some(human_error(&message)),
                     };
-                    if onboarding_mode {
+                    if onboarding_mode && still_current {
                         s.onboarding.test_result = Some(synthetic.clone());
                     }
                     s.harness_test_results.insert(id, synthetic);
+                    if let Some(snapshot) = refreshed {
+                        apply_harnesses_snapshot(s, snapshot);
+                    }
                     toast_error(s, message);
                 }
             }

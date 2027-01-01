@@ -108,7 +108,7 @@ describe("OpenCode brand dialect, model listing, probe, and error classification
           },
         },
       );
-      assert.equal(opencodeKeyReady.availability, "ready");
+      assert.equal(opencodeKeyReady.availability, "unverified");
       assert.equal(opencodeKeyReady.authStatus, "authenticated");
       assert.match(opencodeKeyReady.authDetail ?? "", /OPENCODE_API_KEY/);
 
@@ -157,7 +157,7 @@ describe("OpenCode brand dialect, model listing, probe, and error classification
           },
         },
       );
-      assert.equal(configReady.availability, "ready");
+      assert.equal(configReady.availability, "unverified");
       assert.equal(configReady.authStatus, "authenticated");
       assert.match(configReady.authDetail ?? "", /opencode\.jsonc/);
 
@@ -177,7 +177,7 @@ describe("OpenCode brand dialect, model listing, probe, and error classification
           },
         },
       );
-      assert.equal(ready.availability, "ready");
+      assert.equal(ready.availability, "unverified");
       assert.equal(ready.authStatus, "authenticated");
       assert.match(ready.authDetail ?? "", /DEEPSEEK_API_KEY/);
 
@@ -513,7 +513,7 @@ describe("Codex brand error classification & static probe", () => {
         },
         { env: { HOME: tmpDir, USERPROFILE: tmpDir } },
       );
-      assert.equal(customProbe.availability, "ready");
+      assert.equal(customProbe.availability, "unverified");
       assert.equal(customProbe.authStatus, "authenticated");
       assert.match(customProbe.authDetail ?? "", /magpie/);
 
