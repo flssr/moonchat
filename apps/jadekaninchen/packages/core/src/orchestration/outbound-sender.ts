@@ -30,6 +30,8 @@ export interface SendOutboundOptions {
   priority?: OutboundPriority;
   turnId?: string;
   sentInTurnKeys?: Map<string, string>;
+  proactive?: boolean;
+  viaTool?: boolean;
 }
 
 /**

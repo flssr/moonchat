@@ -5,6 +5,7 @@ use super::shell_rail::rail;
 use crate::actions;
 use crate::format;
 use crate::i18n::Locale;
+use crate::logic::engine_status::{self, EngineReadiness};
 use crate::logic::shortcuts::{current_platform, format_shortcut_label};
 use crate::state::{State, ToastActionKind, ToastTone as StateToastTone};
 use crate::theme::{self, Palette, RADIUS_FULL};
@@ -124,6 +125,67 @@ fn topbar(s: &State, p: &Palette, command_shortcut: &str, overlays: &mut Vec<El>
                 .on_press(|s: &mut State, _tx: &mut Tx| actions::open_connection_drawer(s))
                 .child(badge),
         );
+        let fallback = s
+            .created_start_error
+            .as_ref()
+            .filter(|(id, _)| id == &account.id)
+            .map(|(_, error)| error);
+        let status = engine_status::derive_engine_status(
+            account,
+            s.harness_probes.get(&account.preset_id),
+            fallback,
+        );
+        if engine_status::is_connected(&account.runtime.sync_state)
+            && status.readiness != EngineReadiness::Verified
+        {
+            let unverified = status.readiness == EngineReadiness::Unverified;
+            let (detail, tone, color) = if unverified {
+                (
+                    s.t("engineStatusUnverifiedTopbar"),
+                    ui::BadgeTone::Warn,
+                    p.warn,
+                )
+            } else {
+                (
+                    s.t("engineStatusNotReadyTopbar"),
+                    ui::BadgeTone::Danger,
+                    p.danger,
+                )
+            };
+            let short = s.t(if unverified {
+                "engineWarningUnverifiedShort"
+            } else {
+                "engineWarningNotReadyShort"
+            });
+            let accessible_label = format!("{short} — {detail}");
+            let target = account.preset_id.clone();
+            bar = bar.child(
+                row()
+                    .key("topbar-engine-warning")
+                    .role("button")
+                    .label(accessible_label)
+                    .help(detail)
+                    .focusable(true)
+                    .focus_on_press()
+                    .press_on_return()
+                    .cursor(Cursor::Pointer)
+                    .radius(RADIUS_FULL)
+                    .padding(2.0)
+                    .hover_fill(p.hover)
+                    .press_fill(p.active)
+                    .focus_ring(2.0, 1.0, p.focus)
+                    .on_press(move |s: &mut State, _tx: &mut Tx| {
+                        actions::open_harness_workbench(s, &target);
+                    })
+                    .child(
+                        row()
+                            .gap(4.0)
+                            .center_y()
+                            .child(ui::icon_colored("alert", 12.0, color).key("icon"))
+                            .child(ui::badge(p, &short, tone).key("label")),
+                    ),
+            );
+        }
     }
 
     let updated = match s.last_updated_at {

@@ -2,9 +2,11 @@
 
 use super::overview_cards::{activity_ms, conn_button, harness_health_chip, recent_row, stat_card};
 use super::overview_checklist::checklist_card;
+use super::overview_engine_warning::engine_warning_card;
 use crate::actions;
 use crate::format::format_number;
 use crate::forms::proactive_count_from_response;
+use crate::logic::engine_status::{self, EngineReadiness};
 use crate::model::{AccountItem, ConversationItem};
 use crate::state::{DaemonPhase, State, ViewKey};
 use crate::theme::{self, Palette, RADIUS_FULL, SPACE_3, SPACE_4, SPACE_5};
@@ -98,6 +100,20 @@ fn unavailable(p: &Palette, s: &State) -> El {
 
 fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mut Vec<El>) -> El {
     let runtime = &account.runtime;
+    let engine_status = {
+        let fallback = s
+            .created_start_error
+            .as_ref()
+            .filter(|(id, _)| id == &account.id)
+            .map(|(_, error)| error);
+        engine_status::derive_engine_status(
+            account,
+            s.harness_probes.get(&account.preset_id),
+            fallback,
+        )
+    };
+    let engine_connected = engine_status::is_connected(&runtime.sync_state);
+    let engine_warn = engine_connected && engine_status.readiness != EngineReadiness::Verified;
     let harness_chip = harness_health_chip(s, p, account);
 
     let persona_id = account
@@ -252,6 +268,37 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
         &runtime.sync_state,
         &s.tf("stateSyncLabel", &[("state", &runtime.sync_state)]),
     )];
+    if engine_warn {
+        let tone = if engine_status.readiness == EngineReadiness::Unverified {
+            p.warn
+        } else {
+            p.danger
+        };
+        connection_children.push(
+            row()
+                .key("overview-connection-engine-warning")
+                .role("status")
+                .w_full()
+                .gap(6.0)
+                .items_start()
+                .child(ui::icon_colored("alert", 14.0, tone).key("icon"))
+                .child(
+                    text(s.tf(
+                        "overviewConnectionEngineWarning",
+                        &[(
+                            "status",
+                            &s.t(engine_status::readiness_label_key(&engine_status)),
+                        )],
+                    ))
+                    .key("text")
+                    .font(theme::small())
+                    .color(tone)
+                    .grow(1.0)
+                    .shrink()
+                    .wrap(),
+                ),
+        );
+    }
     connection_children.push(
         col()
             .key("overview-api-base")
@@ -334,12 +381,35 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
                 .wrap_anywhere(),
         );
     }
+    let connection_badge = if engine_warn {
+        let tone = if engine_status.readiness == EngineReadiness::Unverified {
+            BadgeTone::Warn
+        } else {
+            BadgeTone::Danger
+        };
+        row()
+            .key("overview-connection-badges")
+            .gap(6.0)
+            .center_y()
+            .flex_wrap()
+            .child(ui::state_badge(p, &runtime.sync_state).key("overview-connection-badge"))
+            .child(
+                ui::badge(
+                    p,
+                    &s.t(engine_status::readiness_label_key(&engine_status)),
+                    tone,
+                )
+                .key("overview-connection-engine-badge"),
+            )
+    } else {
+        ui::state_badge(p, &runtime.sync_state).key("overview-connection-badge")
+    };
     let connection_card = ui::card(
         p,
         "overview-connection",
         Some(&s.t("overviewConnectionTitle")),
         None,
-        Some(ui::state_badge(p, &runtime.sync_state).key("overview-connection-badge")),
+        Some(connection_badge),
         connection_children,
     );
 
@@ -551,6 +621,9 @@ fn account_overview(s: &State, p: &Palette, account: &AccountItem, overlays: &mu
         .child(header);
     if let Some(checklist) = checklist_card(s, p, account) {
         inner = inner.child(checklist);
+    }
+    if engine_warn {
+        inner = inner.child(engine_warning_card(s, p, account, &engine_status));
     }
     inner = inner
         .child(stats_row)

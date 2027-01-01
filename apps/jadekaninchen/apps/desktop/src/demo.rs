@@ -24,8 +24,6 @@ fn sample_account() -> AccountItem {
             cooldown_ms: 300_000,
             ..GroupPolicyConfig::default()
         },
-        debounce_ms: None,
-        chunk_pause_ms: None,
         created_at: "2026-12-01T00:00:00Z".into(),
         updated_at: "2026-12-19T00:00:00Z".into(),
         has_account_key: true,
@@ -40,16 +38,16 @@ fn sample_account() -> AccountItem {
             sync_state: "LIVE".into(),
             platform_account_id: Some("10240001".into()),
             display_name: Some("玉兔一号".into()),
-            last_error: None,
-            last_error_at: None,
+            first_reply_at: Some("2026-12-19T09:30:05Z".into()),
             started_at: Some("2026-12-19T08:00:00Z".into()),
             stats: Some(CoordinatorStats {
                 inbound_received: 42,
                 outbound_sent: 17,
                 ..CoordinatorStats::default()
             }),
-            human_error: None,
+            ..AccountRuntimeStatus::default()
         },
+        ..AccountItem::default()
     }
 }
 
@@ -274,7 +272,7 @@ fn sample_presets() -> Vec<PresetItem> {
 }
 
 fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
-    BTreeMap::from([
+    let mut probes = BTreeMap::from([
         (
             "opencode".into(),
             HarnessProbeReport {
@@ -289,8 +287,8 @@ fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
                 min_version: Some("1.18.31".into()),
                 auth_status: "authenticated".into(),
                 auth_detail: Some("Detected OPENAI_API_KEY".into()),
-                remediation: None,
                 checked_at: "2026-12-30T10:00:00Z".into(),
+                ..HarnessProbeReport::default()
             },
         ),
         (
@@ -307,8 +305,8 @@ fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
                 min_version: Some("0.2.0".into()),
                 auth_status: "authenticated".into(),
                 auth_detail: Some("Detected ~/.dsh/.credentials.yaml".into()),
-                remediation: None,
                 checked_at: "2026-12-30T10:00:00Z".into(),
+                ..HarnessProbeReport::default()
             },
         ),
         (
@@ -320,7 +318,6 @@ fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
                 resolved_command: Some("C:\\Users\\demo\\AppData\\Roaming\\npm\\codex.cmd".into()),
                 command_source: "path".into(),
                 version: Some("0.167.0".into()),
-                min_version: None,
                 auth_status: "unauthenticated".into(),
                 auth_detail: Some("No credentials in ~/.codex/auth.json".into()),
                 remediation: Some(HarnessRemediation {
@@ -330,6 +327,7 @@ fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
                     docs_url: Some("https://developers.openai.com/codex/cli".into()),
                 }),
                 checked_at: "2026-12-30T10:00:00Z".into(),
+                ..HarnessProbeReport::default()
             },
         ),
         (
@@ -344,8 +342,8 @@ fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
                 min_version: Some("2.1.200".into()),
                 auth_status: "authenticated".into(),
                 auth_detail: Some("Detected ANTHROPIC_API_KEY".into()),
-                remediation: None,
                 checked_at: "2026-12-30T10:00:00Z".into(),
+                ..HarnessProbeReport::default()
             },
         ),
         (
@@ -354,12 +352,9 @@ fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
                 brand: "antigravity".into(),
                 profile_id: "antigravity".into(),
                 availability: "not_installed".into(),
-                resolved_command: None,
                 command_source: "none".into(),
-                version: None,
                 min_version: Some("1.5.15".into()),
                 auth_status: "unknown".into(),
-                auth_detail: None,
                 remediation: Some(HarnessRemediation {
                     summary_key: "harness.antigravity.not_installed".into(),
                     install_command: None,
@@ -367,9 +362,26 @@ fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
                     docs_url: Some("https://antigravity.google".into()),
                 }),
                 checked_at: "2026-12-30T10:00:00Z".into(),
+                ..HarnessProbeReport::default()
             },
         ),
-    ])
+    ]);
+    for (id, model) in [
+        ("opencode", "openai/gpt-5"),
+        ("dsh", "deepseek-official/deepseek-chat"),
+        ("claude", "sonnet"),
+    ] {
+        if let Some(report) = probes.get_mut(id) {
+            report.verification = Some(HarnessVerification {
+                status: "passed".into(),
+                checked_at: "2026-12-30T10:00:00Z".into(),
+                verified_at: Some("2026-12-30T10:00:00Z".into()),
+                resolved_model: Some(model.into()),
+                ..HarnessVerification::default()
+            });
+        }
+    }
+    probes
 }
 
 fn sample_harness_models() -> BTreeMap<String, HarnessModelDiscoveryResponse> {
@@ -539,6 +551,7 @@ fn populate_harnesses(s: &mut State) {
         HarnessTestResult {
             ok: true,
             latency_ms: 420,
+            checked_at: Some("2026-12-30T10:00:00Z".into()),
             resolved_command: Some("opencode".into()),
             version: Some("2.0.21".into()),
             resolved_model: Some("openai/gpt-5".into()),

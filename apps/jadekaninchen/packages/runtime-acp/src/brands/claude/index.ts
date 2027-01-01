@@ -160,7 +160,7 @@ export class ClaudeHarnessAdapter implements HarnessBrandAdapter {
         ? "outdated"
         : auth.status === "unauthenticated"
           ? "needs_auth"
-          : "ready";
+          : "unverified";
     return {
       brand: this.brand,
       profileId: profile.id,
@@ -171,7 +171,7 @@ export class ClaudeHarnessAdapter implements HarnessBrandAdapter {
       minVersion,
       authStatus: auth.status,
       authDetail: auth.detail,
-      ...(availability === "ready"
+      ...(availability === "unverified"
         ? {}
         : {
             remediation: buildBrandRemediation(

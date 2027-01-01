@@ -102,7 +102,7 @@ export class CodexHarnessAdapter implements HarnessBrandAdapter {
     }
 
     const availability =
-      auth.status === "unauthenticated" ? "needs_auth" : "ready";
+      auth.status === "unauthenticated" ? "needs_auth" : "unverified";
     return {
       brand: this.brand,
       profileId: profile.id,

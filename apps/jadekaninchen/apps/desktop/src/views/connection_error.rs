@@ -96,6 +96,29 @@ pub(crate) fn localize_human_error(s: &State, human: &HumanError) -> HumanError 
     }
 }
 
+/// Builds a localized human error carrying only the probe's remediation commands.
+pub(crate) fn probe_remediation_error(s: &State, probe: &HarnessProbeReport) -> Option<HumanError> {
+    let remediation = probe.remediation.clone()?;
+    let code = match crate::logic::engine_status::probe_availability(probe) {
+        "needs_auth" => "harness_auth_required",
+        "not_installed" => "harness_not_installed",
+        "outdated" => "harness_outdated",
+        _ => "harness_failed",
+    };
+    Some(localize_human_error(
+        s,
+        &HumanError {
+            category: "harness".into(),
+            code: Some(code.into()),
+            brand: Some(probe.brand.clone()),
+            title: String::new(),
+            suggestion: String::new(),
+            remediation: Some(remediation),
+            raw: String::new(),
+        },
+    ))
+}
+
 /// Translates a probe's `auth_status` / `auth_detail` into localized UI copy without
 /// leaking raw English CLI paths or sentences.
 pub(crate) fn localize_probe_auth(s: &State, probe: &HarnessProbeReport) -> String {

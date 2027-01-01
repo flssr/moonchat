@@ -14,13 +14,13 @@ Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用：桌面壳与�
 
 首次运行（还没有账号）时主界面显示 3 步引导：
 
-1. **连接账号**：给 Agent 起个名字，粘贴在 MondChat「账号 → 创建 agent」获取的一次性 `account_key`（仅写入本机 `0600 secrets.json`，界面永不回显）；API Base 收在「高级设置」里，默认使用全局配置。
-2. **选择 AI 引擎**：自动扫描本机已安装的 Harness 厂牌，按「本机已就绪」与「需要配置 / 未安装」分组展示，预选首个就绪厂牌（无则回退 `opencode`，同时保存为全局 `defaultPresetId`）；选中未就绪厂牌时内联给出登录/安装命令一键复制与重新检测，底部内嵌模型快速选择与「测试连接」；工作区目录收在「高级设置」里，不默认展开。
-3. **确认并启动**：核对配置后点「创建并连接」。创建后直接进入该账号的概览页，顶部出现三行**激活清单**：密钥已保存 / 已连接 / 等待第一条消息；每行可展开查看详情，连接失败时清单内就地显示原因，并提供「重试连接」「查看日志」「修改配置」，全部完成后可收起清单（收起状态按账号持久化）。
+1. **连接账号**：给 Agent 起个名字，粘贴在 MondChat「账号 → 创建 agent」获取的一次性 `account_key`（必须以 `mc_agent_` 开头且不含空白，仅写入本机 `0600 secrets.json`，界面永不回显）；API Base 收在「高级设置」里，默认使用全局配置。
+2. **选择 AI 引擎**：自动扫描本机已安装的 Harness 厂牌，状态分为未安装 / 需要登录或配凭据 / 已检测到配置（未验证握手）/ 已验证握手通过 / 握手失败（带原因与一键修复）；静态环境变量与配置文件不再直接算就绪，进入步骤 2 或切换预设/模型时（包括已验证预设切换到不同模型）会自动对当前未验证选择发起一次真实握手测试（不调用模型、不发送消息，可手动重测）；智能预选顺序为首个已验证厂牌 → 首个未验证厂牌 → 首个需要登录/版本过旧厂牌 → `opencode` / 配置默认 / 首个预设，并同时保存为全局 `defaultPresetId`。选中未就绪或未验证厂牌时内联给出修复命令一键复制、重新检测与「测试连接（验证握手）」，底部内嵌模型快速选择；工作区目录收在「高级设置」里，不默认展开。
+3. **确认并启动**：核对配置（含引擎握手验证状态行）后点「创建并连接」；所选引擎尚未通过真实握手验证或未就绪时会先显示警告并要求二次确认。创建后直接进入该账号的概览页，顶部出现四行**激活清单**：密钥已保存 / AI 引擎已验证 / 已连接 / 首次 AI 真实回复；首次真实回复以非主动回合的真实出站（`replyOutboundSent > 0` 首段成功或持久化 `firstReplyAt`）为完成，主动消息不计入首次回复，依次展示等待第一条消息 → 已收到消息 / 引擎处理中 → 首次真实回复成功，或静默/失败原因与一键重测引擎、查看日志、前往引擎页；连接失败时清单内就地显示原因，并提供「重试连接」「查看日志」「修改配置」，全部完成后可收起清单（收起状态按账号持久化）。握手通过只代表协议握手可用，不代表上游 Key 未过期/有额度，最终以首次真实回复为准。
 
 第一个账号创建后还会出现 8 页**新手引导**，逐页介绍概览、会话、人格、引擎、设置与日志；可以跳过，之后在「设置 → 桌面」里能重新打开。
 
-连接状态在顶栏状态徽标与「连接详情」抽屉里流转 `CONNECTING → READY → SYNCING → LIVE`，到达 `LIVE` 后即可在 MondChat 自动收发消息。若连接健康但账户数据（会话/成本/心情等）后台轮询失败，会弹出一次 toast 并在「连接详情」抽屉里显示「账户数据无法刷新」警告框；轮询恢复成功后警告自动消失。
+连接状态在顶栏状态徽标与「连接详情」抽屉里流转 `CONNECTING → READY → SYNCING → LIVE`，到达 `LIVE` 且 AI 引擎已验证/真实回复可用时才可自动收发；仅连接成功但引擎未验证或未就绪时，顶栏、概览、连接抽屉与清单显示警告态与一键测试/修复入口，不显示全绿。若连接健康但账户数据（会话/成本/心情等）后台轮询失败，会弹出一次 toast 并在「连接详情」抽屉里显示「账户数据无法刷新」警告框；轮询恢复成功后警告自动消失。
 
 ### 日常运行与退出
 
@@ -41,7 +41,7 @@ Jadekaninchen 是 MondChat 的独立桌面端 Agent 宿主应用：桌面壳与�
 - `opencode`：**OpenCode**（`opencode acp`，支持 DeepSeek / OpenAI / Anthropic / Gemini / Ollama BYOK，提供常用 Provider Key 透传芯片与 CLI/会话混合模型发现）
 - `dsh`：**DeepSeek Harness**（`dsh --profile acp`，内置 JSON 元组模型 ID 双向映射、`DSH_HOME`/Profile 配置与 `dsh web` 登录引导）
 - `codex`：**Codex**（原生 `codex app-server` JSON-RPC 驱动，**无需安装第三方 `codex-acp` 适配器**，原生支持 `account/read`、`model/list` 与推理强度 Effort 档位，支持 `CODEX_HOME` 与 `codex login` 引导）
-- `claude`：**Claude Agent**（驱动本机安装的 Claude Code `claude -p` 流式 JSON，需 2.1.200 或更新版本；用 `ANTHROPIC_API_KEY` 或 `claude auth login --console` 认证；聊天时无内置工具，不加载用户自己的 `CLAUDE.md`、钩子与 MCP 服务器；测试连接只检查程序与认证状态，不发送模型请求，因此无法发现已失效的 Key）
+- `claude`：**Claude Agent**（驱动本机安装的 Claude Code `claude -p` 流式 JSON，需 2.1.200 或更新版本；用 `ANTHROPIC_API_KEY` 或 `claude auth login --console` 认证；聊天时无内置工具，不加载用户自己的 `CLAUDE.md`、钩子与 MCP 服务器；测试连接只做握手/初始化与认证状态检查，不发送模型请求，因此握手通过不代表上游 Key 未过期/有额度，最终以首次真实回复为验收）
 - `antigravity`：**Antigravity**（`agy acp`，使用本机 Google 登录态 `agy login`，自动注入 `AGY_CLI_DISABLE_AUTO_UPDATE=true` 防后台弹窗，并自动折叠模型家族与 Effort 档位）
 - `custom`：**自定义 ACP**（兜底类型，允许配置任意第三方 ACP 兼容 CLI 命令、参数与环境变量）
 
@@ -61,12 +61,14 @@ $JADEKANINCHEN_HOME/
 ├─ config.json                     # 应用级默认配置（时区、工作区根目录、防抖与分条停顿、积压阈值）
 ├─ accounts.json                   # 多账号配置清单（不含任何密钥）
 ├─ presets.json                    # Agent 预设清单（ACP）
+├─ harness-verifications.json      # [0600] 按配置指纹持久化最近握手结果（每个预设至多保留最近 4 个指纹槽位）；仅哈希指纹，失败错误只保留结构化摘要且不落盘 raw，无密钥明文
 ├─ background-close-confirmed      # 首次关窗最小化到托盘的确认标记
 ├─ daemon.log                      # 后台服务运行日志
 ├─ logs/crash-*.log                # 异常退出或启动失败时的结构化崩溃诊断日志
 └─ accounts/<accountId>/           # 按账号分目录隔离
    ├─ secrets.json                 # [0600] 仅存 account_key，永不进日志与 API
    ├─ sync-cursors.json            # 每会话同步游标与上次在线时间
+   ├─ activation.json              # 首次真实 AI 回复时间、会话 key 与发送方式（不存消息正文）
    ├─ mood.json                    # 心情分值、语气标签与最近 20 条历史
    ├─ proactive-state.json         # 主动话题配额与提醒状态
    ├─ cost-usage.json              # CostGuard 按日统计的后台 LLM 调用与费用

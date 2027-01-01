@@ -1,9 +1,11 @@
-import type {
-  ChatMessage,
-  ConversationPeople,
-  ConversationType,
-  RoomMemberType,
-  TransportPort,
+import {
+  parseConversationKey,
+  type ChatMessage,
+  type ConversationKey,
+  type ConversationPeople,
+  type ConversationType,
+  type RoomMemberType,
+  type TransportPort,
 } from "../types.js";
 import { scheduleUnrefTimeout } from "../sleep.js";
 import { cleanDisplayName, findBoundedMentionIndex } from "./group-gate.js";
@@ -89,6 +91,15 @@ export class ConversationPeopleDirectory {
     private readonly now: () => number = () => Date.now(),
     private readonly prewarmTimeoutMs: number = PREWARM_TIMEOUT_MS,
   ) {}
+
+  async describeConversation(
+    conversationKey: ConversationKey,
+    messages: readonly ChatMessage[],
+    aiTurnsLeft: number,
+  ): Promise<ConversationPeople> {
+    const { type, ref } = parseConversationKey(conversationKey);
+    return this.describe(type, ref, messages, aiTurnsLeft);
+  }
 
   async describe(
     type: ConversationType,

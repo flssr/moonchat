@@ -1,6 +1,7 @@
 //! Inline remediation banner and quick connection check card for Onboarding Step 2.
 
 use crate::actions;
+use crate::logic::engine_status;
 use crate::logic::harness::{self as harness_logic, AvailabilityTone};
 use crate::model::{HarnessProbeReport, PresetItem};
 use crate::state::State;
@@ -25,25 +26,40 @@ pub(super) fn remediation_banner(
 ) -> El {
     let brand = harness_logic::normalize_brand(profile);
     let meta = actions::brand_meta_for(s, &brand);
-    let cmd = harness_logic::remediation_command(
-        probe.remediation.as_ref(),
-        meta,
-        &probe.availability,
-        &brand,
-    );
+    let availability = engine_status::probe_availability(probe);
+    let cmd =
+        harness_logic::remediation_command(probe.remediation.as_ref(), meta, availability, &brand);
     let docs_url = harness_logic::remediation_docs_url(probe.remediation.as_ref(), meta, &brand);
-    let (bg, border, fg) = match harness_logic::availability_tone(&probe.availability) {
+    let (bg, border, fg) = match harness_logic::availability_tone(availability) {
         AvailabilityTone::Danger => (p.danger_soft, p.danger_border, p.danger),
         _ => (p.warn_soft, p.warn_border, p.warn),
     };
     let brand_name = harness_logic::brand_display_name(&brand);
-    let hint_key = match probe.availability.as_str() {
+    let hint_key = match availability {
+        "unverified" => "onboardingRemediationUnverified",
+        "failed" => "onboardingRemediationFailed",
         "needs_auth" => "onboardingRemediationNeedsAuth",
         "not_installed" => "onboardingRemediationNotInstalled",
         "outdated" => "onboardingRemediationOutdated",
         _ => "onboardingRemediationError",
     };
-    let hint_text = s.tf(hint_key, &[("brand", brand_name)]);
+    let failed_detail = probe
+        .verification
+        .as_ref()
+        .and_then(|verification| verification.error.as_ref())
+        .map(|error| {
+            let localized = crate::views::connection::localize_human_error(s, error);
+            if localized.suggestion.trim().is_empty() {
+                localized.title
+            } else {
+                format!("{} — {}", localized.title, localized.suggestion)
+            }
+        })
+        .unwrap_or_default();
+    let hint_text = s.tf(
+        hint_key,
+        &[("brand", brand_name), ("detail", &failed_detail)],
+    );
     let profile_id = profile.id.clone();
 
     let mut head_actions = row().key("actions").gap(SPACE_2).center_y().shrink();
@@ -185,6 +201,11 @@ pub(super) fn quick_check_card(
         |s: &mut State, _tx: &mut Tx, id: &str| {
             s.onboarding.selected_model = id.to_string();
             s.onboarding.test_result = None;
+            s.onboarding.tested_key.clear();
+            s.onboarding.auto_test_key.clear();
+            s.onboarding.testing = false;
+            s.onboarding.confirm_unready_harness = false;
+            actions::maybe_auto_test_onboarding_harness(s);
         },
         |s: &mut State, _tx: &mut Tx| {
             s.onboarding.model_select_open = false;
@@ -194,6 +215,14 @@ pub(super) fn quick_check_card(
 
     let loading_models = s.harness_models_loading.contains(&profile.id);
     let testing = s.onboarding.testing || s.harness_testing.contains(&profile.id);
+    let probe_verified = actions::selected_onboarding_harness_verified(s);
+    let test_label_key = if testing {
+        "busy"
+    } else if probe_verified {
+        "harnessTestBtn"
+    } else {
+        "onboardingTestHandshakeBtn"
+    };
     let id_for_models = profile_id.clone();
     let id_for_test = profile_id.clone();
 
@@ -266,7 +295,7 @@ pub(super) fn quick_check_card(
                     p,
                     "onboarding-test-btn",
                     "zap",
-                    &s.t(if testing { "busy" } else { "harnessTestBtn" }),
+                    &s.t(test_label_key),
                     ButtonVariant::Secondary,
                     ButtonSize::Sm,
                     !testing,
@@ -276,12 +305,26 @@ pub(super) fn quick_check_card(
                 )),
         );
 
-    if let Some(result) = s
-        .onboarding
-        .test_result
-        .as_ref()
-        .or_else(|| s.harness_test_results.get(&profile.id))
-    {
+    if testing {
+        card = card.child(
+            row()
+                .key("onboarding-test-pending")
+                .role("status")
+                .w_full()
+                .gap(6.0)
+                .center_y()
+                .child(ui::spinner(p, 13.0).key("spinner"))
+                .child(
+                    text(s.t("onboardingHandshakeTesting"))
+                        .key("text")
+                        .font(theme::small())
+                        .color(p.text_secondary)
+                        .grow(1.0)
+                        .shrink()
+                        .wrap(),
+                ),
+        );
+    } else if let Some(result) = s.onboarding.test_result.as_ref() {
         if result.ok {
             let detail = result
                 .resolved_model
@@ -298,7 +341,7 @@ pub(super) fn quick_check_card(
                     .child(ui::icon_colored("check-circle", 14.0, p.success).key("icon"))
                     .child(
                         text(s.tf(
-                            "harnessTestOkDetail",
+                            "onboardingHandshakeVerified",
                             &[("detail", detail), ("ms", &result.latency_ms.to_string())],
                         ))
                         .key("text")
@@ -309,33 +352,63 @@ pub(super) fn quick_check_card(
                         .wrap(),
                     ),
             );
-        } else if let Some(err) = &result.error {
-            let localized = crate::views::connection::localize_human_error(s, err);
-            let msg = if localized.suggestion.trim().is_empty() {
-                localized.title
-            } else {
-                format!("{} — {}", localized.title, localized.suggestion)
-            };
-            card = card.child(
-                row()
-                    .key("onboarding-test-err")
-                    .role("alert")
-                    .w_full()
-                    .gap(6.0)
-                    .items_start()
-                    .child(ui::icon_colored("alert", 14.0, p.danger).key("icon"))
-                    .child(
-                        text(msg)
-                            .key("text")
-                            .font(theme::small())
-                            .color(p.danger)
-                            .grow(1.0)
-                            .shrink()
-                            .wrap(),
-                    ),
-            );
+        } else {
+            let localized = result
+                .error
+                .as_ref()
+                .map(|err| crate::views::connection::localize_human_error(s, err));
+            let msg = localized
+                .as_ref()
+                .map(|error| {
+                    if error.suggestion.trim().is_empty() {
+                        error.title.clone()
+                    } else {
+                        format!("{} — {}", error.title, error.suggestion)
+                    }
+                })
+                .unwrap_or_else(|| s.t("onboardingHandshakeFailedGeneric"));
+            let mut error_col = col()
+                .key("onboarding-test-err")
+                .role("alert")
+                .w_full()
+                .gap(6.0)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(6.0)
+                        .items_start()
+                        .child(ui::icon_colored("alert", 14.0, p.danger).key("icon"))
+                        .child(
+                            text(msg)
+                                .key("text")
+                                .font(theme::small())
+                                .color(p.danger)
+                                .grow(1.0)
+                                .shrink()
+                                .wrap(),
+                        ),
+                );
+            if let Some(localized) = localized.as_ref() {
+                if let Some(rem) = crate::views::connection::remediation_actions(
+                    s,
+                    p,
+                    "onboarding-test",
+                    localized,
+                    &profile.id,
+                ) {
+                    error_col = error_col.child(rem);
+                }
+            }
+            card = card.child(error_col);
         }
     } else if let Some(probe) = s.harness_probes.get(&profile.id) {
+        let effective_availability = if engine_status::harness_probe_verified(Some(probe))
+            && !actions::selected_onboarding_probe_matches_model(s)
+        {
+            "unverified"
+        } else {
+            engine_status::probe_availability(probe)
+        };
         if let Some(cmd) = probe.resolved_command.as_deref() {
             card = card.child(
                 row()
@@ -347,7 +420,7 @@ pub(super) fn quick_check_card(
                         el().key("dot")
                             .size(6.0, 6.0)
                             .radius(RADIUS_FULL)
-                            .fill(availability_dot_color(p, &probe.availability))
+                            .fill(availability_dot_color(p, effective_availability))
                             .a11y_hidden(),
                     )
                     .child(

@@ -6,7 +6,9 @@ use super::harness_sections::{
     brand_options_card, copy_cmd_strip, identity_card, model_reasoning_card,
 };
 use crate::actions;
+use crate::format::format_datetime;
 use crate::forms::HarnessFormMode;
+use crate::logic::engine_status;
 use crate::logic::harness::{self as harness_logic, AvailabilityTone};
 use crate::model::{HarnessBrandMeta, HarnessProbeReport};
 use crate::state::State;
@@ -157,7 +159,9 @@ fn env_status_card(
             if let Some(cmd) = harness_logic::remediation_command(
                 localized.remediation.as_ref(),
                 meta,
-                probe.map(|r| r.availability.as_str()).unwrap_or("error"),
+                probe
+                    .map(engine_status::probe_availability)
+                    .unwrap_or("error"),
                 brand,
             ) {
                 err_box = err_box.child(copy_cmd_strip(
@@ -172,22 +176,143 @@ fn env_status_card(
         }
     }
 
+    if !s.harness_test_results.contains_key(profile_id) {
+        if let Some(verification) = probe.and_then(|report| report.verification.as_ref()) {
+            if verification.status == "passed" {
+                let ts = verification
+                    .verified_at
+                    .as_deref()
+                    .unwrap_or(&verification.checked_at);
+                let mut parts = vec![s.tf(
+                    "harnessVerifiedAt",
+                    &[("time", &format_datetime(ts, s.locale))],
+                )];
+                if let Some(model) = verification
+                    .resolved_model
+                    .as_deref()
+                    .filter(|model| !model.is_empty())
+                {
+                    parts.push(model.to_string());
+                }
+                if let Some(version) = verification
+                    .version
+                    .as_deref()
+                    .filter(|version| !version.is_empty())
+                {
+                    parts.push(format!("v{version}"));
+                }
+                children.push(
+                    row()
+                        .key("harness-verification-ok")
+                        .role("status")
+                        .w_full()
+                        .gap(SPACE_2)
+                        .center_y()
+                        .padding(SPACE_2)
+                        .radius(RADIUS_MD)
+                        .fill(p.success_soft)
+                        .border(1.0, p.success_border)
+                        .child(ui::icon_colored("check-circle", 15.0, p.success).key("icon"))
+                        .child(
+                            text(parts.join(" · "))
+                                .key("text")
+                                .font(theme::mono_small())
+                                .color(p.success)
+                                .grow(1.0)
+                                .shrink()
+                                .wrap(),
+                        ),
+                );
+            } else {
+                let localized = verification
+                    .error
+                    .as_ref()
+                    .map(|error| crate::views::connection::localize_human_error(s, error));
+                let title = localized
+                    .as_ref()
+                    .map(|error| error.title.clone())
+                    .filter(|title| !title.trim().is_empty())
+                    .unwrap_or_else(|| s.t("harnessStatusFailed"));
+                let mut failed_box = col()
+                    .key("harness-verification-failed")
+                    .role("alert")
+                    .w_full()
+                    .gap(6.0)
+                    .padding(SPACE_3)
+                    .radius(RADIUS_MD)
+                    .fill(p.danger_soft)
+                    .border(1.0, p.danger_border)
+                    .child(
+                        text(title)
+                            .key("title")
+                            .font(theme::subheading())
+                            .color(p.danger)
+                            .wrap(),
+                    );
+                if let Some(error) = localized.as_ref() {
+                    if !error.suggestion.trim().is_empty() {
+                        failed_box = failed_box.child(
+                            text(error.suggestion.clone())
+                                .key("suggestion")
+                                .font(theme::small())
+                                .color(p.text_secondary)
+                                .wrap(),
+                        );
+                    }
+                }
+                failed_box = failed_box.child(
+                    text(s.tf(
+                        "harnessFailedAt",
+                        &[("time", &format_datetime(&verification.checked_at, s.locale))],
+                    ))
+                    .key("checked-at")
+                    .font(theme::small())
+                    .color(p.text_tertiary),
+                );
+                if let Some(error) = localized.as_ref() {
+                    if let Some(rem) = crate::views::connection::remediation_actions(
+                        s,
+                        p,
+                        "harness-verification",
+                        error,
+                        profile_id,
+                    ) {
+                        failed_box = failed_box.child(rem);
+                    }
+                }
+                children.push(failed_box);
+            }
+        }
+    }
+
     if let Some(probe) = probe {
-        if probe.availability != "ready" {
+        let effective = engine_status::probe_availability(probe);
+        if effective != "ready" {
             let cmd = harness_logic::remediation_command(
                 probe.remediation.as_ref(),
                 meta,
-                &probe.availability,
+                effective,
                 brand,
             );
             let docs_url =
                 harness_logic::remediation_docs_url(probe.remediation.as_ref(), meta, brand);
             let brand_name = harness_logic::brand_display_name(brand);
-            let hint_key = match probe.availability.as_str() {
+            let hint_key = match effective {
+                "unverified" => "harnessRemediationUnverified",
+                "failed" => "harnessRemediationFailed",
                 "needs_auth" => "harnessRemediationNeedsAuth",
                 "not_installed" => "harnessRemediationNotInstalled",
                 "outdated" => "harnessRemediationOutdated",
                 _ => "harnessRemediationError",
+            };
+            let danger = matches!(
+                harness_logic::availability_tone(effective),
+                AvailabilityTone::Danger
+            );
+            let (box_fill, box_border) = if danger {
+                (p.danger_soft, p.danger_border)
+            } else {
+                (p.warn_soft, p.warn_border)
             };
             let profile_for_recheck = profile_id.to_string();
             let mut action_row = row().key("actions").gap(SPACE_2).center_y().flex_wrap();
@@ -222,8 +347,8 @@ fn env_status_card(
                 .gap(6.0)
                 .padding(SPACE_3)
                 .radius(RADIUS_MD)
-                .fill(p.warn_soft)
-                .border(1.0, p.warn_border)
+                .fill(box_fill)
+                .border(1.0, box_border)
                 .child(
                     row()
                         .key("head")
@@ -277,7 +402,9 @@ pub(super) fn harness_detail_pane(s: &State, p: &Palette, overlays: &mut Vec<El>
     let brand = draft.brand.clone();
     let meta = actions::brand_meta_for(s, &brand);
     let probe = s.harness_probes.get(&profile_id);
-    let avail = probe.map(|r| r.availability.as_str()).unwrap_or("unknown");
+    let avail = probe
+        .map(engine_status::probe_availability)
+        .unwrap_or("unknown");
     let is_default = s
         .config
         .as_ref()

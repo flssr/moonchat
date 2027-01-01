@@ -177,10 +177,12 @@ fn unready_harness_confirm(s: &State, p: &Palette) -> El {
         false,
         s.onboarding.submitting,
         |s: &mut State, _tx: &mut Tx| actions::onboarding_submit_confirmed(s),
-        |s: &mut State, _tx: &mut Tx| {
+        |s: &mut State, tx: &mut Tx| {
             s.onboarding.confirm_unready_harness = false;
             if s.onboarding.is_review() {
                 actions::onboarding_back(s);
+            } else {
+                tx.scroll_center_in_instant("quick-add-scroll", "onboarding-quick-check");
             }
         },
     )

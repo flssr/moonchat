@@ -309,6 +309,233 @@ fn cold_start_shows_neutral_spinner_and_banner_routes_harness_errors() {
     assert_a11y(&rt);
 }
 
+fn unverified_opencode_probe() -> crate::model::HarnessProbeReport {
+    crate::model::HarnessProbeReport {
+        brand: "opencode".into(),
+        profile_id: "opencode".into(),
+        availability: "unverified".into(),
+        resolved_command: Some("opencode".into()),
+        command_source: "path".into(),
+        version: Some("2.0.21".into()),
+        auth_status: "authenticated".into(),
+        checked_at: "2026-12-30T10:00:00Z".into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn live_unverified_engine_shows_warnings_everywhere_and_never_all_green() {
+    let mut state = overview_state();
+    state.locale = crate::i18n::Locale::En;
+    state
+        .harness_probes
+        .insert("opencode".into(), unverified_opencode_probe());
+    if let Some(status) = &mut state.status {
+        let runtime = &mut status.accounts[0].runtime;
+        runtime.stats = Some(crate::model::CoordinatorStats {
+            inbound_received: 3,
+            inbound_accepted: 1,
+            turns_executed: 1,
+            ..Default::default()
+        });
+    }
+    let mut rt = runtime(state);
+    assert_a11y(&rt);
+    assert_has(
+        &rt,
+        &[
+            "topbar-engine-warning",
+            "overview-engine-warning",
+            "overview-engine-test",
+            "overview-engine-open-harness",
+            "overview-connection-engine-badge",
+            "overview-connection-engine-warning",
+            "checklist-row-harness",
+            "checklist-harness-test",
+            "checklist-open-harness",
+        ],
+    );
+    assert!(!has(&rt, "checklist-dismiss"));
+    let tree = rt.a11y_json();
+    assert!(tree.contains("handshake not verified") || tree.contains("Handshake not verified"));
+
+    rt.update(|s, _| s.connection_open = true);
+    rt.frame(0.0);
+    assert_has(
+        &rt,
+        &[
+            "connection-engine-warning",
+            "connection-engine-test",
+            "connection-engine-open-harness",
+            "connection-engine-badge",
+        ],
+    );
+    assert_a11y(&rt);
+}
+
+#[test]
+fn failed_probe_surfaces_persisted_remediation_on_overview_and_workbench() {
+    let mut state = overview_state();
+    state.locale = crate::i18n::Locale::En;
+    state.harness_probes.insert(
+        "opencode".into(),
+        crate::model::HarnessProbeReport {
+            brand: "opencode".into(),
+            profile_id: "opencode".into(),
+            availability: "failed".into(),
+            resolved_command: Some("opencode".into()),
+            command_source: "path".into(),
+            version: Some("2.0.21".into()),
+            auth_status: "authenticated".into(),
+            verification: Some(crate::model::HarnessVerification {
+                status: "failed".into(),
+                checked_at: "2026-12-30T10:00:00Z".into(),
+                error: Some(HumanError {
+                    category: "harness".into(),
+                    code: Some("harness_auth_required".into()),
+                    brand: Some("opencode".into()),
+                    title: "Auth failed".into(),
+                    suggestion: "Sign in".into(),
+                    remediation: Some(HarnessRemediation {
+                        summary_key: "harness.opencode.needs_auth".into(),
+                        install_command: None,
+                        login_command: Some("opencode auth login".into()),
+                        docs_url: Some("https://opencode.ai/docs".into()),
+                    }),
+                    raw: "401".into(),
+                }),
+                ..Default::default()
+            }),
+            checked_at: "2026-12-30T10:00:00Z".into(),
+            ..Default::default()
+        },
+    );
+    if let Some(status) = &mut state.status {
+        status.accounts[0].runtime.stats = None;
+    }
+    let mut rt = runtime(state);
+    assert_has(
+        &rt,
+        &[
+            "overview-engine-warning",
+            "overview-engine-remediation",
+            "overview-engine-copy-cmd",
+            "overview-engine-open-harness",
+            "checklist-error-remediation",
+            "checklist-harness-test",
+        ],
+    );
+    assert_a11y(&rt);
+
+    // Simulate reopening the workbench after restart: in-memory test result is gone,
+    // persisted verification failure must still render with remediation.
+    rt.update(|s, _| {
+        s.harness_test_results.clear();
+        s.view = ViewKey::Presets;
+        s.selected_harness_id = "opencode".into();
+        if let Some(first) = s.presets.first().cloned() {
+            s.harness_form.load_profile(&first);
+        }
+    });
+    rt.frame(0.0);
+    assert_has(
+        &rt,
+        &[
+            "harness-verification-failed",
+            "harness-verification-remediation",
+            "harness-verification-copy-cmd",
+            "harness-test-btn",
+        ],
+    );
+    assert_a11y(&rt);
+}
+
+#[test]
+fn checklist_message_shows_first_reply_stages_and_failure_actions() {
+    let mut state = overview_state();
+    state.locale = crate::i18n::Locale::En;
+    if let Some(status) = &mut state.status {
+        let runtime = &mut status.accounts[0].runtime;
+        runtime.first_reply_at = None;
+        runtime.stats = Some(crate::model::CoordinatorStats {
+            inbound_received: 1,
+            inbound_accepted: 1,
+            turns_in_flight: 1,
+            ..Default::default()
+        });
+    }
+    let mut rt = runtime(state);
+    let processing_tree = rt.a11y_json();
+    assert!(processing_tree.contains("processing"));
+    rt.click("checklist-row-message");
+    rt.frame(0.0);
+    assert_has(&rt, &["checklist-detail-message"]);
+
+    rt.update(|s, _| {
+        if let Some(status) = &mut s.status {
+            status.accounts[0].runtime.stats = Some(crate::model::CoordinatorStats {
+                inbound_received: 1,
+                inbound_accepted: 1,
+                turns_executed: 1,
+                turns_silent: 1,
+                ..Default::default()
+            });
+        }
+    });
+    rt.frame(0.0);
+    assert_has(
+        &rt,
+        &[
+            "checklist-detail-message",
+            "checklist-message-actions",
+            "checklist-message-test",
+            "checklist-message-open-harness",
+            "checklist-message-logs",
+        ],
+    );
+    let silent_tree = rt.a11y_json();
+    assert!(silent_tree.contains("silence marker"));
+
+    rt.update(|s, _| {
+        if let Some(status) = &mut s.status {
+            let runtime = &mut status.accounts[0].runtime;
+            runtime.stats = Some(crate::model::CoordinatorStats {
+                inbound_received: 1,
+                inbound_accepted: 1,
+                turns_executed: 1,
+                turns_failed: 1,
+                ..Default::default()
+            });
+            runtime.last_error_source = Some("turn".into());
+            runtime.human_error = Some(HumanError {
+                category: "harness".into(),
+                code: Some("harness_auth_required".into()),
+                brand: Some("opencode".into()),
+                title: "Engine auth failed".into(),
+                suggestion: "Sign in again".into(),
+                remediation: Some(HarnessRemediation {
+                    summary_key: "harness.opencode.needs_auth".into(),
+                    install_command: None,
+                    login_command: Some("opencode auth login".into()),
+                    docs_url: None,
+                }),
+                raw: "401 unauthorized".into(),
+            });
+        }
+    });
+    rt.frame(0.0);
+    assert_has(
+        &rt,
+        &[
+            "checklist-message-error",
+            "checklist-message-remediation",
+            "checklist-message-copy-cmd",
+            "checklist-message-test",
+        ],
+    );
+    assert_a11y(&rt);
+}
+
 #[test]
 fn persona_detail_activate_and_template_confirm_and_settings_discard_autolaunch() {
     // Persona detail shows set-current button for non-active persona and confirms template overwrite.

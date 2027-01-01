@@ -14,6 +14,10 @@ import {
   mergeDraftProfile,
   parseProfileBody,
 } from "./harness-profile-payload.js";
+import {
+  HarnessVerificationStore,
+  redactHarnessError,
+} from "./harness-verification.js";
 
 const PROBE_CACHE_TTL_MS = 15_000;
 const MODEL_CACHE_TTL_MS = 5 * 60_000;
@@ -40,6 +44,7 @@ export class HarnessRouteController {
   private readonly store: ConfigStore;
   private readonly accountManager: AccountManager;
   private readonly registry: HarnessRegistry;
+  private readonly verifications: HarnessVerificationStore;
   private readonly probeCache = new Map<
     string,
     CacheEntry<HarnessProbeReport>
@@ -65,6 +70,7 @@ export class HarnessRouteController {
     this.store = options.store;
     this.accountManager = options.accountManager;
     this.registry = options.registry;
+    this.verifications = new HarnessVerificationStore(options.store.homeDir);
   }
 
   invalidateProfile(profileId: string): void {
@@ -76,16 +82,18 @@ export class HarnessRouteController {
     profile: HarnessProfileConfig,
     options: { refresh?: boolean; liveAuthCheck?: boolean } = {},
   ): Promise<HarnessProbeReport> {
+    const overlay = (report: HarnessProbeReport): HarnessProbeReport =>
+      this.verifications.apply(profile.id, profile, report);
     const now = Date.now();
     if (!options.refresh) {
       const cached = this.probeCache.get(profile.id);
       if (cached && cached.expiresAt > now) {
-        return cached.value;
+        return overlay(cached.value);
       }
     }
 
     const existing = this.inFlightProbes.get(profile.id);
-    if (existing) return existing;
+    if (existing) return overlay(await existing);
 
     const promise = this.registry
       .probeProfile(profile, { liveAuthCheck: options.liveAuthCheck })
@@ -101,7 +109,7 @@ export class HarnessRouteController {
       });
 
     this.inFlightProbes.set(profile.id, promise);
-    return promise;
+    return overlay(await promise);
   }
 
   private async discoverModelsFor(
@@ -284,7 +292,10 @@ export class HarnessRouteController {
     if (deleteMatch && method === "DELETE") {
       const id = decodeURIComponent(deleteMatch[1]);
       const deleted = this.store.deletePreset(id);
-      if (deleted) this.invalidateProfile(id);
+      if (deleted) {
+        this.invalidateProfile(id);
+        this.verifications.delete(id);
+      }
       json(deleted ? 200 : 404, { ok: deleted });
       return true;
     }
@@ -315,14 +326,22 @@ export class HarnessRouteController {
       if (action === "test") {
         const body = await readJsonBody(req);
         const profile = this.resolveTargetProfile(profileId, body.draft);
+        const checkedAt = new Date().toISOString();
         const result = await this.registry.testConnection(profile);
-        json(200, result);
+        const withTime = { ...result, checkedAt };
+        this.verifications.record(profile.id, profile, withTime, checkedAt);
+        this.invalidateProfile(profile.id);
+        const response = result.error
+          ? { ...withTime, error: redactHarnessError(result.error, profile) }
+          : withTime;
+        json(200, response);
         return true;
       }
 
       if (action === "reset") {
         const profile = this.store.resetPreset(profileId);
         this.invalidateProfile(profileId);
+        this.verifications.delete(profileId);
         const { reloadedAccounts, reloadFailedAccounts } =
           await this.reloadBoundRunningAccounts(profile);
         json(200, {

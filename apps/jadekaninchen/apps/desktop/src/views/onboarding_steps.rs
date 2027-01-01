@@ -2,11 +2,14 @@
 
 use crate::actions;
 use crate::forms::OnboardingMode;
+use crate::logic::engine_status;
+use crate::logic::harness as harness_logic;
 use crate::logic::onboarding::CredentialField;
 use crate::model::default_api_base;
 use crate::state::State;
 use crate::theme::{self, Palette, RADIUS_MD, SPACE_2, SPACE_3, SPACE_4};
 use crate::ui::{self, ButtonSize, ButtonVariant};
+use crate::views::connection::{localize_human_error, remediation_actions};
 use rune::{col, el, row, text, El, Tx};
 
 fn field_block(
@@ -409,6 +412,36 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
     } else {
         s.t("accountPreset")
     };
+    let selected_id = actions::selected_onboarding_preset_id(s);
+    let probe = s.harness_probes.get(&selected_id);
+    let effective_avail = probe
+        .map(engine_status::probe_availability)
+        .unwrap_or("unknown");
+    let handshake_verified = actions::selected_onboarding_harness_verified(s);
+    let probe_error = probe
+        .and_then(|report| report.verification.as_ref())
+        .and_then(|verification| verification.error.as_ref())
+        .map(|error| localize_human_error(s, error));
+    let handshake_value = if handshake_verified {
+        s.t("onboardingReviewHandshakeVerified")
+    } else if s.onboarding.testing {
+        s.t("onboardingReviewHandshakeTesting")
+    } else if effective_avail == "failed" || probe_error.is_some() {
+        let detail = probe_error
+            .as_ref()
+            .map(|error| error.title.clone())
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| s.t("harnessStatusFailed"));
+        s.tf("onboardingReviewHandshakeFailed", &[("detail", &detail)])
+    } else {
+        s.tf(
+            "onboardingReviewHandshakeUnverified",
+            &[(
+                "status",
+                &s.t(harness_logic::availability_label_key(effective_avail)),
+            )],
+        )
+    };
     let mut review = col()
         .key("onboarding-review")
         .w_full()
@@ -436,6 +469,13 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
         ))
         .child(review_row(
             p,
+            "review-handshake",
+            s.t("onboardingReviewHandshakeLabel"),
+            handshake_value,
+            false,
+        ))
+        .child(review_row(
+            p,
             "review-workspace",
             s.t("onboardingWorkspaceSummaryLabel"),
             workspace,
@@ -459,29 +499,47 @@ pub(super) fn review_step(s: &State, p: &Palette) -> El {
             true,
         ));
     if actions::selected_onboarding_harness_unready(s) {
-        review = review.child(
-            row()
-                .key("onboarding-unready-warning")
-                .role("alert")
-                .w_full()
-                .gap(SPACE_2)
-                .items_start()
-                .mt(SPACE_3)
-                .padding(SPACE_3)
-                .radius(RADIUS_MD)
-                .fill(p.warn_soft)
-                .border(1.0, p.warn_border)
-                .child(ui::icon_colored("alert", 16.0, p.warn).key("icon"))
-                .child(
-                    text(s.tf("onboardingReviewUnreadyWarning", &[("brand", &preset_name)]))
-                        .key("text")
+        let mut warning = col()
+            .key("onboarding-unready-warning")
+            .role("alert")
+            .w_full()
+            .gap(SPACE_2)
+            .mt(SPACE_3)
+            .padding(SPACE_3)
+            .radius(RADIUS_MD)
+            .fill(p.warn_soft)
+            .border(1.0, p.warn_border)
+            .child(
+                row()
+                    .w_full()
+                    .gap(SPACE_2)
+                    .items_start()
+                    .child(ui::icon_colored("alert", 16.0, p.warn).key("icon"))
+                    .child(
+                        text(s.tf("onboardingReviewUnreadyWarning", &[("brand", &preset_name)]))
+                            .key("text")
+                            .font(theme::small())
+                            .color(p.text)
+                            .grow(1.0)
+                            .shrink()
+                            .wrap(),
+                    ),
+            );
+        if let Some(error) = probe_error.as_ref() {
+            if !error.suggestion.trim().is_empty() {
+                warning = warning.child(
+                    text(error.suggestion.clone())
+                        .key("warning-suggestion")
                         .font(theme::small())
-                        .color(p.text)
-                        .grow(1.0)
-                        .shrink()
+                        .color(p.text_secondary)
                         .wrap(),
-                ),
-        );
+                );
+            }
+            if let Some(rem) = remediation_actions(s, p, "review-handshake", error, &selected_id) {
+                warning = warning.child(rem);
+            }
+        }
+        review = review.child(warning);
     }
     review.child(
         text(s.t("onboardingReviewNote"))

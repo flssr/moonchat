@@ -72,6 +72,19 @@ pub struct HarnessBrandMeta {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
+pub struct HarnessVerification {
+    pub status: String,
+    pub checked_at: String,
+    pub verified_at: Option<String>,
+    pub latency_ms: u64,
+    pub resolved_command: Option<String>,
+    pub version: Option<String>,
+    pub resolved_model: Option<String>,
+    pub error: Option<HarnessHumanError>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct HarnessProbeReport {
     pub brand: String,
     pub profile_id: String,
@@ -83,6 +96,7 @@ pub struct HarnessProbeReport {
     pub auth_status: String,
     pub auth_detail: Option<String>,
     pub remediation: Option<HarnessRemediation>,
+    pub verification: Option<HarnessVerification>,
     pub checked_at: String,
 }
 
@@ -120,6 +134,7 @@ pub struct HarnessModelDiscoveryResponse {
 pub struct HarnessTestResult {
     pub ok: bool,
     pub latency_ms: u64,
+    pub checked_at: Option<String>,
     pub resolved_command: Option<String>,
     pub version: Option<String>,
     pub resolved_model: Option<String>,
@@ -159,13 +174,17 @@ pub struct AccountUpdateResponse {
 #[serde(rename_all = "camelCase", default)]
 pub struct CoordinatorStats {
     pub inbound_received: u64,
+    pub inbound_accepted: u64,
     pub inbound_filtered_echo: u64,
     pub inbound_filtered_backlog: u64,
     pub inbound_filtered_group_gate: u64,
+    pub pending_inbound: u64,
+    pub turns_in_flight: u64,
     pub turns_executed: u64,
     pub turns_failed: u64,
     pub turns_silent: u64,
     pub outbound_sent: u64,
+    pub reply_outbound_sent: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -214,6 +233,10 @@ pub struct AccountRuntimeStatus {
     pub display_name: Option<String>,
     pub last_error: Option<String>,
     pub last_error_at: Option<String>,
+    pub last_error_source: Option<String>,
+    pub first_reply_at: Option<String>,
+    pub first_reply_conversation_key: Option<String>,
+    pub first_reply_via_tool: Option<bool>,
     pub started_at: Option<String>,
     pub stats: Option<CoordinatorStats>,
     pub human_error: Option<HumanError>,
@@ -234,6 +257,10 @@ impl Default for AccountRuntimeStatus {
             display_name: None,
             last_error: None,
             last_error_at: None,
+            last_error_source: None,
+            first_reply_at: None,
+            first_reply_conversation_key: None,
+            first_reply_via_tool: None,
             started_at: None,
             stats: None,
             human_error: None,

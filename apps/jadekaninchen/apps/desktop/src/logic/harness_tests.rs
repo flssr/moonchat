@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{HarnessCapabilities, HarnessProbeReport};
+use crate::model::{HarnessCapabilities, HarnessProbeReport, HarnessVerification};
 
 fn profile(id: &str, brand: &str, builtin: bool, name: &str) -> PresetItem {
     PresetItem {
@@ -26,6 +26,18 @@ fn probe(id: &str, brand: &str, availability: &str) -> HarnessProbeReport {
     }
 }
 
+fn verified_probe(id: &str, brand: &str) -> HarnessProbeReport {
+    HarnessProbeReport {
+        verification: Some(HarnessVerification {
+            status: "passed".into(),
+            checked_at: "2027-01-02T00:00:00Z".into(),
+            verified_at: Some("2027-01-02T00:00:00Z".into()),
+            ..HarnessVerification::default()
+        }),
+        ..probe(id, brand, "ready")
+    }
+}
+
 #[test]
 fn partition_onboarding_groups_ready_first_and_picks_smart_default() {
     let profiles = vec![
@@ -39,11 +51,11 @@ fn partition_onboarding_groups_ready_first_and_picks_smart_default() {
         "opencode".into(),
         probe("opencode", "opencode", "not_installed"),
     );
-    probes.insert("dsh".into(), probe("dsh", "dsh", "ready"));
+    probes.insert("dsh".into(), verified_probe("dsh", "dsh"));
     probes.insert("codex".into(), probe("codex", "codex", "needs_auth"));
     probes.insert(
         "antigravity".into(),
-        probe("antigravity", "antigravity", "ready"),
+        verified_probe("antigravity", "antigravity"),
     );
 
     let (ready, setup) = partition_onboarding_profiles(&profiles, &probes);
@@ -72,6 +84,59 @@ fn partition_onboarding_groups_ready_first_and_picks_smart_default() {
     assert_eq!(
         smart_default_onboarding_profile(&profiles, &probes, "codex").as_deref(),
         Some("opencode")
+    );
+}
+
+#[test]
+fn unverified_status_ranks_labels_and_tones_match_handshake_layers() {
+    assert_eq!(availability_rank("ready"), 0);
+    assert_eq!(availability_rank("unverified"), 1);
+    assert_eq!(availability_rank("needs_auth"), 2);
+    assert_eq!(availability_rank("outdated"), 3);
+    assert_eq!(availability_rank("failed"), 4);
+    assert_eq!(availability_rank("not_installed"), 5);
+    assert_eq!(availability_rank("error"), 6);
+    assert_eq!(
+        availability_label_key("unverified"),
+        "harnessStatusUnverified"
+    );
+    assert_eq!(availability_label_key("failed"), "harnessStatusFailed");
+    assert_eq!(availability_tone("ready"), AvailabilityTone::Success);
+    assert_eq!(availability_tone("unverified"), AvailabilityTone::Warn);
+    assert_eq!(availability_tone("failed"), AvailabilityTone::Danger);
+    assert_eq!(
+        availability_tone("not_installed"),
+        AvailabilityTone::Neutral
+    );
+}
+
+#[test]
+fn static_ready_without_verification_is_not_treated_as_verified() {
+    let profiles = vec![
+        profile("opencode", "opencode", true, "OpenCode"),
+        profile("dsh", "dsh", true, "DeepSeek Harness"),
+        profile("codex", "codex", true, "Codex"),
+    ];
+    let mut probes = BTreeMap::new();
+    // Legacy daemon reports a static ready without a persisted verification.
+    probes.insert("opencode".into(), probe("opencode", "opencode", "ready"));
+    probes.insert("dsh".into(), probe("dsh", "dsh", "unverified"));
+    probes.insert("codex".into(), probe("codex", "codex", "needs_auth"));
+
+    let (ready, setup) = partition_onboarding_profiles(&profiles, &probes);
+    assert!(ready.is_empty());
+    let setup_ids: Vec<&str> = setup.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(setup_ids, vec!["opencode", "dsh", "codex"]);
+    assert_eq!(
+        smart_default_onboarding_profile(&profiles, &probes, "codex").as_deref(),
+        Some("opencode")
+    );
+    assert!(!crate::logic::engine_status::harness_probe_verified(
+        probes.get("opencode")
+    ));
+    assert_eq!(
+        crate::logic::engine_status::probe_availability(&probes["opencode"]),
+        "unverified"
     );
 }
 

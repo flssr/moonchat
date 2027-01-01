@@ -1,5 +1,7 @@
 use super::*;
-use crate::model::{AccountRuntimeStatus, CoordinatorStats, GroupPolicyConfig};
+use crate::model::{
+    AccountRuntimeStatus, CoordinatorStats, GroupPolicyConfig, HarnessVerification,
+};
 
 fn valid_draft() -> OnboardingDraft {
     OnboardingDraft {
@@ -330,6 +332,12 @@ fn ready_probe() -> HarnessProbeReport {
         brand: "opencode".into(),
         profile_id: "opencode".into(),
         availability: "ready".into(),
+        verification: Some(HarnessVerification {
+            status: "passed".into(),
+            checked_at: "2027-01-02T00:00:00Z".into(),
+            verified_at: Some("2027-01-02T00:00:00Z".into()),
+            ..Default::default()
+        }),
         ..Default::default()
     }
 }
@@ -365,6 +373,66 @@ fn checklist_harness_follows_probe_and_harness_error() {
     assert_eq!(
         items[1].harness_availability.as_deref(),
         Some("not_installed")
+    );
+    for availability in ["unverified", "needs_auth", "outdated", "failed"] {
+        let report = HarnessProbeReport {
+            brand: "opencode".into(),
+            profile_id: "opencode".into(),
+            availability: availability.into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            derive_activation_checklist(&account, 0, None, Some(&report))[1].state,
+            ActivationState::Failed,
+            "availability {availability} must not mark the harness done"
+        );
+    }
+    // Legacy daemon reporting static ready without verification stays non-green.
+    let legacy_ready = HarnessProbeReport {
+        brand: "opencode".into(),
+        profile_id: "opencode".into(),
+        availability: "ready".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        derive_activation_checklist(&account, 0, None, Some(&legacy_ready))[1].state,
+        ActivationState::Failed
+    );
+    // Historical replies or outbound counters never turn an unverified or failed
+    // probe into a verified harness row.
+    let replied = account_with(AccountRuntimeStatus {
+        first_reply_at: Some("2027-01-02T00:00:00Z".into()),
+        stats: Some(CoordinatorStats {
+            outbound_sent: 1,
+            reply_outbound_sent: 1,
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    for availability in [
+        "unverified",
+        "needs_auth",
+        "not_installed",
+        "outdated",
+        "failed",
+        "error",
+    ] {
+        let probe = HarnessProbeReport {
+            brand: "opencode".into(),
+            profile_id: "opencode".into(),
+            availability: availability.into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            derive_activation_checklist(&replied, 1, None, Some(&probe))[1].state,
+            ActivationState::Failed,
+            "historical reply must not mark {availability} verified"
+        );
+    }
+    assert_eq!(
+        derive_activation_checklist(&replied, 1, None, None)[1].state,
+        ActivationState::Pending,
+        "missing probe falls back to pending even with historical replies"
     );
 }
 
@@ -512,6 +580,7 @@ fn checklist_message_row_requires_outbound_reply_to_complete() {
             stats: Some(CoordinatorStats {
                 inbound_received: 1,
                 outbound_sent: 1,
+                reply_outbound_sent: 1,
                 turns_executed: 1,
                 ..Default::default()
             }),
@@ -523,6 +592,21 @@ fn checklist_message_row_requires_outbound_reply_to_complete() {
     );
     assert_eq!(replied[3].state, ActivationState::Done);
     assert_eq!(replied[3].message_count, Some(2));
+
+    // Proactive outbound sends do not count as a first real reply.
+    let proactive_only = derive_activation_checklist(
+        &account_with(AccountRuntimeStatus {
+            stats: Some(CoordinatorStats {
+                outbound_sent: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        1,
+        None,
+        Some(&ready_probe()),
+    );
+    assert_eq!(proactive_only[3].state, ActivationState::Pending);
 }
 
 #[test]
@@ -531,7 +615,7 @@ fn activation_complete_requires_every_row_done() {
         sync_state: "LIVE".into(),
         stats: Some(CoordinatorStats {
             inbound_received: 1,
-            outbound_sent: 1,
+            reply_outbound_sent: 1,
             ..Default::default()
         }),
         ..Default::default()
