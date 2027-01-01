@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Mondchat 视频通话</title>
+<!-- No outside host: the page never calls OpenAI or Volcano Engine itself. WebRTC media is not covered by connect-src. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data: https://character.example https://imported.example; media-src blob:; connect-src https://sounds.example https://character.example https://imported.example blob: data:">
+<script type="importmap">
+{ "imports": {
+  "@livliv-dev/player": "https://videochat.example/vendor/livliv-player/dist/index.js",
+  "@livliv-dev/player/import": "https://videochat.example/vendor/livliv-player/dist/import.js",
+  "@livliv-dev/player/voice": "https://videochat.example/vendor/livliv-player/dist/voice.js",
+  "@livliv-dev/player/body": "https://videochat.example/vendor/livliv-player/dist/body.js",
+  "@livliv-dev/player/png": "https://videochat.example/vendor/livliv-player/dist/png.js",
+  "@livliv-dev/player/vrm": "https://videochat.example/vendor/livliv-player/dist/vrm.js",
+  "three": "https://videochat.example/vendor/three/build/three.module.js",
+  "three/examples/jsm/": "https://videochat.example/vendor/three/examples/jsm/",
+  "@pixiv/three-vrm": "https://videochat.example/vendor/three-vrm/three-vrm.module.min.js",
+  "langcore-adapter": "https://videochat.example/langcore-adapter.js"
+} }
+</script>
+<style>
+  :root { --bg: #f4efe9; --panel: #fffaf5; --text: #3a2f2a; --soft: #6f5f55; --line: #e0d2c6; --accent: #b4552a; --tint: #f9e9de; --alert: #b3261e; --green: #2f6b3c; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; overflow: hidden; background: var(--bg); color: var(--text); font: 14px/1.5 "Microsoft YaHei UI", sans-serif; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0; }
+  p { margin: 0; }
+  small { color: var(--soft); font-size: 12px; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+  svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  .button, select, input[type=text], input[type=number], textarea { border: 1px solid #c9b5a6; border-radius: 8px; background: #fff; padding: 6px 10px; }
+  .button { cursor: pointer; }
+  .button:hover { background: var(--tint); }
+  .main { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 16px; font-weight: 600; padding: 10px 28px; border-radius: 24px; }
+  .main:hover { background: #994520; }
+  button:disabled { opacity: .45; cursor: default; }
+
+  main { container-type: inline-size; position: relative; flex: 1; min-width: 0; height: 100vh; overflow: hidden; }
+  .stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .3s; }
+  .stage.shown { opacity: 1; }
+
+  /* The still portrait: to choose by, while calling, after a call, and in one whose character isn't ready */
+  .face { border-radius: 50%; background: #efe2d6; object-fit: cover; display: block; }
+  #pick { position: absolute; inset: 0; overflow: hidden auto; padding: 14px 0; display: grid; align-content: safe center; justify-items: center; gap: 20px; }
+  #character { display: grid; grid-template-columns: repeat(3, auto); gap: clamp(12px, 2.4vh, 26px) clamp(8px, 1.4vw, 28px); border: 0; padding: 0; margin: 0; }
+  #no-characters { max-width: 420px; padding: 0 20px; text-align: center; }
+  #character label { display: grid; justify-items: center; gap: 6px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+  #character input { position: absolute; opacity: 0; pointer-events: none; }
+  #character .face { width: clamp(72px, 8.2vw, 170px); aspect-ratio: 1; border: 3px solid #fff; box-shadow: 0 0 0 2px var(--line); }
+  #character label:hover .face { box-shadow: 0 0 0 2px var(--accent); }
+  #character :checked + .face { box-shadow: 0 0 0 4px var(--accent); }
+  #character :checked ~ span { font-weight: 600; color: #994520; }
+  #character :focus-visible + .face { outline: 3px solid var(--text); outline-offset: 6px; }
+  #face-row { justify-content: center; font-size: 13px; }
+  #face-row .button, #face-row select { font-size: 13px; padding: 4px 10px; }
+  #try { position: absolute; inset: auto 0 0; height: 216px; align-content: center; display: grid; justify-items: center; gap: 10px; padding: 10px; background: var(--panel); border-top: 1px solid var(--line); }
+  .stage:has(~ #try:not([hidden])) { height: calc(100% - 216px); }
+  .stage:has(~ #setup:not([hidden])) { height: calc(100% - 270px); }
+  #setup { position: absolute; inset: auto 0 0; height: 270px; overflow: hidden auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; padding: 12px 20px; background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; }
+  #setup label { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 0; white-space: nowrap; }
+  #setup input { flex: 1; min-width: 60px; }
+  #setup p { overflow-wrap: anywhere; }
+  #own-row { justify-content: center; font-size: 13px; }
+  #own-row .button { font-size: 13px; padding: 4px 10px; }
+  #character .name { max-width: clamp(78px, 9vw, 180px); overflow: hidden; text-overflow: ellipsis; }
+  #import .row { margin: 12px 0; }
+  #import p { margin-top: 6px; }
+  #import-state { color: var(--alert); overflow-wrap: anywhere; }
+  #faces { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  #faces .button { font-size: 13px; padding: 4px 12px; }
+  #faces [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #credits-open { border: 0; background: none; color: var(--soft); font-size: 12px; text-decoration: underline; cursor: pointer; padding: 4px 8px; }
+  .window { width: min(620px, 86vw); max-height: 82vh; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); }
+  .window[open] { display: flex; flex-direction: column; }
+  .window::backdrop { background: #3a2f2a66; }
+  .window header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  .window .content { overflow-y: auto; padding: 14px 20px 20px; font-size: 13px; }
+  #credits-list p { margin-top: 4px; overflow-wrap: anywhere; }
+  #credits-list h3 { font-size: 14px; margin: 14px 0 0; }
+  #voice-test .row { margin: 12px 0; }
+  #voice-test-lines p { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  #credits a { color: #994520; }
+  /* A tiny picture drawn large is as soft as a blurred one and costs nothing. */
+  #still { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; text-align: center; background: #efe2d6 center / cover; transition: opacity .3s; }
+  #still::before { content: ""; position: absolute; inset: 0; background: #f4efe9b8; }
+  #still.gone { opacity: 0; }
+  #still > * { position: relative; }
+  #portrait { position: relative; width: clamp(150px, 24vh, 260px); aspect-ratio: 1; margin-bottom: clamp(26px, 5vh, 54px); }
+  #portrait .face { position: relative; width: 100%; height: 100%; border: 5px solid #fff; }
+  #name { font-size: 26px; font-weight: 600; }
+  #status { font-size: 17px; margin-top: 4px; }
+  #kind { color: var(--soft); margin-top: 2px; }
+  #ring { position: absolute; inset: 0; border-radius: 50%; background: var(--accent); opacity: 0; }
+  #still.calling #ring { opacity: .3; transform: scale(1.14); animation: calling 2s ease-out infinite; }
+  @keyframes calling { from { transform: scale(1); opacity: .5; } to { transform: scale(1.35); opacity: 0; } }
+  #reads { margin-top: 6px; max-width: 460px; }
+  #blocked { margin-top: 14px; padding: 0 24px; max-width: 620px; }
+  #blocked p { font-size: 17px; margin-bottom: 18px; overflow-wrap: anywhere; }
+  #blocked .row { justify-content: center; }
+  #cancel { margin-top: 44px; border: 0; background: none; cursor: pointer; padding: 4px 10px; border-radius: 12px; }
+  #cancel i { display: grid; place-items: center; width: 64px; height: 64px; margin: 0 auto 6px; border-radius: 50%; background: var(--alert); color: #fff; }
+  #cancel:hover i { background: #8f1d17; }
+  #cancel svg { width: 32px; height: 32px; }
+  /* A voice call: the portrait stays, with the wave under it, and nothing about pictures is there */
+  #wave { display: none; width: clamp(240px, 42vh, 420px); height: clamp(56px, 11vh, 96px); margin-bottom: 8px; visibility: hidden; }
+  body.voice #wave { display: block; }
+  body.voice #still:has(#blocked:not([hidden])) #wave { display: none; }
+  #still.talking #wave { visibility: visible; }
+  body.voice #portrait { margin-bottom: clamp(12px, 2.4vh, 26px); }
+  body.voice #still.talking { padding-bottom: 110px; }
+  body.voice #notice { max-width: min(460px, calc(50cqw - 150px)); }
+  body.voice .pictures { display: none !important; }
+  #voice-only { grid-column: 1 / -1; }
+  #mode { grid-column: 1 / -1; display: flex; gap: 4px; justify-self: start; border: 1px solid var(--line); border-radius: 22px; padding: 4px; margin: 0; background: #fff; }
+  #mode label { position: relative; padding: 5px 18px; border-radius: 18px; cursor: pointer; }
+  #mode label:hover { background: var(--tint); }
+  #mode label:has(:checked) { background: var(--accent); color: #fff; font-weight: 600; }
+  #mode label:has(:focus-visible) { outline: 3px solid var(--text); outline-offset: 2px; }
+  #mode input { position: absolute; opacity: 0; pointer-events: none; }
+  #incall { animation: appear .3s; }
+  @keyframes appear { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #still.calling #ring { animation: none; } }
+
+  /* Before and after a call */
+  .sheet { flex: none; width: clamp(620px, 58vw, 860px); background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+  .sheet > .body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 20px; }
+  .sheet > footer { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 16px; }
+  .sheet > footer p { flex: 1; }
+  #choose .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 236px); gap: 12px 18px; align-content: start; }
+  #choose h1 { grid-column: 1 / -1; }
+  #types { display: grid; gap: 10px; border: 0; padding: 0; margin: 0; align-content: start; }
+  .card { display: block; position: relative; padding: 9px 12px 9px 40px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; }
+  .card:hover { border-color: var(--accent); }
+  .card:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--tint); }
+  .card:has(:focus-visible) { outline: 3px solid var(--text); outline-offset: 2px; }
+  .card input { position: absolute; left: 14px; top: 14px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); outline: none; }
+  .card strong { font-size: 15px; }
+  .card span { display: block; font-size: 13px; }
+  .card .soft { color: var(--soft); }
+  .key { font-weight: 600; color: var(--green); }
+  .key.missing { color: var(--alert); }
+  #settings { display: grid; gap: 10px; align-content: start; }
+  #settings label { display: grid; gap: 3px; font-size: 13px; }
+  #settings .button { font-size: 13px; padding: 4px 10px; }
+  #settings .check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
+  #rvc, #rvc-more { display: grid; gap: 8px; }
+  #rvc { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  #rvc-state { overflow-wrap: anywhere; }
+  #rvc-state.problem { color: var(--alert); }
+  #key-used { display: block; }
+  #keys, .key-row { display: grid; gap: 6px; }
+  #keys { gap: 12px; }
+  #keys .button { font-size: 13px; padding: 3px 10px; }
+  #money, #money > div { display: grid; gap: 6px; }
+  #money { font-size: 13px; }
+  #money a { color: var(--accent); width: fit-content; }
+  #money .button { padding: 3px 10px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .alert { color: var(--alert); font-weight: 600; overflow-wrap: anywhere; }
+  textarea { resize: vertical; min-height: 56px; }
+  @media (min-width: 1500px) and (min-height: 850px) { .sheet { zoom: 1.25; width: 45vw; } #choose .body { padding-top: 28px; } }
+
+  #agent { grid-column: 1 / -1; display: grid; gap: 4px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  #agent .check { display: flex; align-items: center; gap: 6px; font-size: 13px; margin-right: 12px; }
+  #agent strong { font-size: 15px; overflow-wrap: anywhere; }
+  #agent .button, #note .button { font-size: 13px; padding: 3px 10px; }
+  #agent-state { font-size: 13px; }
+  #agent-state.problem { color: var(--alert); }
+  #note { display: grid; gap: 6px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow-wrap: anywhere; }
+  #note ul { margin: 0; padding-left: 20px; }
+  #note-state { flex: 1; color: var(--soft); font-size: 13px; }
+  #summary dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; margin: 18px 0; font-size: 16px; }
+  #summary dt { color: var(--soft); }
+  #summary dd { margin: 0; }
+  #lines p { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+
+  /* During a call */
+  .pill { background: #fffaf5ee; border: 1px solid var(--line); border-radius: 18px; padding: 5px 14px; }
+  #top { position: absolute; left: 16px; right: 16px; top: 14px; display: flex; align-items: flex-start; gap: 10px; }
+  #facts { display: grid; gap: 8px; justify-items: start; flex: 1; min-width: 0; }
+  #sending.picture { background: var(--alert); border-color: var(--alert); color: #fff; font-weight: 600; }
+  #notice { border-color: var(--alert); max-width: 460px; }
+  #preview { position: absolute; right: 16px; top: 64px; width: clamp(170px, 18vw, 300px); border-radius: 12px; border: 2px solid #fff; background: #000; box-shadow: 0 2px 10px #3a2f2a40; }
+  #preview.mirrored { transform: scaleX(-1); }
+  #caption { position: absolute; left: 50%; bottom: 134px; transform: translateX(-50%); width: max-content; max-width: min(720px, 86%); text-align: center; font-size: 17px; padding: 8px 18px; border-radius: 14px; background: #fffaf5f2; }
+  #farewell { position: absolute; left: 50%; bottom: 196px; transform: translateX(-50%); width: max-content; display: flex; align-items: center; gap: 18px; max-width: 86%; padding: 14px 16px 14px 24px; border-radius: 32px; font-size: 18px; background: #fffaf5f7; border: 1px solid var(--line); box-shadow: 0 4px 18px #3a2f2a33; }
+  #bar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 6px; padding: 10px 14px 8px; border-radius: 26px; background: #fffaf5f2; border: 1px solid var(--line); box-shadow: 0 4px 18px #3a2f2a26; }
+  #bar button { width: 88px; border: 0; background: none; padding: 0; cursor: pointer; font-size: 12px; line-height: 1.35; border-radius: 12px; }
+  #bar i { display: grid; place-items: center; width: 48px; height: 48px; margin: 0 auto 4px; border-radius: 50%; background: #fff; border: 1px solid #c9b5a6; }
+  #bar button:hover:enabled i { background: var(--tint); }
+  #bar [aria-pressed=true] i, #bar [aria-pressed=true]:hover:enabled i { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #bar [aria-pressed=false] .off { display: none; }
+  #bar b { display: block; font-weight: 400; color: var(--soft); }
+  #bar [aria-pressed=true] b { color: #994520; font-weight: 600; }
+  #bar #hangup i, #bar #hangup:hover:enabled i { background: var(--alert); border-color: var(--alert); color: #fff; }
+  @container (max-width: 640px) { #bar { gap: 2px; padding-inline: 8px; } #bar button { width: 82px; } }
+
+  #details { flex: none; width: 320px; height: 100vh; padding: 16px; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+  #log { flex: 1; overflow-y: auto; border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; }
+  #log p { margin-bottom: 6px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <canvas id="stage" class="stage" aria-label="角色"></canvas>
+  <div id="pick">
+    <h2 id="pick-title">和谁通话</h2>
+    <fieldset id="character" aria-labelledby="pick-title"></fieldset>
+    <p id="no-characters" class="pictures" hidden>还没有角色。可以运行程序文件夹里的 fetch-characters.cmd，下载九个现成的角色（限个人、非商业用途），也可以导入你自己的。没有角色也能通话，只是看不到会动的形象。</p>
+    <div class="row pictures" id="face-row"><label for="expressions">表情</label><select id="expressions"><option value="natural">自然</option><option value="less">少一些</option><option value="off">关闭</option></select><button class="button" id="try-open">试试表情</button></div>
+    <div class="row pictures" id="own-row"><button class="button" id="import-open">导入角色…</button><button class="button" id="own-adjust">调整</button><button class="button" id="own-remove" aria-label="删除选中的导入角色">删除</button></div>
+    <button id="credits-open">角色署名</button>
+  </div>
+  <div id="try" hidden>
+    <span id="try-state" role="status"></span>
+    <div id="faces" role="group" aria-label="表情"></div>
+    <button class="button" id="try-close">返回选择角色</button>
+  </div>
+  <div id="setup" hidden>
+    <div class="row"><label>名字<input type="text" id="own-name" maxlength="30"></label><button class="button" id="own-swap">对调两张图</button><button class="button" id="own-cancel">取消</button><button class="button" id="own-save">保存</button></div>
+    <div class="row"><label>大小<input type="range" id="own-size" min="-100" max="100" step="1"></label><label>高度<input type="range" id="own-height" min="-100" max="100" step="1"></label></div>
+    <p id="own-state" role="status"></p>
+    <div id="own-report"></div>
+  </div>
+  <div id="still" hidden>
+    <div id="portrait"><div id="ring"></div><img class="face" alt=""></div>
+    <canvas id="wave" aria-hidden="true"></canvas>
+    <div id="name"></div>
+    <div id="status" role="status"></div>
+    <div id="kind"></div>
+    <small id="early"></small>
+    <small id="reads"></small>
+    <div id="blocked" hidden>
+      <p id="blocked-why" role="alert"></p>
+      <div class="row"><button class="button main" id="blocked-call"></button><button class="button main" id="blocked-settings"></button><button class="button" id="blocked-anyway">照样打</button><button class="button" id="blocked-copy">复制错误</button><button class="button" id="blocked-close">关闭</button></div>
+    </div>
+    <button id="cancel"><i><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 8.5c-3.6 0-6.9 1-9.4 2.9-.7.5-.9 1.4-.5 2.1l1.3 2.3c.4.7 1.2 1 2 .7l2.800-1.100c.6-.3 1-.9 1-1.500v-1.900c1.800-.5 3.800-.5 5.600 0v1.900c0 .6.4 1.200 1 1.500l2.800 1.100c.8.3 1.600 0 2-.7l1.300-2.300c.4-.7.200-1.600-.5-2.100C18.900 9.500 15.600 8.500 12 8.500Z"/></svg></i>取消</button>
+  </div>
+  <div id="incall" hidden>
+    <div id="top">
+      <div id="facts">
+        <div class="pill" id="state" role="status"></div>
+        <div class="pill" id="left"></div>
+        <div class="pill" id="phase" role="status" hidden></div>
+        <div class="pill" id="sending" role="status"></div>
+        <div class="pill" id="notice" role="alert" hidden></div>
+      </div>
+      <button class="button pill" id="more" aria-expanded="false" aria-controls="details">费用和文字记录</button>
+    </div>
+    <video id="preview" autoplay muted playsinline aria-label="本机预览" hidden></video>
+    <div id="caption" hidden></div>
+    <div id="farewell" role="status" hidden><span id="farewell-text"></span><button class="button main" id="stay">继续通话</button></div>
+    <div id="bar" role="toolbar" aria-label="通话控制">
+      <button id="mute" aria-pressed="false"><i><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="off" d="M4 3l16 18"/></svg></i>静音<b></b></button>
+      <button id="camera" class="pictures" aria-pressed="false"><i><svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2.5"/><path d="M15 10.5 21 7v10l-6-3.5"/></svg></i>摄像头<b></b></button>
+      <button id="share" class="pictures" aria-pressed="false"><i><svg viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></i>让 AI 看到画面<b></b></button>
+      <button id="desktop" class="pictures" aria-pressed="false"><i><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 13V7M9.5 9.5 12 7l2.5 2.5"/></svg></i>共享桌面<b></b></button>
+      <button id="captions" aria-pressed="true"><i><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 11h4M13.5 11H17M7 15h7"/></svg></i>字幕<b></b></button>
+      <button id="hangup"><i><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 8.5c-3.6 0-6.9 1-9.4 2.9-.7.5-.9 1.4-.5 2.1l1.3 2.3c.4.7 1.2 1 2 .7l2.800-1.100c.6-.3 1-.9 1-1.500v-1.900c1.800-.5 3.800-.5 5.600 0v1.900c0 .6.4 1.200 1 1.500l2.800 1.100c.8.3 1.600 0 2-.7l1.300-2.300c.4-.7.200-1.600-.5-2.100C18.900 9.500 15.600 8.500 12 8.500Z"/></svg></i>挂断<b>&nbsp;</b></button>
+    </div>
+  </div>
+</main>
+
+<dialog class="window" id="credits" aria-labelledby="credits-title">
+  <header><h2 id="credits-title">角色署名</h2><button class="button" id="credits-close">关闭</button></header>
+  <div class="content" id="credits-list" tabindex="0"></div>
+</dialog>
+
+<dialog class="window" id="import" aria-labelledby="import-title">
+  <header><h2 id="import-title">导入角色</h2><button class="button" id="import-close">关闭</button></header>
+  <div class="content">
+    <p><strong>只导入你自己的或已获授权的模型。</strong></p>
+    <p>3D：.vrm（VRM 0.x 和 1.0）。</p>
+    <p>2D：.livliv、分层 .psd、.k2d，以及角色包的文件夹或 ZIP。</p>
+    <p>图片：闭嘴和张嘴两张，请同时选中；也可以再加闭眼的。文件名写 closed、open、blink 就能自动分清。</p>
+    <p>还不支持标准 Live2D 模型（.moc3、.model3.json、.cmo3）。</p>
+    <div class="row"><button class="button" id="import-files">选择文件…</button><button class="button" id="import-folder">选择文件夹…</button></div>
+    <p id="import-state" role="alert"></p>
+    <small>文件只复制到这台电脑的 imported 文件夹，不会上传。解压后最多 256 MB。</small>
+  </div>
+</dialog>
+
+<dialog class="window" id="voice-test" aria-labelledby="voice-test-title">
+  <header><h2 id="voice-test-title">测试火山声音</h2><button class="button" id="voice-test-close">关闭</button></header>
+  <div class="content">
+    <p id="voice-test-about"></p>
+    <div class="row"><button class="button" id="voice-test-start">开始测试</button><button class="button" id="voice-test-copy" hidden>复制结果</button><span id="voice-test-state" role="status"></span></div>
+    <div id="voice-test-lines"></div>
+  </div>
+</dialog>
+
+<section class="sheet" id="choose" aria-labelledby="choose-title">
+  <div class="body">
+    <h1 id="choose-title">选择通话方式</h1>
+    <fieldset id="mode" aria-label="语音还是视频"><label><input type="radio" name="mode" id="mode-voice">语音通话</label><label><input type="radio" name="mode" id="mode-video" checked>视频通话</label></fieldset>
+    <small id="voice-only" class="pictures">Gemini、Grok、千问、智谱和阶跃目前只能语音通话，切到“语音通话”就能选。</small>
+    <div id="agent" hidden>
+      <div class="row"><strong id="agent-name"></strong><span id="agent-state" role="status"></span><button class="button" id="agent-retry">再试一次</button></div>
+      <div class="row"><label class="check"><input type="checkbox" id="use-memory">通话时用聊天记忆</label><label class="check"><input type="checkbox" id="keep-calls">挂断后记住这次通话</label></div>
+      <small id="agent-about"></small>
+    </div>
+    <fieldset id="types" aria-labelledby="choose-title"></fieldset>
+    <div id="settings">
+      <h2>这种方式的设置</h2>
+      <div id="keys"></div>
+      <div data-for="qwen"><label>业务空间 ID<input type="text" id="workspace" maxlength="100" spellcheck="false" placeholder="llm-xxxx"></label><small>在百炼控制台的“业务空间管理”里，要和 Key 是同一个空间。新加坡的请填整个 API Host。</small></div>
+      <div data-for="gemini grok qwen glm step"><a id="own-key" target="_blank" rel="noreferrer">打开控制台，创建 Key 或查看账单</a><small id="own-limit"></small></div>
+      <div id="money">
+        <div data-for="openai volcano"><label>OpenAI 余额（美元，可不填）<input type="number" id="openai-left" min="0" max="1000000" step="0.01" placeholder="没有填"></label><small id="openai-left-about"></small><a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noreferrer">打开 OpenAI 账单页</a></div>
+        <div data-for="volcano doubao"><span>火山引擎余额：<b id="volcano-left"></b></span><small id="volcano-left-about"></small><div class="row"><button class="button" id="billing-ask">现在查</button><button class="button" id="billing-set"></button><button class="button" id="billing-delete" aria-label="删除余额查询密钥">删除</button></div><a href="https://console.volcengine.com/iam/keymanage" target="_blank" rel="noreferrer">打开火山引擎密钥管理</a></div>
+      </div>
+      <label data-for="openai">AI 的声音<select id="voice"></select></label>
+      <div data-for="openai"><button class="button" id="design">用文字设计声音…</button></div>
+      <div data-for="openai" id="rvc">
+        <label class="check"><input type="checkbox" id="rvc-on">变声（RVC）</label>
+        <small id="rvc-state" role="status"></small>
+        <div id="rvc-more">
+          <button class="button" id="rvc-download">下载共用文件</button>
+          <label>声音模型<select id="rvc-model"></select></label>
+          <div class="row"><button class="button" id="rvc-import">导入模型…</button><button class="button" id="rvc-remove" aria-label="删除选中的模型">删除</button></div>
+          <small>只使用你自己的或已获授权的声音。</small>
+          <label id="rvc-pitch-row"><span>音高：<output id="rvc-pitch-value"></output></span><input type="range" id="rvc-pitch" min="-24" max="24" step="1"></label>
+          <label id="rvc-index-row"><span>索引强度：<output id="rvc-index-value"></output></span><input type="range" id="rvc-index" min="0" max="1" step="0.05"></label>
+        </div>
+      </div>
+      <label data-for="volcano doubao">AI 的声音<select id="volcano-voice"></select></label>
+      <div data-for="volcano"><button class="button" id="test-voice">测试火山声音…</button></div>
+      <label data-for="gemini grok qwen glm step">AI 的声音<select id="own-voice"></select></label>
+      <div data-for="gemini grok qwen glm step"><label id="own-voice-row">音色 ID<input type="text" id="own-voice-id" maxlength="100" spellcheck="false"></label></div>
+      <label id="volcano-id-row">音色 ID<input type="text" id="volcano-id" maxlength="100" spellcheck="false"></label>
+      <label data-for="openai volcano">接话时机<select id="eagerness"><option value="low">慢一些，多等我说完</option><option value="medium">适中</option><option value="high">快一些</option></select></label>
+      <small id="quicker">想让 AI 更快接话，可以选“快一些”，但你停顿时它也更容易抢话。</small>
+      <label data-for="openai doubao gemini grok qwen glm step">语速<select id="pace"><option value="slow">慢一些</option><option value="normal">正常</option><option value="fast">快一些</option></select></label>
+      <label class="check"><input type="checkbox" id="greet">接通后先打招呼</label>
+      <div id="tone-row"><label class="check"><input type="checkbox" id="follow-tone">跟随我的语气</label><small id="tone-about"></small></div>
+      <label>说话风格（可不填）<textarea id="style" maxlength="300" placeholder="例如：轻声细语，带一点笑意"></textarea></label>
+    </div>
+  </div>
+  <footer>
+    <p><span class="alert" id="problem" role="alert"></span><span id="key-used"></span><small id="hint">摄像头默认关闭。通话不限时长，挂断前一直计费，费用由你自己的 API 账户承担。</small></p>
+    <button class="button" id="key-swap" hidden>换一个 Key</button>
+    <button class="button" id="copy-problem" hidden>复制错误</button>
+    <button class="button main" id="start" disabled>开始通话</button>
+  </footer>
+</section>
+
+<section class="sheet" id="summary" aria-labelledby="ended" hidden>
+  <div class="body">
+    <h1 id="ended"></h1>
+    <dl><dt>通话方式</dt><dd id="s-type"></dd><dt>时长</dt><dd id="s-time"></dd><dt>估算费用</dt><dd id="s-cost"></dd><dt id="s-left-title">余额</dt><dd id="s-left"></dd></dl>
+    <div id="note" hidden>
+      <h2 id="note-title"></h2>
+      <p id="note-summary"></p>
+      <ul id="note-facts"></ul>
+      <div class="row"><span id="note-state" role="status"></span><button class="button" id="note-drop">不记住</button><button class="button" id="note-retry">再试一次</button></div>
+    </div>
+    <div id="lines"></div>
+  </div>
+  <footer>
+    <p><small id="copied" role="status">实际扣费以服务商账单为准。</small></p>
+    <button class="button" id="copy">复制结果</button>
+    <button class="button" id="close" hidden>关闭</button>
+    <button class="button main" id="again">返回</button>
+  </footer>
+</section>
+
+<aside id="details" aria-label="费用和文字记录" hidden>
+  <h2>费用和文字记录</h2>
+  <div id="cost"></div>
+  <div id="used"></div>
+  <div id="left-more"></div>
+  <div id="figures"></div>
+  <div id="log"></div>
+  <small>文字记录只在这个窗口里，下一次通话开始时清空。</small>
+</aside>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

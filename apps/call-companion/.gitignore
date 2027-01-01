@@ -1,0 +1,22 @@
+# 由 fetch.ps1 下载，不进仓库
+/lib/
+/web/vendor/
+/characters/
+/samples/
+/tools/
+/.fetch/
+
+# 每个人自己的设置、导入的角色、检查结果和浏览器数据
+/settings*.json
+/keys*.json
+/voices*.json
+/balance*.json
+/sounds.json
+/sounds.json.new
+/*.new
+/client.txt
+/open-calls.txt
+/opening-*.txt
+/imported/
+/results/
+/.webview-profile*/

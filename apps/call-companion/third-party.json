@@ -1,0 +1,113 @@
+{
+  "components": [
+    {
+      "name": "Microsoft.Web.WebView2",
+      "version": "1.0.4443.33",
+      "license": "BSD-3-Clause",
+      "home": "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4443.33/microsoft.web.webview2.1.0.4443.33.nupkg",
+      "sha512": "iNDOkbiSHNefKVZGSZcs6gMuyCIAd874TL/OIjkQV0Bh40VZDe08eBF/DNA1DAWnvnQqpVyHbj2LGdP4NKpwOQ==",
+      "to": "lib",
+      "files": {
+        "lib/net462/Microsoft.Web.WebView2.Core.dll": "Microsoft.Web.WebView2.Core.dll",
+        "lib/net462/Microsoft.Web.WebView2.WinForms.dll": "Microsoft.Web.WebView2.WinForms.dll",
+        "runtimes/win-x64/native/WebView2Loader.dll": "WebView2Loader.dll",
+        "LICENSE.txt": "LICENSE.txt"
+      }
+    },
+    {
+      "name": "@livliv-dev/player",
+      "version": "0.7.5",
+      "license": "Apache-2.0",
+      "home": "https://www.npmjs.com/package/@livliv-dev/player/v/0.7.5",
+      "url": "https://registry.npmjs.org/@livliv-dev/player/-/player-0.7.5.tgz",
+      "sha512": "tRCoDKWwCoJh0DZJSZPm+Y5W/GdVphFMdorRKzhrVJ9V5sc2lV8JciP3+PV2OKQYkBPkgFKgqoSnR0/bSP4OLw==",
+      "to": "web/vendor/livliv-player",
+      "files": {
+        "package/dist": "dist",
+        "package/LICENSE": "LICENSE",
+        "package/NOTICE": "NOTICE",
+        "package/package.json": "package.json"
+      }
+    },
+    {
+      "name": "three",
+      "version": "0.187.0",
+      "license": "MIT",
+      "home": "https://www.npmjs.com/package/three/v/0.187.0",
+      "url": "https://registry.npmjs.org/three/-/three-0.187.0.tgz",
+      "sha512": "Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==",
+      "to": "web/vendor/three",
+      "files": {
+        "package/build/three.core.js": "build/three.core.js",
+        "package/build/three.module.js": "build/three.module.js",
+        "package/examples/jsm/loaders/GLTFLoader.js": "examples/jsm/loaders/GLTFLoader.js",
+        "package/examples/jsm/utils/BufferGeometryUtils.js": "examples/jsm/utils/BufferGeometryUtils.js",
+        "package/examples/jsm/utils/SkeletonUtils.js": "examples/jsm/utils/SkeletonUtils.js",
+        "package/LICENSE": "LICENSE"
+      }
+    },
+    {
+      "name": "@pixiv/three-vrm",
+      "version": "3.5.5",
+      "license": "MIT",
+      "home": "https://www.npmjs.com/package/@pixiv/three-vrm/v/3.5.5",
+      "url": "https://registry.npmjs.org/@pixiv/three-vrm/-/three-vrm-3.5.5.tgz",
+      "sha512": "RPXy7jYAXs704NIpZlosB0U2ENu21G9DrqGWdQgRe8dShaCo1ugpj+6BVPRCy91nt+MPMA96j5rbsSzEl0HlQA==",
+      "to": "web/vendor/three-vrm",
+      "files": {
+        "package/lib/three-vrm.module.min.js": "three-vrm.module.min.js",
+        "package/LICENSE": "LICENSE"
+      }
+    }
+  ],
+  "characters": [
+    {
+      "name": "aigirls-live2d-usmodels",
+      "version": "13845c2d0b8988f794b0979861f77ff05f44cff9",
+      "license": "personal, non-commercial, with attribution",
+      "home": "https://github.com/Sonata1015/aigirls-live2d-usmodels",
+      "url": "https://codeload.github.com/Sonata1015/aigirls-live2d-usmodels/zip/13845c2d0b8988f794b0979861f77ff05f44cff9",
+      "content": "641498321220d619deca6a859d020d96f1f7f8c37cec6b0823c3bba454184a81",
+      "to": "characters",
+      "files": {
+        "*/characters/astra": "astra",
+        "*/characters/claude": "claude",
+        "*/characters/gemini": "gemini",
+        "*/characters/grok": "grok",
+        "*/LICENSE.md": "LICENSE-usmodels.txt"
+      }
+    },
+    {
+      "name": "aigirls-live2d-cnmodels",
+      "version": "56cfa05797a4a439d534031e1a4fbc7a56d37493",
+      "license": "personal, non-commercial, with attribution; deepseek: CC BY-NC-SA 4.0",
+      "home": "https://github.com/Sonata1015/aigirls-live2d-cnmodels",
+      "url": "https://codeload.github.com/Sonata1015/aigirls-live2d-cnmodels/zip/56cfa05797a4a439d534031e1a4fbc7a56d37493",
+      "content": "3f79984115e1ee743b8a120e89f17decab15ca925ccf6d7153fd0a86e08cbbe3",
+      "to": "characters",
+      "files": {
+        "*/characters/deepseek": "deepseek",
+        "*/characters/glm": "glm",
+        "*/characters/kimi": "kimi",
+        "*/characters/minimax": "minimax",
+        "*/characters/qwen": "qwen",
+        "*/LICENSE.md": "LICENSE-cnmodels.txt"
+      }
+    }
+  ],
+  "samples": [
+    {
+      "name": "VRM1_Constraint_Twist_Sample.vrm",
+      "version": "three-vrm v3.5.5",
+      "license": "VRM Public License 1.0 (stated in the file), by pixiv Inc.",
+      "home": "https://github.com/pixiv/three-vrm/tree/v3.5.5/packages/three-vrm/examples/models",
+      "url": "https://raw.githubusercontent.com/pixiv/three-vrm/v3.5.5/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm",
+      "sha256": "12c2b97e95e700783a6a550dc0eee2d7880aeedccef9ae67bc4c5a2f0f2631a2",
+      "to": "samples",
+      "files": {
+        ".": "VRM1_Constraint_Twist_Sample.vrm"
+      }
+    }
+  ]
+}
