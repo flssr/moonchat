@@ -14,7 +14,8 @@ export function parseProfileBody(
   if (
     body.type !== undefined &&
     body.type !== "acp" &&
-    body.type !== "codex-app-server"
+    body.type !== "codex-app-server" &&
+    body.type !== "claude-stream-json"
   ) {
     throw new Error(`Unsupported harness transport type: ${String(body.type)}`);
   }

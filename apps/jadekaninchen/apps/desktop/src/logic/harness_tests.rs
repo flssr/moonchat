@@ -82,13 +82,17 @@ fn partition_workspace_keeps_canonical_builtin_order_and_sorts_custom() {
         profile("antigravity", "antigravity", true, "Antigravity"),
         profile("alpha", "opencode", false, "Alpha OpenCode"),
         profile("opencode", "opencode", true, "OpenCode"),
+        profile("claude", "claude", true, "Claude Agent"),
         profile("codex", "codex", true, "Codex"),
         profile("dsh", "dsh", true, "DeepSeek Harness"),
     ];
     let (builtins, customs) = partition_workspace_profiles(&profiles);
     let b_ids: Vec<&str> = builtins.iter().map(|p| p.id.as_str()).collect();
     let c_ids: Vec<&str> = customs.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(b_ids, vec!["opencode", "dsh", "codex", "antigravity"]);
+    assert_eq!(
+        b_ids,
+        vec!["opencode", "dsh", "codex", "claude", "antigravity"]
+    );
     assert_eq!(c_ids, vec!["alpha", "zeta"]);
 }
 
@@ -100,13 +104,19 @@ fn brand_placeholders_icons_and_remediation_commands_match_contract() {
         "deepseek-official/deepseek-chat"
     );
     assert_eq!(brand_model_placeholder("codex"), "gpt-5.3-codex");
+    assert_eq!(brand_model_placeholder("claude"), "sonnet");
     assert_eq!(brand_model_placeholder("antigravity"), "gemini-2.5-pro");
     assert_eq!(brand_icon_name("opencode"), "brand-opencode");
     assert_eq!(brand_icon_name("dsh"), "brand-dsh");
     assert_eq!(brand_icon_name("codex"), "brand-codex");
+    assert_eq!(brand_icon_name("claude"), "brand-claude");
     assert_eq!(brand_icon_name("antigravity"), "brand-antigravity");
     assert_eq!(brand_icon_name("custom"), "brand-custom");
 
+    assert_eq!(
+        remediation_command(None, None, "needs_auth", "claude").as_deref(),
+        Some("claude auth login --console")
+    );
     assert_eq!(
         remediation_command(None, None, "needs_auth", "codex").as_deref(),
         Some("codex login")

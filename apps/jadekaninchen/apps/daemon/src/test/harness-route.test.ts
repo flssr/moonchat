@@ -77,7 +77,7 @@ describe("Daemon Harness Control API routes, hot reload, and security", () => {
     };
 
     try {
-      // 1. GET /api/harnesses returns brands, 4 built-in profiles, and probes
+      // 1. GET /api/harnesses returns brands, 5 built-in profiles, and probes
       const listRes = await fetch(`${addr.url}/api/harnesses`, {
         headers: { "x-jk-token": addr.token },
       });
@@ -89,11 +89,11 @@ describe("Daemon Harness Control API routes, hot reload, and security", () => {
       };
       assert.deepEqual(
         listData.brands.map((b) => b.brand),
-        ["opencode", "dsh", "codex", "antigravity", "custom"],
+        ["opencode", "dsh", "codex", "claude", "antigravity", "custom"],
       );
       assert.deepEqual(
         listData.profiles.map((p) => p.id),
-        ["opencode", "dsh", "codex", "antigravity"],
+        ["opencode", "dsh", "codex", "claude", "antigravity"],
       );
       assert.ok(listData.probes.opencode);
       assert.ok(listData.probes.codex);

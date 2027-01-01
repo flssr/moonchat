@@ -77,7 +77,7 @@ fn codex_brand_el(p: &Palette, size: f32) -> El {
 }
 
 /// Returns a theme-aware official brand mark element for a harness brand
-/// (`opencode`, `dsh`, `codex`, `antigravity`, `custom`). Also accepts `brand-*`
+/// (`opencode`, `dsh`, `codex`, `claude`, `antigravity`, `custom`). Also accepts `brand-*`
 /// icon names. Decorative for assistive tech.
 pub fn brand_icon(p: &Palette, brand: &str, size: f32) -> El {
     let size = if size.is_finite() && size > 0.0 {
@@ -91,6 +91,8 @@ pub fn brand_icon(p: &Palette, brand: &str, size: f32) -> El {
         "opencode" => opencode_brand_el(p, size),
         "dsh" => raster_brand_el(dsh_pixels(), size, p.accent),
         "codex" => codex_brand_el(p, size),
+        // A plain letter: Anthropic's logo needs written permission.
+        "claude" => icon_colored("brand-claude", size, p.text),
         "antigravity" => raster_brand_el(antigravity_pixels(), size, p.accent),
         _ => icon_colored("terminal", size, p.text_secondary),
     }
@@ -116,7 +118,14 @@ mod tests {
         fn view(_: &(), _: &mut Cx<()>) -> El {
             let light = palette(false);
             let dark = palette(true);
-            let brands = ["opencode", "dsh", "codex", "antigravity", "custom"];
+            let brands = [
+                "opencode",
+                "dsh",
+                "codex",
+                "claude",
+                "antigravity",
+                "custom",
+            ];
             let mut light_row = row().key("light").gap(8.0);
             let mut dark_row = row().key("dark").gap(8.0);
             for brand in brands {

@@ -116,6 +116,7 @@ fn path_for(name: &str) -> &'static str {
             "M12 8c4.97 0 9-1.34 9-3s-4.03-3-9-3-9 1.34-9 3 4.03 3 9 3z M21 12c0 1.66-4 3-9 3s-9-1.34-9-3 M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"
         }
         "zap" | "bolt" => "M13 2 3 14h9l-1 8 10-12h-9l1-8z",
+        "brand-claude" => "M18.4 7.2a8 8 0 1 0 0 9.6",
         "brand-opencode" | "brand-dsh" | "brand-codex" | "brand-antigravity" | "brand-custom" => {
             "M4 17l6-6-6-6 M12 19h8"
         }

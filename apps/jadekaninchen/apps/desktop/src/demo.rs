@@ -144,6 +144,30 @@ fn sample_harness_brands() -> Vec<HarnessBrandMeta> {
             },
         },
         HarnessBrandMeta {
+            brand: "claude".into(),
+            display_name: "Claude Agent".into(),
+            description: "Runs the locally installed Claude Code CLI.".into(),
+            transport: "claude-stream-json".into(),
+            default_command: "claude".into(),
+            default_args: vec!["-p".into()],
+            default_pass_env: vec!["ANTHROPIC_API_KEY".into()],
+            model_placeholder: "sonnet".into(),
+            min_version: Some("2.1.200".into()),
+            install_command: Some("npm install -g @anthropic-ai/claude-code".into()),
+            login_command: Some("claude auth login --console".into()),
+            docs_url: Some("https://code.claude.com/docs/en/authentication".into()),
+            capabilities: HarnessCapabilities {
+                model_discovery: "session".into(),
+                supports_effort: true,
+                effort_levels: ["low", "medium", "high", "xhigh", "max"]
+                    .map(String::from)
+                    .to_vec(),
+                supports_profile: false,
+                supports_custom_cwd: true,
+                auth_modes: vec!["api_key".into(), "cli_login".into()],
+            },
+        },
+        HarnessBrandMeta {
             brand: "antigravity".into(),
             display_name: "Antigravity".into(),
             description: "Google Antigravity agent via agy acp.".into(),
@@ -224,6 +248,17 @@ fn sample_presets() -> Vec<PresetItem> {
             ..PresetItem::default()
         },
         PresetItem {
+            id: "claude".into(),
+            brand: "claude".into(),
+            builtin: true,
+            name: "Claude Agent".into(),
+            r#type: "claude-stream-json".into(),
+            command: "claude".into(),
+            args: vec!["-p".into()],
+            pass_env: vec!["ANTHROPIC_API_KEY".into()],
+            ..PresetItem::default()
+        },
+        PresetItem {
             id: "antigravity".into(),
             brand: "antigravity".into(),
             builtin: true,
@@ -293,6 +328,22 @@ fn sample_harness_probes() -> BTreeMap<String, HarnessProbeReport> {
                     login_command: Some("codex login".into()),
                     docs_url: Some("https://developers.openai.com/codex/cli".into()),
                 }),
+                checked_at: "2026-12-30T10:00:00Z".into(),
+            },
+        ),
+        (
+            "claude".into(),
+            HarnessProbeReport {
+                brand: "claude".into(),
+                profile_id: "claude".into(),
+                availability: "ready".into(),
+                resolved_command: Some("C:\\Users\\demo\\.local\\bin\\claude.exe".into()),
+                command_source: "path".into(),
+                version: Some("2.1.358".into()),
+                min_version: Some("2.1.200".into()),
+                auth_status: "authenticated".into(),
+                auth_detail: Some("Detected ANTHROPIC_API_KEY".into()),
+                remediation: None,
                 checked_at: "2026-12-30T10:00:00Z".into(),
             },
         ),

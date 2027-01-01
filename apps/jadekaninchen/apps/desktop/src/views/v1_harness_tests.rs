@@ -20,6 +20,7 @@ fn harness_workbench_switches_brands_and_guards_unsaved_edits() {
             "harness-item-opencode",
             "harness-item-dsh",
             "harness-item-codex",
+            "harness-item-claude",
             "harness-item-antigravity",
             "harness-detail-pane",
             "harness-env-card",
@@ -59,6 +60,12 @@ fn harness_workbench_switches_brands_and_guards_unsaved_edits() {
             "harness-probe-remediation",
         ],
     );
+
+    // Switch to Claude.
+    rt.click("harness-item-claude");
+    rt.frame(0.0);
+    assert_has(&rt, &["claude-login-cmd", "claude-isolation-note"]);
+    assert_a11y(&rt);
 
     // Switch to Antigravity.
     rt.click("harness-item-antigravity");

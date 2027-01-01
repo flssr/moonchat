@@ -65,11 +65,11 @@ describe("ConfigStore harness profile model validation", () => {
 });
 
 describe("ConfigStore built-in harness profiles", () => {
-  it("ships opencode, dsh, codex (native app-server), and antigravity defaults", () => {
+  it("ships opencode, dsh, codex (native app-server), claude, and antigravity defaults", () => {
     const byId = new Map(DEFAULT_PRESETS.map((preset) => [preset.id, preset]));
     assert.deepEqual(
       [...byId.keys()],
-      ["opencode", "dsh", "codex", "antigravity"],
+      ["opencode", "dsh", "codex", "claude", "antigravity"],
     );
     assert.equal(byId.get("opencode")?.brand, "opencode");
     assert.equal(byId.get("opencode")?.builtin, true);

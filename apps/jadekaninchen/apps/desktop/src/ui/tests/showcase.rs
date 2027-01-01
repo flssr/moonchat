@@ -306,6 +306,7 @@ fn every_icon_path_parses_and_renders() {
         "brand-opencode",
         "brand-dsh",
         "brand-codex",
+        "brand-claude",
         "brand-antigravity",
         "brand-custom",
         "dot",
