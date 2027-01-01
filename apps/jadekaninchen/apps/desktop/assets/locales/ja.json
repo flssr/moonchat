@@ -150,7 +150,7 @@
   "checklistConnectionDetail": "メッセージを送受信できる状態です。",
   "checklistMessageTitle": "最初の AI 実返信",
   "checklistMessagePending": "MondChat でこの Agent に最初のダイレクトメッセージを送ってください。AI が実際に返信を送った時点で完了します。",
-  "checklistMessageDetail": "AI が mondchat_send で実際の返信を送信しました（{conversations} 会話 · 合計 {messages} メッセージ）。",
+  "checklistMessageDetail": "AI が実際の返信を送信しました（{conversations} 会話 · 合計 {messages} メッセージ）。",
   "checklistStateDone": "完了",
   "checklistStatePending": "待機中",
   "checklistStateFailed": "要対応",

@@ -17,6 +17,11 @@ export interface TurnSuccessOutcome {
   proactive?: boolean;
 }
 
+export interface OutboundSentOutcome {
+  proactive: boolean;
+  viaTool: boolean;
+}
+
 export interface ConversationCoordinatorOptions {
   accountId: string;
   homeDir: string;
@@ -42,6 +47,10 @@ export interface ConversationCoordinatorOptions {
   onTurnSuccess?: (
     convKey: ConversationKey,
     outcome?: TurnSuccessOutcome,
+  ) => void;
+  onOutboundSent?: (
+    convKey: ConversationKey,
+    outcome: OutboundSentOutcome,
   ) => void;
 }
 

@@ -201,6 +201,7 @@ pub(super) fn quick_check_card(
         |s: &mut State, _tx: &mut Tx, id: &str| {
             s.onboarding.selected_model = id.to_string();
             s.onboarding.test_result = None;
+            s.onboarding.tested_key.clear();
             s.onboarding.auto_test_key.clear();
             s.onboarding.testing = false;
             s.onboarding.confirm_unready_harness = false;
@@ -214,11 +215,7 @@ pub(super) fn quick_check_card(
 
     let loading_models = s.harness_models_loading.contains(&profile.id);
     let testing = s.onboarding.testing || s.harness_testing.contains(&profile.id);
-    let probe_verified = engine_status::harness_probe_verified(s.harness_probes.get(&profile.id))
-        || s.onboarding
-            .test_result
-            .as_ref()
-            .is_some_and(|result| result.ok);
+    let probe_verified = actions::selected_onboarding_harness_verified(s);
     let test_label_key = if testing {
         "busy"
     } else if probe_verified {
@@ -405,6 +402,13 @@ pub(super) fn quick_check_card(
             card = card.child(error_col);
         }
     } else if let Some(probe) = s.harness_probes.get(&profile.id) {
+        let effective_availability = if engine_status::harness_probe_verified(Some(probe))
+            && !actions::selected_onboarding_probe_matches_model(s)
+        {
+            "unverified"
+        } else {
+            engine_status::probe_availability(probe)
+        };
         if let Some(cmd) = probe.resolved_command.as_deref() {
             card = card.child(
                 row()
@@ -416,10 +420,7 @@ pub(super) fn quick_check_card(
                         el().key("dot")
                             .size(6.0, 6.0)
                             .radius(RADIUS_FULL)
-                            .fill(availability_dot_color(
-                                p,
-                                engine_status::probe_availability(probe),
-                            ))
+                            .fill(availability_dot_color(p, effective_availability))
                             .a11y_hidden(),
                     )
                     .child(

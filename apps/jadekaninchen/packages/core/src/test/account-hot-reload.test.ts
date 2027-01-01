@@ -344,7 +344,7 @@ describe("AccountManager hot runtime reload", () => {
         friends: [{ peerAccountId: "200", displayName: "Alice" }],
         rooms: [{ roomId: "88", name: "Tea Party" }],
       });
-      let failNextTurn = true;
+      let replyMode: "fail" | "silent" | "reply" = "fail";
       let turnDone!: () => void;
       let turnPromise = new Promise<void>((r) => {
         turnDone = r;
@@ -356,15 +356,24 @@ describe("AccountManager hot runtime reload", () => {
         runtimeFactory: ({ preset }) => ({
           type: "acp",
           brand: preset.brand,
-          async runTurn() {
+          async runTurn(input) {
             try {
-              if (failNextTurn) {
+              if (replyMode === "fail") {
                 throw new Error("OpenCode CLI failed");
               }
+              if (replyMode === "silent") {
+                return {
+                  sentViaTool: false,
+                  sentCount: 0,
+                  silent: true,
+                  durationMs: 1,
+                };
+              }
+              const sent = await input.tools.sendMessage({ text: "recovered" });
               return {
-                sentViaTool: false,
-                sentCount: 0,
-                silent: true,
+                sentViaTool: true,
+                sentCount: sent.sentCount,
+                silent: false,
                 durationMs: 1,
               };
             } finally {
@@ -419,15 +428,102 @@ describe("AccountManager hot runtime reload", () => {
         /OpenCode/,
       );
 
-      failNextTurn = false;
+      // Silent success does not clear a previously failed turn.
+      replyMode = "silent";
       turnPromise = new Promise<void>((r) => {
         turnDone = r;
       });
-      transport.emitMessage("recover-turn", "3");
+      transport.emitMessage("silent-turn", "3");
+      await turnPromise;
+      await new Promise((r) => setImmediate(r));
+      assert.match(
+        manager.getAccountStatus("acc1")?.lastError ?? "",
+        /OpenCode/,
+      );
+
+      // A real outbound reply clears the turn error and records the first reply.
+      replyMode = "reply";
+      turnPromise = new Promise<void>((r) => {
+        turnDone = r;
+      });
+      transport.emitMessage("recover-turn", "4");
       await turnPromise;
       await new Promise((r) => setImmediate(r));
       assert.equal(manager.getAccountStatus("acc1")?.lastError, null);
+      assert.ok(manager.getAccountStatus("acc1")?.firstReplyAt);
 
+      await manager.stopAll();
+    } finally {
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+
+  it("persists firstReplyAt when the first outbound chunk succeeds before a later chunk fails", async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "jk-partial-reply-"));
+    try {
+      const store = new ConfigStore(tmpHome);
+      store.addAccount({
+        id: "acc1",
+        label: "Bunny",
+        presetId: "opencode",
+        accountKey: "secret-key",
+        debounceMs: 0,
+        chunkPauseMs: 0,
+      });
+      const transport = createFakeTransport();
+      const originalSend = transport.sendMessage.bind(transport);
+      let sends = 0;
+      transport.sendMessage = async (type, ref, input) => {
+        sends += 1;
+        if (sends === 2) throw new Error("second chunk failed");
+        return originalSend(type, ref, input);
+      };
+      let done!: () => void;
+      const turnPromise = new Promise<void>((r) => {
+        done = r;
+      });
+      const manager = new AccountManager({
+        store,
+        transportFactory: () => transport,
+        runtimeFactory: ({ preset }) => ({
+          type: "acp",
+          brand: preset.brand,
+          async runTurn(input) {
+            try {
+              await input.tools.sendMessage({
+                text: "a".repeat(501),
+              });
+              return {
+                sentViaTool: true,
+                sentCount: 1,
+                silent: false,
+                durationMs: 1,
+              };
+            } finally {
+              done();
+            }
+          },
+          async resetConversation() {},
+          async shutdown() {},
+        }),
+      });
+      await manager.startAccount("acc1");
+      transport.emitMessage("hello", "1");
+      await turnPromise;
+      let status = manager.getAccountStatus("acc1");
+      for (
+        let i = 0;
+        i < 50 && !(status?.firstReplyAt && status?.lastErrorSource === "turn");
+        i += 1
+      ) {
+        await new Promise((r) => setTimeout(r, 10));
+        status = manager.getAccountStatus("acc1");
+      }
+      assert.ok(status?.firstReplyAt);
+      assert.equal(status?.lastErrorSource, "turn");
+      assert.equal(status?.stats?.outboundSent, 1);
+      assert.equal(status?.stats?.replyOutboundSent, 1);
+      assert.match(status?.lastError ?? "", /second chunk failed/);
       await manager.stopAll();
     } finally {
       fs.rmSync(tmpHome, { recursive: true, force: true });

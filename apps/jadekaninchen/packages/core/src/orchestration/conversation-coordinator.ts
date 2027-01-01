@@ -22,6 +22,7 @@ import type {
   ConversationCoordinatorOptions,
   ConversationRuntimeInfo,
   ConvQueueState,
+  OutboundSentOutcome,
   ProactiveTurnResult,
   TurnSuccessOutcome,
 } from "./conversation-coordinator-types.js";
@@ -50,6 +51,7 @@ import { sleep } from "../sleep.js";
 export type {
   ConversationCoordinatorOptions,
   ConversationRuntimeInfo,
+  OutboundSentOutcome,
   ProactiveTurnResult,
   TurnSuccessOutcome,
 } from "./conversation-coordinator-types.js";
@@ -91,6 +93,10 @@ export class ConversationCoordinator {
     convKey: ConversationKey,
     outcome?: TurnSuccessOutcome,
   ) => void;
+  private readonly onOutboundSent?: (
+    convKey: ConversationKey,
+    outcome: OutboundSentOutcome,
+  ) => void;
 
   private groupGate: GroupGate;
   private readonly aiToAiGuard: AiToAiGuard;
@@ -114,6 +120,7 @@ export class ConversationCoordinator {
     turnsFailed: 0,
     turnsSilent: 0,
     outboundSent: 0,
+    replyOutboundSent: 0,
   };
 
   constructor(options: ConversationCoordinatorOptions) {
@@ -134,6 +141,7 @@ export class ConversationCoordinator {
     this.onLog = options.onLog;
     this.onTurnError = options.onTurnError;
     this.onTurnSuccess = options.onTurnSuccess;
+    this.onOutboundSent = options.onOutboundSent;
     this.aiToAiPolicyOverrides = options.aiToAiPolicy;
     this.aiToAiGuard = new AiToAiGuard({
       ...aiToAiPolicyFromGroupPolicy(options.groupPolicy),
@@ -528,6 +536,7 @@ export class ConversationCoordinator {
                   priority: "P0",
                   turnId,
                   sentInTurnKeys,
+                  viaTool: true,
                 });
                 sentInTurn += res.sentCount;
                 return res;
@@ -667,6 +676,12 @@ export class ConversationCoordinator {
         sleep: this.sleep,
         onOutboundSent: () => {
           this.stats.outboundSent += 1;
+          const proactive = Boolean(options.proactive);
+          if (!proactive) this.stats.replyOutboundSent += 1;
+          this.onOutboundSent?.(convKey, {
+            proactive,
+            viaTool: Boolean(options.viaTool),
+          });
         },
         log: (level, scope, message) => this.log(level, scope, message),
       },

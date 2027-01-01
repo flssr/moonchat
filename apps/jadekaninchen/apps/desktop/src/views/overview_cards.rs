@@ -68,9 +68,8 @@ pub(super) fn harness_health_chip(s: &State, p: &Palette, account: &AccountItem)
         EngineReadiness::Unverified => p.warn,
         EngineReadiness::Failed => p.danger,
         EngineReadiness::NotReady => match status.probe_status.as_str() {
-            "needs_auth" | "outdated" => p.warn,
             "error" => p.danger,
-            _ => p.text_tertiary,
+            _ => p.warn,
         },
     };
     let status_label = s.t(engine_status::readiness_label_key(&status));

@@ -149,17 +149,42 @@ describe("HarnessVerificationStore", () => {
       path.join(os.tmpdir(), "jk-verify-corrupt-"),
     );
     try {
-      fs.writeFileSync(
-        path.join(tmpHome, "harness-verifications.json"),
-        "{not json",
-        "utf8",
-      );
+      const file = path.join(tmpHome, "harness-verifications.json");
       const store = new HarnessVerificationStore(tmpHome);
       const p = profile();
+      fs.writeFileSync(file, "{not json", "utf8");
       assert.equal(
         store.apply("custom", p, report("unverified")).availability,
         "unverified",
       );
+      for (const verification of [
+        { status: "passed" },
+        { status: "passed", checkedAt: "", latencyMs: 1 },
+        { status: "passed", checkedAt: "2027-01-02T00:00:00.000Z" },
+        {
+          status: "passed",
+          checkedAt: "2027-01-02T00:00:00.000Z",
+          latencyMs: Number.NaN,
+        },
+        {
+          status: "passed",
+          checkedAt: "2027-01-02T00:00:00.000Z",
+          latencyMs: 1,
+          verifiedAt: 123,
+        },
+      ]) {
+        fs.writeFileSync(
+          file,
+          JSON.stringify({
+            custom: [{ fingerprint: buildHarnessFingerprint(p), verification }],
+          }),
+          "utf8",
+        );
+        assert.equal(
+          store.apply("custom", p, report("unverified")).availability,
+          "unverified",
+        );
+      }
     } finally {
       fs.rmSync(tmpHome, { recursive: true, force: true });
     }

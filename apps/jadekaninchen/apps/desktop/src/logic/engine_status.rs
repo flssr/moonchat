@@ -17,7 +17,6 @@ pub struct EngineStatus {
     pub readiness: EngineReadiness,
     pub probe_status: String,
     pub error: Option<HumanError>,
-    pub observed_reply: bool,
 }
 
 pub fn is_connected(sync_state: &str) -> bool {
@@ -95,9 +94,7 @@ pub fn derive_engine_status(
     let runtime = &account.runtime;
     let connected = is_connected(&runtime.sync_state);
     let stats = runtime.stats.as_ref();
-    let outbound_sent = stats.map(|s| s.outbound_sent).unwrap_or(0);
     let turns_failed = stats.map(|s| s.turns_failed).unwrap_or(0);
-    let observed_reply = runtime.first_reply_at.is_some() || outbound_sent > 0;
     let probe_status = probe
         .map(|p| probe_availability(p).to_string())
         .unwrap_or_else(|| "unknown".to_string());
@@ -111,7 +108,6 @@ pub fn derive_engine_status(
             readiness: EngineReadiness::Failed,
             probe_status,
             error: Some(human.clone()),
-            observed_reply,
         };
     }
     if !connected {
@@ -122,15 +118,10 @@ pub fn derive_engine_status(
                 readiness: EngineReadiness::Failed,
                 probe_status,
                 error: Some(human.clone()),
-                observed_reply,
             };
         }
     }
-    if runtime.last_error_source.as_deref() == Some("turn")
-        && turns_failed > 0
-        && outbound_sent == 0
-        && !observed_reply
-    {
+    if runtime.last_error_source.as_deref() == Some("turn") && turns_failed > 0 {
         if let Some(error) = runtime
             .human_error
             .clone()
@@ -140,7 +131,6 @@ pub fn derive_engine_status(
                 readiness: EngineReadiness::Failed,
                 probe_status,
                 error: Some(error),
-                observed_reply,
             };
         }
     }
@@ -155,7 +145,6 @@ pub fn derive_engine_status(
                 readiness: EngineReadiness::Failed,
                 probe_status,
                 error: probe_failure_error(report),
-                observed_reply,
             };
         }
     }
@@ -164,15 +153,6 @@ pub fn derive_engine_status(
             readiness: EngineReadiness::Verified,
             probe_status,
             error: None,
-            observed_reply,
-        };
-    }
-    if observed_reply {
-        return EngineStatus {
-            readiness: EngineReadiness::Verified,
-            probe_status,
-            error: None,
-            observed_reply,
         };
     }
     match probe_status.as_str() {
@@ -180,13 +160,11 @@ pub fn derive_engine_status(
             readiness: EngineReadiness::NotReady,
             probe_status,
             error: None,
-            observed_reply,
         },
         _ => EngineStatus {
             readiness: EngineReadiness::Unverified,
             probe_status,
             error: None,
-            observed_reply,
         },
     }
 }

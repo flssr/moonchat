@@ -172,6 +172,7 @@ fn brand_card(
             s.onboarding.user_selected_preset = true;
             s.onboarding.selected_model = model_default.clone();
             s.onboarding.test_result = None;
+            s.onboarding.tested_key.clear();
             s.onboarding.auto_test_key.clear();
             s.onboarding.testing = false;
             s.onboarding.confirm_unready_harness = false;

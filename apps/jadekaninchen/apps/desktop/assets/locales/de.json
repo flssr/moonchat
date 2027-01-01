@@ -150,7 +150,7 @@
   "checklistConnectionDetail": "Bereit zum Senden und Empfangen von Nachrichten.",
   "checklistMessageTitle": "Erste echte KI-Antwort",
   "checklistMessagePending": "Sende diesem Agent in MondChat die erste Direktnachricht; erst wenn die KI wirklich antwortet, ist der Schritt abgeschlossen.",
-  "checklistMessageDetail": "Die KI hat über mondchat_send eine echte Antwort gesendet ({conversations} Unterhaltung(en) · insgesamt {messages} Nachricht(en)).",
+  "checklistMessageDetail": "Die KI hat eine echte Antwort gesendet ({conversations} Unterhaltung(en) · insgesamt {messages} Nachricht(en)).",
   "checklistStateDone": "Erledigt",
   "checklistStatePending": "Offen",
   "checklistStateFailed": "Prüfung nötig",

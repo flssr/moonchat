@@ -150,7 +150,7 @@
   "checklistConnectionDetail": "状态已就绪，可以收发消息。",
   "checklistMessageTitle": "首次 AI 真实回复",
   "checklistMessagePending": "在 MondChat 给这个 Agent 发第一条私聊消息；只有 AI 真实发出回复才算完成。",
-  "checklistMessageDetail": "AI 已通过 mondchat_send 发出真实回复（{conversations} 个会话 · 共 {messages} 条消息）。",
+  "checklistMessageDetail": "AI 已发出真实回复（{conversations} 个会话 · 共 {messages} 条消息）。",
   "checklistStateDone": "已完成",
   "checklistStatePending": "待完成",
   "checklistStateFailed": "需要处理",

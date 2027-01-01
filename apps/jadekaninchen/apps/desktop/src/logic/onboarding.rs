@@ -349,7 +349,7 @@ pub fn derive_first_reply_stage(
     let stats = runtime.stats.as_ref();
     let inbound_received = stats.map(|s| s.inbound_received).unwrap_or(0);
     let inbound_accepted = stats.map(|s| s.inbound_accepted).unwrap_or(0);
-    let outbound_sent = stats.map(|s| s.outbound_sent).unwrap_or(0);
+    let reply_outbound_sent = stats.map(|s| s.reply_outbound_sent).unwrap_or(0);
     let turns_executed = stats.map(|s| s.turns_executed).unwrap_or(0);
     let turns_failed = stats.map(|s| s.turns_failed).unwrap_or(0);
     let turns_silent = stats.map(|s| s.turns_silent).unwrap_or(0);
@@ -360,7 +360,7 @@ pub fn derive_first_reply_stage(
         .as_deref()
         .is_some_and(|text| !text.trim().is_empty());
 
-    if outbound_sent > 0 || first_reply_at {
+    if reply_outbound_sent > 0 || first_reply_at {
         return FirstReplyStage::Replied;
     }
     let connected = crate::logic::engine_status::is_connected(&runtime.sync_state);
@@ -371,10 +371,7 @@ pub fn derive_first_reply_stage(
         .is_some_and(|error| error.category == "harness" || error.brand.is_some());
     let engine =
         crate::logic::engine_status::derive_engine_status(account, harness_probe, fallback_error);
-    if has_harness_error
-        || runtime.last_error_source.as_deref() == Some("turn")
-        || turns_failed > 0
-        || engine.readiness == crate::logic::engine_status::EngineReadiness::Failed
+    if has_harness_error || runtime.last_error_source.as_deref() == Some("turn") || turns_failed > 0
     {
         return FirstReplyStage::Failed;
     }
@@ -388,14 +385,17 @@ pub fn derive_first_reply_stage(
     if effective_inbound == 0 {
         return FirstReplyStage::Waiting;
     }
-    if turns_silent > 0 && turns_executed > 0 {
-        return FirstReplyStage::Silent;
+    if engine.readiness == crate::logic::engine_status::EngineReadiness::Failed {
+        return FirstReplyStage::Failed;
     }
     if turns_in_flight > 0 {
         return FirstReplyStage::Processing;
     }
-    if pending_inbound > 0 || turns_executed == 0 {
+    if pending_inbound > 0 {
         return FirstReplyStage::Received;
+    }
+    if turns_silent > 0 && turns_executed > 0 {
+        return FirstReplyStage::Silent;
     }
     FirstReplyStage::Received
 }
@@ -435,7 +435,6 @@ pub fn derive_activation_checklist(
         .is_some_and(|e| e.category == "harness" || e.brand.is_some());
     let engine =
         crate::logic::engine_status::derive_engine_status(account, harness_probe, fallback_error);
-    let observed_reply = engine.observed_reply;
 
     let harness_availability = harness_probe.map(|p| p.availability.clone());
     let harness_state = if has_harness_error {
@@ -445,10 +444,6 @@ pub fn derive_activation_checklist(
             crate::logic::engine_status::EngineReadiness::Verified => ActivationState::Done,
             _ => ActivationState::Failed,
         }
-    } else if engine.readiness == crate::logic::engine_status::EngineReadiness::Failed {
-        ActivationState::Failed
-    } else if observed_reply {
-        ActivationState::Done
     } else {
         ActivationState::Pending
     };

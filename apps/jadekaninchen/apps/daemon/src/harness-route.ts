@@ -14,7 +14,10 @@ import {
   mergeDraftProfile,
   parseProfileBody,
 } from "./harness-profile-payload.js";
-import { HarnessVerificationStore } from "./harness-verification.js";
+import {
+  HarnessVerificationStore,
+  redactHarnessError,
+} from "./harness-verification.js";
 
 const PROBE_CACHE_TTL_MS = 15_000;
 const MODEL_CACHE_TTL_MS = 5 * 60_000;
@@ -327,7 +330,11 @@ export class HarnessRouteController {
         const result = await this.registry.testConnection(profile);
         const withTime = { ...result, checkedAt };
         this.verifications.record(profile.id, profile, withTime, checkedAt);
-        json(200, withTime);
+        this.invalidateProfile(profile.id);
+        const response = result.error
+          ? { ...withTime, error: redactHarnessError(result.error, profile) }
+          : withTime;
+        json(200, response);
         return true;
       }
 

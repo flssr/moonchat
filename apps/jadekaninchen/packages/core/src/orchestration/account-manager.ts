@@ -243,8 +243,9 @@ export class AccountManager {
       onTurnSuccess: (convKey, outcome) => {
         const entry = this.managed.get(accountId);
         if (!entry) return;
+        const sentCount = outcome?.sentCount ?? 0;
         if (
-          entry.lastErrorSource === "turn" ||
+          (entry.lastErrorSource === "turn" && sentCount > 0) ||
           (entry.syncState === "LIVE" && entry.lastErrorSource === "transport")
         ) {
           entry.lastError = null;
@@ -254,24 +255,17 @@ export class AccountManager {
         if (
           outcome &&
           !outcome.proactive &&
-          outcome.sentCount > 0 &&
+          sentCount > 0 &&
           !entry.activation.firstReplyAt
         ) {
-          try {
-            entry.activation = recordFirstReply(this.store.homeDir, accountId, {
-              at: new Date().toISOString(),
-              conversationKey: convKey,
-              viaTool: outcome.viaTool,
-            });
-          } catch (err) {
-            this.log({
-              level: "warn",
-              accountId,
-              scope: "orchestration",
-              message: `Failed to persist first reply activation: ${err instanceof Error ? err.message : String(err)}`,
-            });
-          }
+          this.persistFirstReply(entry, accountId, convKey, outcome.viaTool);
         }
+      },
+      onOutboundSent: (convKey, outcome) => {
+        if (outcome.proactive) return;
+        const entry = this.managed.get(accountId);
+        if (!entry || entry.activation.firstReplyAt) return;
+        this.persistFirstReply(entry, accountId, convKey, outcome.viaTool);
       },
     });
 
@@ -381,6 +375,28 @@ export class AccountManager {
     }
 
     return this.getAccountStatus(accountId)!;
+  }
+
+  private persistFirstReply(
+    entry: ManagedAccount,
+    accountId: string,
+    convKey: ConversationKey,
+    viaTool: boolean,
+  ): void {
+    try {
+      entry.activation = recordFirstReply(this.store.homeDir, accountId, {
+        at: new Date().toISOString(),
+        conversationKey: convKey,
+        viaTool,
+      });
+    } catch (err) {
+      this.log({
+        level: "warn",
+        accountId,
+        scope: "orchestration",
+        message: `Failed to persist first reply activation: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   }
 
   private releaseOwnPlatformAccountId(platformAccountId: string | null): void {

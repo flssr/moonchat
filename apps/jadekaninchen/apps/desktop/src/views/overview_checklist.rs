@@ -344,15 +344,7 @@ pub(super) fn checklist_card(s: &State, p: &Palette, account: &AccountItem) -> O
                         .map(engine_status::probe_availability)
                         .unwrap_or("unknown");
                     let detail_line = match item.state {
-                        ActivationState::Done => {
-                            if engine.observed_reply
-                                && !engine_status::harness_probe_verified(harness_probe)
-                            {
-                                s.t("checklistHarnessObservedDetail")
-                            } else {
-                                s.t("checklistHarnessDetail")
-                            }
-                        }
+                        ActivationState::Done => s.t("checklistHarnessDetail"),
                         ActivationState::Pending => s.t("checklistHarnessPending"),
                         ActivationState::Failed => {
                             let status_label = s.t(harness_logic::availability_label_key(avail));

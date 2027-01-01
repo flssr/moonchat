@@ -15,6 +15,7 @@ interface StatusPayload {
       stats: {
         inboundAccepted?: number;
         outboundSent?: number;
+        replyOutboundSent?: number;
         turnsInFlight?: number;
         turnsSilent?: number;
         turnsFailed?: number;
@@ -123,6 +124,7 @@ describe("First real reply activation persistence", () => {
       const status = await fetchStatus(addr.url, addr.token);
       const runtime = status.accounts[0].runtime;
       assert.equal(runtime.stats?.outboundSent, 1);
+      assert.equal(runtime.stats?.replyOutboundSent, 1);
       assert.ok((runtime.stats?.inboundAccepted ?? 0) >= 1);
       assert.equal(runtime.stats?.turnsInFlight, 0);
       assert.ok(runtime.firstReplyAt);
@@ -239,6 +241,8 @@ describe("First real reply activation persistence", () => {
       runtime = (await fetchStatus(addr.url, addr.token)).accounts[0].runtime;
       assert.equal(runtime.firstReplyAt, null);
       assert.equal(runtime.firstReplyConversationKey, null);
+      assert.equal(runtime.stats?.outboundSent, 1);
+      assert.equal(runtime.stats?.replyOutboundSent, 0);
 
       mode = "fail";
       mockServer.injectIncomingMessage({

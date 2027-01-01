@@ -94,6 +94,54 @@ fn first_reply_stage_tracks_accepted_inbound_processing_silence_and_persistence(
         }),
         FirstReplyStage::Received
     );
+    // Active in-flight/pending work takes precedence over an earlier silent turn.
+    assert_eq!(
+        stage_for(AccountRuntimeStatus {
+            stats: Some(CoordinatorStats {
+                inbound_accepted: 2,
+                turns_executed: 1,
+                turns_silent: 1,
+                turns_in_flight: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        FirstReplyStage::Processing
+    );
+    assert_eq!(
+        stage_for(AccountRuntimeStatus {
+            stats: Some(CoordinatorStats {
+                inbound_accepted: 2,
+                turns_executed: 1,
+                turns_silent: 1,
+                pending_inbound: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        FirstReplyStage::Received
+    );
+    // Proactive outbound sends never look like a first reply.
+    assert_eq!(
+        stage_for(AccountRuntimeStatus {
+            stats: Some(CoordinatorStats {
+                outbound_sent: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        FirstReplyStage::Waiting
+    );
+    assert_eq!(
+        stage_for(AccountRuntimeStatus {
+            stats: Some(CoordinatorStats {
+                reply_outbound_sent: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        FirstReplyStage::Replied
+    );
     assert_eq!(
         stage_for(AccountRuntimeStatus {
             stats: Some(CoordinatorStats {
@@ -198,7 +246,7 @@ fn first_reply_stage_tracks_accepted_inbound_processing_silence_and_persistence(
     let restarted_items = derive_activation_checklist(&restarted, 0, None, Some(&ready_probe()));
     assert_eq!(restarted_items[3].state, ActivationState::Done);
 
-    // Failed handshake probe also fails the first-reply row without any runtime error.
+    // Failed handshake probe with no inbound yet stays waiting instead of blaming a first reply.
     let failed_probe = HarnessProbeReport {
         brand: "opencode".into(),
         profile_id: "opencode".into(),
@@ -218,12 +266,23 @@ fn first_reply_stage_tracks_accepted_inbound_processing_silence_and_persistence(
         }),
         ..Default::default()
     };
+    let zero_inbound = account_with(AccountRuntimeStatus::default());
     assert_eq!(
-        derive_first_reply_stage(
-            &account_with(AccountRuntimeStatus::default()),
-            None,
-            Some(&failed_probe)
-        ),
+        derive_first_reply_stage(&zero_inbound, None, Some(&failed_probe)),
+        FirstReplyStage::Waiting
+    );
+    let failed_items = derive_activation_checklist(&zero_inbound, 0, None, Some(&failed_probe));
+    assert_eq!(failed_items[1].state, ActivationState::Failed);
+    assert_eq!(failed_items[3].state, ActivationState::Pending);
+    let after_inbound = account_with(AccountRuntimeStatus {
+        stats: Some(CoordinatorStats {
+            inbound_accepted: 1,
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert_eq!(
+        derive_first_reply_stage(&after_inbound, None, Some(&failed_probe)),
         FirstReplyStage::Failed
     );
 }

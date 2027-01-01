@@ -18,6 +18,14 @@
 
 新条目在上，旧条目保留。
 
+## 玉兔首次激活双路盲审修复：握手存储脱敏与指纹一致、Verified 只认当前握手
+
+2027-01-02 03:45 CST   [2027-01-01 19:45 UTC]
+
+决策：握手验证文件改为 0600 权限并按配置指纹每预设保留最多 4 个槽位，失败错误按白名单只存结构化摘要、raw 不落盘且即时响应 raw 脱敏；草稿合并与保存统一经 `normalizeProfile`，清空 cwd/env/brandOptions 与 env 值 trim 后指纹一致；实测后清 probe 缓存，匹配的 passed 可覆盖 needs_auth，旧 `checkedAt` 不覆盖新记录并严格校验半截记录。桌面端 Verified 只由当前配置指纹的 `ready + passed` 产生，删除 `observed_reply` 覆盖分支与回合失败豁免，清单 Harness 项无 probe 保持 Pending；首回只认非主动出站 `reply_outbound_sent`/首段成功持久化的 `firstReplyAt`，静默成功不清 turn 错误。向导以 `{preset}|{trim(model)}` 绑定 `test_result`，已验证预设切模型也自动重测；smart-select 改选预设清空模型与测试状态，异步测试快照按代次与 `checkedAt` 防旧覆盖；QuickAdd「返回检查引擎」滚动聚焦快速检查卡。
+
+原因：盲审发现失败握手 raw 可泄露 API Key、草稿测试与保存指纹漂移且会覆盖已保存验证、历史回复或主动出站可把未验证/故障引擎染成 Verified 全绿、模型切换与异步快照乱序可绕过验证闸门；需在数据边界与状态机层彻底收口并补回归测试。
+
 ## 玉兔真实引擎握手验证、消灭假成功与首次 AI 真实回复验收
 
 2027-01-02 03:11 CST   [2027-01-01 19:11 UTC]

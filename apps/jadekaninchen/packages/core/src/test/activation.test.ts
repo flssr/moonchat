@@ -225,6 +225,7 @@ describe("ConversationCoordinator activation stats and outcomes", () => {
       stats = coordinator.getStats();
       assert.equal(stats.turnsExecuted, 1);
       assert.equal(stats.outboundSent, 2);
+      assert.equal(stats.replyOutboundSent, 2);
       assert.equal(stats.pendingInbound, 0);
       assert.equal(stats.turnsInFlight, 0);
       assert.deepEqual(sent, ["first chunk", "second chunk"]);
@@ -241,6 +242,9 @@ describe("ConversationCoordinator activation stats and outcomes", () => {
         viaTool: true,
         proactive: true,
       });
+      stats = coordinator.getStats();
+      assert.equal(stats.outboundSent, 4);
+      assert.equal(stats.replyOutboundSent, 2);
       coordinator.stop();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -137,6 +137,8 @@ export async function runProactiveTurn(
             const res = await host.sendOutbound(params.convKey, input.text, {
               replyToMessageId: input.replyToMessageId,
               priority: params.priority,
+              proactive: true,
+              viaTool: true,
             });
             sentInTurn += res.sentCount;
             return res;
@@ -149,6 +151,7 @@ export async function runProactiveTurn(
     if (!result.sentViaTool && !result.silent && result.inBandText?.trim()) {
       const res = await host.sendOutbound(params.convKey, result.inBandText, {
         priority: params.priority,
+        proactive: true,
       });
       sentInTurn += res.sentCount;
     }

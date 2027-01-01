@@ -332,7 +332,6 @@ fn live_unverified_engine_shows_warnings_everywhere_and_never_all_green() {
         .insert("opencode".into(), unverified_opencode_probe());
     if let Some(status) = &mut state.status {
         let runtime = &mut status.accounts[0].runtime;
-        runtime.first_reply_at = None;
         runtime.stats = Some(crate::model::CoordinatorStats {
             inbound_received: 3,
             inbound_accepted: 1,
@@ -412,7 +411,6 @@ fn failed_probe_surfaces_persisted_remediation_on_overview_and_workbench() {
         },
     );
     if let Some(status) = &mut state.status {
-        status.accounts[0].runtime.first_reply_at = None;
         status.accounts[0].runtime.stats = None;
     }
     let mut rt = runtime(state);
@@ -449,129 +447,6 @@ fn failed_probe_surfaces_persisted_remediation_on_overview_and_workbench() {
             "harness-test-btn",
         ],
     );
-    assert_a11y(&rt);
-}
-
-#[test]
-fn onboarding_auto_test_key_is_bounded_and_switching_preset_clears_stale_result() {
-    let mut state = without_accounts(overview_state());
-    state.locale = crate::i18n::Locale::En;
-    state.onboarding.step = 2;
-    state.onboarding.preset_id = "opencode".into();
-    state.onboarding.selected_model = String::new();
-    state.onboarding.test_result = None;
-    state.onboarding.auto_test_key.clear();
-    state
-        .harness_probes
-        .insert("opencode".into(), unverified_opencode_probe());
-    let mut rt = runtime(state);
-    assert_has(&rt, &["onboarding-quick-check", "onboarding-remediation"]);
-    rt.update(|s, _| {
-        crate::actions::maybe_auto_test_onboarding_harness(s);
-    });
-    assert_eq!(rt.state.onboarding.auto_test_key, "opencode|");
-    rt.update(|s, _| {
-        crate::actions::maybe_auto_test_onboarding_harness(s);
-    });
-    assert_eq!(rt.state.onboarding.auto_test_key, "opencode|");
-
-    rt.update(|s, _| {
-        s.onboarding.test_result = Some(crate::model::HarnessTestResult {
-            ok: true,
-            resolved_model: Some("openai/gpt-5".into()),
-            ..Default::default()
-        });
-    });
-    rt.frame(0.0);
-    assert_has(&rt, &["onboarding-test-ok", "onboarding-test-btn"]);
-    rt.click("onboarding-preset-option-antigravity");
-    rt.frame(0.0);
-    assert_eq!(rt.state.onboarding.preset_id, "antigravity");
-    assert!(rt.state.onboarding.test_result.is_none());
-    assert!(rt.state.onboarding.auto_test_key.is_empty());
-    assert!(!has(&rt, "onboarding-test-ok"));
-    assert_a11y(&rt);
-}
-
-#[test]
-fn onboarding_review_shows_handshake_row_and_requires_confirm_when_unverified() {
-    let mut state = without_accounts(overview_state());
-    state.locale = crate::i18n::Locale::En;
-    state.onboarding.step = 3;
-    state.onboarding.preset_id = "opencode".into();
-    state.onboarding.label.replace_text("Review Agent");
-    state.onboarding.account_key.replace_text("mc_agent_review");
-    let original_probe = state.harness_probes.get("opencode").cloned();
-    state
-        .harness_probes
-        .insert("opencode".into(), unverified_opencode_probe());
-    let mut rt = runtime(state);
-    assert_has(
-        &rt,
-        &[
-            "onboarding-review",
-            "review-handshake",
-            "onboarding-unready-warning",
-        ],
-    );
-    reveal_in(&mut rt, "onboarding", "onboarding-primary");
-    rt.click("onboarding-primary");
-    rt.frame(0.0);
-    assert!(rt.state.onboarding.confirm_unready_harness);
-    assert_has(&rt, &["inline-confirm", "inline-confirm-no"]);
-    rt.click("inline-confirm-no");
-    rt.frame(0.0);
-    assert!(!rt.state.onboarding.confirm_unready_harness);
-    assert_eq!(rt.state.onboarding.step, 2);
-
-    // Verified probe skips the unready warning and confirmation gate.
-    let mut verified_state = without_accounts(overview_state());
-    verified_state.locale = crate::i18n::Locale::En;
-    verified_state.onboarding.step = 3;
-    verified_state.onboarding.preset_id = "opencode".into();
-    verified_state.onboarding.label.replace_text("Review Agent");
-    verified_state
-        .onboarding
-        .account_key
-        .replace_text("mc_agent_review");
-    if let Some(probe) = original_probe {
-        verified_state
-            .harness_probes
-            .insert("opencode".into(), probe);
-    }
-    let mut rt = runtime(verified_state);
-    assert_has(&rt, &["review-handshake"]);
-    assert!(!has(&rt, "onboarding-unready-warning"));
-    reveal_in(&mut rt, "onboarding", "onboarding-primary");
-    rt.click("onboarding-primary");
-    rt.frame(0.0);
-    assert!(!rt.state.onboarding.confirm_unready_harness);
-    assert_a11y(&rt);
-}
-
-#[test]
-fn quick_add_step_two_warns_and_confirms_for_unverified_engine() {
-    let mut state = without_accounts(overview_state());
-    state.locale = crate::i18n::Locale::En;
-    state.quick_add_open = true;
-    state.onboarding = OnboardingForm::new(
-        OnboardingMode::QuickAdd,
-        crate::model::default_api_base(),
-        "",
-        "opencode",
-    );
-    state.onboarding.step = 2;
-    state
-        .harness_probes
-        .insert("opencode".into(), unverified_opencode_probe());
-    state.onboarding.label.replace_text("Quick Agent");
-    state.onboarding.account_key.replace_text("mc_agent_quick");
-    let mut rt = runtime(state);
-    assert_has(&rt, &["quick-add", "onboarding-quick-check"]);
-    rt.update(|s, _| crate::actions::onboarding_submit(s));
-    rt.frame(0.0);
-    assert!(rt.state.onboarding.confirm_unready_harness);
-    assert_has(&rt, &["inline-confirm", "inline-confirm-yes"]);
     assert_a11y(&rt);
 }
 

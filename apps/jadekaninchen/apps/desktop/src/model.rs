@@ -184,6 +184,7 @@ pub struct CoordinatorStats {
     pub turns_failed: u64,
     pub turns_silent: u64,
     pub outbound_sent: u64,
+    pub reply_outbound_sent: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

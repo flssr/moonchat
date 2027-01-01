@@ -150,7 +150,7 @@
   "checklistConnectionDetail": "Ready to send and receive messages.",
   "checklistMessageTitle": "First real AI reply",
   "checklistMessagePending": "Send this Agent its first direct message in MondChat; it only completes after the AI really sends a reply.",
-  "checklistMessageDetail": "The AI sent a real reply via mondchat_send ({conversations} conversation(s) · {messages} message(s) total).",
+  "checklistMessageDetail": "The AI sent a real reply ({conversations} conversation(s) · {messages} message(s) total).",
   "checklistStateDone": "Done",
   "checklistStatePending": "Pending",
   "checklistStateFailed": "Needs attention",

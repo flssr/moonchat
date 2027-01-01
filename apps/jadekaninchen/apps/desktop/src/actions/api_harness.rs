@@ -11,6 +11,33 @@ pub fn brand_meta_for<'a>(s: &'a State, brand: &str) -> Option<&'a HarnessBrandM
     s.harness_brands.iter().find(|meta| meta.brand == brand)
 }
 
+pub fn next_harness_snapshot_gen(s: &mut State) -> u64 {
+    s.harness_snapshot_gen = s.harness_snapshot_gen.wrapping_add(1);
+    s.harness_snapshot_gen
+}
+
+pub fn harness_snapshot_is_latest(s: &State, request_gen: u64) -> bool {
+    s.harness_snapshot_gen == request_gen
+}
+
+pub fn should_store_harness_test_result(
+    s: &State,
+    profile_id: &str,
+    candidate: &crate::model::HarnessTestResult,
+) -> bool {
+    let Some(existing) = s.harness_test_results.get(profile_id) else {
+        return true;
+    };
+    match (
+        existing.checked_at.as_deref(),
+        candidate.checked_at.as_deref(),
+    ) {
+        (Some(previous), Some(next)) => next >= previous,
+        (Some(_), None) => false,
+        (None, _) => true,
+    }
+}
+
 pub fn harness_form_is_dirty(s: &State) -> bool {
     s.harness_form.is_dirty()
 }
@@ -88,27 +115,24 @@ pub fn maybe_auto_discover_onboarding_models(s: &mut State) {
 
 pub fn maybe_auto_test_onboarding_harness(s: &mut State) {
     let in_step2 = (s.show_onboarding() || s.quick_add_open) && s.onboarding.step == 2;
-    if !in_step2 {
+    if !in_step2 || selected_onboarding_harness_verified(s) {
         return;
     }
     let selected = selected_onboarding_preset_id(s);
     let Some(probe) = s.harness_probes.get(&selected) else {
         return;
     };
-    if crate::logic::engine_status::probe_availability(probe) != "unverified" {
+    let availability = crate::logic::engine_status::probe_availability(probe);
+    let model_mismatch_on_verified =
+        crate::logic::engine_status::harness_probe_verified(Some(probe))
+            && !selected_onboarding_probe_matches_model(s);
+    if availability != "unverified" && !model_mismatch_on_verified {
         return;
     }
     if s.onboarding.testing || s.harness_testing.contains(&selected) {
         return;
     }
-    if s.onboarding
-        .test_result
-        .as_ref()
-        .is_some_and(|result| result.ok)
-    {
-        return;
-    }
-    let key = format!("{selected}|{}", s.onboarding.selected_model.trim());
+    let key = current_onboarding_test_key(s);
     if s.onboarding.auto_test_key == key {
         return;
     }
@@ -129,7 +153,15 @@ pub fn maybe_smart_select_onboarding(s: &mut State) {
             &s.harness_probes,
             config_default,
         ) {
-            s.onboarding.preset_id = picked;
+            if picked != s.onboarding.preset_id {
+                s.onboarding.preset_id = picked;
+                s.onboarding.selected_model.clear();
+                s.onboarding.test_result = None;
+                s.onboarding.tested_key.clear();
+                s.onboarding.auto_test_key.clear();
+                s.onboarding.testing = false;
+                s.onboarding.confirm_unready_harness = false;
+            }
         }
     }
     maybe_auto_discover_onboarding_models(s);
@@ -144,11 +176,15 @@ pub fn fetch_harnesses(s: &mut State, refresh: bool) {
     if refresh {
         s.harness_probing = true;
     }
+    let request_gen = next_harness_snapshot_gen(s);
     spawn("fetch harnesses", move || {
         let result = client.list_harnesses(refresh);
         handle.update(move |s, _| {
             if refresh {
                 s.harness_probing = false;
+            }
+            if !harness_snapshot_is_latest(s, request_gen) {
+                return;
             }
             match result {
                 Ok(snapshot) => {
@@ -174,10 +210,14 @@ pub fn probe_harnesses(s: &mut State, profile_ids: Option<Vec<String>>, live_aut
         return;
     };
     s.harness_probing = true;
+    let request_gen = next_harness_snapshot_gen(s);
     spawn("probe harnesses", move || {
         let result = client.probe_harnesses(profile_ids.as_deref(), None, live_auth_check);
         handle.update(move |s, _| {
             s.harness_probing = false;
+            if !harness_snapshot_is_latest(s, request_gen) {
+                return;
+            }
             s.harness_probed_once = true;
             match result {
                 Ok(resp) => {
@@ -259,10 +299,12 @@ pub fn test_harness(s: &mut State, profile_id: &str, use_form_draft: bool, onboa
             s.onboarding.selected_model.trim().to_string(),
         )
     });
+    let request_gen = next_harness_snapshot_gen(s);
     s.harness_testing.insert(id.clone());
     if onboarding_mode {
         s.onboarding.testing = true;
         s.onboarding.test_result = None;
+        s.onboarding.tested_key.clear();
     }
     let id_for_req = id.clone();
     spawn("test harness", move || {
@@ -277,19 +319,30 @@ pub fn test_harness(s: &mut State, profile_id: &str, use_form_draft: bool, onboa
                         selected_onboarding_preset_id(s) == *requested_preset
                             && s.onboarding.selected_model.trim() == requested_model.as_str()
                     });
+            let snapshot_allowed = still_current && harness_snapshot_is_latest(s, request_gen);
             if onboarding_mode && still_current {
                 s.onboarding.testing = false;
             }
+            let requested_key = requested_onboarding
+                .as_ref()
+                .map(|(preset, model)| format!("{preset}|{model}"));
             match result {
                 Ok(res) => {
                     if onboarding_mode && still_current {
                         s.onboarding.test_result = Some(res.clone());
+                        if let Some(key) = requested_key {
+                            s.onboarding.tested_key = key;
+                        }
                     }
-                    s.harness_test_results.insert(id.clone(), res.clone());
-                    if let Some(snapshot) = refreshed {
-                        apply_harnesses_snapshot(s, snapshot);
+                    if should_store_harness_test_result(s, &id, &res) {
+                        s.harness_test_results.insert(id.clone(), res.clone());
                     }
-                    if res.ok {
+                    if snapshot_allowed {
+                        if let Some(snapshot) = refreshed {
+                            apply_harnesses_snapshot(s, snapshot);
+                        }
+                    }
+                    if res.ok && snapshot_allowed {
                         let msg =
                             s.tf("harnessTestOkToast", &[("ms", &res.latency_ms.to_string())]);
                         toast_info(s, msg);
@@ -308,12 +361,21 @@ pub fn test_harness(s: &mut State, profile_id: &str, use_form_draft: bool, onboa
                     };
                     if onboarding_mode && still_current {
                         s.onboarding.test_result = Some(synthetic.clone());
+                        if let Some(key) = requested_key {
+                            s.onboarding.tested_key = key;
+                        }
                     }
-                    s.harness_test_results.insert(id, synthetic);
-                    if let Some(snapshot) = refreshed {
-                        apply_harnesses_snapshot(s, snapshot);
+                    if should_store_harness_test_result(s, &id, &synthetic) {
+                        s.harness_test_results.insert(id, synthetic);
                     }
-                    toast_error(s, message);
+                    if snapshot_allowed {
+                        if let Some(snapshot) = refreshed {
+                            apply_harnesses_snapshot(s, snapshot);
+                        }
+                    }
+                    if snapshot_allowed {
+                        toast_error(s, message);
+                    }
                 }
             }
         });
